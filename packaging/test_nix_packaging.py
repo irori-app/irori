@@ -60,6 +60,7 @@ OTHER_OS = {
     "powershell.exe",
     "reg",
     "reg.exe",
+    "regedit.exe",
     "rundll32.exe",
     "taskkill.exe",
 }
@@ -119,6 +120,12 @@ class NixPackagingTests(unittest.TestCase):
             text = nix.read_text(encoding="utf-8")
             for rel in sorted(set(re.findall(r"\bpackaging/[A-Za-z0-9._/-]+", text))):
                 self.assertTrue((ROOT / rel).exists(), f"{nix.name} uses missing {rel}")
+
+    def test_unwrapped_supports_optional_bnet_gamelogin_helper(self):
+        text = UNWRAPPED.read_text(encoding="utf-8")
+        self.assertIn("bnetGamelogin ? null", text)
+        self.assertIn("$out/libexec/irori/irori-bnet-gamelogin.exe", text)
+        self.assertIn("$app/Contents/Resources/irori-bnet-gamelogin.exe", text)
 
 
 if __name__ == "__main__":

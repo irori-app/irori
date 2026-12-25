@@ -26,6 +26,13 @@ pub use types::{
     NotificationTime, TrayIconMode, folder_name, library_folder_of, same_folder,
 };
 
+/// Default Battle.net Ribbit region before the user picks one (`iroriBattlenetRegion`).
+pub const DEFAULT_BATTLENET_REGION: &str = "us";
+
+fn default_battlenet_region() -> String {
+    DEFAULT_BATTLENET_REGION.into()
+}
+
 serde_flat::define_app_settings! {
     pub add_desktop_shortcuts: bool,
     pub add_start_menu_shortcuts: bool,
@@ -155,6 +162,20 @@ serde_flat::define_app_settings! {
     /// Irori-only.
     #[serde(rename = "iroriPsn", default)]
     pub psn: bool,
+    /// Native Battle.net store integration (off until turned on). Irori-only.
+    #[serde(rename = "iroriBattlenet", default)]
+    pub battlenet: bool,
+    /// Preferred Battle.net Ribbit region (`us`, `eu`, `kr`, `tw`). Irori-only.
+    #[serde(rename = "iroriBattlenetRegion", default = "default_battlenet_region")]
+    pub battlenet_region: String,
+    /// Opt-in Battle.net login services for on-demand game auto-login tokens
+    /// (off by default). Irori-only.
+    #[serde(rename = "iroriBattlenetServices", default)]
+    pub battlenet_services: bool,
+    /// Opt-in Battle.net Friends list and online presence (off by default).
+    /// Irori-only.
+    #[serde(default, rename = "iroriBattlenetFriends")]
+    pub battlenet_friends: bool,
     /// The Microsoft Store market (two-letter region) the Xbox store's
     /// library, catalog and licences use; empty follows the interface
     /// language's region, else `US`. Irori-only.
@@ -642,6 +663,10 @@ impl Default for AppSettings {
             game_jolt_show_browser_only: false,
             xbox: false,
             psn: false,
+            battlenet: false,
+            battlenet_region: default_battlenet_region(),
+            battlenet_services: false,
+            battlenet_friends: false,
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,

@@ -478,6 +478,9 @@ install_user_tarball() {
         install -m755 "$TMP_DIR/unpacked/Irori/irori-sign-in" "$install_dir/irori-sign-in"
         ln -sf "$install_dir/irori-sign-in" "$bin_dir/irori-sign-in"
     fi
+    if [ -f "$TMP_DIR/unpacked/Irori/irori-bnet-gamelogin.exe" ]; then
+        install -m644 "$TMP_DIR/unpacked/Irori/irori-bnet-gamelogin.exe" "$install_dir/irori-bnet-gamelogin.exe"
+    fi
     if [ -f "$TMP_DIR/unpacked/Irori/app.irori.Irori.svg" ]; then
         install -m644 "$TMP_DIR/unpacked/Irori/app.irori.Irori.svg" "$icon_dir/app.irori.Irori.svg"
         rm -f "$icon_dir/irori.svg"
@@ -570,6 +573,7 @@ uninstall_irori() {
         "$USER_PREFIX/bin/irori" \
         "$USER_PREFIX/bin/irori-ext-host" \
         "$USER_PREFIX/bin/irori-sign-in" \
+        "$USER_PREFIX/libexec/irori/irori-bnet-gamelogin.exe" \
         "$USER_PREFIX/share/applications/app.irori.Irori.desktop" \
         "$USER_PREFIX/share/applications/irori.desktop" \
         "$USER_PREFIX/share/icons/hicolor/scalable/apps/app.irori.Irori.svg" \
@@ -580,6 +584,9 @@ uninstall_irori() {
             removed=1
         fi
     done
+    if [ -d "$USER_PREFIX/libexec/irori" ]; then
+        run_cmd rmdir "$USER_PREFIX/libexec/irori" 2>/dev/null || true
+    fi
     if [ -d "$USER_PREFIX/lib/irori" ]; then
         run_cmd rm -rf "$USER_PREFIX/lib/irori"
         removed=1

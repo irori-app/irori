@@ -26,6 +26,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
 | `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
 | `crates/romm` | `irori-romm-api` | RomM self-hosted ROM manager protocol client (Bearer token auth, paginated platform/ROM sync, resumable downloads, optional TOFU TLS pinning) |
+| `crates/tact` | `irori-tact` | `#![forbid(unsafe_code)]` pure TACT/BLTE/CASC/NGDP binary parsers, BPSV tables, install/download manifests, and local CASC data store |
+| `crates/battlenet` | `irori-battlenet-api` | `#![forbid(unsafe_code)]` Battle.net protocol client (Ribbit HTTPS version service, public catalog, product configs, web account library, TACT/BLTE/CASC installer, cross-platform detection, and opt-in on-demand BGS game-token exchange) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Out-of-process `irori --galaxy-service` client/host wrapper isolating vendored `crates/comet` (client default-features off; `host` feature linked only in `irori`) |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
@@ -55,6 +57,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-itch` | `irori-itch` | itch.io `Store` adapter (`Runner::Itch`) |
 | `crates/store-gamejolt` | `irori-gamejolt` | Game Jolt `Store` adapter (`Runner::GameJolt`, opt-in via `iroriGameJolt`) |
 | `crates/store-xbox` | `irori-xbox` | Linux Microsoft Store and PC Game Pass `Store` adapter (`Runner::Xbox`, `NexusRuntime` Proton, `0700` launch views) |
+| `crates/store-battlenet` | `irori-battlenet` | `#![forbid(unsafe_code)]` Battle.net `Store` adapter (`Runner::BattleNet`, opt-in via `iroriBattlenet`, TACT/BLTE/CASC installs and updates, cross-platform launch, official client fallback) |
 | `crates/store-steam` | `irori-steam` | Steam `Store` adapter (`Runner::Steam`: `steamapps` watcher, optional web/API login, loopback CEF reader, `config.vdf`/`localconfig.vdf` splicing, `SteamGameWatch`) |
 | `crates/store-launchers` | `irori-launchers` | Battle.net, EA app, Ubisoft Connect, Rockstar, and Windows Xbox `Store` adapter (`Runner::Launchers`) plus optional Xbox Live account |
 | `crates/store-emulation` | `irori-emulation` | Watched ROM folder scanner, header/disc detector, and RetroAchievements `Store` adapter (`Runner::Emulation`) |
@@ -91,7 +94,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-bp-store` | `irori-bp-store` | `#![forbid(unsafe_code)]` optional (`feature-bp-store`, default-on; optional `feature-mods`) Big Picture content satellite: Mod Store (`mod_store/`, `mod_store_detail.rs`), Media & Activity (`media_activity/`), and Transfer sheet (`transfer_sheet/`) |
 | `crates/feature-bigpicture` | `irori-bigpicture` | `#![forbid(unsafe_code)]` 10-foot Big Picture shell core (`view/`, intro, home shelves, game page, power menu, and re-entrancy-safe `BpBridge` coordinating mounted satellites) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), `store_ports/` wiring, optional `store-*` Cargo features (`store-sideload` always on), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
-| `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
+| `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--battlenet-account`, `--battlenet-services`, `--store`; separate process on Linux, linked on macOS/Windows) |
+| `crates/bnet-gamelogin` | `irori-bnet-gamelogin` | Standalone Windows helper (zero workspace deps) that consumes a `0600` launch request file, seals `WEB_TOKEN` via Win32 DPAPI into Battle.net Launch Options registry keys, tracks the game in a Win32 Job Object, and erases secrets on exit |
 | `crates/ext-host` | `irori-ext-host` | Standalone `#![forbid(unsafe_code)]` QuickJS extension worker binary (length-prefixed JSON-RPC 2.0 over stdio, zero GPUI, lazily spawned on demand) |
 | `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
 
@@ -112,7 +116,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
 
-`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Game Jolt (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
+`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Game Jolt (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Battle.net (`MultiAccountStore`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
 
 ## 2. Workspace Crate Dependency DAG
 
@@ -142,6 +146,8 @@ flowchart TD
         RecompApi["irori-recomp-api (crates/recomp)"]
         PsnApi["irori-psn-api (crates/psn)"]
         RommApi["irori-romm-api (crates/romm)"]
+        Tact["irori-tact (crates/tact)"]
+        BattlenetApi["irori-battlenet-api (crates/battlenet)"]
         GogGalaxy["irori-gog-galaxy (crates/gog-galaxy)"]
         LaunchersData["irori-launchers-data (crates/launchers)"]
     end
@@ -177,6 +183,7 @@ flowchart TD
         StoreItch["irori-itch (crates/store-itch)"]
         StoreGameJolt["irori-gamejolt (crates/store-gamejolt)"]
         StoreXbox["irori-xbox (crates/store-xbox)"]
+        StoreBattleNet["irori-battlenet (crates/store-battlenet)"]
         StoreSteam["irori-steam (crates/store-steam)"]
         StoreLaunchers["irori-launchers (crates/store-launchers)"]
         StoreEmulation["irori-emulation (crates/store-emulation)"]
@@ -220,6 +227,7 @@ flowchart TD
         FeatController["irori-controller (crates/feature-controller)"]
         AppBin["irori (crates/irori)"]
         SignInBin["irori-sign-in (crates/sign-in)"]
+        BnetGameLoginBin["irori-bnet-gamelogin (crates/bnet-gamelogin)"]
         ExtHostBin["irori-ext-host (crates/ext-host)"]
         SessionBin["irori-session (crates/session)"]
     end
@@ -242,6 +250,7 @@ flowchart TD
     Depot --> EpicApi
     Depot --> GogApi
     Depot --> AmazonApi
+    Tact --> BattlenetApi
 
     Core --> Domain
     Depot --> Runtime

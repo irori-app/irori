@@ -53,6 +53,7 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn("packaging/app.irori.Irori.svg", manifest)
         self.assertIn("packaging/app.irori.Irori-symbolic.svg", manifest)
         self.assertIn("CARGO_NET_OFFLINE: 'true'", manifest)
+        self.assertIn("irori-bnet-gamelogin.exe", manifest)
 
     def test_metainfo_declares_donation_url_for_flathub_and_bazzite_curation(self):
         metainfo = (ROOT / "packaging/linux/app.irori.Irori.metainfo.xml").read_text(encoding="utf-8")
@@ -70,6 +71,8 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertNotRegex(pkgbuild, r"(?m)^\s*(export\s+)?(CFLAGS|CXXFLAGS|LDFLAGS|RUSTFLAGS)=")
         self.assertIn("app.irori.Irori-symbolic.svg", pkgbuild)
         self.assertIn("app.irori.Irori.metainfo.xml", pkgbuild)
+        self.assertIn("if [ -f target/release/irori-bnet-gamelogin.exe ]; then", pkgbuild)
+        self.assertIn('"$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"', pkgbuild)
 
         nvchecker = tomllib.loads((ROOT / "packaging/cachyos/.nvchecker.toml").read_text(encoding="utf-8"))
         self.assertEqual(nvchecker["irori"]["source"], "github")
@@ -88,6 +91,8 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn("%package sign-in", spec)
         self.assertIn("%package session", spec)
         self.assertNotIn("target-cpu=native", spec)
+        self.assertIn("if [ -f target/release/irori-bnet-gamelogin.exe ]; then", spec)
+        self.assertIn("%files -f bnet-gamelogin.files", spec)
 
         installed = set(re.findall(r"%\{buildroot\}(%\{_\w+\}/[\w./-]+)", spec))
         listed = set(re.findall(r"(?m)^(%\{_\w+\}/[\w./-]+)$", spec))

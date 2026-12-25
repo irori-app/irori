@@ -8,19 +8,29 @@ use futures::StreamExt as _;
 use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
-use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
+use crate::{
+    Backend, CONNECTIVITY_INTERVAL, DownloadItem, StatusRegistry, gpu_hide, gpu_preference,
+    launchers_rescan_due,
+};
 
 /// Restore `StatusKind::Queued` for persisted downloads that are waiting,
 /// leaving any download `download_worker` already started untouched.
-fn apply_restored_queued_statuses(
-    active: &[crate::DownloadItem],
-    statuses: &crate::StatusRegistry,
-) {
+fn apply_restored_queued_statuses(active: &[DownloadItem], statuses: &StatusRegistry) {
     for item in active {
         if item.state != crate::DownloadState::Running {
             statuses.set(&item.id, irori_core::StatusKind::Queued);
         }
     }
+}
+
+fn opt_in_switches(a: &irori_core::AppSettings) -> [(Runner, bool); 5] {
+    [
+        (Runner::Zoom, a.zoom_platform),
+        (Runner::Itch, a.itch_io),
+        (Runner::GameJolt, a.game_jolt),
+        (Runner::Xbox, a.xbox),
+        (Runner::BattleNet, a.battlenet),
+    ]
 }
 
 fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
@@ -31,8 +41,7 @@ fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
 
 impl Backend {
     pub(crate) fn restore_queued_statuses(&self) {
-        let active = self.downloads().active;
-        apply_restored_queued_statuses(&active, &self.statuses);
+        apply_restored_queued_statuses(&self.downloads().active, &self.statuses);
     }
 
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
@@ -174,10 +183,7 @@ impl Backend {
         let initial_app = self.settings.app();
         let mut steam_local = initial_app.steam_local;
         let mut default_steam_path = initial_app.default_steam_path.clone();
-        // Opt-in stores show their account and games only while on.
-        let switches =
-            |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.game_jolt, a.xbox];
-        let mut on = switches(&initial_app);
+        let mut on = opt_in_switches(&initial_app);
         let mut game_jolt_browser_only = initial_app.game_jolt_show_browser_only;
         let mut copies = initial_app.ui.group_copies;
         let mut store_priority = initial_app.ui.effective_store_priority();
@@ -259,22 +265,16 @@ impl Backend {
                                 b.web_downloads_wake.notify_one();
                             }
                         }
-                        let now = switches(&app);
-                        for (runner, (was, is)) in
-                            [Runner::Zoom, Runner::Itch, Runner::GameJolt, Runner::Xbox]
-                                .into_iter()
-                                .zip(on.iter().zip(now))
-                        {
+                        let now = opt_in_switches(&app);
+                        for ((runner, was), (_, is)) in on.iter().zip(now) {
                             if *was != is {
-                                b.bus.emit(Event::AccountChanged(runner));
+                                b.bus.emit(Event::AccountChanged(*runner));
                             }
                         }
                         let steam_local_changed = app.steam_local != steam_local;
                         let steam_path_changed = app.default_steam_path != default_steam_path;
-                        if steam_local_changed {
+                        if steam_local_changed || steam_path_changed {
                             steam_local = app.steam_local;
-                        }
-                        if steam_path_changed {
                             default_steam_path = app.default_steam_path.clone();
                         }
                         if (steam_local_changed || steam_path_changed)

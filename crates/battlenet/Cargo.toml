@@ -1,0 +1,40 @@
+[package]
+name = "irori-battlenet-api"
+description = "Battle.net clean-room protocol client: Ribbit versions, product configs, public catalog, web account library, TACT/BLTE/CASC installer, and cross-platform detection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fixtures = []
+
+[dependencies]
+flate2.workspace = true
+fs4.workspace = true
+futures.workspace = true
+hex.workspace = true
+irori-tact.workspace = true
+md-5.workspace = true
+prost.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+irori-tact = { workspace = true, features = ["fixtures"] }
+tempfile = "3"
+
+[lints]
+workspace = true

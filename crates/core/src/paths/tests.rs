@@ -206,3 +206,28 @@ fn appimage_portable_home_and_config_detection_and_xdg_isolation() {
     assert_eq!(paired.data, p_home.join(".local/share/irori"));
     assert_eq!(paired.cache, p_home.join(".cache/irori"));
 }
+
+#[test]
+fn battlenet_store_paths_use_runner_id() {
+    let paths = Paths::under(Path::new("/r"));
+    assert_eq!(
+        paths.store_config_dir(Runner::BattleNet),
+        Path::new("/r/config/stores/battlenet")
+    );
+    assert_eq!(
+        paths.store_cache_dir(Runner::BattleNet),
+        Path::new("/r/cache/stores/battlenet")
+    );
+    assert_eq!(
+        paths.store_window_dir(Runner::BattleNet),
+        Path::new("/r/data/store-window/battlenet")
+    );
+    assert_eq!(
+        paths.account_config_dir(Runner::BattleNet, "eu-alt"),
+        Path::new("/r/config/stores/battlenet/accounts/eu-alt")
+    );
+    assert_eq!(
+        paths.account_cache_dir(Runner::BattleNet, "eu-alt"),
+        Path::new("/r/cache/accounts/battlenet/eu-alt")
+    );
+}

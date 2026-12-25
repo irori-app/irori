@@ -5166,6 +5166,7 @@ dependencies = [
  "image",
  "irori-amazon",
  "irori-backups-ui",
+ "irori-battlenet",
  "irori-bigpicture",
  "irori-bp-overlay",
  "irori-bp-store",
@@ -5328,6 +5329,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-battlenet"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "irori-battlenet-api",
+ "irori-core",
+ "irori-secrets",
+ "irori-tact",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-battlenet-api"
+version = "1.6.8"
+dependencies = [
+ "flate2",
+ "fs4",
+ "futures",
+ "hex",
+ "irori-tact",
+ "md-5 0.10.6",
+ "prost",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.6.8"
 dependencies = [
@@ -5354,6 +5400,16 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "irori-bnet-gamelogin"
+version = "1.6.8"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "winresource",
 ]
 
 [[package]]
@@ -6910,6 +6966,17 @@ dependencies = [
  "tempfile",
  "tokio",
  "which 8.0.7",
+]
+
+[[package]]
+name = "irori-tact"
+version = "1.6.8"
+dependencies = [
+ "flate2",
+ "hex",
+ "md-5 0.10.6",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

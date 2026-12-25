@@ -63,8 +63,18 @@ impl AccountsView {
         };
         #[cfg(not(target_os = "linux"))]
         let xbox_live_changed = false;
+        let battlenet_auto_login_authorized = backend(cx)
+            .store(Runner::BattleNet)
+            .is_some_and(|s| s.auto_login_authorized());
+        let battlenet_auth_changed =
+            battlenet_auto_login_authorized != self.battlenet_auto_login_authorized;
+        self.battlenet_auto_login_authorized = battlenet_auto_login_authorized;
         super::detail::aurelia_session::sync_session_from_store(&self.aurelia_ops, cx);
-        if cards != self.cards || online != self.online || xbox_live_changed {
+        if cards != self.cards
+            || online != self.online
+            || xbox_live_changed
+            || battlenet_auth_changed
+        {
             self.cards = cards;
             self.online = online;
             self.ensure_valid_selection(cx);

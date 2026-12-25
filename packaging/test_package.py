@@ -97,7 +97,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.addCleanup(system_root.stop)
         self.zsync = True
 
-    def build_appimage(self, aria2: Path | None = None):
+    def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None):
         """Package with a stand-in appimagetool; returns the AppImage, the
         command and what the AppDir held when the tool ran."""
         seen = {"patchelf": []}
@@ -119,13 +119,16 @@ class LinuxPackagingTests(unittest.TestCase):
 
         with patch.object(package.subprocess, "run", side_effect=appimagetool):
             tarball = package.package(
-                "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2
+                "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2,
+                bnet_gamelogin=bnet_gamelogin,
             )
         return tarball, seen
 
     def test_tarball_holds_every_file_the_distribution_packages_install(self):
         """The AUR PKGBUILD and the COPR spec install from the tarball by name."""
-        tarball = package.package("linux", self.binaries, self.root / "output")
+        helper = self.root / "irori-bnet-gamelogin.exe"
+        write_pe(helper)
+        tarball = package.package("linux", self.binaries, self.root / "output", bnet_gamelogin=helper)
         with tarfile.open(tarball) as tar:
             names = set(tar.getnames())
         spec = release_manifests.spec("1.2.3", "irori-app/irori")
@@ -133,6 +136,7 @@ class LinuxPackagingTests(unittest.TestCase):
         pkgbuild = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "0" * 64)
         wanted |= set(re.findall(r"install -Dm\d+ ([\w.-]+) ", pkgbuild))
         self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori-ext-host", "irori-session",
+                                         "irori-bnet-gamelogin.exe",
                                          "app.irori.Irori.desktop", "irori-session.desktop", "app.irori.Irori.svg",
                                          "app.irori.Irori.metainfo.xml", "LICENSE"})
         for name in wanted:
@@ -304,6 +308,42 @@ class LinuxPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aria2c is aarch64, but the AppImage is x86_64"):
             self.build_appimage(aria2=aria2)
 
+    @needs_posix_links
+    def test_linux_bundles_bnet_gamelogin_in_tarball_and_appimage_without_elf_checks(self):
+        helper = self.root / "helper" / "irori-bnet-gamelogin.exe"
+        write_pe(helper, package.PE_X64)
+        tarball, seen = self.build_appimage(bnet_gamelogin=helper)
+        with tarfile.open(tarball) as tar:
+            self.assertIn("Irori/irori-bnet-gamelogin.exe", tar.getnames())
+        self.assertIn("usr/libexec/irori/irori-bnet-gamelogin.exe", seen["files"])
+        self.assertNotIn("usr/bin/irori-bnet-gamelogin.exe", seen["files"])
+        for call in seen["patchelf"]:
+            self.assertNotIn("irori-bnet-gamelogin.exe", " ".join(call))
+
+    @needs_posix_links
+    def test_linux_bnet_gamelogin_resolves_from_env_and_binary_dir_and_rejects_non_pe(self):
+        helper = self.root / "env-helper.exe"
+        write_pe(helper, package.PE_X64)
+        with patch.dict(os.environ, {"IRORI_BNET_GAMELOGIN_BIN": str(helper)}):
+            tarball = package.package("linux", self.binaries, self.root / "out-env")
+        with tarfile.open(tarball) as tar:
+            self.assertIn("Irori/irori-bnet-gamelogin.exe", tar.getnames())
+
+        write_pe(self.binaries / "irori-bnet-gamelogin.exe", package.PE_X64)
+        tarball = package.package("linux", self.binaries, self.root / "out-fallback")
+        with tarfile.open(tarball) as tar:
+            self.assertIn("Irori/irori-bnet-gamelogin.exe", tar.getnames())
+
+        bad = self.root / "not-a-pe.exe"
+        write_elf(bad, ["libc.so.6"])
+        with self.assertRaisesRegex(ValueError, "Not a Windows executable"):
+            package.package("linux", self.binaries, self.root / "out-bad", bnet_gamelogin=bad)
+
+        arm64_helper = self.root / "arm64-helper.exe"
+        write_pe(arm64_helper, package.PE_ARM64)
+        with self.assertRaisesRegex(ValueError, "arm64, but Linux and macOS require the x64 helper"):
+            package.package("linux", self.binaries, self.root / "out-arm64-helper", bnet_gamelogin=arm64_helper)
+
     def version(self):
         return tomllib.loads((Path(package.__file__).resolve().parent.parent / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 
@@ -333,6 +373,61 @@ class MacPackagingTests(unittest.TestCase):
         line = next(l for l in source.splitlines() if l.startswith("pub const EXTENSIONS"))
         self.assertEqual(re.findall(r'"([a-z]+)"', line), package.WINDOWS_FILE_EXTENSIONS)
 
+    def test_macos_places_bnet_gamelogin_in_resources_never_macos_or_codesign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binaries = root / "bin"
+            binaries.mkdir()
+            for name in ("irori", "irori-sign-in", "irori-ext-host"):
+                (binaries / name).write_bytes(b"mach-o")
+            helper = root / "irori-bnet-gamelogin.exe"
+            write_pe(helper, package.PE_X64)
+            output = root / "out"
+            validated: list[Path] = []
+            commands: list[list[str]] = []
+
+            def fake_run(cmd, check=False, **kwargs):
+                commands.append(list(cmd))
+                if cmd[0] == "ditto":
+                    Path(cmd[-1]).write_bytes(b"zip")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (
+                patch.object(package, "validate_macos_dependencies", side_effect=validated.append),
+                patch.object(package, "macos_arch", return_value="arm64"),
+                patch.object(package.subprocess, "run", side_effect=fake_run),
+            ):
+                package.package("macos", binaries, output, bnet_gamelogin=helper)
+
+            app = output / "Irori.app"
+            bundled = app / "Contents/Resources/irori-bnet-gamelogin.exe"
+            self.assertTrue(bundled.is_file())
+            self.assertEqual(bundled.read_bytes(), helper.read_bytes())
+            self.assertFalse((app / "Contents/MacOS/irori-bnet-gamelogin.exe").exists())
+            self.assertNotIn(helper, validated)
+            codesign_calls = [cmd for cmd in commands if cmd[0] == "codesign"]
+            self.assertTrue(codesign_calls)
+            for cmd in codesign_calls:
+                self.assertNotIn("irori-bnet-gamelogin.exe", " ".join(cmd))
+
+    def test_macos_rejects_arm64_bnet_gamelogin_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binaries = root / "bin"
+            binaries.mkdir()
+            for name in ("irori", "irori-sign-in", "irori-ext-host"):
+                (binaries / name).write_bytes(b"mach-o")
+            arm64_helper = root / "irori-bnet-gamelogin.exe"
+            write_pe(arm64_helper, package.PE_ARM64)
+            with (
+                patch.object(package, "validate_macos_dependencies"),
+                patch.object(package, "macos_arch", return_value="arm64"),
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "arm64, but Linux and macOS require the x64 helper"
+                ):
+                    package.package("macos", binaries, root / "out", bnet_gamelogin=arm64_helper)
+
 
 class WindowsPackagingTests(unittest.TestCase):
     def setUp(self):
@@ -341,7 +436,7 @@ class WindowsPackagingTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.binaries = self.root / "built binaries"
         self.runtime = self.root / "redistributable files"
-        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"):
+        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "irori-bnet-gamelogin.exe"):
             write_pe(self.binaries / name)
         for name in package.WINDOWS_CRT_FILES:
             write_pe(self.runtime / name)
@@ -352,7 +447,7 @@ class WindowsPackagingTests(unittest.TestCase):
     def test_windows_archive_contains_runtime_next_to_both_executables(self):
         archive = package.package("windows", self.binaries, self.root / "output")
         with zipfile.ZipFile(archive) as zipped:
-            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "vcruntime140.dll", "vcruntime140_1.dll", "install.ps1"):
+            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "irori-bnet-gamelogin.exe", "vcruntime140.dll", "vcruntime140_1.dll", "install.ps1"):
                 self.assertIn("Irori/" + name, zipped.namelist())
             self.assertEqual(zipped.read("Irori/vcruntime140.dll"), (self.runtime / "vcruntime140.dll").read_bytes())
 
@@ -372,7 +467,7 @@ class WindowsPackagingTests(unittest.TestCase):
         portable = next(output.glob("Irori-*-windows-portable.zip"))
         with zipfile.ZipFile(portable) as zipped:
             names = zipped.namelist()
-            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
+            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "irori-bnet-gamelogin.exe", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
                 self.assertIn("Irori-portable/" + name, names)
             self.assertIn("leaves the rest of Windows alone", zipped.read("Irori-portable/portable").decode())
             self.assertNotIn("Irori-portable/install.ps1", names)
@@ -381,6 +476,18 @@ class WindowsPackagingTests(unittest.TestCase):
             self.assertNotIn("Irori/portable", zipped.namelist())
         # Inno Setup builds the setup from this folder.
         self.assertFalse((output / "Irori/portable").exists())
+
+    def test_missing_bnet_gamelogin_fails_before_creating_output(self):
+        (self.binaries / "irori-bnet-gamelogin.exe").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "irori-bnet-gamelogin"):
+            package.package("windows", self.binaries, self.root / "output")
+        self.assertFalse((self.root / "output").exists())
+
+    def test_mismatched_bnet_gamelogin_arch_is_rejected(self):
+        write_pe(self.binaries / "irori-bnet-gamelogin.exe", package.PE_ARM64)
+        with self.assertRaisesRegex(ValueError, "irori-bnet-gamelogin.exe is arm64, but the package is x64"):
+            package.package("windows", self.binaries, self.root / "output")
+        self.assertFalse((self.root / "output").exists())
 
     def test_missing_runtime_fails_before_creating_output(self):
         (self.runtime / "vcruntime140_1.dll").unlink()
@@ -413,11 +520,12 @@ class WindowsPackagingTests(unittest.TestCase):
             with zipfile.ZipFile(path) as zipped:
                 names = zipped.namelist()
                 self.assertIn(f"{folder}/irori.exe", names)
+                self.assertIn(f"{folder}/irori-bnet-gamelogin.exe", names)
                 self.assertIn(f"{folder}/vcruntime140.dll", names)
                 self.assertNotIn(f"{folder}/vcruntime140_1.dll", names)
 
     def test_arm64_application_cannot_be_bundled_with_x64_runtime(self):
-        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"):
+        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "irori-bnet-gamelogin.exe"):
             write_pe(self.binaries / name, package.PE_ARM64)
         with self.assertRaisesRegex(ValueError, "is x64, but the package is arm64"):
             package.package("windows", self.binaries, self.root / "output")

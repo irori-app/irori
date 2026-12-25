@@ -28,14 +28,17 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_tarball(version: str) -> bytes:
+def make_tarball(version: str, *, include_bnet_gamelogin: bool = False) -> bytes:
+    entries = [
+        ("Irori/irori", b"#!/bin/sh\necho 'irori " + version.encode() + b"'\n", 0o755),
+        ("Irori/irori-sign-in", b"#!/bin/sh\necho 'sign-in'\n", 0o755),
+        ("Irori/app.irori.Irori.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>\n", 0o644),
+    ]
+    if include_bnet_gamelogin:
+        entries.append(("Irori/irori-bnet-gamelogin.exe", b"MZ\x90\x00helper", 0o644))
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for name, content, mode in (
-            ("Irori/irori", b"#!/bin/sh\necho 'irori " + version.encode() + b"'\n", 0o755),
-            ("Irori/irori-sign-in", b"#!/bin/sh\necho 'sign-in'\n", 0o755),
-            ("Irori/app.irori.Irori.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>\n", 0o644),
-        ):
+        for name, content, mode in entries:
             info = tarfile.TarInfo(name)
             info.size = len(content)
             info.mode = mode
@@ -122,8 +125,9 @@ class InstallLinuxTests(unittest.TestCase):
 
     @needs_sh
     def test_posix_syntax(self) -> None:
-        res = subprocess.run(["sh", "-n", str(SCRIPT)], capture_output=True, text=True, check=False)
-        self.assertEqual(res.returncode, 0, res.stderr)
+        for script in (SCRIPT, ROOT / "packaging" / "install.sh"):
+            res = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"{script}: {res.stderr}")
 
     @unittest.skipIf(sys.platform == "linux" or not shutil.which("sh"), "verifies non-Linux guard")
     def test_rejects_non_linux_host(self) -> None:
@@ -395,6 +399,52 @@ class InstallLinuxTests(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0)
                 self.assertIn("SHA-256 mismatch", res.stderr)
                 self.assertFalse((prefix / "bin" / "Irori.AppImage").exists())
+        finally:
+            server.close()
+
+    @needs_linux
+    def test_user_tarball_installs_and_uninstalls_bnet_gamelogin_helper(self) -> None:
+        if not (shutil.which("curl") or shutil.which("wget")):
+            self.skipTest("curl or wget required")
+        version = "1.4.0"
+        tarball = make_tarball(version, include_bnet_gamelogin=True)
+        tar_asset = f"Irori-{version}-linux.tar.gz"
+        sums = f"{sha256_bytes(tarball)}  {tar_asset}\n".encode()
+        server = StaticServer(
+            {
+                "/repos/irori-app/irori/releases/latest": f'{{"tag_name": "v{version}"}}'.encode(),
+                f"/irori-app/irori/releases/download/v{version}/SHA256SUMS": sums,
+                f"/irori-app/irori/releases/download/v{version}/{tar_asset}": tarball,
+            }
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                prefix = Path(tmp) / "local"
+                res = self.run_installer(
+                    "--user",
+                    "--tarball",
+                    env={
+                        "IRORI_GITHUB_API": server.url,
+                        "IRORI_GITHUB_DOWNLOAD": server.url,
+                        "IRORI_USER_PREFIX": str(prefix),
+                        "IRORI_ARCH": "x86_64",
+                    },
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                helper = prefix / "lib" / "irori" / "irori-bnet-gamelogin.exe"
+                self.assertTrue(helper.is_file())
+                self.assertEqual(helper.read_bytes(), b"MZ\x90\x00helper")
+
+                # Also verify uninstall cleans up a libexec helper from install.sh.
+                libexec_helper = prefix / "libexec" / "irori" / "irori-bnet-gamelogin.exe"
+                libexec_helper.parent.mkdir(parents=True, exist_ok=True)
+                libexec_helper.write_bytes(b"MZ")
+
+                un = self.run_installer("--uninstall", env={"IRORI_USER_PREFIX": str(prefix)})
+                self.assertEqual(un.returncode, 0, un.stderr)
+                self.assertFalse(helper.exists())
+                self.assertFalse(libexec_helper.exists())
+                self.assertFalse(libexec_helper.parent.exists())
         finally:
             server.close()
 

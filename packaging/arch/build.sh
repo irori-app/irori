@@ -57,6 +57,7 @@ EOF
 # Irori alone first: it must start without the sign-in window's libraries.
 pacman -Sy --noconfirm irori
 irori --version
+test -f /usr/libexec/irori/irori-bnet-gamelogin.exe
 pacman -S --noconfirm irori-sign-in
 pacman -S --noconfirm irori-session
 irori-session --version

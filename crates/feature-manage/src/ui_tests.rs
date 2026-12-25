@@ -698,6 +698,190 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
     assert!(vcx.debug_bounds("accounts-xbox-market").is_none());
 }
 
+#[gpui_kit::test]
+fn accounts_battlenet_shows_safety_notice_and_switches_region(cx: &mut TestAppContext) {
+    setup_with(cx, || {
+        vec![TestStore::signed_in(Runner::BattleNet, "Thrall#1234")]
+    });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.battlenet = true;
+            s.battlenet_region = "us".into();
+            s.battlenet_services = false;
+        });
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "account-battlenet");
+    assert!(vcx.debug_bounds("store-detail-battlenet").is_some());
+    assert!(
+        vcx.debug_bounds("battlenet-account-safety-notice")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("store-battlenet-settings").is_some());
+    assert!(vcx.debug_bounds("battlenet-region-selector").is_some());
+    for sel in [
+        "battlenet-region-us",
+        "battlenet-region-eu",
+        "battlenet-region-kr",
+        "battlenet-region-tw",
+    ] {
+        assert!(
+            vcx.debug_bounds(sel).is_some(),
+            "missing Battle.net region button {sel}"
+        );
+    }
+
+    click(&mut vcx, "battlenet-region-eu");
+    wait_for_settings_model(
+        &mut vcx,
+        "clicking EU updates iroriBattlenetRegion",
+        |app| app.battlenet_region == "eu",
+    );
+    assert_eq!(
+        vcx.update(|_, cx| irori_ui::backend(cx)
+            .settings
+            .app()
+            .battlenet_region
+            .clone()),
+        "eu"
+    );
+
+    click(&mut vcx, "turn-off-battlenet");
+    wait_for_settings_model(&mut vcx, "clicking Turn off disables Battle.net", |app| {
+        !app.battlenet
+    });
+    for _ in 0..3 {
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+    }
+    assert!(vcx.debug_bounds("store-battlenet-settings").is_none());
+    assert!(
+        vcx.debug_bounds("battlenet-account-safety-notice")
+            .is_some(),
+        "safety notice remains visible while Battle.net is turned off"
+    );
+}
+
+#[gpui_kit::test]
+fn accounts_battlenet_services_toggle_warns_and_opens_authorize_dialog(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    setup_with(cx, || {
+        vec![TestStore::signed_in(Runner::BattleNet, "Thrall#1234")]
+    });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.battlenet = true;
+            s.battlenet_services = false;
+        });
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1400.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        }
+    };
+    settle(&mut vcx);
+
+    click(&mut vcx, "account-battlenet");
+    assert!(vcx.debug_bounds("battlenet-services-switch").is_some());
+    assert!(vcx.debug_bounds("battlenet-services-warning").is_some());
+    assert!(
+        vcx.debug_bounds("battlenet-services-authorize").is_none(),
+        "Authorize auto-login button stays hidden while services are off"
+    );
+
+    // Toggling ON while signed in persists iroriBattlenetServices and opens the login dialog.
+    click(&mut vcx, "battlenet-services-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "toggling services ON updates iroriBattlenetServices",
+        |app| app.battlenet_services,
+    );
+    assert!(
+        vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "toggling auto-login ON while already signed in opens the login dialog"
+    );
+    vcx.update(|window, cx| window.close_dialog(cx));
+    settle(&mut vcx);
+
+    assert!(
+        vcx.debug_bounds("battlenet-services-authorize").is_some(),
+        "Authorize auto-login button is shown while services are on"
+    );
+
+    // Clicking Authorize auto-login also opens the login dialog.
+    click(&mut vcx, "battlenet-services-authorize");
+    assert!(
+        vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "clicking Authorize auto-login opens the login dialog"
+    );
+    vcx.update(|window, cx| window.close_dialog(cx));
+    settle(&mut vcx);
+
+    // Toggling OFF disables services without opening a dialog and hides Authorize.
+    click(&mut vcx, "battlenet-services-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "toggling services OFF clears iroriBattlenetServices",
+        |app| !app.battlenet_services,
+    );
+    assert!(
+        !vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "toggling auto-login OFF does not open a dialog"
+    );
+    settle(&mut vcx);
+    assert!(vcx.debug_bounds("battlenet-services-authorize").is_none());
+
+    // Restore defaults for subsequent tests.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.battlenet = false;
+            s.battlenet_services = false;
+        });
+    });
+    vcx.run_until_parked();
+}
+
 /// Steam without an account offers to read its library from the Steam
 /// client; once games were read, the card counts them and offers to remove
 /// them.

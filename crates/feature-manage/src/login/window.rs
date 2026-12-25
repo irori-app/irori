@@ -34,6 +34,26 @@ const STEAM_ACCOUNT_FLAG: &str = "--steam-account";
 /// The window's first argument for Game Jolt's official web sign-in
 /// (`irori_sign_in::gamejolt::GAMEJOLT_ACCOUNT_FLAG`).
 const GAMEJOLT_ACCOUNT_FLAG: &str = "--gamejolt-account";
+/// The window's first argument for Battle.net's official web sign-in
+/// (`irori_sign_in::battlenet::BATTLENET_ACCOUNT_FLAG`).
+const BATTLENET_ACCOUNT_FLAG: &str = "--battlenet-account";
+/// The window's first argument for Battle.net login services (auto-login `ST`
+/// token capture, `irori_sign_in::battlenet::BATTLENET_SERVICES_FLAG`).
+pub(super) const BATTLENET_SERVICES_FLAG: &str = "--battlenet-services";
+
+/// Blizzard's external-challenge login URL used when `force_battlenet_services`
+/// overrides a raced web-account `LoginFlow` (matches `irori-store-battlenet`).
+pub(super) const BATTLENET_SERVICES_URL: &str =
+    "https://us.account.battle.net/login/en/?externalChallenge=login&app=app";
+
+/// Capture regex accepting Battle.net services JSON, cookie JSON, or `ST=...`
+/// redirect URLs (matches `irori-store-battlenet`).
+pub(super) const BATTLENET_SERVICES_CAPTURE: &str =
+    r#"(?s)(\{\s*"st_token"\s*:.*\}|\{\s*"cookies"\s*:\s*\[.*\]\s*\}|ST=[A-Za-z0-9-]{16,128})"#;
+
+/// Instructions shown in browser fallback when `force_battlenet_services`
+/// overrides a raced web-account `LoginFlow`.
+pub(super) const BATTLENET_SERVICES_INSTRUCTIONS: &str = "Sign in to Battle.net in the sign-in window to authorize auto-login. If using an external browser, copy the redirect URL containing ST=... or the sign-in JSON and paste it here.";
 
 /// Options for the generic sign-in window (`irori-sign-in`).
 pub(super) struct SignInRequest {
@@ -141,6 +161,92 @@ pub(super) async fn sign_in_gamejolt(
     run(helper, &args, cancel).await
 }
 
+/// Resolve the `--url` passed to `irori-sign-in --battlenet-services`.
+///
+/// A `LoginApproval` checkpoint URL always takes precedence. Otherwise, pass
+/// `flow_url` when it already targets Blizzard's external-login or challenge
+/// flow; omit `--url` if `flow_url` is still the web account OAuth URL so
+/// `irori-sign-in --battlenet-services` uses its built-in login URL.
+pub(super) fn battlenet_services_url<'a>(
+    approval: Option<&'a str>,
+    flow_url: &'a str,
+) -> Option<&'a str> {
+    if let Some(checkpoint) = approval.map(str::trim).filter(|u| !u.is_empty()) {
+        return Some(checkpoint);
+    }
+    let flow = flow_url.trim();
+    if flow.contains("externalChallenge=login") || flow.contains("/challenge/") {
+        return Some(flow);
+    }
+    None
+}
+
+/// Resolve the URL opened or copied by the browser fallback (`use_browser`,
+/// `reopen`, `copy_link`), preferring an active `LoginApproval` checkpoint URL.
+pub(super) fn browser_target_url<'a>(approval: Option<&'a str>, flow_url: &'a str) -> &'a str {
+    approval
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .unwrap_or(flow_url)
+}
+
+/// Override a raced Battle.net web-account `LoginFlow` with the Login Services
+/// URL, capture pattern, and instructions when `force_services` is set so
+/// browser fallback and clipboard capture accept `ST=...` tokens.
+pub(super) fn resolve_battlenet_flow(
+    force_services: bool,
+    url: String,
+    capture: String,
+    instructions: String,
+) -> (String, String, String) {
+    if force_services && !url.contains("externalChallenge=login") && !url.contains("/challenge/") {
+        (
+            BATTLENET_SERVICES_URL.to_string(),
+            BATTLENET_SERVICES_CAPTURE.to_string(),
+            BATTLENET_SERVICES_INSTRUCTIONS.to_string(),
+        )
+    } else {
+        (url, capture, instructions)
+    }
+}
+
+/// Build the argument vector for `irori-sign-in` Battle.net flows.
+pub(super) fn battlenet_sign_in_args<'a>(
+    services: bool,
+    url: Option<&'a str>,
+    title: &'a str,
+) -> Vec<&'a str> {
+    let mut args = vec![if services {
+        BATTLENET_SERVICES_FLAG
+    } else {
+        BATTLENET_ACCOUNT_FLAG
+    }];
+    if let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) {
+        args.push("--url");
+        args.push(url);
+    }
+    args.push("--title");
+    args.push(title);
+    args
+}
+
+/// Show Battle.net's official sign-in page in an incognito sign-in window.
+///
+/// When `services` is `false`, launches `--battlenet-account` to capture
+/// `account.battle.net` web session cookies. When `services` is `true`,
+/// launches `--battlenet-services` (passing `--url` when a checkpoint or
+/// explicit external-login URL is given) to capture the `ST` login token.
+pub(super) async fn sign_in_battlenet(
+    helper: Helper,
+    services: bool,
+    url: Option<String>,
+    title: String,
+    cancel: CancellationToken,
+) -> Result<WindowOutcome> {
+    let args = battlenet_sign_in_args(services, url.as_deref(), &title);
+    run(helper, &args, cancel).await
+}
+
 /// Run the window with `args` after the helper's own.
 async fn run(helper: Helper, args: &[&str], cancel: CancellationToken) -> Result<WindowOutcome> {
     let mut child = helper.spawn(args.iter().copied(), false)?;
@@ -204,5 +310,86 @@ mod tests {
         );
         assert!(parse_output("").is_err());
         assert!(parse_output("{\"other\":1}").is_err());
+    }
+
+    #[test]
+    fn battlenet_args_dispatch_account_vs_services_and_checkpoint() {
+        assert_eq!(BATTLENET_SERVICES_FLAG, "--battlenet-services");
+        assert_eq!(
+            battlenet_sign_in_args(
+                false,
+                Some("https://account.battle.net/oauth2/authorization/account-settings"),
+                "Log in to Battle.net",
+            ),
+            vec![
+                "--battlenet-account",
+                "--url",
+                "https://account.battle.net/oauth2/authorization/account-settings",
+                "--title",
+                "Log in to Battle.net",
+            ]
+        );
+        assert_eq!(
+            battlenet_sign_in_args(true, None, "Log in to Battle.net"),
+            vec!["--battlenet-services", "--title", "Log in to Battle.net"]
+        );
+        assert_eq!(
+            battlenet_sign_in_args(
+                true,
+                Some("https://us.account.battle.net/login/challenge/abc123"),
+                "Log in to Battle.net",
+            ),
+            vec![
+                "--battlenet-services",
+                "--url",
+                "https://us.account.battle.net/login/challenge/abc123",
+                "--title",
+                "Log in to Battle.net",
+            ]
+        );
+    }
+
+    #[test]
+    fn battlenet_services_url_prefers_checkpoint_and_filters_oauth_url() {
+        let oauth = "https://account.battle.net/oauth2/authorization/account-settings";
+        let external = "https://us.account.battle.net/login/en/?externalChallenge=login&app=app";
+        let checkpoint = "https://us.account.battle.net/login/challenge/verify";
+
+        assert_eq!(battlenet_services_url(None, oauth), None);
+        assert_eq!(battlenet_services_url(None, external), Some(external));
+        assert_eq!(
+            battlenet_services_url(Some(checkpoint), oauth),
+            Some(checkpoint)
+        );
+        assert_eq!(
+            battlenet_services_url(Some(checkpoint), external),
+            Some(checkpoint)
+        );
+    }
+
+    #[test]
+    fn battlenet_browser_fallback_overrides_raced_flow_and_prefers_checkpoint() {
+        let oauth = "https://account.battle.net/oauth2/authorization/account-settings";
+        let cookie_cap = r#"(?s)(\{\s*"cookies"\s*:\s*\[.*\]\s*\})"#;
+        let cookie_inst = "Copy cookies";
+
+        let (url, cap, inst) =
+            resolve_battlenet_flow(true, oauth.into(), cookie_cap.into(), cookie_inst.into());
+        assert_eq!(url, BATTLENET_SERVICES_URL);
+        assert_eq!(cap, BATTLENET_SERVICES_CAPTURE);
+        assert_eq!(inst, BATTLENET_SERVICES_INSTRUCTIONS);
+        let re = regex::Regex::new(&cap).expect("services capture compiles");
+        assert!(re.is_match("http://localhost:0/?ST=US-0123456789abcdef0123456789"));
+
+        let (unchanged_url, unchanged_cap, unchanged_inst) =
+            resolve_battlenet_flow(false, oauth.into(), cookie_cap.into(), cookie_inst.into());
+        assert_eq!(unchanged_url, oauth);
+        assert_eq!(unchanged_cap, cookie_cap);
+        assert_eq!(unchanged_inst, cookie_inst);
+
+        let checkpoint = "https://us.account.battle.net/login/challenge/verify";
+        assert_eq!(browser_target_url(None, &url), BATTLENET_SERVICES_URL);
+        assert_eq!(browser_target_url(Some("  "), &url), BATTLENET_SERVICES_URL);
+        assert_eq!(browser_target_url(Some(checkpoint), &url), checkpoint);
     }
 }

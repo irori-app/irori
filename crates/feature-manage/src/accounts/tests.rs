@@ -178,6 +178,135 @@ fn psn_is_opt_in_and_read_only() {
 }
 
 #[test]
+fn battlenet_is_opt_in_and_classifies_signed_in_local_and_disabled() {
+    let mut app = irori_core::AppSettings::default();
+    assert!(!model::store_enabled(&app, Runner::BattleNet));
+    model::set_store_enabled(&mut app, Runner::BattleNet, true);
+    assert!(model::store_enabled(&app, Runner::BattleNet));
+    assert!(model::store_is_opt_in(Runner::BattleNet));
+    assert!(!Runner::BattleNet.is_read_only());
+
+    let mut disabled = empty_card(Runner::BattleNet);
+    disabled.disabled = true;
+    disabled.installed = 2;
+    assert_eq!(classify_card(&disabled), AccountSection::Inactive);
+
+    let available = empty_card(Runner::BattleNet);
+    assert_eq!(classify_card(&available), AccountSection::Available);
+
+    // Optional-account local/adopted installs classify as Connected even when signed out.
+    let mut local_adopted = empty_card(Runner::BattleNet);
+    local_adopted.installed = 1;
+    local_adopted.games = 1;
+    assert_eq!(classify_card(&local_adopted), AccountSection::Connected);
+
+    let mut signed_in = empty_card(Runner::BattleNet);
+    signed_in.user = Some("Thrall#1234".into());
+    assert_eq!(classify_card(&signed_in), AccountSection::Connected);
+
+    let mut expired = empty_card(Runner::BattleNet);
+    expired.expired = Some("Session expired".into());
+    assert_eq!(classify_card(&expired), AccountSection::Connected);
+
+    assert_eq!(
+        super::detail::extras::normalize_battlenet_region("US"),
+        "us"
+    );
+    assert_eq!(
+        super::detail::extras::normalize_battlenet_region(" eu "),
+        "eu"
+    );
+    assert_eq!(
+        super::detail::extras::normalize_battlenet_region("kr"),
+        "kr"
+    );
+    assert_eq!(
+        super::detail::extras::normalize_battlenet_region("TW"),
+        "tw"
+    );
+    assert_eq!(
+        super::detail::extras::normalize_battlenet_region("invalid"),
+        "us"
+    );
+    assert!(
+        !app.battlenet_services,
+        "Battle.net login services (auto-login) must default to off"
+    );
+}
+
+#[test]
+fn battlenet_services_english_catalog_has_expected_keys() {
+    let en = crate::i18n::CATALOGS
+        .decode("en")
+        .expect("en catalog decodes");
+    for key in [
+        "manage.accounts.battlenet_notice",
+        "manage.accounts.battlenet_services_notice",
+        "manage.accounts.battlenet_services_friends_notice",
+        "manage.battlenet.section_title",
+        "manage.battlenet.services.authorize",
+        "manage.battlenet.services.label",
+        "manage.battlenet.services.tip",
+        "manage.battlenet.services.warning",
+        "manage.friends.battlenet.checkpoint",
+        "manage.friends.battlenet.expired",
+        "manage.friends.battlenet.load_failed",
+        "manage.friends.other.launchers_battlenet_opt_in",
+        "manage.login.battlenet.approval_loop",
+        "manage.login.battlenet.approving",
+    ] {
+        assert!(
+            en.get(key).is_some_and(|v| !v.trim().is_empty()),
+            "missing or empty en.json key: {key}"
+        );
+    }
+}
+
+#[test]
+fn preferred_battlenet_slot_respects_default_account_and_signed_in_state() {
+    let mut card = empty_card(Runner::BattleNet);
+    card.accounts = vec![
+        irori_core::StoreAccount {
+            slot: "main".into(),
+            account_id: "100".into(),
+            display_name: "Thrall#1234".into(),
+            signed_in: true,
+            games: 2,
+            installed: 1,
+            expired: None,
+        },
+        irori_core::StoreAccount {
+            slot: "alt".into(),
+            account_id: "200".into(),
+            display_name: "Jaina#5678".into(),
+            signed_in: true,
+            games: 3,
+            installed: 0,
+            expired: None,
+        },
+    ];
+    let mut app = irori_core::AppSettings::default();
+    assert_eq!(
+        super::detail::extras::preferred_battlenet_slot(&card, &app).as_deref(),
+        Some("main")
+    );
+
+    app.store_default_accounts
+        .insert(Runner::BattleNet.id().into(), "200".into());
+    assert_eq!(
+        super::detail::extras::preferred_battlenet_slot(&card, &app).as_deref(),
+        Some("alt")
+    );
+
+    // If the configured default account is signed out, fall back to the signed-in slot.
+    card.accounts[1].signed_in = false;
+    assert_eq!(
+        super::detail::extras::preferred_battlenet_slot(&card, &app).as_deref(),
+        Some("main")
+    );
+}
+
+#[test]
 fn classifies_romm_by_enabled_and_connection_state() {
     let mut status = irori_ui::store_ports::emulation::RommStatusSnapshot::default();
     assert_eq!(classify_romm(false, &status), AccountSection::Inactive);
@@ -439,4 +568,239 @@ fn accounts_selecting_xbox_app_renders_xbox_detail_and_card(cx: &mut gpui_kit::T
         vcx.debug_bounds("launcher-xbox-card").is_some(),
         "selecting SourceSelection::XboxApp renders the Xbox app card"
     );
+}
+
+struct AuthFlipBattleNetStore {
+    authorized: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[irori_core::async_trait]
+impl irori_core::Store for AuthFlipBattleNetStore {
+    fn runner(&self) -> Runner {
+        Runner::BattleNet
+    }
+    async fn init(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<irori_core::UserInfo> {
+        Some(irori_core::UserInfo {
+            account_id: "100".into(),
+            display_name: "Thrall#1234".into(),
+        })
+    }
+    fn auto_login_authorized(&self) -> bool {
+        self.authorized.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn login_flow(&self) -> irori_core::LoginFlow {
+        irori_core::LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+        anyhow::bail!("unused")
+    }
+    async fn logout(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<std::sync::Arc<irori_core::GameInfo>> {
+        Vec::new()
+    }
+    fn game(&self, _: &str) -> Option<std::sync::Arc<irori_core::GameInfo>> {
+        None
+    }
+    async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+        Ok(irori_core::ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: irori_core::InstallPlatform,
+        _: &irori_core::InstallInfoQuery,
+    ) -> anyhow::Result<irori_core::InstallInfo> {
+        anyhow::bail!("unused")
+    }
+    async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn install(
+        &self,
+        _: &str,
+        _: &irori_core::InstallRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn update(
+        &self,
+        _: &str,
+        _: &irori_core::UpdateRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn import(
+        &self,
+        _: &str,
+        _: &std::path::Path,
+        _: irori_core::InstallPlatform,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn launch(
+        &self,
+        _: &str,
+        _: &irori_core::LaunchRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::LaunchPlan> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[gpui_kit::test]
+fn accounts_battlenet_rebuilds_on_auto_login_auth_change_and_clears_friends_on_services_off(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        AppContext as _, Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size,
+    };
+    use irori_core::Event;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let authorized = Arc::new(AtomicBool::new(false));
+    let auth_ref = authorized.clone();
+    crate::ui_tests::setup_with(cx, move || {
+        vec![Arc::new(AuthFlipBattleNetStore {
+            authorized: auth_ref.clone(),
+        })]
+    });
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.battlenet = true;
+            s.battlenet_services = true;
+            s.battlenet_friends = true;
+        });
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        }
+    };
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.select_store_runner(Runner::BattleNet, cx)
+        })
+    });
+    settle(&mut vcx);
+
+    assert!(vcx.debug_bounds("battlenet-services-authorized").is_none());
+    assert!(vcx.debug_bounds("battlenet-open-friends").is_none());
+
+    // Flip auto-login authorization on an already-signed-in account and emit AccountChanged.
+    authorized.store(true, Ordering::SeqCst);
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .bus
+            .emit(Event::AccountChanged(Runner::BattleNet));
+    });
+    for _ in 0..20 {
+        settle(&mut vcx);
+        if vcx.debug_bounds("battlenet-services-authorized").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        vcx.debug_bounds("battlenet-services-authorized").is_some(),
+        "AccountsView::rebuild must notify when auto_login_authorized flips true"
+    );
+    assert!(
+        vcx.debug_bounds("battlenet-open-friends").is_some(),
+        "Open friends button must appear once auto_login_authorized is true"
+    );
+
+    // Revoking st_token emits AccountChanged; rebuild must clear the pill and Open friends.
+    authorized.store(false, Ordering::SeqCst);
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .bus
+            .emit(Event::AccountChanged(Runner::BattleNet));
+    });
+    for _ in 0..20 {
+        settle(&mut vcx);
+        if vcx.debug_bounds("battlenet-services-authorized").is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(vcx.debug_bounds("battlenet-services-authorized").is_none());
+    assert!(vcx.debug_bounds("battlenet-open-friends").is_none());
+
+    // Clicking Login services switch OFF must also clear persisted battlenet_friends.
+    let bounds = vcx
+        .debug_bounds("battlenet-services-switch")
+        .expect("services switch rendered");
+    vcx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
+    for _ in 0..40 {
+        settle(&mut vcx);
+        let done = vcx.update(|_, cx| {
+            let app = &irori_ui::models(cx).settings.read(cx).app;
+            !app.battlenet_services && !app.battlenet_friends
+        });
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let (services, friends) = vcx.update(|_, cx| {
+        let app = &irori_ui::models(cx).settings.read(cx).app;
+        (app.battlenet_services, app.battlenet_friends)
+    });
+    assert!(!services);
+    assert!(
+        !friends,
+        "turning Login services OFF must also clear persisted battlenet_friends"
+    );
+
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.battlenet = false;
+            s.battlenet_services = false;
+            s.battlenet_friends = false;
+        });
+    });
+    vcx.run_until_parked();
 }

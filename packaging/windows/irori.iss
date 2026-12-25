@@ -87,6 +87,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Source}\irori.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\irori-sign-in.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\irori-ext-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\irori-bnet-gamelogin.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; x64 only: arm64 programs never import it.
 #if Arch == "x64"
@@ -121,6 +122,7 @@ Filename: "{app}\irori.exe"; Description: "{cm:LaunchProgram,Irori}"; Flags: now
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM irori-sign-in.exe"; Flags: runhidden; RunOnceId: "CloseSignIn"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM irori-ext-host.exe"; Flags: runhidden; RunOnceId: "CloseExtHost"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM irori-bnet-gamelogin.exe"; Flags: runhidden; RunOnceId: "CloseBnetGamelogin"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM irori.exe"; Flags: runhidden; RunOnceId: "CloseIrori"
 
 ; WebView2's data folders, made next to the program that shows the sign-in

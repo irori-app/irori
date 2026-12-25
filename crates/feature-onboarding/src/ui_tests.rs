@@ -957,6 +957,7 @@ fn onboarding_revamp_fits_steam_deck_without_scroll_and_spans_orphan_emulation_t
             TestStore::signed_out(Runner::Itch),
             TestStore::signed_out(Runner::GameJolt),
             TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::BattleNet),
             TestStore::signed_out(Runner::Psn),
         ]
     });
@@ -1073,6 +1074,7 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
             TestStore::signed_out(Runner::Itch),
             TestStore::signed_out(Runner::GameJolt),
             TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::BattleNet),
             TestStore::signed_out(Runner::Psn),
         ]
     });
@@ -1138,6 +1140,9 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
         let gamejolt = vcx
             .debug_bounds("found-enable-login-gamejolt")
             .expect("Game Jolt included in Stores grid");
+        let battlenet = vcx
+            .debug_bounds("found-enable-login-battlenet")
+            .expect("Battle.net included in Stores grid");
         let pc = vcx
             .debug_bounds("found-pc-launchers")
             .expect("PC launchers footer strip rendered");
@@ -1153,6 +1158,10 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
         assert!(
             f32::from(gamejolt.right()) <= f32::from(card.right()) + 1.,
             "{w}x{h}: Game Jolt store chip must stay within card ({gamejolt:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(battlenet.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: Battle.net store chip must stay within card ({battlenet:?} vs {card:?})"
         );
         assert!(
             f32::from(pc.right()) <= f32::from(card.right()) + 1.,

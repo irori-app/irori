@@ -7,12 +7,17 @@
 //!   a lobby or server Steam reports).
 //! * Xbox: the people the Xbox account follows, through Microsoft's
 //!   documented Xbox Live social, profile and presence services. Read only.
+//! * Battle.net: opt-in read-only friends list via on-demand BGS snapshots
+//!   while this window is open (when Login services and Friends are enabled).
 //!
 //! A source is asked when its tab shows, on Refresh and every
 //! [`REFRESH_EVERY`] while the window stays open on it; closing it stops
 //! that. The stores keep an answer for a minute in memory and drop it at
 //! sign-out, so reopening at once asks nothing.
 
+mod battlenet;
+#[cfg(test)]
+mod friends_tests;
 mod other;
 mod steam;
 mod xbox;
@@ -37,9 +42,11 @@ use gpui_kit::{
     IntoElement, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _,
     StyledImage as _, Subscription, Task, Window, div, px, rems, size,
 };
+use irori_core::{LoginApproval, SessionExpired};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::components::{ModalShellSpec, art_img, open_modal_shell, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::battlenet::{BattleNetFriends, BattleNetPort};
 use irori_ui::store_ports::launchers::{LaunchersPort, XboxFriends};
 use irori_ui::store_ports::steam::{FriendLink, Friends, SteamPort};
 
@@ -65,6 +72,7 @@ pub(crate) fn steam_store(cx: &App) -> Option<Arc<dyn SteamPort>> {
 pub enum FriendsSource {
     Steam,
     Xbox,
+    BattleNet,
     /// Why other services' friends aren't listed.
     Other,
 }
@@ -79,9 +87,14 @@ pub fn xbox_friends_available(cx: &App) -> bool {
     irori_ui::store_ports::launchers_port(cx).is_some_and(|s| s.has_xbox_account())
 }
 
+/// Opt-in Battle.net Friends is enabled and authorized.
+pub fn battlenet_friends_available(cx: &App) -> bool {
+    irori_ui::store_ports::battlenet_port(cx).is_some_and(|p| p.friends_enabled())
+}
+
 /// Whether the friends window has friends to show.
 pub fn friends_available(cx: &App) -> bool {
-    steam_friends_available(cx) || xbox_friends_available(cx)
+    steam_friends_available(cx) || xbox_friends_available(cx) || battlenet_friends_available(cx)
 }
 
 /// Open the friends window on Steam's tab.
@@ -94,7 +107,8 @@ pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut 
     crate::i18n::register();
     let steam = steam_store(cx);
     let xbox = irori_ui::store_ports::launchers_port(cx);
-    let view = cx.new(|cx| FriendsDialog::new(steam, xbox, source, window, cx));
+    let battlenet = irori_ui::store_ports::battlenet_port(cx);
+    let view = cx.new(|cx| FriendsDialog::new(steam, xbox, battlenet, source, window, cx));
     open_modal_shell(
         ModalShellSpec::new(t("manage.friends.title"), 34.),
         Rc::new(move |_, _| view.clone().into_any_element()),
@@ -105,15 +119,18 @@ pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut 
 }
 
 /// The tabs for the stores Irori has: a store that can't show friends
-/// (no Steam store, no Microsoft app to sign in to Xbox with) has none.
-/// "Other sources" is always last.
-pub(crate) fn tabs(steam: bool, xbox: bool) -> Vec<FriendsSource> {
+/// (no Steam store, no Microsoft app to sign in to Xbox with, Battle.net
+/// friends not enabled) has none. "Other sources" is always last.
+pub(crate) fn tabs(steam: bool, xbox: bool, battlenet: bool) -> Vec<FriendsSource> {
     let mut tabs = Vec::new();
     if steam {
         tabs.push(FriendsSource::Steam);
     }
     if xbox {
         tabs.push(FriendsSource::Xbox);
+    }
+    if battlenet {
+        tabs.push(FriendsSource::BattleNet);
     }
     tabs.push(FriendsSource::Other);
     tabs
@@ -147,10 +164,12 @@ impl<T> Load<T> {
 pub(crate) struct FriendsDialog {
     steam: Option<Arc<dyn SteamPort>>,
     xbox: Option<Arc<dyn LaunchersPort>>,
-    tabs: Vec<FriendsSource>,
+    battlenet: Option<Arc<dyn BattleNetPort>>,
+    pub(super) tabs: Vec<FriendsSource>,
     tab: FriendsSource,
     steam_friends: Load<Friends>,
     xbox_friends: Load<XboxFriends>,
+    battlenet_friends: Load<BattleNetFriends>,
     /// Sources being asked now.
     refreshing: Vec<FriendsSource>,
     sizes: Rc<Vec<Size<Pixels>>>,
@@ -164,19 +183,28 @@ impl FriendsDialog {
     pub(crate) fn new(
         steam: Option<Arc<dyn SteamPort>>,
         xbox: Option<Arc<dyn LaunchersPort>>,
+        battlenet: Option<Arc<dyn BattleNetPort>>,
         source: FriendsSource,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // Xbox has a tab when Irori can sign in to it at all.
+        // Xbox has a tab when Irori can sign in to it at all; Battle.net has
+        // a tab only when opt-in Friends is enabled and authorized.
         let xbox = xbox.filter(|x| x.xbox_account_status().available);
-        let tabs = tabs(steam.is_some(), xbox.is_some());
+        let battlenet = battlenet.filter(|b| b.friends_enabled());
+        let tabs = tabs(steam.is_some(), xbox.is_some(), battlenet.is_some());
         let tab = first_tab(&tabs, source);
         let refresh = cx.spawn_in(window, async move |this, cx| {
             let mut force = false;
             loop {
                 if this
-                    .update(cx, |this, cx| this.reload(this.tab, force, cx))
+                    .update(cx, |this, cx| {
+                        if !force {
+                            this.reload(this.tab, false, cx);
+                        } else {
+                            this.tick_auto_refresh(cx);
+                        }
+                    })
                     .is_err()
                 {
                     break;
@@ -189,10 +217,12 @@ impl FriendsDialog {
         Self {
             steam,
             xbox,
+            battlenet,
             tabs,
             tab,
             steam_friends: Load::Idle,
             xbox_friends: Load::Idle,
+            battlenet_friends: Load::Idle,
             refreshing: Vec::new(),
             sizes: Rc::default(),
             sized_for: (FriendsSource::Other, usize::MAX, px(0.)),
@@ -207,12 +237,27 @@ impl FriendsDialog {
         let idle = match tab {
             FriendsSource::Steam => matches!(self.steam_friends, Load::Idle),
             FriendsSource::Xbox => matches!(self.xbox_friends, Load::Idle),
+            FriendsSource::BattleNet => matches!(self.battlenet_friends, Load::Idle),
             FriendsSource::Other => false,
         };
         if idle {
             self.reload(tab, false, cx);
         }
         cx.notify();
+    }
+
+    /// Whether automatic periodic refreshes are paused for `source`.
+    /// Battle.net pauses on any failure (checkpoint, expired token, opt-out,
+    /// or network error) so an open dialog never hammers BGS until the user
+    /// clicks Refresh.
+    pub(crate) fn auto_refresh_paused(&self, source: FriendsSource) -> bool {
+        source == FriendsSource::BattleNet && matches!(self.battlenet_friends, Load::Failed(_))
+    }
+
+    pub(crate) fn tick_auto_refresh(&mut self, cx: &mut Context<Self>) {
+        if !self.auto_refresh_paused(self.tab) {
+            self.reload(self.tab, true, cx);
+        }
     }
 
     /// Ask `source` for its friends (again, with `force`).
@@ -250,6 +295,22 @@ impl FriendsDialog {
                         Ok(Some(friends)) => Load::Ready(friends),
                         Ok(None) => Load::Failed(t("manage.friends.xbox.signed_out")),
                         Err(e) => Load::Failed(format!("{e:#}").into()),
+                    }
+                });
+            }
+            FriendsSource::BattleNet => {
+                let Some(store) = self.battlenet.clone() else {
+                    return;
+                };
+                if matches!(self.battlenet_friends, Load::Idle | Load::Failed(_)) {
+                    self.battlenet_friends = Load::Loading;
+                }
+                let task = irori_ui::run(cx, async move { store.friends(force).await });
+                self.finish(source, cx, task, |this, result| {
+                    this.battlenet_friends = match result {
+                        Ok(Some(friends)) => Load::Ready(friends),
+                        Ok(None) => Load::Failed(t("manage.friends.battlenet.signed_out")),
+                        Err(e) => Load::Failed(battlenet_error_message(&e)),
                     }
                 });
             }
@@ -291,6 +352,13 @@ impl FriendsDialog {
         cx.notify();
     }
 
+    /// Show `friends` as if Battle.net had sent them (tests).
+    #[cfg(test)]
+    pub(crate) fn show_battlenet(&mut self, friends: BattleNetFriends, cx: &mut Context<Self>) {
+        self.battlenet_friends = Load::Ready(friends);
+        cx.notify();
+    }
+
     /// Switch tabs (tests).
     #[cfg(test)]
     pub(crate) fn show_tab(&mut self, tab: FriendsSource, cx: &mut Context<Self>) {
@@ -303,12 +371,19 @@ impl FriendsDialog {
         (self.tabs.clone(), self.tab)
     }
 
+    /// Trigger a manual refresh of the active tab (tests).
+    #[cfg(test)]
+    pub(crate) fn manual_refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload(self.tab, true, cx);
+    }
+
     /// The error the shown tab explains, if any (tests).
     #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<SharedString> {
         match self.tab {
             FriendsSource::Steam => self.steam_friends.failure(),
             FriendsSource::Xbox => self.xbox_friends.failure(),
+            FriendsSource::BattleNet => self.battlenet_friends.failure(),
             FriendsSource::Other => None,
         }
     }
@@ -330,16 +405,29 @@ impl FriendsDialog {
 
     /// Rows of the shown tab, and how many are online.
     fn counts(&self) -> Option<(usize, usize)> {
-        match (self.tab, &self.steam_friends, &self.xbox_friends) {
-            (FriendsSource::Steam, Load::Ready(f), _) => Some((
-                f.list.len(),
-                f.list.iter().filter(|f| steam::is_online(f)).count(),
-            )),
-            (FriendsSource::Xbox, _, Load::Ready(f)) => Some((
-                f.list.len(),
-                f.list.iter().filter(|f| xbox::is_online(f)).count(),
-            )),
-            _ => None,
+        match self.tab {
+            FriendsSource::Steam => match &self.steam_friends {
+                Load::Ready(f) => Some((
+                    f.list.len(),
+                    f.list.iter().filter(|f| steam::is_online(f)).count(),
+                )),
+                _ => None,
+            },
+            FriendsSource::Xbox => match &self.xbox_friends {
+                Load::Ready(f) => Some((
+                    f.list.len(),
+                    f.list.iter().filter(|f| xbox::is_online(f)).count(),
+                )),
+                _ => None,
+            },
+            FriendsSource::BattleNet => match &self.battlenet_friends {
+                Load::Ready(f) => Some((
+                    f.list.len(),
+                    f.list.iter().filter(|f| battlenet::is_online(f)).count(),
+                )),
+                _ => None,
+            },
+            FriendsSource::Other => None,
         }
     }
 
@@ -403,20 +491,35 @@ impl FriendsDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        match (self.tab, &self.steam_friends, &self.xbox_friends) {
-            (FriendsSource::Steam, Load::Ready(f), _) => {
-                let rows = f.list[range.start..range.end.min(f.list.len())].to_vec();
-                rows.iter()
-                    .map(|f| self.render_steam_row(f, window, cx))
-                    .collect()
-            }
-            (FriendsSource::Xbox, _, Load::Ready(f)) => {
-                let rows = f.list[range.start..range.end.min(f.list.len())].to_vec();
-                rows.iter()
-                    .map(|f| self.render_xbox_row(f, window, cx))
-                    .collect()
-            }
-            _ => Vec::new(),
+        match self.tab {
+            FriendsSource::Steam => match &self.steam_friends {
+                Load::Ready(f) => {
+                    let rows = f.list[range.start..range.end.min(f.list.len())].to_vec();
+                    rows.iter()
+                        .map(|f| self.render_steam_row(f, window, cx))
+                        .collect()
+                }
+                _ => Vec::new(),
+            },
+            FriendsSource::Xbox => match &self.xbox_friends {
+                Load::Ready(f) => {
+                    let rows = f.list[range.start..range.end.min(f.list.len())].to_vec();
+                    rows.iter()
+                        .map(|f| self.render_xbox_row(f, window, cx))
+                        .collect()
+                }
+                _ => Vec::new(),
+            },
+            FriendsSource::BattleNet => match &self.battlenet_friends {
+                Load::Ready(f) => {
+                    let rows = f.list[range.start..range.end.min(f.list.len())].to_vec();
+                    rows.iter()
+                        .map(|f| self.render_battlenet_row(f, window, cx))
+                        .collect()
+                }
+                _ => Vec::new(),
+            },
+            FriendsSource::Other => Vec::new(),
         }
     }
 
@@ -431,6 +534,7 @@ impl FriendsDialog {
                     Tab::new().label(match tab {
                         FriendsSource::Steam => SharedString::from("Steam"),
                         FriendsSource::Xbox => SharedString::from("Xbox"),
+                        FriendsSource::BattleNet => SharedString::from("Battle.net"),
                         FriendsSource::Other => t("manage.friends.other.tab"),
                     })
                 }))
@@ -498,6 +602,10 @@ impl FriendsDialog {
                 matches!(self.xbox_friends, Load::Idle | Load::Loading),
                 self.xbox_friends.failure(),
             ),
+            FriendsSource::BattleNet => (
+                matches!(self.battlenet_friends, Load::Idle | Load::Loading),
+                self.battlenet_friends.failure(),
+            ),
             FriendsSource::Other => (false, None),
         };
         let count = self.counts().map_or(0, |(count, _)| count);
@@ -526,6 +634,7 @@ impl FriendsDialog {
                 .text_color(muted)
                 .child(match self.tab {
                     FriendsSource::Xbox => t("manage.friends.xbox.empty"),
+                    FriendsSource::BattleNet => t("manage.friends.battlenet.empty"),
                     _ => t("manage.friends.empty"),
                 })
                 .into_any_element();
@@ -558,6 +667,7 @@ impl Render for FriendsDialog {
         }
         let hint = match self.tab {
             FriendsSource::Xbox => t("manage.friends.xbox.hint"),
+            FriendsSource::BattleNet => t("manage.friends.battlenet.hint"),
             _ => t("manage.friends.invite_hint"),
         };
         v_flex()
@@ -577,6 +687,19 @@ impl Render for FriendsDialog {
     }
 }
 
+/// Format a Battle.net friends failure for display without leaking internal
+/// WebSocket/protobuf chains or showing Microsoft-specific approval wording.
+pub(super) fn battlenet_error_message(err: &anyhow::Error) -> SharedString {
+    if LoginApproval::of(err).is_some() {
+        t("manage.friends.battlenet.checkpoint")
+    } else if SessionExpired::of(err).is_some() {
+        t("manage.friends.battlenet.expired")
+    } else {
+        tracing::warn!("Could not load Battle.net friends: {err:#}");
+        t("manage.friends.battlenet.load_failed")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,12 +707,15 @@ mod tests {
     #[test]
     fn tabs_follow_the_stores_irori_has() {
         use FriendsSource::*;
-        assert_eq!(tabs(true, true), [Steam, Xbox, Other]);
-        assert_eq!(tabs(false, true), [Xbox, Other]);
-        assert_eq!(tabs(false, false), [Other]);
-        assert_eq!(first_tab(&tabs(true, true), Xbox), Xbox);
-        assert_eq!(first_tab(&tabs(false, true), Steam), Xbox);
-        assert_eq!(first_tab(&tabs(false, false), Steam), Other);
+        assert_eq!(tabs(true, true, true), [Steam, Xbox, BattleNet, Other]);
+        assert_eq!(tabs(true, true, false), [Steam, Xbox, Other]);
+        assert_eq!(tabs(false, true, false), [Xbox, Other]);
+        assert_eq!(tabs(false, false, true), [BattleNet, Other]);
+        assert_eq!(tabs(false, false, false), [Other]);
+        assert_eq!(first_tab(&tabs(true, true, true), BattleNet), BattleNet);
+        assert_eq!(first_tab(&tabs(true, true, false), Xbox), Xbox);
+        assert_eq!(first_tab(&tabs(false, true, false), Steam), Xbox);
+        assert_eq!(first_tab(&tabs(false, false, false), Steam), Other);
     }
 
     #[test]

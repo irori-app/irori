@@ -91,6 +91,7 @@ impl KnownFixesFile {
             Runner::Itch
             | Runner::GameJolt
             | Runner::Xbox
+            | Runner::BattleNet
             | Runner::Steam
             | Runner::Sideload
             | Runner::Emulation

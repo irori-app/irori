@@ -331,6 +331,7 @@ pub(super) fn hidden_for_launch_runner(spec: &FieldSpec, runner: Runner) -> bool
                 | Runner::Zoom
                 | Runner::Itch
                 | Runner::GameJolt
+                | Runner::BattleNet
         ),
         _ => false,
     }
