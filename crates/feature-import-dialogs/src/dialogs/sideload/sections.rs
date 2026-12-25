@@ -327,7 +327,7 @@ impl SideloadDialog {
                             .icon(IconName::FolderPlus)
                             .on_click(|_, w, cx| {
                                 w.close_dialog(cx);
-                                crate::dialogs::folder::open_add_folder_dialog(w, cx);
+                                irori_ui::import_dialogs::open_add_folder_dialog(w, cx);
                             }),
                     );
                     let menu = if cfg!(target_os = "linux") {

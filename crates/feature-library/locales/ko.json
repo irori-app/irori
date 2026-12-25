@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Microsoft Store 앱 검색…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Big Screen 홈에서 숨기기",
-  "library.edit.hide_from_home_help": "라이브러리에는 유지하면서 Big Screen 홈 선반에서 이 게임을 숨깁니다."
+  "library.edit.hide_from_home_help": "라이브러리에는 유지하면서 Big Screen 홈 선반에서 이 게임을 숨깁니다.",
+  "library.sideload.apply_media": "적용",
+  "library.sideload.studio": "이미지 및 미디어",
+  "library.sideload.av": "동영상 및 음악",
+  "library.sideload.remove_art": "제거",
+  "library.sideload.preview.change_background": "배경 변경"
 }

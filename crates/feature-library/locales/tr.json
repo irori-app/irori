@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Microsoft Store uygulamalarında ara…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Big Screen ana sayfasından gizle",
-  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler."
+  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler.",
+  "library.sideload.apply_media": "Uygula",
+  "library.sideload.studio": "Görseller ve medya",
+  "library.sideload.av": "Video ve müzik",
+  "library.sideload.remove_art": "Kaldır",
+  "library.sideload.preview.change_background": "Arka planı değiştir"
 }

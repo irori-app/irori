@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Пошук застосунків Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Сховати з головної Big Screen",
-  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці."
+  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці.",
+  "library.sideload.apply_media": "Застосувати",
+  "library.sideload.studio": "Зображення й медіа",
+  "library.sideload.av": "Відео й музика",
+  "library.sideload.remove_art": "Прибрати",
+  "library.sideload.preview.change_background": "Змінити фон"
 }

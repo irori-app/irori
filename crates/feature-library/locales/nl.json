@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Microsoft Store-apps zoeken…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Verbergen op Big Screen-startscherm",
-  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek."
+  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek.",
+  "library.sideload.apply_media": "Toepassen",
+  "library.sideload.studio": "Afbeeldingen en media",
+  "library.sideload.av": "Video en muziek",
+  "library.sideload.remove_art": "Verwijderen",
+  "library.sideload.preview.change_background": "Achtergrond wijzigen"
 }

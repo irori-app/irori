@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Microsoft Store-Apps suchen…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Auf Big-Picture-Startseite ausblenden",
-  "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar."
+  "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar.",
+  "library.sideload.apply_media": "Anwenden",
+  "library.sideload.studio": "Bilder und Medien",
+  "library.sideload.av": "Video und Musik",
+  "library.sideload.remove_art": "Entfernen",
+  "library.sideload.preview.change_background": "Hintergrund ändern"
 }

@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Hledat aplikace z Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Skrýt z domovské obrazovky Big Screen",
-  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně."
+  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně.",
+  "library.sideload.apply_media": "Použít",
+  "library.sideload.studio": "Obrázky a média",
+  "library.sideload.av": "Video a hudba",
+  "library.sideload.remove_art": "Odebrat",
+  "library.sideload.preview.change_background": "Změnit pozadí"
 }

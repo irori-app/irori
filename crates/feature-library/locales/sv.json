@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Sök Microsoft Store-appar…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Dölj från Big Screen-hemskärmen",
-  "library.edit.hide_from_home_help": "Håller spelet borta från Big Screens hemskärm men behåller det synligt i biblioteket."
+  "library.edit.hide_from_home_help": "Håller spelet borta från Big Screens hemskärm men behåller det synligt i biblioteket.",
+  "library.sideload.apply_media": "Använd",
+  "library.sideload.studio": "Bilder och media",
+  "library.sideload.av": "Video och musik",
+  "library.sideload.remove_art": "Ta bort",
+  "library.sideload.preview.change_background": "Ändra bakgrund"
 }

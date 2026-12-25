@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Cerca app di Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Nascondi dalla Home di Big Screen",
-  "library.edit.hide_from_home_help": "Esclude questo gioco dalla Home di Big Screen mantenendolo visibile nella libreria."
+  "library.edit.hide_from_home_help": "Esclude questo gioco dalla Home di Big Screen mantenendolo visibile nella libreria.",
+  "library.sideload.apply_media": "Applica",
+  "library.sideload.studio": "Immagini e media",
+  "library.sideload.av": "Video e musica",
+  "library.sideload.remove_art": "Rimuovi",
+  "library.sideload.preview.change_background": "Cambia sfondo"
 }

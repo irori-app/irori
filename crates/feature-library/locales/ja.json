@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Microsoft Store アプリを検索…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Big Screen のホームから隠す",
-  "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Screen のホーム棚からこのゲームを非表示にします。"
+  "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Screen のホーム棚からこのゲームを非表示にします。",
+  "library.sideload.apply_media": "適用",
+  "library.sideload.studio": "画像とメディア",
+  "library.sideload.av": "動画と音楽",
+  "library.sideload.remove_art": "削除",
+  "library.sideload.preview.change_background": "背景を変更"
 }

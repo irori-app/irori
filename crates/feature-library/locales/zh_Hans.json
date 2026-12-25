@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "搜索 Microsoft Store 应用…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "从 Big Screen 主页隐藏",
-  "library.edit.hide_from_home_help": "将此游戏从 Big Screen 主页书架中隐藏，同时保留在游戏库中可见。"
+  "library.edit.hide_from_home_help": "将此游戏从 Big Screen 主页书架中隐藏，同时保留在游戏库中可见。",
+  "library.sideload.apply_media": "应用",
+  "library.sideload.studio": "图片与媒体",
+  "library.sideload.av": "视频和音乐",
+  "library.sideload.remove_art": "移除",
+  "library.sideload.preview.change_background": "更换背景"
 }

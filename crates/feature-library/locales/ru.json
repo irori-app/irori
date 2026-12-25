@@ -1625,5 +1625,10 @@
   "library.sideload.ms_store.search": "Поиск приложений Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Скрыть с главной Big Screen",
-  "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Screen, оставляя её видимой в библиотеке."
+  "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Screen, оставляя её видимой в библиотеке.",
+  "library.sideload.apply_media": "Применить",
+  "library.sideload.studio": "Изображения и медиа",
+  "library.sideload.av": "Видео и музыка",
+  "library.sideload.remove_art": "Убрать",
+  "library.sideload.preview.change_background": "Изменить фон"
 }
