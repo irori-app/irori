@@ -81,9 +81,6 @@ pub(super) fn apply_pending_links(b: &Backend, id: &GameId, links: &PendingLinks
     if let Some(lb_id) = links.launchbox_id {
         b.set_launchbox_match(id, Some(lb_id.to_string()));
     }
-    if let Some(ref vn) = links.vndb_id {
-        b.set_vndb_match(id, Some(vn.clone()));
-    }
     if let Some(ref slug) = links.lutris_slug {
         b.set_lutris_match(id, Some(slug.clone()));
     }
