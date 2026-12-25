@@ -350,6 +350,10 @@ pub fn spawn_hardened_fallback(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    for (k, v) in ext_worker_env(std::env::vars(), &BTreeMap::new()) {
+        std_cmd.env(k, v);
+    }
     apply_unix_hardening(&mut std_cmd, limits);
 
     let mut tokio_cmd = tokio::process::Command::from(std_cmd);

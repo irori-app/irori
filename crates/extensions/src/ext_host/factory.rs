@@ -70,14 +70,16 @@ pub(crate) async fn spawn_worker_for_probe(
     bin: &std::path::Path,
     probe: &SandboxProbe,
 ) -> Result<SpawnedWorker> {
-    let uses_linux_wrapper = matches!(
+    let uses_os_sandbox = matches!(
         plan_worker_sandbox(probe, bin),
-        SandboxPlan::LinuxBwrap { .. } | SandboxPlan::LinuxFlatpakSpawn { .. }
+        SandboxPlan::LinuxBwrap { .. }
+            | SandboxPlan::LinuxFlatpakSpawn { .. }
+            | SandboxPlan::WindowsRestricted(_)
     );
     let proc = spawn_sandboxed_worker(bin, probe)
         .with_context(|| format!("spawn extension host {}", bin.display()))?;
     let worker = attach_rpc_pipes(proc)?;
-    if uses_linux_wrapper {
+    if uses_os_sandbox {
         match worker
             .client
             .call("ping", json!({}), WRAPPER_HANDSHAKE_TIMEOUT)
@@ -87,7 +89,7 @@ pub(crate) async fn spawn_worker_for_probe(
             Err(err) => {
                 tracing::warn!(
                     error = %err,
-                    "Linux sandbox wrapper failed startup handshake for irori-ext-host; falling back to process_hardening"
+                    "OS sandbox wrapper failed startup handshake for irori-ext-host; falling back to process_hardening"
                 );
                 worker.client.close();
                 if let Some(child) = worker.child {

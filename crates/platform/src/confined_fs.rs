@@ -3,12 +3,12 @@
 //! Used by `irori-extensions` (`host.fs.*`) without introducing `unsafe` into
 //! `#![forbid(unsafe_code)]` crates:
 //!
-//! - **Unix** ([`unix`]): pins the root directory as an open `OwnedFd`
+//! - **Unix** (`unix`): pins the root directory as an open `OwnedFd`
 //!   (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`) and traverses every
 //!   relative component with `openat(2)` + `O_NOFOLLOW`, rejecting symlinks
 //!   (both intermediate directories and leaf entries), `..` parent traversal,
 //!   and non-regular files (such as FIFOs or device nodes).
-//! - **Windows** ([`windows`]): opens handles with
+//! - **Windows** (`windows`): opens handles with
 //!   `FILE_FLAG_OPEN_REPARSE_POINT`, verifies via `GetFileInformationByHandle`
 //!   that no reparse point (symlink or junction) is traversed, and verifies
 //!   `GetFinalPathNameByHandleW` stays strictly within the canonical root.

@@ -48,7 +48,7 @@ use windows_sys::Win32::System::SystemServices::{
     JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, DETACHED_PROCESS,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
     GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, ResumeThread,
@@ -452,7 +452,10 @@ pub fn spawn_restricted_ext_worker(config: &ExtWorkerSandboxConfig) -> Result<Sa
 
     let mut flags = CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
     if config.hide_console {
-        flags |= CREATE_NO_WINDOW;
+        // Use `DETACHED_PROCESS` instead of `CREATE_NO_WINDOW`: the latter spawns
+        // a hidden `conhost.exe` child inside the Job Object, colliding with
+        // `ActiveProcessLimit = 1` and terminating `irori-ext-host.exe` at init.
+        flags |= DETACHED_PROCESS;
     }
 
     let mut proc_info = PROCESS_INFORMATION::default();

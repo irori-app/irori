@@ -81,7 +81,7 @@ pub struct ExtWorkerSandboxConfig {
     pub active_process_limit: u32,
     /// Enforce `JOB_OBJECT_UILIMIT_ALL` (default: true).
     pub ui_restrictions: bool,
-    /// Pass `CREATE_NO_WINDOW` (default: true).
+    /// Pass `DETACHED_PROCESS` so no console window or `conhost.exe` child is created (default: true).
     pub hide_console: bool,
 }
 
