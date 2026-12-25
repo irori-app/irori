@@ -717,7 +717,10 @@ fn ensure_sideload_available(window: &mut Window, cx: &mut App) -> bool {
 }
 
 mod open;
-pub use open::{open_add_dropped_folder_dialog, open_add_folder_dialog, open_platform_folder};
+pub use open::{
+    open_add_dropped_folder_dialog, open_add_folder_dialog, open_platform_folder,
+    open_rom_folder_dialog,
+};
 
 mod plan;
 mod render;

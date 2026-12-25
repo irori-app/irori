@@ -25,8 +25,18 @@ pub fn open_platform_folder(system: Option<String>, window: &mut Window, cx: &mu
 
 /// Look for games in a folder dropped on the library and offer them.
 pub fn open_add_dropped_folder_dialog(folder: PathBuf, window: &mut Window, cx: &mut App) {
+    open_rom_folder_dialog(folder, None, window, cx);
+}
+
+/// Validate dropped and manually chosen folders through the same entry point.
+pub fn open_rom_folder_dialog(
+    folder: PathBuf,
+    system: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if ensure_sideload_available(window, cx) {
-        offer_folder(folder, None, window, cx);
+        offer_folder(folder, system, window, cx);
     }
 }
 
