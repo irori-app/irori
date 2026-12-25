@@ -121,7 +121,17 @@ impl PerfStudioState {
             scroll: ScrollHandle::new(),
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
-            rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot::default(),
+            rtss_status: if irori_ui_bigpicture::is_test_mode() {
+                irori_services_media_tuning::rtss::RtssStatusSnapshot {
+                    state: irori_services_media_tuning::rtss::RtssState::RunningStandard,
+                    installed: true,
+                    running: true,
+                    osd_writable: true,
+                    ..Default::default()
+                }
+            } else {
+                irori_services_media_tuning::rtss::RtssStatusSnapshot::default()
+            },
             #[cfg(test)]
             force_rtss_card_for_test: false,
             has_nvidia_gpu: false,
