@@ -85,8 +85,6 @@
   "crates/romm/src/tls.rs": 2,
   "crates/rtss/src/hardware_windows.rs": 1,
   "crates/rtss/src/hotkeys.rs": 1,
-  "crates/rtss/src/installer_win.rs": 1,
-  "crates/rtss/src/lifecycle.rs": 1,
   "crates/rtss/src/shared_memory.rs": 1,
   "crates/rtss/src/telemetry.rs": 1,
   "crates/runtime/src/mangohud.rs": 1,

@@ -108,6 +108,7 @@ pub struct PagePerfSnapshot {
     pub status_msg: Option<(SharedString, bool)>,
     pub rtss_running: bool,
     pub rtss_installed: bool,
+    pub rtss_status_desc: Option<SharedString>,
     pub has_nvidia_gpu: bool,
     pub has_amd_gpu: bool,
     pub lsfg_vk_installed: bool,

@@ -84,10 +84,8 @@ fn active_cap_badge(
     resolved: ResolvedBackend,
     active_cap: Option<u32>,
 ) -> Option<Pill> {
-    ((is_linux || cfg!(target_os = "windows")) && active_cap.is_some()).then(|| {
-        let text: SharedString = if cfg!(target_os = "windows") {
-            SharedString::new_static("RTSS")
-        } else if limiter_str == "auto" {
+    (is_linux && active_cap.is_some()).then(|| {
+        let text: SharedString = if limiter_str == "auto" {
             t_args(
                 "settings.frame_rate.using_auto",
                 &[("limiter", resolved.label())],

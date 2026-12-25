@@ -44,7 +44,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
-| `crates/rtss` | `irori-rtss` | Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, hardware telemetry, hotkeys, managed installer) |
+| `crates/rtss` | `irori-rtss` | Windows external RTSS Performance HUD integration (shared memory OSD slot, external install/elevation detection, hardware telemetry, hotkeys) |
 | `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
 | `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
 | `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), bindings, diagrams, and 60 Hz telemetry |
@@ -254,7 +254,6 @@ flowchart TD
     Depot --> AppUpdate
     Depot --> Ludusavi
     Depot --> WebDownloads
-    Depot --> Rtss
     Secrets --> WinSandbox
     Runtime --> Engines
     Runtime --> Scripts

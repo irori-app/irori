@@ -34,7 +34,7 @@ pub(crate) fn render_perf_preview(
 ) -> AnyElement {
     let is_dark = c.background.l < 0.5;
     let body = match st.tab {
-        PerfTab::Hud => render_hud_preview(snap, c, is_dark),
+        PerfTab::Hud => render_hud_preview(st, snap, c, is_dark),
         PerfTab::FrameGen => render_framegen_preview(snap, &st.frame_gen_status, c, is_dark),
         PerfTab::PostFx => render_postfx_preview(snap, &st.vkbasalt_status, c, is_dark),
         PerfTab::Upscaling => {
@@ -152,8 +152,25 @@ fn render_launch_integration_card(
     })
 }
 
-fn render_hud_preview(snap: &PerfSnapshot, c: Colors, is_dark: bool) -> AnyElement {
+fn render_hud_preview(
+    st: &PerfStudioState,
+    snap: &PerfSnapshot,
+    c: Colors,
+    is_dark: bool,
+) -> AnyElement {
     let p = &snap.hud_profile;
+    let summary_rows: Vec<(SharedString, SharedString)> = if cfg!(target_os = "windows") {
+        let (rtss_label, _, _, _) = super::rows::rtss_status_card_copy(&st.rtss_status);
+        vec![("RTSS".into(), rtss_label)]
+    } else {
+        vec![
+            (
+                t("bigpicture.perf.fps_limit"),
+                fps_or_uncapped(p.fps_limit.unwrap_or(0)),
+            ),
+            ("VSync".into(), vsync_label(p.vsync)),
+        ]
+    };
     v_flex()
         .gap_3()
         .child(bp_icon_cap(
@@ -162,17 +179,7 @@ fn render_hud_preview(snap: &PerfSnapshot, c: Colors, is_dark: bool) -> AnyEleme
             c,
         ))
         .child(render_hud_preview_stage(snap, c, is_dark, 12.5))
-        .child(kv_list(
-            [
-                (
-                    t("bigpicture.perf.fps_limit"),
-                    fps_or_uncapped(p.fps_limit.unwrap_or(0)),
-                ),
-                ("VSync".into(), vsync_label(p.vsync)),
-            ],
-            c,
-            is_dark,
-        ))
+        .child(kv_list(summary_rows, c, is_dark))
         .child(bp_muted_xs(t("bigpicture.perf.live_reload_note"), c))
         .into_any_element()
 }

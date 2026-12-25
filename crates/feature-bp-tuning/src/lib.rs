@@ -185,6 +185,7 @@ impl BpTuningView {
             status_msg: st.status_msg.clone(),
             rtss_running: st.rtss_status.running,
             rtss_installed: st.rtss_status.installed,
+            rtss_status_desc: Some(perf_studio::rows::rtss_status_card_copy(&st.rtss_status).1),
             has_nvidia_gpu: st.has_nvidia_gpu,
             has_amd_gpu: st.frame_gen_status.has_amd_gpu,
             lsfg_vk_installed: st.frame_gen_status.lsfg_vk_installed,
@@ -450,7 +451,7 @@ impl BpTuningController for BpTuningHandle {
             PerfRow::ShaderPack(pack) => st.busy_pack == Some(*pack),
             PerfRow::OptiInstall => st.opti_busy,
             PerfRow::FgInstall(kind) => st.busy_fg == Some(*kind),
-            PerfRow::RtssInstall | PerfRow::SteamApply => st.busy_label.is_some(),
+            PerfRow::RtssStatus | PerfRow::SteamApply => st.busy_label.is_some(),
             _ => false,
         };
         Some((label, ctrl, busy))

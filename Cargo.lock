@@ -6481,20 +6481,15 @@ version = "1.6.8"
 dependencies = [
  "anyhow",
  "chrono",
- "hex",
  "irori-core",
- "irori-depot",
  "irori-runtime",
  "parking_lot",
- "sha2 0.10.9",
  "sysinfo 0.40.5",
  "tempfile",
- "tokio",
  "tracing",
  "windows 0.62.2",
  "windows-registry 0.6.1",
  "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]
@@ -6520,7 +6515,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "sha2 0.10.9",
  "sysinfo 0.40.5",
  "tar",
