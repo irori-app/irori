@@ -180,6 +180,54 @@ fn romm_games_use_single_native_platform_and_are_always_installable() {
     assert!(!nothing_to_install(&InstallInfo::default(), &romm));
 }
 
+#[test]
+fn install_switch_copy_filter_excludes_read_only_and_non_installable_sources() {
+    let current = GameId::new(Runner::Gog, "1");
+    let make = |runner: Runner, app: &str, installable: bool, is_dlc: bool| GameInfo {
+        runner: Some(runner),
+        app_name: app.into(),
+        title: "Hades".into(),
+        installable,
+        is_dlc,
+        ..Default::default()
+    };
+
+    assert!(irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Gog, "1", true, false),
+        &current
+    ));
+    assert!(irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Legendary, "2", true, false),
+        &current
+    ));
+    assert!(irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Steam, "3", false, false),
+        &current
+    ));
+    assert!(irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Emulation, "romm:4", true, false),
+        &current
+    ));
+
+    // Read-only (PSN), DLCs, sideloaded apps, and local non-installable ROMs are excluded.
+    assert!(!irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Psn, "5", false, false),
+        &current
+    ));
+    assert!(!irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Legendary, "6", true, true),
+        &current
+    ));
+    assert!(!irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Sideload, "7", true, false),
+        &current
+    ));
+    assert!(!irori_ui::copies::is_install_switch_copy(
+        &make(Runner::Emulation, "local-rom", false, false),
+        &current
+    ));
+}
+
 mod offline_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;

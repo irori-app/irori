@@ -141,7 +141,7 @@ pub struct LibraryView {
     /// a filter hides it.
     focused_ix: Option<usize>,
     /// The grid's drawer and the views of selected games.
-    panels: panel::Panels,
+    pub(crate) panels: panel::Panels,
     /// Scroll the selected game into view once the items are rebuilt (the
     /// view changed).
     scroll_pending: bool,

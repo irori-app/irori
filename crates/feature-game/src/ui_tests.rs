@@ -1634,3 +1634,517 @@ fn install_modal_shows_anticheat_badge_and_collapsible_requirements(cx: &mut Tes
         "clicking install-requirements-toggle again must collapse the table"
     );
 }
+
+struct MultiCopyStore {
+    runner: Runner,
+    games: Vec<Arc<GameInfo>>,
+    multi_owner: bool,
+}
+
+#[async_trait]
+impl Store for MultiCopyStore {
+    fn runner(&self) -> Runner {
+        self.runner
+    }
+    async fn init(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> LoginFlow {
+        LoginFlow::None
+    }
+    fn accounts(&self) -> Vec<StoreAccount> {
+        if !self.multi_owner {
+            return Vec::new();
+        }
+        ["Alice", "Bob"]
+            .into_iter()
+            .map(|name| StoreAccount {
+                slot: name.to_lowercase(),
+                account_id: name.to_lowercase(),
+                display_name: name.into(),
+                signed_in: true,
+                games: self.games.len(),
+                ..Default::default()
+            })
+            .collect()
+    }
+    fn game_owners(&self) -> std::collections::HashMap<String, Vec<String>> {
+        if !self.multi_owner {
+            return std::collections::HashMap::new();
+        }
+        self.games
+            .iter()
+            .map(|g| {
+                (
+                    g.app_name.clone(),
+                    vec!["alice".to_string(), "bob".to_string()],
+                )
+            })
+            .collect()
+    }
+    async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+        anyhow::bail!("not supported")
+    }
+    async fn logout(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.games.clone()
+    }
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        self.games.iter().find(|g| g.app_name == app_name).cloned()
+    }
+    async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn achievements(&self, _: &str, _: &str) -> anyhow::Result<Vec<irori_core::Achievement>> {
+        Ok(Vec::new())
+    }
+    async fn install_info(
+        &self,
+        app_name: &str,
+        platform: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> anyhow::Result<InstallInfo> {
+        Ok(InstallInfo {
+            app_name: app_name.into(),
+            platform,
+            download_size: 1 << 30,
+            disk_size: 2 << 30,
+            ..Default::default()
+        })
+    }
+    async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> anyhow::Result<Outcome> {
+        Ok(Outcome::Done)
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> anyhow::Result<Outcome> {
+        Ok(Outcome::Done)
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+        Ok(Outcome::Done)
+    }
+    async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> anyhow::Result<LaunchPlan> {
+        anyhow::bail!("not supported")
+    }
+}
+
+fn multi_copy_backend(
+    gog_games: Vec<Arc<GameInfo>>,
+    epic_games: Vec<Arc<GameInfo>>,
+    psn_games: Vec<Arc<GameInfo>>,
+    wait_for: &GameId,
+) -> Backend {
+    let _ = test_root();
+    let b = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(MultiCopyStore {
+                runner: Runner::Gog,
+                games: gog_games,
+                multi_owner: true,
+            }) as DynStore,
+            Arc::new(MultiCopyStore {
+                runner: Runner::Legendary,
+                games: epic_games,
+                multi_owner: false,
+            }) as DynStore,
+            Arc::new(MultiCopyStore {
+                runner: Runner::Psn,
+                games: psn_games,
+                multi_owner: false,
+            }) as DynStore,
+        ]
+    })
+    .expect("backend");
+    for _ in 0..400 {
+        if b.library().get(wait_for).is_some() {
+            break;
+        }
+        settle();
+    }
+    settle();
+    b
+}
+
+#[gpui_kit::test]
+fn drawer_store_switcher_renders_for_multiple_copies_and_emits_in_place_switch(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{Bounds, Modifiers, px, size};
+    use irori_ui::hooks::GamePanel;
+
+    cx.executor().allow_parking();
+    let gog_single = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "solo-1".into(),
+            title: "Solo Adventure".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let gog_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "hades-gog".into(),
+            title: "Hades".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "hades-epic".into(),
+            title: "Hades".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let solo_id = gog_single.id();
+    let gog_id = gog_copy.id();
+    let epic_id = epic_copy.id();
+    let b = multi_copy_backend(
+        vec![gog_single, gog_copy],
+        vec![epic_copy],
+        Vec::new(),
+        &gog_id,
+    );
+    assert_eq!(b.library().copies_of(&gog_id).len(), 2);
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                irori_ui::BackendTask::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+
+    let opts = || WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(460.), px(820.)),
+        ))),
+        ..Default::default()
+    };
+
+    // Single-copy game stays a static pill (no switcher).
+    let (solo_win, _solo_page) = cx.update(|cx| {
+        gpui_kit::open_window(opts(), cx, |window, cx| {
+            cx.new(|cx| GamePage::embedded(solo_id.clone(), GamePanel::Drawer, window, cx))
+        })
+        .expect("solo drawer window")
+    });
+    settle();
+    cx.run_until_parked();
+    {
+        let mut vcx = VisualTestContext::from_window(solo_win, cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("drawer-hero-store").is_some());
+        assert!(vcx.debug_bounds("drawer-hero-store-switcher").is_none());
+    }
+
+    // Multi-copy game upgrades the pill into an interactive store switcher.
+    let emitted = std::rc::Rc::new(std::cell::RefCell::new(Vec::<crate::GamePageEvent>::new()));
+    let emitted_sub = emitted.clone();
+    let gog_for_drawer = gog_id.clone();
+    let (drawer_win, _drawer_page) = cx.update(|cx| {
+        gpui_kit::open_window(opts(), cx, |window, cx| {
+            let page =
+                cx.new(|cx| GamePage::embedded(gog_for_drawer, GamePanel::Drawer, window, cx));
+            window
+                .subscribe(&page, cx, move |_, event, _, _| {
+                    emitted_sub.borrow_mut().push(event.clone());
+                })
+                .detach();
+            page
+        })
+        .expect("multi-copy drawer window")
+    });
+    settle();
+    cx.run_until_parked();
+
+    let switcher_bounds = {
+        let mut vcx = VisualTestContext::from_window(drawer_win, cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("drawer-hero-store").is_none());
+        vcx.debug_bounds("drawer-hero-store-switcher")
+            .expect("drawer-hero-store-switcher should render for 2+ copies")
+    };
+
+    // Clicking the switcher opens the popup menu with both copies.
+    let epic_bounds = {
+        let mut vcx = VisualTestContext::from_window(drawer_win, cx);
+        vcx.simulate_click(switcher_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("drawer-store-copy-gog:hades-gog")
+                .is_some(),
+            "current copy should be listed in drawer switcher menu"
+        );
+        vcx.debug_bounds("drawer-store-copy-legendary:hades-epic")
+            .expect("other copy should be listed in drawer switcher menu")
+    };
+
+    // Clicking the Epic copy switches the drawer in place via SelectInFocus
+    // without navigating away to Route::Game, and updates the default copy.
+    {
+        let mut vcx = VisualTestContext::from_window(drawer_win, cx);
+        vcx.simulate_click(epic_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+    }
+    assert!(
+        emitted
+            .borrow()
+            .contains(&crate::GamePageEvent::SelectInFocus(epic_id.clone())),
+        "expected SelectInFocus({epic_id:?}), got {:?}",
+        emitted.borrow()
+    );
+    assert_eq!(
+        cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Library,
+        "switching copy in drawer must not navigate away from the library"
+    );
+
+    // Backend default copy updates asynchronously to Epic.
+    for _ in 0..40 {
+        if b.library().copies_of(&gog_id).first() == Some(&epic_id) {
+            break;
+        }
+        settle();
+    }
+    assert_eq!(
+        b.library().copies_of(&gog_id).first(),
+        Some(&epic_id),
+        "default copy should update to the selected store"
+    );
+}
+
+#[gpui_kit::test]
+fn install_header_store_switcher_switches_store_and_stays_static_in_modify(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{Bounds, Modifiers, px, size};
+
+    cx.executor().allow_parking();
+    let install_dir = tempfile::tempdir().expect("temp install dir");
+    let gog_solo = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "solo-install".into(),
+            title: "Solo Game".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let psn_solo = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Psn),
+            app_name: "solo-psn".into(),
+            title: "Solo Game".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let gog_multi = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "hades-gog-inst".into(),
+            title: "Hades".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic_multi = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "hades-epic-inst".into(),
+            title: "Hades".into(),
+            installable: true,
+            is_installed: true,
+            install: Some(irori_core::InstalledInfo {
+                install_path: install_dir.path().to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let psn_multi = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Psn),
+            app_name: "hades-psn-inst".into(),
+            title: "Hades".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let solo_id = gog_solo.id();
+    let gog_id = gog_multi.id();
+    let epic_id = epic_multi.id();
+    let b = multi_copy_backend(
+        vec![gog_solo, gog_multi],
+        vec![epic_multi],
+        vec![psn_solo, psn_multi],
+        &gog_id,
+    );
+    assert_eq!(b.library().copies_of(&solo_id).len(), 2);
+    assert_eq!(b.library().copies_of(&gog_id).len(), 3);
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                irori_ui::BackendTask::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+
+    let page_id = gog_id.clone();
+    let (handle, _page) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1280.), px(960.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| GamePage::new(page_id, window, cx)),
+        )
+        .expect("window")
+    });
+    settle();
+    cx.run_until_parked();
+
+    // 1. A game whose only sibling copy is read-only PSN stays a plain badge.
+    cx.update_window(handle, |_, window, cx| {
+        crate::open_install_sheet(solo_id.clone(), window, cx);
+    })
+    .expect("open solo install sheet");
+    settle();
+    cx.run_until_parked();
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("install-store-badge").is_some());
+        assert!(vcx.debug_bounds("install-store-switcher").is_none());
+    }
+    cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
+        .expect("close solo dialog");
+    cx.run_until_parked();
+
+    // 2. InstallMode::Install with 2+ installable copies upgrades to a switcher
+    //    (excluding read-only PSN) and resets cleanly to the chosen store.
+    cx.update_window(handle, |_, window, cx| {
+        crate::open_install_sheet(gog_id.clone(), window, cx);
+    })
+    .expect("open multi install sheet");
+    settle();
+    cx.run_until_parked();
+
+    let switcher_bounds = {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("install-account").is_some(),
+            "GOG store has 2 owners so install-account should render initially"
+        );
+        assert!(vcx.debug_bounds("install-store-badge").is_none());
+        vcx.debug_bounds("install-store-switcher")
+            .expect("install-store-switcher should render for 2+ installable copies")
+    };
+
+    let epic_bounds = {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.simulate_click(switcher_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("install-store-copy-psn:hades-psn-inst")
+                .is_none(),
+            "read-only PSN copy must be excluded from install store switcher"
+        );
+        vcx.debug_bounds("install-store-copy-legendary:hades-epic-inst")
+            .expect("Epic copy should be listed in install store switcher")
+    };
+
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.simulate_click(epic_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+    }
+    settle();
+    cx.run_until_parked();
+
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("dialog active"),
+        "switching store in InstallHeader must reopen the install dialog for the target copy"
+    );
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("install-store-switcher").is_some());
+        assert!(
+            vcx.debug_bounds("install-account").is_none(),
+            "Epic store has no multi-owner account list, proving the sheet reset cleanly"
+        );
+    }
+    cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
+        .expect("close switched dialog");
+    cx.run_until_parked();
+
+    // 3. InstallMode::Modify stays static even when 2+ copies exist.
+    cx.update_window(handle, |_, window, cx| {
+        crate::open_modify_sheet(epic_id.clone(), window, cx);
+    })
+    .expect("open modify sheet");
+    settle();
+    cx.run_until_parked();
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("install-store-badge").is_some(),
+            "Modify mode must keep the static store badge"
+        );
+        assert!(
+            vcx.debug_bounds("install-store-switcher").is_none(),
+            "Modify mode must not show the store switcher"
+        );
+    }
+}

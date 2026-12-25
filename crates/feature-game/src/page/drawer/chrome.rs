@@ -13,17 +13,20 @@ use gpui_kit::{
     Role, SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, div,
     linear_color_stop, linear_gradient, rems,
 };
-use irori_core::GameInfo;
+use irori_core::{GameId, GameInfo};
 use irori_ui::components::{
     ArtImage, GameCover, StoreLogo, art_image, art_loading, art_missing, protondb_icon,
 };
+use irori_ui::copies::{StorePillSpec, store_pill_or_switcher};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
-use super::super::GamePage;
-use super::super::details::install_size_text;
-use super::super::ui::{between_row, fill_layer, pill_shell, xs};
+use super::super::{
+    GamePage, GamePageEvent,
+    details::install_size_text,
+    ui::{between_row, fill_layer, pill_shell, xs},
+};
 
 const HERO_WIDTH: u32 = 720;
 const DRAWER_COVER_REM: f32 = 4.5;
@@ -42,8 +45,7 @@ impl GamePage {
         let fg = legible(accent, &[self.ink.panel], TEXT_CONTRAST, cx);
         let hover = irori_ui::surface::hover_wash(cx);
         let mono_family = cx.theme().mono_font_family.clone();
-        let mono = lead.is_none();
-        let tip_tt = tip.clone();
+        let (mono, tip_tt) = (lead.is_none(), tip.clone());
         pill_shell(self.ink.panel, accent.opacity(0.45))
             .id(id)
             .gap_1()
@@ -69,6 +71,38 @@ impl GamePage {
             })
             .into_any_element()
     }
+    fn render_drawer_store_pill(&self, store: SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let copies = irori_ui::copies::labelled(&self.id, cx);
+        let group: Vec<GameId> = copies.iter().map(|(c, _)| c.id()).collect();
+        let page = cx.entity().downgrade();
+        store_pill_or_switcher(
+            self.id.clone(),
+            copies,
+            StorePillSpec {
+                id: "drawer-hero-store",
+                static_selector: "drawer-hero-store",
+                switcher_selector: "drawer-hero-store-switcher",
+                item_selector_prefix: "drawer-store-copy",
+                bg: self.ink.panel,
+                fg: self.ink.text,
+                border: UiColors::of(cx).hairline,
+                fallback_text: store.to_uppercase().into(),
+                static_tip: store,
+                switch_tip: t("game.install.switch_store"),
+                installed_label: t("game.copies.installed"),
+                icon_px: None,
+                compact_height: Some(rems(1.65)),
+            },
+            move |id, _, cx| {
+                irori_ui::copies::make_default(id.clone(), group.clone(), cx);
+                if let Some(p) = page.upgrade() {
+                    p.update(cx, |_, cx| cx.emit(GamePageEvent::SelectInFocus(id)));
+                }
+            },
+            cx,
+        )
+    }
+
     /// The hero art across the drawer fading into the background: top bar with
     /// circular store SVG logo, ProtonDB SVG tier, numeric score pill, and
     /// star-only rating on the right; overlapping cover + title + metadata below.
@@ -85,30 +119,8 @@ impl GamePage {
             .to_owned()
             .into();
         let c = UiColors::of(cx);
-        let (is_dark, radius_lg) = {
-            let t = cx.theme();
-            (t.mode.is_dark(), t.radius_lg)
-        };
-
-        let store_tip = store.clone();
-        let store_pill = pill_shell(self.ink.panel, c.hairline)
-            .id("drawer-hero-store")
-            .text_color(self.ink.text);
-        let store_pill = match StoreLogo::of_runner(game.runner()) {
-            Some(logo) => store_pill
-                .size(rems(1.65))
-                .flex_shrink_0()
-                .justify_center()
-                .aria_label(store_tip.clone())
-                .tooltip(move |w, cx| Tooltip::new(store_tip.clone()).build(w, cx))
-                .child(logo.icon().xsmall()),
-            None => store_pill
-                .px_2p5()
-                .py_0p5()
-                .text_xs()
-                .font_bold()
-                .child(SharedString::from(store.to_uppercase())),
-        };
+        let (is_dark, radius_lg) = (cx.theme().mode.is_dark(), cx.theme().radius_lg);
+        let store_pill = self.render_drawer_store_pill(store, cx);
 
         let hc = self.hero_compat();
         let proton_pill = hc.protondb_tier.map(|tier| {

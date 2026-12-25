@@ -441,7 +441,7 @@ impl LibraryView {
         }
         self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
         self.frame.focus_rem = focus_rem;
-        self.follow_selection();
+        self.follow_selection(&snapshot);
         if std::mem::take(&mut self.scroll_pending) {
             // A new view keeps the selected game in view, else it opens at
             // its top: the old view's offset means nothing in its rows.
@@ -486,21 +486,37 @@ impl LibraryView {
         }
     }
 
-    /// Keep the selection on a shown game after the list changed: Focus
-    /// always shows one, the drawer closes when its game went.
-    fn follow_selection(&mut self) {
-        let len = self.frame.games.len();
-        let found = self.focused.as_ref().and_then(|id| self.games.position(id));
-        let always = self.layout == LibraryLayout::Focus;
-        match layouts::keep_selection(found, self.focused_ix, len, always) {
+    pub(super) fn position_of_copy(
+        &self,
+        id: &GameId,
+        snap: &irori_services::LibrarySnapshot,
+    ) -> Option<usize> {
+        self.games.position(id).or_else(|| {
+            snap.copies_of(id)
+                .iter()
+                .find_map(|c| self.games.position(c))
+        })
+    }
+
+    fn follow_selection(&mut self, snap: &irori_services::LibrarySnapshot) {
+        let direct = self.focused.as_ref().and_then(|id| self.games.position(id));
+        let found = direct.or_else(|| {
+            self.focused
+                .as_ref()
+                .and_then(|id| self.position_of_copy(id, snap))
+        });
+        match layouts::keep_selection(
+            found,
+            self.focused_ix,
+            self.frame.games.len(),
+            self.layout == LibraryLayout::Focus,
+        ) {
             Some(ix) => {
                 self.focused_ix = Some(ix);
-                if found != Some(ix) {
+                if direct != Some(ix) {
                     self.focused = Some(self.frame.games[ix].id());
                 }
             }
-            // The grid's keyboard place is kept for when the game shows again;
-            // its drawer closes.
             None => self.panels.drawer_open = false,
         }
     }

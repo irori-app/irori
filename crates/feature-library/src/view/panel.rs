@@ -23,6 +23,7 @@ use irori_core::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
+use irori_ui::models;
 use irori_ui::motion::QUICK;
 use irori_ui::style::{KeyboardFocusable as _, reduce_motion};
 use irori_ui::theme::UiColors;
@@ -53,11 +54,13 @@ pub(super) struct DrawerResize;
 pub(super) struct FocusResize;
 
 /// The views of selected games and the drawer's state.
-pub(super) struct Panels {
+pub(crate) struct Panels {
     /// Views made recently, newest last.
     kept: Vec<(GameId, GamePanel, AnyView)>,
     /// The view shown.
     shown: Option<(GameId, GamePanel, AnyView)>,
+    /// Non-default copy explicitly chosen inside the panel for the focused entry.
+    pub(super) copy_override: Option<GameId>,
     /// The view fading out under the shown one, with its fade's number.
     leaving: Option<(GameId, AnyView, usize)>,
     /// Counts views shown, naming each crossfade.
@@ -78,6 +81,7 @@ impl Panels {
         Self {
             kept: Vec::new(),
             shown: None,
+            copy_override: None,
             leaving: None,
             shown_count: 0,
             settling: None,
@@ -97,6 +101,7 @@ impl Panels {
     pub fn clear_views(&mut self) {
         self.kept.clear();
         self.shown = None;
+        self.copy_override = None;
         self.leaving = None;
         self.settling = None;
     }
@@ -158,10 +163,28 @@ impl LibraryView {
         if self.panels.settling.is_some() {
             return;
         }
-        let Some(id) = self.focused.clone() else {
+        let Some(focused) = self.focused.clone() else {
             self.panels.shown = None;
+            self.panels.copy_override = None;
             return;
         };
+        let id = self
+            .panels
+            .copy_override
+            .clone()
+            .filter(|c| {
+                *c == focused
+                    || models(cx)
+                        .library
+                        .read(cx)
+                        .snapshot
+                        .copies_of(&focused)
+                        .contains(c)
+            })
+            .unwrap_or_else(|| {
+                self.panels.copy_override = None;
+                focused
+            });
         if self
             .panels
             .shown
@@ -235,6 +258,7 @@ impl LibraryView {
         }
         self.panels.drawer_open = false;
         self.panels.shown = None;
+        self.panels.copy_override = None;
         self.panels.leaving = None;
         self.panels.kept.retain(|(_, k, _)| *k != GamePanel::Drawer);
         cx.notify();
@@ -600,26 +624,5 @@ impl LibraryView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_selected_game_takes_the_shape_of_the_view() {
-        assert_eq!(
-            panel_for(LibraryLayout::Focus, false),
-            Some(GamePanel::Focus)
-        );
-        assert_eq!(
-            panel_for(LibraryLayout::Focus, true),
-            Some(GamePanel::Focus)
-        );
-        assert_eq!(
-            panel_for(LibraryLayout::Grid, true),
-            Some(GamePanel::Drawer)
-        );
-        assert_eq!(panel_for(LibraryLayout::Grid, false), None);
-        // The list opens pages; it has no drawer.
-        assert_eq!(panel_for(LibraryLayout::List, true), None);
-        assert_eq!(KEPT, 1);
-    }
-}
+#[path = "panel_tests.rs"]
+mod tests;

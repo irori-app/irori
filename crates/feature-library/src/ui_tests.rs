@@ -5177,3 +5177,334 @@ fn open_with_status_before_library_mount_applies_filter_on_first_mount(cx: &mut 
         "open_with_status queued before LibraryView mount must apply on first mount"
     );
 }
+
+struct RunnerMemoryStore {
+    runner: Runner,
+    games: Vec<Arc<GameInfo>>,
+}
+
+#[async_trait]
+impl Store for RunnerMemoryStore {
+    fn runner(&self) -> Runner {
+        self.runner
+    }
+    async fn init(&self) -> Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> LoginFlow {
+        LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> Result<UserInfo> {
+        bail!("not supported")
+    }
+    async fn logout(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.games.clone()
+    }
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        self.games.iter().find(|g| g.app_name == app_name).cloned()
+    }
+    async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        bail!("not supported")
+    }
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+        bail!("not supported")
+    }
+}
+
+#[gpui_kit::test]
+fn select_drawer_game_switches_copy_in_place_without_closing_drawer(cx: &mut TestAppContext) {
+    let _guard = UI_TEST_LOCK.lock();
+    let root = isolate_paths();
+    reset_isolated_root(&root);
+    cx.executor().allow_parking();
+
+    let gog_uninstalled = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "switch-gog".into(),
+            title: "Hades".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic_uninstalled = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "switch-epic".into(),
+            title: "Hades".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let gog_installed = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "celeste-gog".into(),
+            title: "Celeste".into(),
+            installable: true,
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic_sibling = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "celeste-epic".into(),
+            title: "Celeste".into(),
+            installable: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let gog_id = gog_uninstalled.id();
+    let epic_id = epic_uninstalled.id();
+    let celeste_gog = gog_installed.id();
+    let celeste_epic = epic_sibling.id();
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(RunnerMemoryStore {
+                runner: Runner::Gog,
+                games: vec![gog_uninstalled, gog_installed],
+            }) as DynStore,
+            Arc::new(RunnerMemoryStore {
+                runner: Runner::Legendary,
+                games: vec![epic_uninstalled, epic_sibling],
+            }) as DynStore,
+        ]
+    })
+    .expect("backend starts");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while backend.library().copies_of(&gog_id).len() < 2 {
+        assert!(Instant::now() < deadline, "copies never loaded");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let initial_hades = backend.library().copies_of(&gog_id)[0].clone();
+    let target_hades = if initial_hades == gog_id {
+        epic_id.clone()
+    } else {
+        gog_id.clone()
+    };
+
+    let shared = backend.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        irori_ui::hooks::install(
+            irori_ui::hooks::Hooks {
+                game_panel: Some(Arc::new(|_, _, _, cx| cx.new(|_| gpui_kit::Empty).into())),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1200.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("library window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    cx.update(|cx| {
+        crate::set_library_layout(irori_core::settings::LibraryLayout::Grid, cx);
+    });
+    draw(cx);
+
+    // 1. Open Grid drawer on Hades (2 uninstalled copies), then switch copy in place
+    //    while also updating the default copy (which replaces the grid entry representative).
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.click_for_test(
+                &initial_hades,
+                gpui_kit::Modifiers::default(),
+                1,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    draw(cx);
+    assert!(cx.read(|cx| view.read(cx).panels.drawer_open));
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(initial_hades.clone())
+    );
+
+    let group = vec![gog_id.clone(), epic_id.clone()];
+    cx.update_window(window, |_, window, cx| {
+        irori_ui::copies::make_default(target_hades.clone(), group.clone(), cx);
+        crate::select_focus_game(target_hades.clone(), window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert!(cx.read(|cx| view.read(cx).panels.drawer_open));
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(target_hades.clone())
+    );
+
+    // Wait for set_default_copy to emit LibraryUpdated and replace the grid entry.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.read(|cx| {
+        models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .copies_of(&gog_id)
+            .first()
+            .cloned()
+    }) != Some(target_hades.clone())
+    {
+        assert!(Instant::now() < deadline, "default copy never propagated");
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    draw(cx);
+    assert!(
+        cx.read(|cx| view.read(cx).panels.drawer_open),
+        "drawer must stay open after default copy changes the grid entry representative"
+    );
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(target_hades)
+    );
+    assert_eq!(
+        cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Library
+    );
+
+    // 2. Open Grid drawer on Celeste (installed GOG + uninstalled Epic), then switch
+    //    to the uninstalled Epic copy even though the installed copy remains representative.
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.click_for_test(&celeste_gog, gpui_kit::Modifiers::default(), 1, window, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(celeste_gog.clone())
+    );
+
+    let celeste_group = vec![celeste_gog.clone(), celeste_epic.clone()];
+    cx.update_window(window, |_, window, cx| {
+        irori_ui::copies::make_default(celeste_epic.clone(), celeste_group.clone(), cx);
+        crate::select_focus_game(celeste_epic.clone(), window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    std::thread::sleep(Duration::from_millis(80));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.read(|cx| view.read(cx).panels.drawer_open));
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(celeste_epic.clone()),
+        "drawer must stay on the chosen uninstalled sibling copy"
+    );
+
+    // 3. Under a single-store filter where the filtered copy is not copies_of[0]
+    //    (Celeste filtered to Epic while installed GOG is copies_of[0]), switching
+    //    back to the GOG copy still stays in the Grid drawer without navigating away.
+    cx.update(|cx| {
+        if let Some(model) = crate::active_filters(cx) {
+            model.update(cx, |m, cx| {
+                m.update(
+                    |f| f.store = irori_services::StoreFilter::Store(Runner::Legendary),
+                    cx,
+                )
+            });
+        }
+    });
+    draw(cx);
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.click_for_test(&celeste_epic, gpui_kit::Modifiers::default(), 1, window, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+    assert!(cx.read(|cx| view.read(cx).panels.drawer_open));
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(celeste_epic)
+    );
+    cx.update_window(window, |_, window, cx| {
+        crate::select_focus_game(celeste_gog.clone(), window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert!(
+        cx.read(|cx| view.read(cx).panels.drawer_open),
+        "drawer must stay open when switching copies under a single-store filter"
+    );
+    assert_eq!(
+        cx.read(|cx| view.read(cx).panels.shown_game().cloned()),
+        Some(celeste_gog)
+    );
+    assert_eq!(
+        cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Library
+    );
+}

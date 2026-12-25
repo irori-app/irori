@@ -14,13 +14,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement,
     Render, SharedString, Styled, Subscription, Window, div, linear_color_stop, linear_gradient,
-    px, rems,
+    rems,
 };
-use irori_core::Runner;
+use irori_core::GameInfo;
 use irori_core::util::format_bytes;
 use irori_ui::components::{
-    GameCover, Pill, PillTone, StoreLogo, pill_div, protondb_badge_pill, protondb_tier_label,
+    GameCover, Pill, PillTone, pill_div, protondb_badge_pill, protondb_tier_label,
 };
+use irori_ui::copies::{StorePillSpec, install_switch_copies, store_pill_or_switcher};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{art_tint, caption};
 use irori_ui::surface::icon_halo;
@@ -131,46 +132,49 @@ fn render_compat_pills(compat: Option<&CompatibilityInfo>, cx: &App) -> Vec<AnyE
 impl InstallHeader {
     pub(super) fn new(sheet: Entity<InstallSheet>, cx: &mut Context<Self>) -> Self {
         let art = irori_ui::art::art_store(cx);
+        let library = irori_ui::models(cx).library.clone();
         Self {
             _observe: vec![
                 cx.observe(&sheet, |_, _, cx| cx.notify()),
                 cx.observe(&art, |_, _, cx| cx.notify()),
+                cx.observe(&library, |_, _, cx| cx.notify()),
             ],
             sheet,
             images: irori_ui::art::LruImageCache::new(8, cx),
         }
     }
 
-    fn render_store_pill(runner: Runner, cx: &App) -> AnyElement {
-        let c = UiColors::of(cx);
-        let store_name: SharedString = runner.store_name().into();
-        let inner: AnyElement = match StoreLogo::of_runner(runner) {
-            Some(logo) => logo
-                .icon()
-                .size(px(20.))
-                .text_color(c.fg)
-                .into_any_element(),
-            None => div()
-                .px_0p5()
-                .text_xs()
-                .font_semibold()
-                .text_color(c.fg)
-                .child(runner.short_name())
-                .into_any_element(),
+    fn render_store_pill(game: &GameInfo, modify: bool, cx: &mut App) -> AnyElement {
+        let (runner, c, id) = (game.runner(), UiColors::of(cx), game.id());
+        let copies = if modify {
+            Vec::new()
+        } else {
+            install_switch_copies(&id, cx)
         };
-        h_flex()
-            .id("install-store-badge")
-            .items_center()
-            .justify_center()
-            .px_2p5()
-            .py_1()
-            .rounded_full()
-            .bg(c.secondary.opacity(0.65))
-            .border_1()
-            .border_color(c.hairline)
-            .tooltip(move |w, cx| Tooltip::new(store_name.clone()).build(w, cx))
-            .child(inner)
-            .into_any_element()
+        store_pill_or_switcher(
+            id,
+            copies,
+            StorePillSpec {
+                id: "install-store-badge",
+                static_selector: "install-store-badge",
+                switcher_selector: "install-store-switcher",
+                item_selector_prefix: "install-store-copy",
+                bg: c.secondary.opacity(0.65),
+                fg: c.fg,
+                border: c.hairline,
+                static_tip: runner.store_name().into(),
+                switch_tip: t("game.install.switch_store"),
+                installed_label: t("game.copies.installed"),
+                fallback_text: runner.short_name().into(),
+                icon_px: Some(20.),
+                compact_height: None,
+            },
+            |target_id, window, cx| {
+                window.close_dialog(cx);
+                crate::open_install_sheet(target_id, window, cx);
+            },
+            cx,
+        )
     }
 
     fn render_metric(
@@ -368,7 +372,7 @@ impl Render for InstallHeader {
                     .line_clamp(2)
                     .child(game.title.clone()),
             )
-            .child(Self::render_store_pill(game.runner(), cx))
+            .child(Self::render_store_pill(&game, modify, cx))
             .when(modify, |row| {
                 row.child(Pill::tonal(
                     t("game.install.modify_badge"),

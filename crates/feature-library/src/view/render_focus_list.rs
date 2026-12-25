@@ -13,7 +13,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
-use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout};
+use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode};
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
@@ -72,25 +72,25 @@ impl LibraryView {
             .unwrap_or(self.ui_prefs.library_focus_sidebar_mode);
     }
 
-    /// Select `id` in place inside Focus mode (used when clicking a Related game).
-    /// Falls back to navigating to `Route::Game` if `id` is filtered out of the
-    /// current Focus list or the library is not in Focus layout.
+    /// Select `id` in place inside Focus or an open Grid drawer, else open `Route::Game`.
     pub(crate) fn select_game_in_focus(
         &mut self,
         id: irori_core::GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.layout != LibraryLayout::Focus {
-            irori_ui::navigate(irori_ui::Route::Game(id), cx);
-            return;
-        }
-        let Some(ix) = self.games.position(&id) else {
+        let ix = self
+            .panel_kind()
+            .and_then(|_| self.position_of_copy(&id, &models(cx).library.read(cx).snapshot));
+        let Some(ix) = ix else {
             irori_ui::navigate(irori_ui::Route::Game(id), cx);
             return;
         };
-        self.focused = Some(id);
+        if let Some(entry) = self.frame.games.get(ix) {
+            self.focused = Some(entry.id());
+        }
         self.focused_ix = Some(ix);
+        self.panels.copy_override = Some(id);
         self.scroll_to_focused();
         self.show_focused(false, window, cx);
         cx.notify();

@@ -391,6 +391,194 @@ pub fn menu_items(mut menu: PopupMenu, id: &GameId, cx: &App) -> PopupMenu {
     )
 }
 
+/// Visual configuration for [`store_pill_or_switcher`].
+pub struct StorePillSpec {
+    pub id: &'static str,
+    pub static_selector: &'static str,
+    pub switcher_selector: &'static str,
+    pub item_selector_prefix: &'static str,
+    pub bg: gpui_kit::Hsla,
+    pub fg: gpui_kit::Hsla,
+    pub border: gpui_kit::Hsla,
+    pub static_tip: SharedString,
+    pub switch_tip: SharedString,
+    pub installed_label: SharedString,
+    pub fallback_text: SharedString,
+    pub icon_px: Option<f32>,
+    pub compact_height: Option<gpui_kit::Rems>,
+}
+
+/// Whether `copy` is eligible as a target in an install dialog's store
+/// switcher: always keeps `current_id` and excludes read-only sources, DLC,
+/// sideloaded apps, and non-installable local ROMs.
+pub fn is_install_switch_copy(copy: &GameInfo, current_id: &GameId) -> bool {
+    if copy.id() == *current_id {
+        return true;
+    }
+    let runner = copy.runner();
+    !runner.is_read_only()
+        && !copy.is_dlc
+        && runner != Runner::Sideload
+        && (runner != Runner::Emulation || copy.installable)
+}
+
+/// Copies of `id` eligible for switching inside an install dialog; empty when
+/// fewer than two copies qualify.
+pub fn install_switch_copies(id: &GameId, cx: &mut App) -> Vec<(Arc<GameInfo>, CopyLabel)> {
+    let copies: Vec<_> = labelled(id, cx)
+        .into_iter()
+        .filter(|(copy, _)| is_install_switch_copy(copy, id))
+        .collect();
+    if copies.len() < 2 {
+        return Vec::new();
+    }
+    copies
+}
+
+/// Render a store pill for `current_id`: a static badge when `copies` has fewer
+/// than two entries, or an interactive store-switcher `PopupMenu` button listing
+/// `copies` (store mark, label, installed indicator, checkmark on `current_id`).
+pub fn store_pill_or_switcher(
+    current_id: GameId,
+    copies: Vec<(Arc<GameInfo>, CopyLabel)>,
+    spec: StorePillSpec,
+    on_select: impl Fn(GameId, &mut gpui_kit::Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+    use gpui_kit::component::menu::DropdownMenu as _;
+    use gpui_kit::component::tooltip::Tooltip;
+    use gpui_kit::component::{Icon, Side, Sizable as _, StyledExt as _, h_flex};
+    use gpui_kit::prelude::FluentBuilder as _;
+    use gpui_kit::{
+        InteractiveElement as _, IntoElement as _, ParentElement as _,
+        StatefulInteractiveElement as _, Styled as _, div, px,
+    };
+
+    let logo = crate::components::StoreLogo::of_runner(current_id.runner);
+    let content = match (logo, spec.icon_px) {
+        (Some(l), Some(sz)) => l.icon().size(px(sz)).text_color(spec.fg).into_any_element(),
+        (Some(l), None) => l.icon().xsmall().into_any_element(),
+        (None, Some(_)) => div()
+            .px_0p5()
+            .text_xs()
+            .font_semibold()
+            .text_color(spec.fg)
+            .child(spec.fallback_text)
+            .into_any_element(),
+        (None, None) => div()
+            .text_xs()
+            .font_bold()
+            .child(spec.fallback_text)
+            .into_any_element(),
+    };
+    if copies.len() < 2 {
+        let tip = spec.static_tip;
+        let sel = spec.static_selector;
+        let pill = h_flex()
+            .id(spec.id)
+            .debug_selector(move || sel.into())
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(spec.bg)
+            .border_1()
+            .border_color(spec.border)
+            .text_color(spec.fg);
+        return match (logo.is_some(), spec.compact_height) {
+            (true, Some(h)) => pill
+                .size(h)
+                .flex_shrink_0()
+                .aria_label(tip.clone())
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+            (false, Some(_)) => pill.px_2p5().py_0p5(),
+            (_, None) => pill
+                .px_2p5()
+                .py_1()
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+        }
+        .child(content)
+        .into_any_element();
+    }
+
+    let hover = crate::surface::hover_wash(cx);
+    let variant = ButtonCustomVariant::new(cx)
+        .color(spec.bg)
+        .foreground(spec.fg)
+        .hover(hover)
+        .active(hover);
+    let (sel, prefix, installed_label) = (
+        spec.switcher_selector,
+        spec.item_selector_prefix,
+        spec.installed_label,
+    );
+    Button::new(spec.id)
+        .debug_selector(move || sel.into())
+        .custom(variant)
+        .compact()
+        .rounded_full()
+        .dropdown_caret(true)
+        .flex_shrink_0()
+        .border_1()
+        .border_color(spec.border)
+        .accessibility_label(spec.switch_tip.clone())
+        .tooltip(spec.switch_tip)
+        .when_some(spec.compact_height, |b, h| b.xsmall().h(h).px_2().gap_1())
+        .when(spec.compact_height.is_none(), |b| {
+            b.small().px_2p5().py_1().gap_1p5()
+        })
+        .child(content)
+        .dropdown_menu(move |mut menu, _, _| {
+            menu = menu.check_side(Side::Right);
+            for (copy, label) in &copies {
+                let copy_id = copy.id();
+                let is_current = copy_id == current_id;
+                let is_installed = copy.is_installed;
+                let text: SharedString = label.text().into();
+                let item_sel = format!("{prefix}-{}", copy_id.key());
+                let icon = crate::components::runner_icon(copy.runner(), IconName::Store).xsmall();
+                let (on_select, click_id, installed_text) =
+                    (on_select.clone(), copy_id.clone(), installed_label.clone());
+                let item = PopupMenuItem::element(move |_, cx| {
+                    let c = crate::theme::UiColors::of(cx);
+                    h_flex()
+                        .debug_selector({
+                            let item_sel = item_sel.clone();
+                            move || item_sel.clone()
+                        })
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(div().min_w_0().truncate().child(text.clone()))
+                        .when(is_installed, |row| {
+                            row.child(
+                                h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_xs()
+                                    .text_color(c.success_fg)
+                                    .child(Icon::new(IconName::HardDrive).xsmall())
+                                    .child(installed_text.clone()),
+                            )
+                        })
+                })
+                .icon(icon)
+                .checked(is_current)
+                .on_click(move |_, window, cx| {
+                    if !is_current {
+                        on_select(click_id.clone(), window, cx);
+                    }
+                });
+                menu = menu.item(item);
+            }
+            menu
+        })
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
