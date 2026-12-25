@@ -150,23 +150,33 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
+          sharun_ver="v0.8.1"
+          uruntime_ver="v0.8.5"
+          cld_ver="v0.2.13"
           case "$ARCH" in
             x86_64)
-              tool_sum=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-              runtime_sum=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+              sharun_sum=fa6d5313f18a0ee5b24c78312f1033159d7638b58430a1cebe2315b8471818d1
+              uruntime_sum=95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5
+              cld_sum=db39a88e2a6f2cb645fa0ea285b180d8004d84705677a0d2ab40bb6cd8f02c80 ;;
             aarch64)
-              tool_sum=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
-              runtime_sum=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+              sharun_sum=eef0893194378a032b77ad57f010b6299affcc6960b2353ea99d4d49dd2e4493
+              uruntime_sum=48dbb5d7ff4bdfdbfbfaf675e6ab21fa6646df693915c066a7443576967045e1
+              cld_sum=04895630159478ab11814b4c13e789083ed90b1a77ce2c9dbe9e31ce75db9695 ;;
           esac
           tools="$RUNNER_TEMP/appimage"
           mkdir -p "$tools"
-          curl -fsSLo "$tools/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
-          curl -fsSLo "$tools/runtime-$ARCH" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$ARCH"
-          printf '%s  %s\n' "$tool_sum" "$tools/appimagetool" "$runtime_sum" "$tools/runtime-$ARCH" | sha256sum -c
-          chmod +x "$tools/appimagetool"
-          sudo apt-get install -y zsync desktop-file-utils patchelf
-          echo "IRORI_APPIMAGETOOL=$tools/appimagetool" >> "$GITHUB_ENV"
-          echo "IRORI_APPIMAGE_RUNTIME=$tools/runtime-$ARCH" >> "$GITHUB_ENV"
+          curl -fsSLo "$tools/sharun-$ARCH-lite" "https://github.com/VHSgunzo/sharun/releases/download/$sharun_ver/sharun-$ARCH-lite"
+          curl -fsSLo "$tools/uruntime-appimage-squashfs-lite-$ARCH" "https://github.com/VHSgunzo/uruntime/releases/download/$uruntime_ver/uruntime-appimage-squashfs-lite-$ARCH"
+          curl -fsSLo "$tools/$ARCH-cross-libc-dlopen.so" "https://github.com/pkgforge-dev/cross-libc-dlopen/releases/download/$cld_ver/$ARCH-cross-libc-dlopen.so"
+          printf '%s  %s\n' \
+            "$sharun_sum" "$tools/sharun-$ARCH-lite" \
+            "$uruntime_sum" "$tools/uruntime-appimage-squashfs-lite-$ARCH" \
+            "$cld_sum" "$tools/$ARCH-cross-libc-dlopen.so" | sha256sum -c
+          chmod +x "$tools/sharun-$ARCH-lite" "$tools/uruntime-appimage-squashfs-lite-$ARCH"
+          sudo apt-get install -y zsync desktop-file-utils squashfs-tools
+          echo "IRORI_SHARUN=$tools/sharun-$ARCH-lite" >> "$GITHUB_ENV"
+          echo "IRORI_URUNTIME=$tools/uruntime-appimage-squashfs-lite-$ARCH" >> "$GITHUB_ENV"
+          echo "IRORI_CROSS_LIBC_DLOPEN=$tools/$ARCH-cross-libc-dlopen.so" >> "$GITHUB_ENV"
       - name: Restore cached aria2c binary
         id: aria2-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -217,11 +227,18 @@ jobs:
       - name: The AppImage starts
         run: |
           appimage=$(echo "$PWD"/dist/*.AppImage)
-          if command -v fusermount3 || command -v fusermount; then "$appimage" --version; fi
-          export APPIMAGE_EXTRACT_AND_RUN=1
+          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
+          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
+          unset APPIMAGE_EXTRACT_AND_RUN
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
+          mkdir -p "$RUNNER_TEMP/icon-extract"
+          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -x squashfs-root/usr/bin/irori-ext-host
+          squashfs-root/usr/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -303,16 +320,17 @@ jobs:
           cat error.txt
           [ "$status" -eq 1 ] && grep -q 'unknown argument --unsupported' error.txt
 
-  # The AppImage where only the libraries AppImage's excludelist expects are
-  # installed (no xkbcommon or udev, which it bundles), and no WebKitGTK:
-  # Irori must start, and its sign-in window must fail to load (so Irori
-  # signs in through the browser) rather than take Irori down with it.
+  # The sharun + uruntime AppImage across glibc distributions and musl
+  # (Alpine Linux), without FUSE and without setting APPIMAGE_EXTRACT_AND_RUN=1,
+  # and without WebKitGTK installed: Irori, irori-ext-host, and bundled aria2c
+  # must run via sharun's bundled dynamic linker while irori-sign-in stays on
+  # host WebKitGTK (failing to load so Irori falls back to the browser).
   appimage-run:
     needs: linux
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:22.04', 'debian:12', 'fedora:42', 'opensuse/tumbleweed', 'archlinux:latest']
+        image: ['ubuntu:22.04', 'debian:12', 'fedora:42', 'opensuse/tumbleweed', 'archlinux:latest', 'alpine:latest']
         arch: [x86_64]
         # Arch Linux has no arm64 image.
         include:
@@ -320,41 +338,37 @@ jobs:
             arch: aarch64
           - image: 'fedora:42'
             arch: aarch64
+          - image: 'alpine:latest'
+            arch: aarch64
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
-      - name: The excludelist's libraries, without WebKitGTK
-        shell: bash
+      - name: Verify host environment (minimal libraries, no WebKitGTK)
+        shell: sh
         run: |
-          case "${{ matrix.image }}" in
-            ubuntu*|debian*)
-              apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfontconfig1 \
-                libfreetype6 libxcb1 libx11-xcb1 libwayland-client0 libvulkan1 ;;
-            fedora*)
-              dnf install -y --setopt=install_weak_deps=False fontconfig freetype libxcb \
-                libX11-xcb libwayland-client vulkan-loader ;;
-            opensuse*)
-              zypper --non-interactive install --no-recommends fontconfig libfreetype6 libxcb1 \
-                libX11-xcb1 libwayland-client0 libvulkan1 ;;
-            archlinux*)
-              pacman -Syu --noconfirm fontconfig freetype2 libxcb libx11 wayland vulkan-icd-loader ;;
-          esac
-          if ldconfig -p | grep -q libwebkit2gtk; then echo "::error::WebKitGTK is installed"; exit 1; fi
-      - name: Irori starts from the AppImage
-        shell: bash
-        env:
-          # Containers have no FUSE.
-          APPIMAGE_EXTRACT_AND_RUN: '1'
+          if command -v ldconfig >/dev/null 2>&1 && ldconfig -p | grep -q libwebkit2gtk; then
+            echo "::error::WebKitGTK is installed"
+            exit 1
+          fi
+      - name: Irori starts from the AppImage without FUSE
+        shell: sh
         run: |
           appimage=$(echo "$PWD"/Irori-*-${{ matrix.arch }}.AppImage)
           chmod +x "$appimage"
+          unset APPIMAGE_EXTRACT_AND_RUN
+          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
+          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
+          mkdir -p "$RUNNER_TEMP/icon-extract"
+          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -x squashfs-root/usr/bin/irori-ext-host
+          squashfs-root/usr/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -362,7 +376,12 @@ jobs:
           status=$?
           set -e
           cat error.txt
-          [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt
+          case "${{ matrix.image }}" in
+            alpine*)
+              [ "$status" -ne 0 ] ;;
+            *)
+              [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt ;;
+          esac
 
   # The Flatpak builds offline, so every crate is listed as a source first.
   # This runs outside the builder image, which has no package manager.

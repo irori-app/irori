@@ -4,7 +4,7 @@
     cargo build --locked --release -p irori -p irori-sign-in
     python3 packaging/package.py --platform macos --binary-dir target/release --output dist
 
-`--appimage` (Linux) also writes an AppImage with appimagetool, and `--portable`
+`--appimage` (Linux) also writes an AppImage with sharun and uruntime, and `--portable`
 (Windows) a zip whose Irori keeps everything in its own folder.
 
 The architecture is read from the binaries: x86-64 or arm64. x86-64 packages
@@ -121,12 +121,16 @@ Manager, so on another computer you sign in to your stores again.
 Delete this file to use the usual folders in your user profile instead.
 """
 
-# The AppImage sets no LD_LIBRARY_PATH, so nothing leaks into the games Irori
-# starts. Irori uses the system's GPU and window libraries, as the tarball
-# does, and the sign-in window the system's WebKitGTK: without it the window
-# fails to start and Irori signs in through the browser instead. The few
-# libraries in `APPIMAGE_BUNDLED` are carried and found through `irori`'s own
-# RUNPATH.
+# The AppImage sets no LD_LIBRARY_PATH or LD_PRELOAD, so nothing leaks into
+# the games Irori starts. `usr/bin/irori` and `usr/bin/irori-ext-host` are
+# hardlinks to `usr/sharun`, which launches the real ELFs in `usr/shared/bin`
+# via `userland-execve` and the bundled dynamic linker in `usr/shared/lib`
+# (`--library-path`, never `LD_LIBRARY_PATH`). Keeping hardlinks in `usr/bin`
+# preserves `/proc/self/exe` inside `$APPDIR/usr/bin` so `Layout::AppImage`
+# detection and sibling helper discovery (`irori-ext-host`, `irori-sign-in`,
+# `aria2c`) work unchanged. `irori-sign-in` stays an unwrapped ELF using host
+# WebKitGTK: without it the window fails to start and Irori signs in through
+# the browser instead.
 APPIMAGE_RUN = """\
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
@@ -135,51 +139,36 @@ exec "$here/usr/bin/irori" "$@"
 # Libraries Irori must start without (AGENTS.md, "WebKitGTK must stay optional").
 SIGN_IN_ONLY_LIBRARIES = ("libwebkit2gtk", "libjavascriptcoregtk", "libgtk-3", "libsoup")
 
-# Libraries every system an AppImage runs on is expected to have: AppImage's
-# excludelist (github.com/AppImageCommunity/pkg2appimage, `excludelist`), plus
-# arm64's loader. Shipping a copy of one of these breaks more systems than it
-# helps (glibc, the GPU driver's libraries).
-APPIMAGE_EXCLUDED = frozenset({
-    "ld-linux.so.2", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "libanl.so.1",
-    "libBrokenLocale.so.1", "libcidn.so.1", "libc.so.6", "libdl.so.2", "libm.so.6",
-    "libmvec.so.1", "libnss_compat.so.2", "libnss_dns.so.2", "libnss_files.so.2",
-    "libnss_hesiod.so.2", "libnss_nisplus.so.2", "libnss_nis.so.2", "libpthread.so.0",
-    "libresolv.so.2", "librt.so.1", "libthread_db.so.1", "libutil.so.1", "libstdc++.so.6",
-    "libGL.so.1", "libEGL.so.1", "libGLdispatch.so.0", "libGLX.so.0", "libOpenGL.so.0",
-    "libdrm.so.2", "libglapi.so.0", "libgbm.so.1", "libxcb.so.1", "libX11.so.6",
-    "libX11-xcb.so.1", "libwayland-client.so.0", "libasound.so.2", "libfontconfig.so.1",
-    "libfreetype.so.6", "libharfbuzz.so.0", "libcom_err.so.2", "libexpat.so.1",
-    "libgcc_s.so.1", "libgpg-error.so.0", "libICE.so.6", "libSM.so.6", "libusb-1.0.so.0",
-    "libuuid.so.1", "libz.so.1", "libjack.so.0", "libpipewire-0.3.so.0",
-    "libxcb-dri3.so.0", "libxcb-dri2.so.0", "libfribidi.so.0", "libgmp.so.10",
+# Dynamic linkers bundled into `usr/shared/lib` so `sharun` runs glibc-built
+# binaries across glibc versions and musl distributions (such as Alpine).
+LINUX_INTERPRETERS = {
+    "x86_64": "ld-linux-x86-64.so.2",
+    "aarch64": "ld-linux-aarch64.so.1",
+}
+
+# Virtual kernel DSOs and GPU/Vulkan/OpenGL driver libraries that must stay on
+# the host (never bundled into `usr/shared/lib`). Host Vulkan ICDs are loaded
+# at runtime through `dlopen` (bridged across glibc/musl by `cross-libc-dlopen`).
+APPIMAGE_HOST_ONLY = frozenset({
+    "linux-vdso.so.1", "linux-vdso64.so.1",
+    "libGL.so.1", "libEGL.so.1", "libGLdispatch.so.0", "libGLX.so.0",
+    "libOpenGL.so.0", "libglapi.so.0", "libgbm.so.1", "libdrm.so.2",
+    "libvulkan.so.1",
 })
-# Libraries `irori` links that the excludelist leaves out. A minimal system (a
-# Wayland-only install without X11's keyboard libraries, a container or an
-# immutable image without udev's library) lacks them, and then the dynamic
-# loader stops Irori before it can show anything. They are small, keep a
-# stable ABI and read only data every distribution keeps in the same place
-# (`/usr/share/X11/xkb`, `/run/udev`), so a copy is safe. They go into
-# `usr/lib`, found through RUNPATH, which, unlike LD_LIBRARY_PATH, no program
-# Irori starts inherits. Anything else `irori` links fails the build, so a new
-# native dependency is a decision, not an accident.
-APPIMAGE_BUNDLED = frozenset({
-    "libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libxcb-xkb.so.1", "libudev.so.1",
-    # What some builds of libudev link in turn.
-    "libcap.so.2",
-})
-# Shared libraries an AppImage-bundled `aria2c` may carry in its own private
-# `usr/lib/aria2` directory (never visible to `irori` itself).
-ARIA2_APPIMAGE_BUNDLED = frozenset({"libssl.so.3", "libcrypto.so.3"})
+
 # Wrapper for an AppImage-bundled `aria2c` linked against OpenSSL 3. aria2 loads
 # OpenSSL's `legacy` provider at startup (`OSSL_PROVIDER_load(NULL, "legacy")`),
 # which fails on non-Ubuntu distros if `libcrypto.so.3` searches Ubuntu's
-# compiled-in `MODULESDIR`. Scoping these variables to the `aria2c` child keeps
-# `irori` and launched games completely untouched.
+# compiled-in `MODULESDIR`. `SHARUN_EXTRA_LIBRARY_PATH` is consumed and unset by
+# `sharun` before exec, and OpenSSL variables stay scoped to the `aria2c` child
+# so `irori` and launched games are completely untouched.
 ARIA2_APPIMAGE_RUN = """\
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
+export SHARUN_EXTRA_LIBRARY_PATH="$here/../lib/aria2"
 export OPENSSL_MODULES="$here/../lib/aria2/ossl-modules"
 export OPENSSL_CONF=/dev/null
+export CROSS_LIBC_DLOPEN=0
 if [ -z "${SSL_CERT_FILE:-}" ]; then
   for ca in /etc/ssl/certs/ca-certificates.crt \\
             /etc/pki/tls/certs/ca-bundle.crt \\
@@ -192,14 +181,21 @@ if [ -z "${SSL_CERT_FILE:-}" ]; then
     fi
   done
 fi
-exec "$here/../lib/aria2/aria2c" "$@"
+exec "$here/../sharun" aria2c-bin "$@"
+"""
+ARIA2_PRIVATE_RUN = """\
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+export SHARUN_EXTRA_LIBRARY_PATH="$here/../lib/aria2"
+export CROSS_LIBC_DLOPEN=0
+exec "$here/../sharun" aria2c-bin "$@"
 """
 # The build system's root; tests point it at a folder of stand-in libraries.
 SYSTEM_ROOT = Path("/")
 LINUX_TRIPLETS = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
 
 # ELF machine numbers, and the names Linux gives those architectures
-# (`uname -m`, which AppImages and appimagetool's `ARCH` use too).
+# (`uname -m`, which AppImages use too).
 ELF_X86_64, ELF_AARCH64 = 62, 183
 LINUX_ARCHES = {ELF_X86_64: "x86_64", ELF_AARCH64: "aarch64"}
 PT_LOAD, PT_DYNAMIC = 1, 2
@@ -259,76 +255,149 @@ def validate_linux(binaries: list[Path]) -> str:
     return arches.pop()
 
 
-def find_system_library(name: str, arch: str) -> Path:
+def find_system_library(name: str, arch: str, extra_dirs: tuple[Path, ...] = ()) -> Path:
     """The build system's copy of the library `name` (a soname)."""
     triplet = LINUX_TRIPLETS[arch]
-    for directory in (f"usr/lib/{triplet}", f"lib/{triplet}", "usr/lib64", "lib64", "usr/lib", "lib"):
-        candidate = SYSTEM_ROOT / directory / name
+    candidates = [
+        *(directory / name for directory in extra_dirs),
+        *(SYSTEM_ROOT / directory / name
+          for directory in (f"usr/lib/{triplet}", f"lib/{triplet}", "usr/lib64", "lib64", "usr/lib", "lib")),
+    ]
+    for candidate in candidates:
         if candidate.is_file():
             return candidate
     raise FileNotFoundError(f"The AppImage bundles {name}, but this system has none. Install it "
                             "(see the Linux system libraries in .github/workflows/release.yml).")
 
 
-def _collect_appimage_libraries(binary: Path, arch: str, allowlist: frozenset[str],
-                                list_name: str) -> dict[str, Path]:
-    """Walk `binary`'s `DT_NEEDED` graph and collect non-excluded libraries in `allowlist`."""
+def _validate_elf_arch(binary: Path, arch: str, label: str) -> None:
+    found = LINUX_ARCHES.get(elf_machine(binary))
+    if found != arch:
+        raise ValueError(f"{label} is {found or 'unsupported'}, but the AppImage is {arch}: {binary}")
+
+
+def _collect_sharun_libraries(binaries: list[Path], arch: str,
+                              already_bundled: frozenset[str] = frozenset(),
+                              include_interpreter: bool = True) -> dict[str, Path]:
+    """Walk the transitive `DT_NEEDED` closure of `binaries` for `sharun`.
+    Refuses WebKitGTK/GTK3/libsoup anywhere in the closure and leaves host GPU
+    driver libraries (`APPIMAGE_HOST_ONLY`) on the host."""
     bundled: dict[str, Path] = {}
-    pending = [(binary.name, name) for name in elf_needed(binary)]
-    unknown = []
+    pending: list[tuple[str, str, tuple[Path, ...]]] = []
+    if include_interpreter:
+        interp = LINUX_INTERPRETERS[arch]
+        pending.append(("sharun", interp, ()))
+    for binary in binaries:
+        pending.extend((binary.name, name, ()) for name in elf_needed(binary))
     while pending:
-        parent, name = pending.pop()
-        if name in APPIMAGE_EXCLUDED or name in bundled:
+        parent, name, extra_dirs = pending.pop()
+        if name.startswith(SIGN_IN_ONLY_LIBRARIES):
+            raise RuntimeError(
+                f"{parent} links {name}, so it would not start without WebKitGTK. "
+                "Only irori-sign-in may link it."
+            )
+        if name in APPIMAGE_HOST_ONLY or name in already_bundled or name in bundled:
             continue
-        if name not in allowlist:
-            unknown.append(f"{name} (linked by {parent})")
-            continue
-        bundled[name] = find_system_library(name, arch)
-        pending.extend((name, needed) for needed in elf_needed(bundled[name].resolve()))
-    if unknown:
-        raise RuntimeError("The AppImage would not start on systems without " + ", ".join(sorted(unknown))
-                           + f". Bundle it ({list_name} in packaging/package.py) or stop linking it.")
+        found = find_system_library(name, arch, extra_dirs=extra_dirs)
+        bundled[name] = found
+        resolved = found.resolve()
+        next_extra = (resolved.parent,) if resolved.parent.is_dir() else ()
+        pending.extend((name, needed, next_extra) for needed in elf_needed(resolved))
     return bundled
 
 
-def appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
-    """The libraries the AppImage must carry for `binary`, by soname: those it
-    links, directly or through another bundled library, that the excludelist
-    doesn't cover. A library on neither list fails the build."""
-    return _collect_appimage_libraries(binary, arch, APPIMAGE_BUNDLED, "APPIMAGE_BUNDLED")
+def appimage_libraries(binaries: Path | list[Path], arch: str) -> dict[str, Path]:
+    """All shared libraries (plus the dynamic linker) `sharun` must carry in
+    `usr/shared/lib` for `binaries`."""
+    targets = [binaries] if isinstance(binaries, Path) else list(binaries)
+    return _collect_sharun_libraries(targets, arch, include_interpreter=True)
 
 
-def aria2_appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
-    """The private shared libraries an AppImage-bundled `aria2c` carries."""
-    return _collect_appimage_libraries(binary, arch, ARIA2_APPIMAGE_BUNDLED, "ARIA2_APPIMAGE_BUNDLED")
+def aria2_appimage_libraries(binary: Path, arch: str,
+                             shared: dict[str, Path] | None = None) -> dict[str, Path]:
+    """Private shared libraries an AppImage-bundled `aria2c` carries in
+    `usr/lib/aria2` (anything beyond what `usr/shared/lib` already holds)."""
+    return _collect_sharun_libraries(
+        [binary],
+        arch,
+        already_bundled=frozenset(shared or ()),
+        include_interpreter=False,
+    )
 
 
-def patchelf_command() -> str:
-    """patchelf, which gives `irori` and its bundled libraries their RUNPATH.
-    `IRORI_PATCHELF` names it, else `patchelf` on PATH."""
-    tool = os.environ.get("IRORI_PATCHELF") or shutil.which("patchelf")
+def sharun_binary(arch: str) -> Path:
+    """Pinned `sharun` binary (`IRORI_SHARUN` or `sharun` on PATH)."""
+    raw = os.environ.get("IRORI_SHARUN") or shutil.which("sharun")
+    if not raw:
+        raise FileNotFoundError("Install sharun or set IRORI_SHARUN to build the AppImage.")
+    path = Path(raw)
+    if not path.is_file():
+        raise FileNotFoundError(f"IRORI_SHARUN does not exist: {path}")
+    _validate_elf_arch(path, arch, "sharun")
+    return path
+
+
+def uruntime_binary(arch: str) -> Path:
+    """Pinned `uruntime` binary (`IRORI_URUNTIME` or `uruntime` on PATH)."""
+    raw = os.environ.get("IRORI_URUNTIME") or shutil.which("uruntime")
+    if not raw:
+        raise FileNotFoundError("Install uruntime or set IRORI_URUNTIME to build the AppImage.")
+    path = Path(raw)
+    if not path.is_file():
+        raise FileNotFoundError(f"IRORI_URUNTIME does not exist: {path}")
+    _validate_elf_arch(path, arch, "uruntime")
+    return path
+
+
+def cross_libc_dlopen_library(arch: str) -> Path | None:
+    """Optional `cross-libc-dlopen.so` (`IRORI_CROSS_LIBC_DLOPEN`) preloaded via
+    `usr/.preload` so bundled glibc can `dlopen` host Vulkan drivers across
+    newer glibc and musl distributions without leaking `LD_PRELOAD`."""
+    raw = os.environ.get("IRORI_CROSS_LIBC_DLOPEN", "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_file():
+        raise FileNotFoundError(f"IRORI_CROSS_LIBC_DLOPEN does not exist: {path}")
+    _validate_elf_arch(path, arch, "cross-libc-dlopen.so")
+    return path
+
+
+def mksquashfs_command() -> str:
+    """`mksquashfs` (`IRORI_MKSQUASHFS` or `mksquashfs` on PATH)."""
+    tool = os.environ.get("IRORI_MKSQUASHFS") or shutil.which("mksquashfs")
     if not tool:
-        raise FileNotFoundError("Install patchelf or set IRORI_PATCHELF to build the AppImage.")
+        raise FileNotFoundError("Install squashfs-tools (mksquashfs) or set IRORI_MKSQUASHFS to build the AppImage.")
     return tool
 
 
-def bundle_libraries(appdir: Path, libraries: dict[str, Path]) -> None:
-    """Copies `libraries` into the AppDir's `usr/lib` and points `irori`'s
-    RUNPATH there, and each library's at its own folder for the libraries they
-    link in turn. `$ORIGIN` keeps both right wherever the AppImage is mounted."""
-    if not libraries:
-        return
-    tool = patchelf_command()
-    lib = appdir / "usr/lib"
+def zsyncmake_command() -> str:
+    """`zsyncmake` (`IRORI_ZSYNCMAKE` or `zsyncmake` on PATH)."""
+    tool = os.environ.get("IRORI_ZSYNCMAKE") or shutil.which("zsyncmake")
+    if not tool:
+        raise FileNotFoundError("Install zsync (zsyncmake) or set IRORI_ZSYNCMAKE to build the AppImage.")
+    return tool
+
+
+def bundle_sharun_libraries(appdir: Path, libraries: dict[str, Path], arch: str,
+                            cross_libc_dlopen: Path | None = None) -> None:
+    """Copy `libraries` into `usr/shared/lib` and write `lib.path` for `sharun`.
+    Never sets `LD_LIBRARY_PATH` or `LD_PRELOAD`."""
+    lib = appdir / "usr/shared/lib"
     lib.mkdir(parents=True, exist_ok=True)
+    interpreter = LINUX_INTERPRETERS[arch]
     for name, path in sorted(libraries.items()):
         target = lib / name
         shutil.copyfile(path.resolve(), target)
-        target.chmod(0o644)
-        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(target)], check=True)
-    # patchelf writes DT_RUNPATH (not DT_RPATH) unless told `--force-rpath`:
-    # a user's LD_LIBRARY_PATH still comes first, and no child inherits it.
-    subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib", str(appdir / "usr/bin/irori")], check=True)
+        target.chmod(0o755 if name == interpreter else 0o644)
+    if cross_libc_dlopen is not None:
+        preload_lib = lib / "cross-libc-dlopen.so"
+        shutil.copyfile(cross_libc_dlopen.resolve(), preload_lib)
+        preload_lib.chmod(0o644)
+        (appdir / "usr/.preload").write_text("cross-libc-dlopen.so\n")
+        # `cross-libc-dlopen.so` resolves bundled libraries under `$APPDIR/lib`.
+        (appdir / "lib").symlink_to("usr/shared/lib")
+    (lib / "lib.path").write_text("+\n")
 
 
 def find_openssl_legacy_provider(libcrypto: Path, arch: str) -> Path:
@@ -339,27 +408,28 @@ def find_openssl_legacy_provider(libcrypto: Path, arch: str) -> Path:
     return find_system_library("ossl-modules/legacy.so", arch)
 
 
-def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
-    """Bundle `aria2c` into `usr/bin/aria2c` alongside its own isolated
-    `usr/lib/aria2` directory so `irori` never loads aria2's OpenSSL libraries."""
-    machine = elf_machine(aria2)
-    found = LINUX_ARCHES.get(machine)
-    if found != arch:
-        raise ValueError(f"aria2c is {found or machine}, but the AppImage is {arch}: {aria2}")
-    libraries = aria2_appimage_libraries(aria2, arch)
+def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str,
+                          shared: dict[str, Path]) -> None:
+    """Bundle `aria2c` under `sharun` with its own isolated `usr/lib/aria2`
+    directory so `irori` never loads aria2's OpenSSL libraries."""
+    _validate_elf_arch(aria2, arch, "aria2c")
+    libraries = aria2_appimage_libraries(aria2, arch, shared=shared)
     if not libraries:
-        target_bin = appdir / "usr/bin/aria2c"
+        target_bin = appdir / "usr/shared/bin/aria2c"
         shutil.copy2(aria2, target_bin)
         target_bin.chmod(0o755)
+        os.link(appdir / "usr/sharun", appdir / "usr/bin/aria2c")
         return
-    tool = patchelf_command()
     lib_dir = appdir / "usr/lib/aria2"
     lib_dir.mkdir(parents=True, exist_ok=True)
     for name, path in sorted(libraries.items()):
         target = lib_dir / name
         shutil.copyfile(path.resolve(), target)
         target.chmod(0o644)
-        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(target)], check=True)
+    real_bin = appdir / "usr/shared/bin/aria2c-bin"
+    shutil.copy2(aria2, real_bin)
+    real_bin.chmod(0o755)
+    wrapper = appdir / "usr/bin/aria2c"
     if "libcrypto.so.3" in libraries:
         legacy_src = find_openssl_legacy_provider(libraries["libcrypto.so.3"], arch)
         modules_dir = lib_dir / "ossl-modules"
@@ -367,19 +437,10 @@ def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
         legacy_dst = modules_dir / "legacy.so"
         shutil.copyfile(legacy_src.resolve(), legacy_dst)
         legacy_dst.chmod(0o644)
-        subprocess.run([tool, "--set-rpath", "$ORIGIN/..", str(legacy_dst)], check=True)
-        real_bin = lib_dir / "aria2c"
-        shutil.copy2(aria2, real_bin)
-        real_bin.chmod(0o755)
-        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(real_bin)], check=True)
-        wrapper = appdir / "usr/bin/aria2c"
         wrapper.write_text(ARIA2_APPIMAGE_RUN)
-        wrapper.chmod(0o755)
     else:
-        target_bin = appdir / "usr/bin/aria2c"
-        shutil.copy2(aria2, target_bin)
-        target_bin.chmod(0o755)
-        subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib/aria2", str(target_bin)], check=True)
+        wrapper.write_text(ARIA2_PRIVATE_RUN)
+    wrapper.chmod(0o755)
 
 
 def appimage_update_information(arch: str) -> str:
@@ -388,58 +449,89 @@ def appimage_update_information(arch: str) -> str:
     return f"gh-releases-zsync|irori-app|irori|latest|Irori-*-{arch}.AppImage.zsync"
 
 
-def appimagetool_command(appdir: Path, appimage: Path, arch: str) -> list[str]:
-    """appimagetool's command line. `IRORI_APPIMAGETOOL` names the tool (else
-    `appimagetool` on PATH) and `IRORI_APPIMAGE_RUNTIME` a pinned runtime
-    (else the tool downloads its own)."""
-    tool = os.environ.get("IRORI_APPIMAGETOOL") or shutil.which("appimagetool")
-    if not tool:
-        raise FileNotFoundError("Install appimagetool or set IRORI_APPIMAGETOOL to build the AppImage.")
-    # zstd in 128 KiB blocks, appimagetool's default: smaller than its xz and
-    # quicker to start than larger blocks (appimagetool issue 64).
-    command = [tool, "--no-appstream", "--comp", "zstd", "--updateinformation", appimage_update_information(arch)]
-    if runtime := os.environ.get("IRORI_APPIMAGE_RUNTIME"):
-        command += ["--runtime-file", runtime]
-    return [*command, str(appdir), str(appimage)]
-
-
 def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, arch: str,
                   aria2: Path | None = None) -> Path:
     """`Irori-X.Y.Z-<arch>.AppImage` and, for AppImageUpdate, its `.zsync`.
-    It carries `irori`'s libraries the excludelist leaves out (`APPIMAGE_BUNDLED`)."""
+    Staged with `sharun` (`usr/sharun` + hardlinks in `usr/bin`) and assembled
+    with `uruntime` + SquashFS (`zstd`, 128 KiB blocks)."""
     appimage = output / f"Irori-{version}-{arch}.AppImage"
     if appimage.exists():
         raise FileExistsError(f"Never overwriting {appimage}")
+    sharun = sharun_binary(arch)
+    runtime = uruntime_binary(arch)
+    cross_libc = cross_libc_dlopen_library(arch)
+    mksquashfs = mksquashfs_command()
+    zsyncmake = zsyncmake_command()
     with tempfile.TemporaryDirectory() as temporary:
-        appdir = Path(temporary) / "Irori.AppDir"
-        for directory in ("usr/bin", "usr/share/applications", "usr/share/icons/hicolor/scalable/apps",
+        tmp = Path(temporary)
+        appdir = tmp / "Irori.AppDir"
+        for directory in ("usr/bin", "usr/shared/bin", "usr/shared/lib",
+                          "usr/share/applications", "usr/share/icons/hicolor/scalable/apps",
                           "usr/share/metainfo", "usr/share/doc/irori"):
             (appdir / directory).mkdir(parents=True)
+        sharun_dst = appdir / "usr/sharun"
+        shutil.copyfile(sharun.resolve(), sharun_dst)
+        sharun_dst.chmod(0o755)
+        wrapped_binaries: list[Path] = []
         for binary in binaries:
-            shutil.copy2(binary, appdir / "usr/bin" / binary.name)
-        irori = next(binary for binary in binaries if binary.name == "irori")
-        bundle_libraries(appdir, appimage_libraries(irori, arch))
+            if binary.name == "irori-sign-in":
+                # Keep `irori-sign-in` unwrapped so it uses host WebKitGTK/GTK3.
+                dst = appdir / "usr/bin" / binary.name
+                shutil.copy2(binary, dst)
+                dst.chmod(0o755)
+            else:
+                real_dst = appdir / "usr/shared/bin" / binary.name
+                shutil.copy2(binary, real_dst)
+                real_dst.chmod(0o755)
+                os.link(sharun_dst, appdir / "usr/bin" / binary.name)
+                wrapped_binaries.append(binary)
+        shared_libs = appimage_libraries(wrapped_binaries, arch)
+        bundle_sharun_libraries(appdir, shared_libs, arch, cross_libc_dlopen=cross_libc)
         if aria2 is not None:
-            bundle_aria2_appimage(appdir, aria2, arch)
+            bundle_aria2_appimage(appdir, aria2, arch, shared=shared_libs)
         shutil.copy2(root / "packaging/app.irori.Irori.desktop", appdir / "usr/share/applications/app.irori.Irori.desktop")
         shutil.copy2(root / "packaging/app.irori.Irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", appdir / "usr/share/metainfo")
         shutil.copy2(root / "LICENSE", appdir / "usr/share/doc/irori/LICENSE")
-        # appimagetool and desktop integrations read these from the AppDir's top.
+        # Desktop integrations read these from the AppDir's top.
         (appdir / "app.irori.Irori.desktop").symlink_to("usr/share/applications/app.irori.Irori.desktop")
         (appdir / "app.irori.Irori.svg").symlink_to("usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
         (appdir / ".DirIcon").symlink_to("app.irori.Irori.svg")
         run = appdir / "AppRun"
         run.write_text(APPIMAGE_RUN)
         run.chmod(0o755)
-        environment = {**os.environ, "ARCH": arch, "VERSION": version,
-                       # The tool is an AppImage itself; containers have no FUSE.
-                       "APPIMAGE_EXTRACT_AND_RUN": "1"}
-        subprocess.run(appimagetool_command(appdir, appimage, arch), check=True, env=environment, cwd=output)
+
+        runtime_copy = tmp / f"uruntime-{arch}"
+        shutil.copyfile(runtime.resolve(), runtime_copy)
+        runtime_copy.chmod(0o755)
+        subprocess.run(
+            [str(runtime_copy), "--appimage-addupdinfo", appimage_update_information(arch)],
+            check=True,
+        )
+        # zstd in 128 KiB blocks: smaller than xz and quicker to start than
+        # larger blocks.
+        squashfs = tmp / f"Irori-{version}-{arch}.squashfs"
+        subprocess.run(
+            [mksquashfs, str(appdir), str(squashfs), "-root-owned", "-noappend", "-comp", "zstd", "-b", "128K"],
+            check=True,
+        )
+        if not squashfs.is_file():
+            raise RuntimeError(f"mksquashfs did not write {squashfs}")
+        with appimage.open("wb") as out_file:
+            for part in (runtime_copy, squashfs):
+                with part.open("rb") as src_file:
+                    shutil.copyfileobj(src_file, out_file)
+        appimage.chmod(0o755)
+        zsync_path = appimage.with_name(appimage.name + ".zsync")
+        subprocess.run(
+            [zsyncmake, "-u", appimage.name, "-o", str(zsync_path), str(appimage)],
+            check=True,
+            cwd=output,
+        )
     if not appimage.is_file():
-        raise RuntimeError(f"appimagetool did not write {appimage}")
+        raise RuntimeError(f"Failed to write {appimage}")
     if not appimage.with_name(appimage.name + ".zsync").is_file():
-        raise RuntimeError(f"appimagetool wrote no {appimage.name}.zsync, so AppImageUpdate would find "
+        raise RuntimeError(f"zsyncmake wrote no {appimage.name}.zsync, so AppImageUpdate would find "
                            "nothing. Install zsync (zsyncmake) and package again.")
     appimage.chmod(appimage.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return appimage
@@ -570,6 +662,13 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     if linux_session is not None and not linux_session.is_file():
         raise FileNotFoundError(f"Build irori-session first for Linux packages: {linux_session}")
     linux_arch = validate_linux([*binaries, linux_session]) if linux_session is not None else None
+    if appimage:
+        assert linux_arch is not None
+        sharun_binary(linux_arch)
+        uruntime_binary(linux_arch)
+        cross_libc_dlopen_library(linux_arch)
+        mksquashfs_command()
+        zsyncmake_command()
     windows_runtime = []
     if platform == "windows":
         arch = windows_arch(binaries[0])
@@ -653,7 +752,8 @@ if __name__ == "__main__":
     parser.add_argument("--binary-dir", type=Path, default=Path("target/release"))
     parser.add_argument("--output", type=Path, default=Path("dist"))
     parser.add_argument("--dmg", action="store_true", help="macOS: also build a disk image")
-    parser.add_argument("--appimage", action="store_true", help="Linux: also build an AppImage (needs appimagetool)")
+    parser.add_argument("--appimage", action="store_true",
+                        help="Linux: also build an AppImage (needs sharun, uruntime, mksquashfs, zsyncmake)")
     parser.add_argument("--portable", action="store_true", help="Windows: also build the portable zip")
     parser.add_argument("--aria2", type=Path, default=None,
                         help="Optional aria2c binary to bundle inside AppImage or macOS app")
