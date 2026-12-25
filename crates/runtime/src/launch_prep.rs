@@ -93,13 +93,16 @@ pub(crate) async fn mangohud_env(
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), std::mem::take(vars), host.clone());
     let (method, vsync) = (settings.fps_limit_method, settings.vsync);
+    let cap = ours
+        .map(|l| l.fps)
+        .or_else(|| (limit.is_none() && frame_limit::explicitly_off(settings)).then_some(0));
     let done = irori_core::task::spawn_blocking(move || {
         mangohud::prepare_with_timing(
             &id,
             &mut moved,
             &host,
             hidden,
-            ours.map(|l| l.fps),
+            cap,
             limits,
             inject_timing,
             method,

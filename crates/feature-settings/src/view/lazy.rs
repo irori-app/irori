@@ -189,6 +189,10 @@ impl SettingsView {
             window,
             cx,
         )?;
+        if cfg!(target_os = "linux") {
+            let form = self.ensure_defaults_form(window, cx);
+            SettingsForm::bind_hud(&form, &hud, cx);
+        }
         self.hud = Some(hud.clone());
         Some(hud)
     }

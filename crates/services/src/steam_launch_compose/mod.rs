@@ -246,6 +246,53 @@ pub fn compose_steam_launch_for_settings_with_backend(
     )
 }
 
+#[cfg(target_os = "linux")]
+fn steam_next_wrapper(
+    use_next: bool,
+    gamescope_on: bool,
+    resolved_hud: &ResolvedHud,
+) -> Option<String> {
+    if !gamescope_on
+        && use_next
+        && matches!(
+            resolved_hud,
+            ResolvedHud::MangoHudProfile(_) | ResolvedHud::MangoHudUserConfig
+        )
+        && irori_runtime::next_hud::supported()
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(bin) = exe.to_str().filter(|s| !s.contains(['\n', '\r', '%']))
+    {
+        return Some(format!(
+            "'{}' --steam-next-hud",
+            bin.replace(char::from(39), "'\\''")
+        ));
+    }
+
+    None
+}
+
+fn steam_trailing_args(
+    is_per_game: bool,
+    game: &GameSettings,
+    extras: &SteamGameLaunchExtras,
+) -> Vec<String> {
+    let mut trailing_args: Vec<String> = Vec::new();
+    if is_per_game {
+        for tok in irori_core::process::split_args(&game.launcher_args) {
+            if !tok.is_empty() && !trailing_args.contains(&tok) {
+                trailing_args.push(tok);
+            }
+        }
+    }
+    for arg in &extras.extra_mod_args {
+        let t = arg.trim();
+        if !t.is_empty() && !trailing_args.iter().any(|x| x == t) {
+            trailing_args.push(t.to_string());
+        }
+    }
+    trailing_args
+}
+
 /// Full pure canonical Steam Launch Options composer integrating every Linux
 /// and cross-platform feature cleanly without duplicating runtime rules.
 pub fn compose_steam_launch_for_settings_with_extras(
@@ -679,23 +726,19 @@ pub fn compose_steam_launch_for_settings_with_extras(
     if let Some(mako) = mako_wrapper {
         wrappers.push(mako);
     }
+    #[cfg(target_os = "linux")]
+    if let Some(wrapper) = steam_next_wrapper(
+        game.game_hud.use_next.unwrap_or(app.hud.use_next),
+        gamescope_on,
+        &resolved_hud,
+    ) {
+        mangohud_wrapper = vec![wrapper];
+        push_unique_env(&mut env_pairs, "MANGOHUD".into(), "1".into());
+    }
     wrappers.extend(mangohud_wrapper);
 
     // 9. Extra args after `%command%`
-    let mut trailing_args: Vec<String> = Vec::new();
-    if is_per_game {
-        for tok in irori_core::process::split_args(&game.launcher_args) {
-            if !tok.is_empty() && !trailing_args.contains(&tok) {
-                trailing_args.push(tok);
-            }
-        }
-    }
-    for arg in &extras.extra_mod_args {
-        let t = arg.trim();
-        if !t.is_empty() && !trailing_args.iter().any(|x| x == t) {
-            trailing_args.push(t.to_string());
-        }
-    }
+    let trailing_args = steam_trailing_args(is_per_game, game, extras);
     if !trailing_args.is_empty() {
         features.push(SteamLaunchFeature::ModArgs);
     }

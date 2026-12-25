@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Spravováno mimo Irori",
   "manage.wine.split": "Rozdělené zobrazení",
   "manage.wine.choose": "Vybrat verzi",
-  "manage.wine.tag.auto_updates": "Automatické aktualizace"
+  "manage.wine.tag.auto_updates": "Automatické aktualizace",
+  "manage.next.reinstall": "Přeinstalovat",
+  "manage.next.test": "Otestovat v okně Vulkan",
+  "manage.next.checked": "Naposledy zkontrolováno {when}",
+  "manage.next.auto": "Automatické aktualizace",
+  "manage.next.pacing": "Automatické časování snímků",
+  "manage.next.pacing_help": "Při omezení FPS řídí Next časování automaticky. Volby Early a Late platí jen pro Classic."
 }

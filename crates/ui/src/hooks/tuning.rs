@@ -54,6 +54,8 @@ pub enum HudPanelScope {
 /// Opaque handle to a Performance HUD panel instance.
 #[derive(Clone)]
 pub struct HudPanelHandle {
+    pub bind_frame_rate: BindFrameRate,
+    pub show_overview: AppCallback,
     pub view: AnyView,
     pub has_active_work: AppPredicate,
     pub set_tab_by_id: StrSetter,
@@ -318,3 +320,14 @@ pub fn emu_panel(
     let f = cx.try_global::<EmuPanelHook>()?.0.clone();
     Some(f(kind, id, window, cx))
 }
+
+/// Host integration shared by the global and per-game HUD editors.
+pub trait FrameRateHost {
+    fn gamescope(&self, cx: &App) -> bool;
+    fn cap(&self, cx: &App) -> Option<u32>;
+    fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement;
+    fn open_gamescope(&self, cx: &mut App);
+    fn observe(&self, notify: AppCallback, cx: &mut App) -> Subscription;
+}
+pub type FrameRateBinding = Rc<dyn FrameRateHost>;
+pub type BindFrameRate = Rc<dyn Fn(FrameRateBinding, &mut App)>;

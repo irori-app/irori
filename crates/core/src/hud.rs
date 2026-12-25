@@ -451,6 +451,19 @@ pub struct CustomPresetSnapshot {
 #[serde(default, rename_all = "camelCase")]
 pub struct MangoHudProfile {
     pub preset: HudPreset,
+    /// Display order of GPU, CPU, frame pacing and runtime blocks.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub metric_order: Vec<u8>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub value_colors: std::collections::BTreeMap<String, String>,
+    pub ungrouped: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reading_order: Vec<u8>,
+    /// Stable Next metric IDs, including temporarily hidden sensors.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_order: Vec<u8>,
+    /// Flow horizontal Next groups onto additional rows at display width.
+    pub next_auto_wrap: bool,
 
     // GPU group
     pub gpu_stats: bool,
@@ -553,10 +566,76 @@ impl Default for MangoHudProfile {
 }
 
 impl MangoHudProfile {
-    /// Construct a fresh profile configured for `preset`.
+    /// Return each group once, including groups added after the saved profile.
+    pub fn ordered_groups(&self) -> [usize; 4] {
+        let mut order = [0; 4];
+        let mut count = 0;
+        for ix in self
+            .metric_order
+            .iter()
+            .copied()
+            .chain(0..4)
+            .map(usize::from)
+        {
+            if ix < 4 && !order[..count].contains(&ix) {
+                order[count] = ix;
+                count += 1;
+            }
+        }
+        order
+    }
+    /// Reading IDs 0..3 match group IDs. VRAM and RAM can move independently.
+    pub fn ordered_readings(&self) -> Vec<u8> {
+        let mut ids = Vec::with_capacity(6);
+        if self.ungrouped {
+            for &id in &self.reading_order {
+                if id < 6 && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        for g in self.ordered_groups() {
+            for id in [g as u8, g as u8 + 4] {
+                if id < 6 && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    }
+    pub fn move_reading(&mut self, from: u8, to: u8) {
+        let group = |id: u8| if id >= 4 { id - 4 } else { id };
+        let (mut order, from, to) = if self.ungrouped {
+            (self.ordered_readings(), from, to)
+        } else {
+            (
+                self.ordered_groups().map(|g| g as u8).to_vec(),
+                group(from),
+                group(to),
+            )
+        };
+        if let (Some(i), Some(j)) = (
+            order.iter().position(|v| *v == from),
+            order.iter().position(|v| *v == to),
+        ) {
+            order.remove(i);
+            order.insert(j, from);
+            if self.ungrouped {
+                self.reading_order = order;
+            } else {
+                self.metric_order = order;
+            }
+        }
+    }
     pub fn from_preset(preset: HudPreset) -> Self {
         let mut profile = Self {
             preset,
+            metric_order: Vec::new(),
+            value_colors: Default::default(),
+            ungrouped: false,
+            reading_order: Vec::new(),
+            next_order: Vec::new(),
+            next_auto_wrap: false,
             gpu_stats: false,
             gpu_temp: false,
             gpu_junction_temp: false,
@@ -1127,6 +1206,10 @@ pub struct MetalHudSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct GlobalHudSettings {
     pub mode: GlobalHudMode,
+    #[serde(default)]
+    pub last_source: GlobalHudMode,
+    #[serde(default)]
+    pub use_next: bool,
     pub mangohud: MangoHudProfile,
     pub metal: MetalHudSettings,
     /// Windows RTSS backend preferences (syncable; machine-local install state
@@ -1147,6 +1230,13 @@ pub struct GlobalHudSettings {
 }
 
 impl GlobalHudSettings {
+    pub fn restored_source(&self) -> GlobalHudMode {
+        if self.last_source == GlobalHudMode::MangoHudUserConfig {
+            self.last_source
+        } else {
+            GlobalHudMode::IroriProfile
+        }
+    }
     /// Shared vertical custom preset snapshot, falling back to legacy
     /// `mangohud.saved_custom` when `custom_preset` has not been written yet.
     fn effective_custom_preset(&self) -> Option<CustomPresetSnapshot> {
@@ -1193,6 +1283,10 @@ impl GlobalHudSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct GameHudSettings {
     pub mode: GameHudMode,
+    #[serde(default)]
+    pub last_mode: GameHudMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_next: Option<bool>,
     pub custom_mangohud: Option<MangoHudProfile>,
     pub custom_metal: Option<MetalHudSettings>,
 }

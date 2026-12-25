@@ -30,6 +30,7 @@ use super::render::{capsule_btn, divided_card, viewport_rem};
 enum ChangedBucket {
     Wine,
     DisplayPerf,
+    Hud,
     Gamescope,
     Launch,
     CloudSaves,
@@ -41,6 +42,9 @@ impl ChangedBucket {
     fn of(spec: &FieldSpec) -> Self {
         if spec.path.starts_with("gamescope.") {
             return Self::Gamescope;
+        }
+        if matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") {
+            return Self::Hud;
         }
         match spec.section {
             FieldSection::Wine => Self::Wine,
@@ -60,6 +64,12 @@ impl ChangedBucket {
                 FieldSection::Wine.label(),
                 IconName::Wine,
                 th.magenta,
+            ),
+            Self::Hud => (
+                "hud",
+                t("settings.page.performance_hud"),
+                IconName::Activity,
+                th.primary,
             ),
             Self::DisplayPerf => (
                 "display-perf",
@@ -307,7 +317,17 @@ impl SettingsForm {
             let first_spec = list.first().copied();
             let is_dormant_gs_card = bucket == ChangedBucket::Gamescope && gamescope_dormant;
 
+            if bucket == ChangedBucket::Hud {
+                let label = self.selected_fps_cap().map_or_else(
+                    || t("settings.hud.fps_cap_off"),
+                    |n| t_args("settings.hud.fps_cap_on", &[("fps", &n.to_string())]),
+                );
+                body_rows.push(div().px_4().py_3().child(label).into_any_element());
+            }
             for spec in &list {
+                if bucket == ChangedBucket::Hud {
+                    break;
+                }
                 if gamescope_dormant && spec.path.starts_with("gamescope.") {
                     if !dormant_gs_added {
                         body_rows.push(self.render_dormant_gamescope_row(cx));

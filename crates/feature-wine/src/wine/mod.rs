@@ -12,6 +12,8 @@ mod installed_rows;
 mod modals;
 #[cfg(test)]
 pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
+#[cfg(target_os = "linux")]
+mod next;
 mod prefix_mode_bar;
 mod prefixes;
 mod release_card;
@@ -171,6 +173,8 @@ pub(super) fn pinned_games_for_release(
 
 /// Unified Wine & Proton manager view: `Builds`, `Prefixes`, and `Settings`.
 pub struct WineManagerView {
+    #[cfg(target_os = "linux")]
+    next_panel: Option<Entity<next::Panel>>,
     focus_handle: FocusHandle,
     active_tab: WineTab,
     narrow_pane: NarrowPane,
@@ -397,6 +401,8 @@ impl WineManagerView {
             lists.insert(kind, ListState::Loaded(releases));
         }
         let mut this = Self {
+            #[cfg(target_os = "linux")]
+            next_panel: irori_runtime::next_hud::supported().then(|| cx.new(next::Panel::new)),
             focus_handle: cx.focus_handle(),
             active_tab: WineTab::Builds,
             narrow_pane: NarrowPane::Installed,

@@ -79,3 +79,13 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
 
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "linux")]
+pub(crate) fn prepare_linux_launch() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
+        let args = std::env::args_os().skip(2).collect::<Vec<_>>();
+        std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
+    }
+    super::isolate_mangohud_env();
+    super::isolate_appimage_portable_xdg();
+    Ok(())
+}

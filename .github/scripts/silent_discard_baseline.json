@@ -155,7 +155,7 @@
   "crates/feature-hud/src/hud/panel/missing_banner.rs": 3,
   "crates/feature-hud/src/hud/panel/sections.rs": 1,
   "crates/feature-hud/src/hud/panel/sections_layout.rs": 1,
-  "crates/feature-hud/src/hud/panel/state.rs": 3,
+  "crates/feature-hud/src/hud/panel/state.rs": 2,
   "crates/feature-hud/src/hud/preview.rs": 13,
   "crates/feature-import-dialogs/src/dialogs/lutris.rs": 1,
   "crates/feature-import-dialogs/src/dialogs/lutris/runner.rs": 4,

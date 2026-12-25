@@ -23,7 +23,7 @@ use super::helpers::{active_accent_variant, info_button, metric_switch_row, seg_
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
-const PRESET_SPECS: [(&str, IconName, HudPreset); 6] = [
+pub(super) const PRESET_SPECS: [(&str, IconName, HudPreset); 6] = [
     ("hud-preset-minimal", IconName::Gauge, HudPreset::MinimalFps),
     (
         "hud-preset-horizontal",
@@ -82,7 +82,7 @@ impl HudPanel {
         })
     }
 
-    fn render_mode_group(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_mode_group(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
                 let cur = self.effective_global_mode();
@@ -241,18 +241,19 @@ impl HudPanel {
         let restore_btn = self
             .is_custom_per_game()
             .then(|| self.restore_from_global_btn(true, cx));
-        let fps_cap_btn = (self.backend != HudBackend::Rtss).then(|| CapsuleBtn {
-            size: Size::XSmall,
-            icon: Some(IconName::Gauge),
-            tooltip: Some(t("settings.hud.fps_cap_tip")),
-            on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
-                if let Some(cb) = &this.on_open_fps_cap {
-                    cb(window, cx);
-                }
-                cx.emit(super::OpenFpsCap);
-            }))),
-            ..CapsuleBtn::outline("hud-fps-cap-shortcut", cap_label)
-        });
+        let fps_cap_btn =
+            (self.backend != HudBackend::Rtss && self.fps_form.is_none()).then(|| CapsuleBtn {
+                size: Size::XSmall,
+                icon: Some(IconName::Gauge),
+                tooltip: Some(t("settings.hud.fps_cap_tip")),
+                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                    if let Some(cb) = &this.on_open_fps_cap {
+                        cb(window, cx);
+                    }
+                    cx.emit(super::OpenFpsCap);
+                }))),
+                ..CapsuleBtn::outline("hud-fps-cap-shortcut", cap_label)
+            });
         let actions = h_flex()
             .flex_wrap()
             .items_center()
@@ -360,17 +361,27 @@ impl HudPanel {
                 } else {
                     Button::new(id).outline()
                 };
-                btn.small()
-                    .compact()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(icon)
-                    .label(preset_name(preset))
-                    .when(dot, |b| {
-                        b.child(div().size(rems(0.35)).rounded_full().bg(c.primary))
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.edit_mangohud(w, cx, |p| p.apply_preset(preset));
+                use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+                div()
+                    .id(("hud-hover", preset as usize))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.preview.update(cx, |preview, cx| {
+                            preview.inspect(hovered.then_some(preset), cx)
+                        });
                     }))
+                    .child(
+                        btn.small()
+                            .compact()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(icon)
+                            .label(preset_name(preset))
+                            .when(dot, |b| {
+                                b.child(div().size(rems(0.35)).rounded_full().bg(c.primary))
+                            })
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.edit_mangohud(w, cx, |p| p.apply_preset(preset));
+                            })),
+                    )
             }));
 
         let preset_section = v_flex()
@@ -428,8 +439,7 @@ impl HudPanel {
             HudTab::Rtss => 0,
         };
         let total = self
-            .display
-            .band_counts
+            .visible_counts(cx)
             .iter()
             .map(|(on, _)| *on)
             .sum::<usize>()
@@ -437,8 +447,11 @@ impl HudPanel {
         let mut tabs = CapsuleTabs::new("hud-tabs")
             .selected_index(selected)
             .child(CapsuleTab::new(t("settings.hud.tab.metrics")).icon(IconName::Activity))
-            .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard))
-            .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette));
+            .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard));
+        if self.fps_form.is_none() {
+            tabs = tabs
+                .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette));
+        }
         if show_rtss_tab {
             tabs = tabs.child(CapsuleTab::new(t("settings.hud.tab.rtss")).icon(IconName::Wrench));
         }

@@ -219,12 +219,23 @@ impl SettingsView {
             return self.open_wine_tab("settings", window, cx);
         }
         if path == crate::search_catalog::HUD_ENABLED_PATH
+            || (cfg!(target_os = "linux")
+                && (path == "panel.performance-hud"
+                    || crate::registry::find(path)
+                        .is_some_and(|s| s.group == "settings.group.frame_rate")))
             || (cfg!(windows) && matches!(path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
         {
             if !SettingsSection::PerformanceHud.supported_on_host() {
                 return false;
             }
             self.open(SettingsSection::PerformanceHud, false, window, cx);
+            if cfg!(target_os = "linux") {
+                if let Some(h) = self.ensure_hud(window, cx) {
+                    (h.show_overview)(cx);
+                }
+                self.ensure_defaults_form(window, cx)
+                    .update(cx, |f, cx| f.focus_limiter(path, cx));
+            }
             return true;
         }
         if path == crate::search_catalog::SYSTEM_ACCENT_PATH {
