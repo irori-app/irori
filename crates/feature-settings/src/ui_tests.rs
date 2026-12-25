@@ -3727,3 +3727,306 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
         .settings
         .update_app(|s| s.ui.highlight_changed_settings = false);
 }
+
+#[gpui_kit::test]
+fn settings_sidebars_keep_widened_rail_and_single_line_italian_labels(cx: &mut TestAppContext) {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use gpui_kit::{Bounds, VisualTestContext, WindowBounds, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+    };
+
+    use crate::game_view::GameSettingsView;
+
+    struct SidebarTestStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for SidebarTestStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    struct RestoreLanguage(String);
+    impl Drop for RestoreLanguage {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language(&self.0);
+        }
+    }
+
+    let _guard = crate::lock_test_settings();
+    let _restore_lang = RestoreLanguage(irori_ui::i18n::language());
+
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let game_dir = tmp.path().join("italian-sidebar-game");
+    std::fs::create_dir_all(&game_dir).expect("game dir");
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "italian-sidebar-game".into(),
+            title: "Italian Sidebar Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: game_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let game_id = game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(SidebarTestStore { games: vec![game] }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.game(&game_id).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&game_id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        irori_ui::i18n::set_language("it");
+    });
+
+    assert_eq!(
+        SettingsSection::GameDefaults.label().as_ref(),
+        "Predefiniti dei giochi"
+    );
+
+    let assert_sidebar_layout =
+        |vcx: &mut VisualTestContext,
+         sidebar_sel: &'static str,
+         rem: gpui_kit::Pixels,
+         items: &[(&'static str, &'static str)]| {
+            let sidebar = vcx
+                .debug_bounds(sidebar_sel)
+                .unwrap_or_else(|| panic!("missing {sidebar_sel}"));
+            let expected_w = rem * 17.5;
+            let diff = (sidebar.size.width - expected_w).abs();
+            assert!(
+                diff <= px(1.0),
+                "{sidebar_sel} width {:?} expected ~{:?} (17.5 rem)",
+                sidebar.size.width,
+                expected_w
+            );
+            for &(btn_sel, label_sel) in items {
+                let btn = vcx
+                    .debug_bounds(btn_sel)
+                    .unwrap_or_else(|| panic!("missing button {btn_sel}"));
+                let label = vcx
+                    .debug_bounds(label_sel)
+                    .unwrap_or_else(|| panic!("missing label {label_sel}"));
+                assert!(
+                    label.size.height > px(0.) && label.size.height <= btn.size.height,
+                    "{label_sel} height {:?} must stay inside button height {:?}",
+                    label.size.height,
+                    btn.size.height
+                );
+                assert!(
+                    label.size.height <= rem * 1.6,
+                    "{label_sel} wrapped vertically: height {:?} > 1.6 rem ({:?})",
+                    label.size.height,
+                    rem * 1.6
+                );
+                assert!(
+                    label.left() >= btn.left() && label.right() <= btn.right(),
+                    "{label_sel} horizontal bounds {:?}..{:?} overflow button {:?}..{:?}",
+                    label.left(),
+                    label.right(),
+                    btn.left(),
+                    btn.right()
+                );
+            }
+            sidebar
+        };
+
+    // Standard desktop viewport (1440x900) and narrow floor (960x600) for SettingsView.
+    for (w_px, h_px) in [(1440., 900.), (960., 600.)] {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(w_px), px(h_px)),
+            ))),
+            ..Default::default()
+        };
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| SettingsView::new("general".into(), window, cx))
+            })
+            .expect("open settings window")
+        });
+        cx.run_until_parked();
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let rem = vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+            w.rem_size()
+        });
+        vcx.run_until_parked();
+
+        let sidebar = assert_sidebar_layout(
+            &mut vcx,
+            "settings-sidebar",
+            rem,
+            &[
+                (
+                    "settings-nav-game-defaults",
+                    "settings-nav-game-defaults-label",
+                ),
+                ("settings-nav-backup", "settings-nav-backup-label"),
+                (
+                    "settings-highlight-changed",
+                    "settings-highlight-changed-label",
+                ),
+            ],
+        );
+        assert!(
+            px(w_px) - sidebar.size.width >= px(600.),
+            "narrow viewport {w_px}x{h_px} must retain >= 600px for settings content"
+        );
+
+        let defaults_btn = vcx
+            .debug_bounds("settings-nav-game-defaults")
+            .expect("game defaults nav button");
+        vcx.simulate_mouse_move(defaults_btn.center(), None, gpui_kit::Modifiers::default());
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    }
+
+    // Per-game settings sidebar on 1280x800 with Italian labels.
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (game_handle, _game_view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| GameSettingsView::new(game_id, "launch".into(), window, cx))
+        })
+        .expect("open game settings window")
+    });
+    cx.run_until_parked();
+    let mut game_vcx = VisualTestContext::from_window(game_handle, cx);
+    let game_rem = game_vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+        w.rem_size()
+    });
+    game_vcx.run_until_parked();
+
+    assert_sidebar_layout(
+        &mut game_vcx,
+        "game-settings-sidebar",
+        game_rem,
+        &[
+            ("game-settings-nav-launch", "game-settings-nav-launch-label"),
+            (
+                "game-settings-nav-display-performance",
+                "game-settings-nav-display-performance-label",
+            ),
+            ("game-settings-nav-saves", "game-settings-nav-saves-label"),
+            (
+                "game-settings-highlight-changed",
+                "game-settings-highlight-changed-label",
+            ),
+        ],
+    );
+}
