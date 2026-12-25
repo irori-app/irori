@@ -1300,7 +1300,14 @@ fn game_defaults_redesign_layout_and_saves_consolidation(cx: &mut TestAppContext
     let tabs: Vec<_> = crate::layout::DEFAULTS_TABS.iter().map(|t| t.id).collect();
     assert_eq!(
         tabs,
-        ["wine", "performance", "gamescope", "launch", "replay"]
+        [
+            "wine",
+            "launch",
+            "performance",
+            "gamescope",
+            "graphics",
+            "replay"
+        ]
     );
 
     let (handle, view) = open(cx, |window, cx| {
@@ -2492,7 +2499,7 @@ fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
     assert!(paths_off.contains(&"steamGridDbApiKey"));
     assert!(paths_off.contains(&"iroriIgdb"));
     assert!(!paths_off.contains(&"iroriArtCacheLimit"));
-    assert!(!paths_off.contains(&"panel.igdb"));
+    assert!(paths_off.contains(&"panel.igdb"));
     assert!(!paths_off.contains(&"panel.launchbox"));
     assert!(!paths_off.contains(&"allowInstallationBrokenAnticheat"));
 
@@ -2689,9 +2696,23 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         vcx.debug_bounds("settings-controller-tabs").is_some(),
         "Controller sub-tabs capsule container should render"
     );
-    assert!(vcx.debug_bounds("settings-controller-tabs-3").is_none());
-    assert!(vcx.debug_bounds("open-big-screen-settings").is_some());
-    assert!(vcx.debug_bounds("overview-stage-card").is_none());
+    let overlay_pill = vcx
+        .debug_bounds("settings-controller-tabs-3")
+        .expect("Overlay capsule pill should render");
+    vcx.simulate_click(overlay_pill.center(), Default::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("overlay-open-with").is_some(),
+        "Clicking the Shortcuts capsule pill should show the Open with Big Screen trigger"
+    );
+    assert!(
+        vcx.debug_bounds("overlay-vol-indicator").is_some(),
+        "Clicking the Shortcuts capsule pill should show the inline volume indicator toggle"
+    );
 
     // Advanced contains only system settings.
     vcx.update(|w, cx| {

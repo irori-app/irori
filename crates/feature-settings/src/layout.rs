@@ -62,6 +62,7 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
         "panel.button-map" => Some("overview"),
         "panel.game-remaps" => Some("in-game-remaps"),
         "panel.controllers" | "panel.controller-test" => Some("test"),
+        "panel.overlay" => Some("overlay"),
 
         _ => None,
     }

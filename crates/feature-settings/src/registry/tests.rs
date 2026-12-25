@@ -435,7 +435,10 @@ fn general_redesign_relocations_and_inverted_toggles() {
         "iroriUi.bigPictureFullscreen",
     ] {
         assert_eq!(find(path).unwrap().section, FieldSection::General, "{path}");
-        assert_eq!(crate::layout::subtab_of(find(path).unwrap()), Some("app"));
+        assert_eq!(
+            crate::layout::subtab_of(find(path).unwrap()),
+            Some("big-picture")
+        );
     }
     assert_eq!(
         find("iroriUi.programIconArt").unwrap().section,
@@ -636,7 +639,7 @@ fn appearance_deduplication_and_relocations() {
 
     let bp_scale = find("iroriUi.bigPictureScale").expect("bigPictureScale");
     assert_eq!(bp_scale.section, FieldSection::General);
-    assert_eq!(crate::layout::subtab_of(bp_scale), Some("app"));
+    assert_eq!(crate::layout::subtab_of(bp_scale), Some("big-picture"));
 
     // Appearance stays flat (no sub-tabs) and points to Library Look.
     let shortcut = find("panel.library-look-shortcut").expect("library-look-shortcut");

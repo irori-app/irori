@@ -99,6 +99,11 @@ pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
         IconName::SlidersHorizontal,
     ),
     tab("test", "settings.subtab.controller.test", IconName::Gauge),
+    tab(
+        "overlay",
+        "settings.subtab.controller.overlay",
+        IconName::Keyboard,
+    ),
 ];
 
 /// Sub-tabs of Settings -> Game defaults (mirrors revamped Game Settings).
