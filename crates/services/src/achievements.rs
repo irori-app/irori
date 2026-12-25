@@ -8,9 +8,9 @@
 //! unlocks are announced.
 //!
 //! While a game runs, with notices on, unlocks are announced as they
-//! happen ([`Event::AchievementsUnlocked`], shown over the game by the UI).
+//! happen ([`irori_core::Event::AchievementsUnlocked`], shown over the game by the UI).
 //! Services follow the store's own signal where it has one
-//! ([`AchievementSignal`]: GOG's Galaxy service reports unlocks, Steam
+//! ([`irori_core::AchievementSignal`]: GOG's Galaxy service reports unlocks, Steam
 //! writes the game's stats file) and ask nothing in between; otherwise
 //! they ask every few minutes, and only during the session.
 //!
@@ -437,7 +437,7 @@ impl Backend {
     }
 
     /// The unlocks a running game made since the UI last took them, oldest
-    /// first (see [`Event::AchievementsUnlocked`]).
+    /// first (see [`irori_core::Event::AchievementsUnlocked`]).
     pub fn take_live_unlocks(&self, id: &GameId) -> Vec<Achievement> {
         self.achievement_store
             .live

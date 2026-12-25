@@ -489,14 +489,20 @@ fn find_child_dir_ci(parent: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn dir_variants(dir: &Path) -> Vec<PathBuf> {
-    let mut out = vec![dir.to_path_buf()];
     #[cfg(unix)]
-    if let Ok(canon) = std::fs::canonicalize(dir)
-        && canon != dir
     {
-        out.push(canon);
+        let mut out = vec![dir.to_path_buf()];
+        if let Ok(canon) = std::fs::canonicalize(dir)
+            && canon != dir
+        {
+            out.push(canon);
+        }
+        out
     }
-    out
+    #[cfg(not(unix))]
+    {
+        vec![dir.to_path_buf()]
+    }
 }
 
 fn matches_active_dir(path: &Path, active_dirs: &[PathBuf]) -> bool {
