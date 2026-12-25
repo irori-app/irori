@@ -446,3 +446,60 @@ async fn missing_linux_build_returns_direct_error_without_empty_cause() {
         "error chain must not contain empty causes: {err:?}"
     );
 }
+
+#[tokio::test]
+async fn init_treats_unreadable_sealed_auth_as_signed_out_and_marks_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = GogPaths::under(dir.path());
+    std::fs::create_dir_all(&paths.config).unwrap();
+    json_store::write(
+        &paths.user_file(),
+        &UserData {
+            id: "42".into(),
+            username: "GogPlayer".into(),
+            avatar: None,
+        },
+    )
+    .unwrap();
+    // Write a sealed envelope that cannot be opened in plain test mode.
+    std::fs::write(
+        paths.auth_file(),
+        r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAAAAAAAAAAAAAAAAAAAA=="}"#,
+    )
+    .unwrap();
+
+    let settings: SettingsFn = Arc::new(|| Arc::new(AppSettings::default()));
+    let store = GogStore::with_paths(EventBus::new(), settings, paths.clone());
+    let _ = irori_secrets::retry_unlock();
+
+    store.init().await.unwrap();
+    assert!(
+        store.user().is_none(),
+        "GOG must not appear signed in when auth.json cannot be opened"
+    );
+    assert!(irori_secrets::unreadable_logins());
+    assert!(
+        irori_secrets::unreadable_report()
+            .files
+            .iter()
+            .any(|(p, r)| {
+                *p == paths.auth_file()
+                    && *r == irori_secrets::UnreadableReason::LockedOrUnavailable
+            })
+    );
+
+    // Once auth.json is readable again and retry_unlock clears failures, init restores the user.
+    json_store::write(
+        &paths.auth_file(),
+        &json!({auth::CLIENT_ID: {"access_token": "AT", "refresh_token": "RT", "user_id": "42",
+                                  "expires_in": 3600, "loginTime": 1.0}}),
+    )
+    .unwrap();
+    assert!(irori_secrets::retry_unlock());
+    store.init().await.unwrap();
+    assert_eq!(
+        store.user().map(|u| u.display_name),
+        Some("GogPlayer".to_string())
+    );
+    assert!(!irori_secrets::unreadable_logins());
+}

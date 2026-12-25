@@ -41,6 +41,14 @@ pub(crate) struct DebridState {
     base_url_override: RwLock<Option<String>>,
 }
 
+impl DebridState {
+    pub(crate) fn clear_cache(&self) {
+        *self.loaded.write() = false;
+        self.saved.write().clear();
+        self.accounts.write().clear();
+    }
+}
+
 fn secret_file() -> PathBuf {
     Paths::get().config.join("debrid.json")
 }
