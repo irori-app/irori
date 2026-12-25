@@ -73,6 +73,17 @@ fn every_key_used_in_sources_exists() {
             .chain(literal.captures_iter(&text))
         {
             let key = &c[1];
+            if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
+                Some("manage") => Some(include_str!("../../../feature-manage/locales/en.json")),
+                Some("library") => Some(include_str!("../../../feature-library/locales/en.json")),
+                _ => None,
+            } {
+                assert!(
+                    catalog.contains(&format!("\"{key}\":")),
+                    "missing shared translation {key}"
+                );
+                continue;
+            }
             assert!(
                 en.contains_key(key),
                 "{} uses unknown key {key}",
