@@ -62,7 +62,11 @@ pub(crate) fn write_log_header(
             blocked.push("the home folder and other drives");
         }
         let backend_name = if cfg!(windows) {
-            "Windows restricted account (irori-sandbox)"
+            if sandbox.no_home {
+                "Windows restricted account (irori-sandbox)"
+            } else {
+                "Windows per-app firewall (normal user)"
+            }
         } else {
             "bubblewrap"
         };

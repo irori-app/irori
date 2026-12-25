@@ -49,6 +49,12 @@ pub enum HelperAction {
     /// Remove Irori's SID-scoped WFP filters and any legacy `IroriSandbox-*`
     /// netsh rules.
     FirewallClear { legacy_rules: Vec<String> },
+    /// Install per-executable WFP block filters (`FWPM_CONDITION_ALE_APP_ID`)
+    /// across all 4 ALE layers for a game running as the normal Windows user.
+    FirewallAppBlock { persistent: bool, exe: PathBuf },
+    /// Remove per-executable WFP block filters for the listed executables (or
+    /// all Irori app-scoped WFP filters when `exes` is empty).
+    FirewallAppClear { exes: Vec<PathBuf> },
     /// Remove the `irori-sandbox` account, sign-in registry entry, WFP
     /// filters, and any legacy `IroriSandbox-*` netsh rules.
     Teardown { rules: Vec<String> },
@@ -249,7 +255,8 @@ pub fn validate_grant_path(
     Ok(resolved)
 }
 
-/// Validate an executable path before passing it to legacy firewall helpers.
+/// Validate an executable path before passing it to WFP app-block or legacy
+/// firewall helpers.
 pub fn validate_firewall_exe(path: &Path) -> Result<PathBuf> {
     if has_unsafe_path_chars(path) {
         bail!("Invalid executable path for sandbox firewall rule");
@@ -270,6 +277,33 @@ pub fn validate_firewall_exe(path: &Path) -> Result<PathBuf> {
         );
     }
     Ok(path.to_path_buf())
+}
+
+/// Resolve and validate the target executable path of `spec` for per-app WFP
+/// network blocking (`noNetwork = true`, `noHome = false`).
+pub fn resolve_app_firewall_exe(spec: &CommandSpec) -> Result<PathBuf> {
+    let raw = Path::new(&spec.program);
+    let candidate = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else if let Some(cwd) = spec.cwd.as_deref()
+        && cwd.is_absolute()
+    {
+        cwd.join(raw)
+    } else {
+        raw.to_path_buf()
+    };
+    let validated = validate_firewall_exe(&candidate)?;
+    let resolved = std::fs::canonicalize(&validated).unwrap_or(validated);
+    let clean = PathBuf::from(strip_verbatim_prefix(&resolved));
+    validate_firewall_exe(&clean)
+}
+
+/// Return `Some(sandbox_home)` only when home isolation (`noHome`) is enabled.
+pub fn sandbox_home_for_env(
+    settings: irori_core::SandboxSettings,
+    sandbox_home: &Path,
+) -> Option<&Path> {
+    settings.no_home.then_some(sandbox_home)
 }
 
 fn validate_legacy_rules(raw: &[String]) -> Result<Vec<String>> {
@@ -334,6 +368,28 @@ pub fn parse_helper_args(
             let legacy_rules = validate_legacy_rules(rest)?;
             Ok(HelperAction::FirewallClear { legacy_rules })
         }
+        "firewall-app-block" => {
+            if rest.len() != 2 {
+                bail!("invalid firewall-app-block arguments");
+            }
+            let persistent = match rest[0].as_str() {
+                "persistent" => true,
+                "temporary" => false,
+                _ => bail!("invalid firewall-app-block mode"),
+            };
+            let exe = validate_firewall_exe(Path::new(&rest[1]))?;
+            Ok(HelperAction::FirewallAppBlock { persistent, exe })
+        }
+        "firewall-app-clear" => {
+            if rest.len() > MAX_TEARDOWN_RULES {
+                bail!("too many firewall-app-clear executables");
+            }
+            let mut exes = Vec::with_capacity(rest.len());
+            for raw in rest {
+                exes.push(validate_firewall_exe(Path::new(raw))?);
+            }
+            Ok(HelperAction::FirewallAppClear { exes })
+        }
         "teardown" => {
             let rules = validate_legacy_rules(rest)?;
             Ok(HelperAction::Teardown { rules })
@@ -375,8 +431,9 @@ const SAFE_HOST_PREFIXES: &[&str] = &[
 ];
 
 /// Strip a Windows verbatim prefix (`\\?\`) when present so redirected
-/// profile environment variables stay compatible with legacy CRT/Win32 callers.
-fn strip_verbatim_prefix(path: &Path) -> String {
+/// profile environment variables and WFP file-name lookups stay compatible
+/// with legacy CRT/Win32 callers.
+pub(crate) fn strip_verbatim_prefix(path: &Path) -> String {
     let raw = path.to_string_lossy();
     raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
 }

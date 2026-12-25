@@ -402,6 +402,75 @@ mod launch_tests {
         );
     }
 
+    #[test]
+    fn windows_no_home_override_routes_to_normal_user_app_firewall() {
+        use super::super::sandbox_spawn::windows_launch_route;
+        use crate::windows_sandbox::WindowsSandboxMode;
+        use irori_core::settings::{GameSettings, GameSettingsOverrides};
+
+        let defaults = GameSettings {
+            sandbox: SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            ..GameSettings::default()
+        };
+        let mut overrides = GameSettingsOverrides::default();
+        overrides.set("iroriSandbox", serde_json::json!({"noHome": false}));
+
+        let effective = overrides.apply(&defaults).sandbox;
+        assert_eq!(
+            effective,
+            SandboxSettings {
+                no_network: true,
+                no_home: false,
+            }
+        );
+
+        let resolved = launch_sandbox(
+            Runner::Gog,
+            InstallPlatform::Windows,
+            true,
+            effective,
+            None,
+            defaults.sandbox,
+            None,
+        );
+        assert_eq!(resolved, effective);
+
+        // On Windows, `{no_network: true, no_home: false}` routes to the normal
+        // user with per-app WFP rather than `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(resolved)),
+            WindowsSandboxMode::NormalUserAppFirewall
+        );
+        assert!(!windows_launch_route(true, Some(resolved)).uses_sandbox_account());
+
+        // With `no_home: true`, Windows still routes through `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(defaults.sandbox)),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: true,
+            }
+        );
+        assert_eq!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            ),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: false,
+            }
+        );
+        assert_eq!(
+            windows_launch_route(false, Some(resolved)),
+            WindowsSandboxMode::Disabled
+        );
+    }
+
     fn exit(code: i32) -> ExitStatus {
         #[cfg(unix)]
         {

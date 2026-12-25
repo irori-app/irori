@@ -9,6 +9,8 @@ use irori_core::process::{self, CommandSpec};
 use irori_core::{GameId, GameInfo, SandboxProblem, SandboxSettings, SandboxUnavailable};
 
 use crate::Backend;
+#[cfg(any(windows, test))]
+use crate::windows_sandbox::WindowsSandboxMode;
 use crate::windows_sandbox::{SandboxFirewallGuard, SandboxJob};
 
 /// Running game process: regular, under `irori-sandbox`, or UAC-elevated on Windows.
@@ -192,14 +194,39 @@ pub(super) fn detect_external_launcher(has_watch: bool, command: &CommandSpec) -
     detect_external_launcher_on(cfg!(windows), has_watch, command)
 }
 
+/// Determine how a Windows launch routes a resolved [`SandboxSettings`]:
+/// `no_home == true` uses the restricted `irori-sandbox` local account,
+/// `no_network == true && no_home == false` runs as the normal user with
+/// per-executable WFP blocking, and non-Windows hosts return `Disabled`.
+#[cfg(any(windows, test))]
+pub(super) fn windows_launch_route(
+    is_windows: bool,
+    sandbox: Option<SandboxSettings>,
+) -> WindowsSandboxMode {
+    if !is_windows {
+        return WindowsSandboxMode::Disabled;
+    }
+    sandbox.map_or(
+        WindowsSandboxMode::Disabled,
+        WindowsSandboxMode::from_settings,
+    )
+}
+
+/// Whether `sandbox` runs the game inside an isolated account/namespace
+/// (Linux bubblewrap or Windows `irori-sandbox` when `no_home` is on).
+pub(super) fn uses_sandbox_account(sandbox: Option<SandboxSettings>) -> bool {
+    sandbox.is_some_and(|s| !cfg!(windows) || s.no_home)
+}
+
 /// Fail early on Windows before running scripts/mods if the sandbox account or
 /// credentials are missing, so the UI can offer 1-click setup immediately.
+/// Only applies when home isolation (`noHome`) requires `irori-sandbox`.
 pub(super) async fn preflight_windows_sandbox(
     backend: &Backend,
     sandbox: Option<SandboxSettings>,
 ) -> Result<()> {
     #[cfg(windows)]
-    if sandbox.is_some() {
+    if windows_launch_route(true, sandbox).uses_sandbox_account() {
         use crate::WindowsSandboxStatus;
         match backend.windows_sandbox_status().await {
             WindowsSandboxStatus::Ready => {}
@@ -228,7 +255,8 @@ pub(super) async fn preflight_windows_sandbox(
     Ok(())
 }
 
-/// Spawn `command` either normally or inside the Windows restricted user sandbox.
+/// Spawn `command` normally, normally with per-executable WFP blocking, or
+/// inside the Windows restricted user sandbox (`irori-sandbox`).
 #[allow(
     clippy::too_many_arguments,
     reason = "internal helper takes explicit parameters matching its call site"
@@ -253,36 +281,66 @@ pub(super) async fn spawn_game(
     }
 
     #[cfg(windows)]
-    if let Some(sb) = sandbox {
-        let prepared = backend
-            .prepare_windows_sandbox_for_launch(id, game, sb)
-            .await?;
-        super::log::append_log(log_file, &prepared.note);
-        let log_path = (!disable_logs).then_some(log_file);
-        let (pid, sb_child, job) =
-            crate::windows_sandbox::spawn_sandboxed(command, &prepared, log_path)?;
-        return Ok(SpawnedGame {
-            pid,
-            child: LaunchedChild::WindowsSandbox(sb_child),
-            sandbox_job: Some(job),
-            firewall: prepared.firewall,
-            elevated: false,
-        });
-    }
+    let app_firewall: Option<SandboxFirewallGuard> = match windows_launch_route(true, sandbox) {
+        WindowsSandboxMode::RestrictedAccount { .. } => {
+            if let Some(sb) = sandbox {
+                let prepared = backend
+                    .prepare_windows_sandbox_for_launch(id, game, sb)
+                    .await?;
+                super::log::append_log(log_file, &prepared.note);
+                let log_path = (!disable_logs).then_some(log_file);
+                let (pid, sb_child, job) =
+                    match crate::windows_sandbox::spawn_sandboxed(command, &prepared, log_path) {
+                        Ok(spawned) => spawned,
+                        Err(err) => {
+                            cleanup_firewall(prepared.firewall, log_file).await;
+                            return Err(err);
+                        }
+                    };
+                return Ok(SpawnedGame {
+                    pid,
+                    child: LaunchedChild::WindowsSandbox(sb_child),
+                    sandbox_job: Some(job),
+                    firewall: prepared.firewall,
+                    elevated: false,
+                });
+            }
+            None
+        }
+        WindowsSandboxMode::NormalUserAppFirewall => {
+            let prepared = backend
+                .prepare_windows_app_firewall_for_launch(id, command)
+                .await?;
+            super::log::append_log(log_file, &prepared.note);
+            Some(prepared.firewall)
+        }
+        WindowsSandboxMode::Disabled => {
+            backend
+                .clear_windows_app_firewall_for_unblocked_launch(id, command)
+                .await?;
+            None
+        }
+    };
     #[cfg(not(windows))]
-    let _ = (backend, id, game, sandbox, disable_logs);
+    let app_firewall: Option<SandboxFirewallGuard> = {
+        let _ = (backend, id, game, sandbox, disable_logs);
+        None
+    };
 
     match process::spawn(command, Some(log_file)) {
-        Ok(child) => {
-            let pid = child.id().context("game exited immediately")?;
-            Ok(SpawnedGame {
+        Ok(child) => match child.id().context("game exited immediately") {
+            Ok(pid) => Ok(SpawnedGame {
                 pid,
                 child: LaunchedChild::Regular(Box::new(child)),
                 sandbox_job: None,
-                firewall: None,
+                firewall: app_firewall,
                 elevated: false,
-            })
-        }
+            }),
+            Err(err) => {
+                cleanup_firewall(app_firewall, log_file).await;
+                Err(err)
+            }
+        },
         #[cfg(windows)]
         Err(err) if super::windows_elevate::is_elevation_required(&err) => {
             super::log::append_log(
@@ -294,7 +352,7 @@ pub(super) async fn spawn_game(
                     pid: elevated.id(),
                     child: LaunchedChild::WindowsElevated(elevated),
                     sandbox_job: None,
-                    firewall: None,
+                    firewall: app_firewall,
                     elevated: true,
                 }),
                 Err(elev_err) => {
@@ -304,11 +362,15 @@ pub(super) async fn spawn_game(
                             "Windows' permission prompt was declined; launch cancelled.\n",
                         );
                     }
+                    cleanup_firewall(app_firewall, log_file).await;
                     Err(elev_err)
                 }
             }
         }
-        Err(err) => Err(err),
+        Err(err) => {
+            cleanup_firewall(app_firewall, log_file).await;
+            Err(err)
+        }
     }
 }
 

@@ -28,6 +28,8 @@ mod config;
 pub mod ext_worker;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_no_home_override;
 #[cfg(windows)]
 mod windows;
 mod windows_acl;
@@ -37,12 +39,12 @@ pub mod windows_firewall;
 #[cfg(windows)]
 mod windows_spawn;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use irori_core::{
     FirewallMode, GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavailable, json_store,
 };
@@ -52,9 +54,10 @@ use serde::{Deserialize, Serialize};
 pub use config::{
     FIREWALL_RULE_PREFIX, HELPER_FLAG, HelperAction, PIPE_PREFIX, SANDBOX_USERNAME,
     SandboxCredentials, credentials_path, encode_environment_block, firewall_rule_name,
-    generate_password, load_credentials_at, parse_helper_args, remove_credentials_at, sandbox_env,
-    save_credentials_at, valid_firewall_rule, valid_pipe_name, validate_firewall_exe,
-    validate_grant_path, windows_command_line,
+    generate_password, load_credentials_at, parse_helper_args, remove_credentials_at,
+    resolve_app_firewall_exe, sandbox_env, sandbox_home_for_env, save_credentials_at,
+    valid_firewall_rule, valid_pipe_name, validate_firewall_exe, validate_grant_path,
+    windows_command_line,
 };
 pub use ext_worker::{
     DEFAULT_EXT_WORKER_ACTIVE_PROCESS_LIMIT, DEFAULT_EXT_WORKER_MEMORY_BYTES, ExtWorkerJobLimits,
@@ -70,11 +73,55 @@ pub use windows_ext_worker::{SandboxedExtWorker, spawn_restricted_ext_worker};
 #[cfg(windows)]
 pub use windows_spawn::SandboxedChild;
 
+/// How a [`SandboxSettings`] configuration executes on Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsSandboxMode {
+    /// Neither `no_network` nor `no_home` is enabled.
+    Disabled,
+    /// `no_home == true`: run under `irori-sandbox` with isolated
+    /// `sandbox_home` and optional SID-scoped WFP network blocking.
+    RestrictedAccount { block_network: bool },
+    /// `no_network == true && no_home == false`: run as the normal Windows
+    /// user with real `%USERPROFILE%` / `%APPDATA%` and per-executable WFP
+    /// network blocking (`FWPM_CONDITION_ALE_APP_ID`).
+    NormalUserAppFirewall,
+}
+
+impl WindowsSandboxMode {
+    /// Classify `settings` into the Windows execution mode.
+    pub fn from_settings(settings: SandboxSettings) -> Self {
+        if settings.no_home {
+            Self::RestrictedAccount {
+                block_network: settings.no_network,
+            }
+        } else if settings.no_network {
+            Self::NormalUserAppFirewall
+        } else {
+            Self::Disabled
+        }
+    }
+
+    /// Whether this mode launches under the restricted `irori-sandbox` account.
+    pub fn uses_sandbox_account(self) -> bool {
+        matches!(self, Self::RestrictedAccount { .. })
+    }
+}
+
+/// Persisted per-executable WFP rule metadata tracked inside [`FirewallJournal`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppFirewallRecord {
+    pub exe: String,
+    #[serde(default)]
+    pub persistent: bool,
+}
+
 /// Persisted Windows sandbox firewall state in `<data>/state/sandbox-firewall.json`.
 ///
 /// Allows `Persistent` mode to skip UAC prompts on repeat `noNetwork = true`
-/// launches and exits, tracks which games requested blocking, and keeps any
-/// legacy `IroriSandbox-*` `netsh` rule names until cleaned up.
+/// launches and exits, tracks which games requested SID-scoped or per-app
+/// blocking, and keeps any legacy `IroriSandbox-*` `netsh` rule names until
+/// cleaned up.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FirewallJournal {
@@ -85,6 +132,8 @@ pub struct FirewallJournal {
     pub mode: FirewallMode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<FirewallEntry>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub app_blocks: BTreeMap<String, AppFirewallRecord>,
 }
 
 /// Legacy `netsh` firewall journal entry kept for migration cleanup.
@@ -167,6 +216,12 @@ pub trait SandboxSystem: Send + Sync {
     /// Remove Irori's SID-scoped WFP filters and any legacy `IroriSandbox-*`
     /// netsh rules.
     fn firewall_clear(&self, legacy_rules: &[String]) -> Result<()>;
+    /// Install per-executable WFP block filters (`FWPM_CONDITION_ALE_APP_ID`)
+    /// across all 4 ALE layers for a game running as the normal Windows user.
+    fn firewall_app_block(&self, exe: &Path, persistent: bool) -> Result<()>;
+    /// Remove per-executable WFP block filters for `exes` (or all app-scoped
+    /// filters when `exes` is empty).
+    fn firewall_app_clear(&self, exes: &[PathBuf]) -> Result<()>;
     /// Remove `irori-sandbox`, sign-in hiding registry value, WFP filters, and
     /// any legacy `rules`.
     fn teardown(&self, rules: &[String]) -> Result<()>;
@@ -207,14 +262,21 @@ impl SandboxJob {
     }
 }
 
+#[derive(Debug, Clone)]
+enum FirewallGuardKind {
+    Sid,
+    App { exe: PathBuf },
+}
+
 /// Active Windows sandbox firewall guard. In `Temporary` mode, removes the
-/// SID-scoped WFP filters in [`SandboxFirewallGuard::end`] and automatically
-/// on [`Drop`] when no other `noNetwork = true` game remains. In `Persistent`
-/// mode, leaves the filters intact with zero UAC on exit.
+/// SID-scoped or per-executable WFP filters in [`SandboxFirewallGuard::end`]
+/// and automatically on [`Drop`] when no other matching game remains. In
+/// `Persistent` mode, leaves the filters intact with zero UAC on exit.
 pub struct SandboxFirewallGuard {
     system: Option<Arc<dyn SandboxSystem>>,
     game_key: String,
     journal: PathBuf,
+    kind: FirewallGuardKind,
 }
 
 impl SandboxFirewallGuard {
@@ -227,7 +289,17 @@ impl SandboxFirewallGuard {
         let Some(sys) = self.system.take() else {
             return Ok(());
         };
-        windows_firewall::release_firewall_on_exit(&*sys, &self.journal, &self.game_key)
+        match &self.kind {
+            FirewallGuardKind::Sid => {
+                windows_firewall::release_firewall_on_exit(&*sys, &self.journal, &self.game_key)
+            }
+            FirewallGuardKind::App { exe } => windows_firewall::release_app_firewall_on_exit(
+                &*sys,
+                &self.journal,
+                &self.game_key,
+                exe,
+            ),
+        }
     }
 }
 
@@ -240,6 +312,7 @@ impl Drop for SandboxFirewallGuard {
             system: self.system.take(),
             game_key: std::mem::take(&mut self.game_key),
             journal: std::mem::take(&mut self.journal),
+            kind: self.kind.clone(),
         };
         std::thread::spawn(move || {
             if let Err(e) = this.release() {
@@ -249,12 +322,20 @@ impl Drop for SandboxFirewallGuard {
     }
 }
 
-/// Prepared state ready to spawn a game inside the Windows sandbox.
+/// Prepared state ready to spawn a game inside the Windows sandbox (`noHome = true`).
 pub struct PreparedWindowsSandbox {
     pub firewall: Option<SandboxFirewallGuard>,
     pub sandbox_home: PathBuf,
     pub settings: SandboxSettings,
     pub credentials: SandboxCredentials,
+    pub note: String,
+}
+
+/// Prepared per-executable WFP state for a game running as the normal Windows
+/// user (`noNetwork = true`, `noHome = false`).
+pub struct PreparedAppFirewall {
+    pub firewall: SandboxFirewallGuard,
+    pub exe: PathBuf,
     pub note: String,
 }
 
@@ -300,6 +381,7 @@ pub fn teardown_account(
             j.sid_blocked = false;
             j.blocked_games.clear();
             j.rules.clear();
+            j.app_blocks.clear();
         })?;
     }
     Ok(())
@@ -329,6 +411,11 @@ pub fn prepare_launch(
     home: Option<&Path>,
     protected: &[PathBuf],
 ) -> Result<PreparedWindowsSandbox> {
+    if !settings.no_home {
+        bail!(
+            "Refusing to prepare {SANDBOX_USERNAME} account isolation when home isolation (noHome) is disabled"
+        );
+    }
     let unavailable = |problem| anyhow::Error::from(SandboxUnavailable { problem });
     match query_status(&**sys, creds_path) {
         SandboxStatus::Ready => {}
@@ -382,6 +469,7 @@ pub fn prepare_launch(
         system: Some(Arc::clone(sys)),
         game_key: id.key(),
         journal: journal_path.to_path_buf(),
+        kind: FirewallGuardKind::Sid,
     });
 
     let fw_note = if settings.no_network {
@@ -403,6 +491,63 @@ pub fn prepare_launch(
         credentials,
         note,
     })
+}
+
+/// Prepare per-executable WFP network blocking (`FWPM_CONDITION_ALE_APP_ID`)
+/// for a game launching as the normal Windows user (`noNetwork = true`,
+/// `noHome = false`). Does not require `irori-sandbox`, creates no
+/// `sandbox_home`, and never alters user profile environment variables.
+pub fn prepare_app_firewall_launch(
+    sys: &Arc<dyn SandboxSystem>,
+    journal_path: &Path,
+    id: &GameId,
+    exe: &Path,
+    firewall_mode: FirewallMode,
+) -> Result<PreparedAppFirewall> {
+    let exe = validate_firewall_exe(exe)?;
+    windows_firewall::prepare_app_firewall_for_launch(
+        &**sys,
+        journal_path,
+        id,
+        &exe,
+        firewall_mode,
+    )?;
+    let mode_label = match firewall_mode {
+        FirewallMode::Persistent => "persistent",
+        FirewallMode::Temporary => "temporary",
+    };
+    let note = format!(
+        "Windows per-app WFP network block active ({mode_label}) for {} (running as normal user).\n",
+        exe.display(),
+    );
+    Ok(PreparedAppFirewall {
+        firewall: SandboxFirewallGuard {
+            system: Some(Arc::clone(sys)),
+            game_key: id.key(),
+            journal: journal_path.to_path_buf(),
+            kind: FirewallGuardKind::App { exe: exe.clone() },
+        },
+        exe,
+        note,
+    })
+}
+
+/// Clear any lingering persistent per-executable WFP rule for `id`/`exe` when
+/// launching with network access allowed.
+pub fn clear_app_firewall_if_needed(
+    sys: &dyn SandboxSystem,
+    journal_path: &Path,
+    id: &GameId,
+    exe: &Path,
+    active_app_game: Option<&str>,
+) -> Result<()> {
+    windows_firewall::clear_app_firewall_for_unblocked_launch(
+        sys,
+        journal_path,
+        id,
+        exe,
+        active_app_game,
+    )
 }
 
 #[cfg(windows)]

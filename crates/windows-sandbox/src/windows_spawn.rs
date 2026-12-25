@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::ExitStatus;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow, bail};
 use irori_core::process::{CommandSpec, ConsoleWindow};
 use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
@@ -39,7 +39,8 @@ use windows_sys::Win32::System::Threading::{
 
 use super::windows::{OwnedHandle, wide, zeroize_u16};
 use super::{
-    PreparedWindowsSandbox, SandboxJob, encode_environment_block, sandbox_env, windows_command_line,
+    PreparedWindowsSandbox, SANDBOX_USERNAME, SandboxJob, encode_environment_block, sandbox_env,
+    sandbox_home_for_env, windows_command_line,
 };
 
 pub(super) fn terminate_job(job: &OwnedHandle) {
@@ -203,6 +204,11 @@ pub(super) fn spawn_sandboxed(
     prepared: &PreparedWindowsSandbox,
     log_file: Option<&Path>,
 ) -> Result<(u32, SandboxedChild, SandboxJob)> {
+    if !prepared.settings.no_home {
+        bail!(
+            "Refusing to spawn under {SANDBOX_USERNAME} when home isolation (noHome) is disabled"
+        );
+    }
     let (job, iocp) = create_kill_on_close_job()?;
     let log_handle = log_file.and_then(open_inheritable_log);
 
@@ -210,7 +216,7 @@ pub(super) fn spawn_sandboxed(
         std::env::vars(),
         &spec.env,
         &spec.env_remove,
-        Some(prepared.sandbox_home.as_path()),
+        sandbox_home_for_env(prepared.settings, &prepared.sandbox_home),
     );
     let env_block = encode_environment_block(&env_map);
     let user_wide = wide(&prepared.credentials.username);

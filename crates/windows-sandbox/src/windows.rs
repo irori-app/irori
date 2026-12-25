@@ -6,7 +6,7 @@
     expect(unsafe_code, reason = "Win32 AppContainer sandbox and Job Object FFI")
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering, compiler_fence};
 
@@ -49,7 +49,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use super::config::zeroize_bytes;
 use super::windows_acl::{GrantError, grant_paths_in_process, lookup_account_sid};
-use super::windows_firewall::{helper_firewall_block, helper_firewall_clear};
+use super::windows_firewall::{
+    helper_firewall_app_block, helper_firewall_app_clear, helper_firewall_block,
+    helper_firewall_clear,
+};
 use super::{
     HELPER_FLAG, HelperAction, PIPE_PREFIX, SANDBOX_USERNAME, SandboxSystem, parse_helper_args,
 };
@@ -268,6 +271,29 @@ impl SandboxSystem for SystemSandbox {
         run_elevated_and_wait(&args)
     }
 
+    fn firewall_app_block(&self, exe: &Path, persistent: bool) -> Result<()> {
+        let mode = if persistent {
+            "persistent"
+        } else {
+            "temporary"
+        };
+        let exe_arg = exe.to_string_lossy();
+        run_elevated_and_wait(&["firewall-app-block", mode, exe_arg.as_ref()])
+    }
+
+    fn firewall_app_clear(&self, exes: &[PathBuf]) -> Result<()> {
+        let owned: Vec<String> = exes
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let mut args: Vec<&str> = Vec::with_capacity(1 + owned.len());
+        args.push("firewall-app-clear");
+        for path in &owned {
+            args.push(path.as_str());
+        }
+        run_elevated_and_wait(&args)
+    }
+
     fn teardown(&self, rules: &[String]) -> Result<()> {
         let mut args: Vec<&str> = Vec::with_capacity(1 + rules.len());
         args.push("teardown");
@@ -461,6 +487,20 @@ pub fn helper_main(args: impl Iterator<Item = String>) -> i32 {
         }
         HelperAction::FirewallClear { legacy_rules } => {
             if helper_firewall_clear(&legacy_rules).is_ok() {
+                exit::OK
+            } else {
+                exit::FIREWALL_FAILED
+            }
+        }
+        HelperAction::FirewallAppBlock { persistent, exe } => {
+            if helper_firewall_app_block(&exe, persistent).is_ok() {
+                exit::OK
+            } else {
+                exit::FIREWALL_FAILED
+            }
+        }
+        HelperAction::FirewallAppClear { exes } => {
+            if helper_firewall_app_clear(&exes).is_ok() {
                 exit::OK
             } else {
                 exit::FIREWALL_FAILED
@@ -741,6 +781,9 @@ fn lookup_sandbox_string_sid() -> Option<LocalStringSid> {
 
 fn helper_teardown(rules: &[String]) -> i32 {
     let _ = helper_firewall_clear(rules);
+    if let Err(e) = helper_firewall_app_clear(&[]) {
+        tracing::warn!("clearing per-app WFP filters during teardown: {e:#}");
+    }
     let reg_ok = unhide_from_signin_screen().is_ok();
     // Resolve the SID before deleting the SAM account so `DeleteProfileW` can
     // remove `C:\Users\irori-sandbox` without leaving an orphaned profile behind.
