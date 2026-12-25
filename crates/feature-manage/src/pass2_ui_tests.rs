@@ -705,6 +705,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
             store!(GameJolt, "gamejolt"),
             store!(Xbox, "xbox"),
             store!(Psn, "psn"),
+            store!(BattleNet, "battlenet"),
         ];
         assert_eq!(stores.len() + 1, ACCOUNT_STORES.len());
         for (runner, hero, account_panel, folder_panel) in stores {
@@ -754,6 +755,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
                 Runner::Gog => &["store-gog-settings"],
                 Runner::Legendary => &["store-epic-egl-sync", "store-epic-eos-overlay"],
                 Runner::GameJolt => &["store-gamejolt-settings"],
+                Runner::BattleNet => &["store-battlenet-settings"],
                 #[cfg(target_os = "linux")]
                 Runner::Xbox => &["accounts-xbox-market"],
                 _ => &[],

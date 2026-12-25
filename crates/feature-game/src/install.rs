@@ -220,13 +220,22 @@ fn should_auto_expand_options(
                 )))
 }
 
-/// Platforms the user can install on this host, native Linux first.
+/// Platforms the user can install on this host, native platform first.
 pub fn installable_platforms(game: &GameInfo) -> Vec<InstallPlatform> {
+    installable_platforms_for(game, irori_core::HostPlatform::current())
+}
+
+/// Platforms the user can install on `host`, native platform first (so macOS
+/// users can pick native macOS or Windows builds when a game ships both).
+pub(crate) fn installable_platforms_for(
+    game: &GameInfo,
+    host: irori_core::HostPlatform,
+) -> Vec<InstallPlatform> {
+    let native = host.native();
     if game.runner() == Runner::Emulation {
-        return vec![irori_core::HostPlatform::current().native()];
+        return vec![native];
     }
     let mut out = Vec::new();
-    let native = irori_core::HostPlatform::current().native();
     if native != InstallPlatform::Windows
         && (game.platforms.contains(&native)
             || (native == InstallPlatform::Linux && game.is_linux_native)

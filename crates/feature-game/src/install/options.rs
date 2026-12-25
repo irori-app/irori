@@ -75,7 +75,7 @@ impl InstallSheet {
             } else if self.is_modify()
                 && matches!(
                     self.id.runner,
-                    Runner::Legendary | Runner::Itch | Runner::GameJolt
+                    Runner::Legendary | Runner::Itch | Runner::GameJolt | Runner::BattleNet
                 )
             {
                 let key = if self.pin_build {
@@ -160,7 +160,7 @@ impl InstallSheet {
             && self.is_modify()
             && matches!(
                 self.id.runner,
-                Runner::Legendary | Runner::Itch | Runner::GameJolt
+                Runner::Legendary | Runner::Itch | Runner::GameJolt | Runner::BattleNet
             );
         let has_wine = !self.is_modify() && self.uses_wine();
 

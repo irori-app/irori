@@ -63,6 +63,10 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             url: "https://store.playstation.com/",
             blurb: t("manage.stores.blurb.psn"),
         },
+        Runner::BattleNet => StoreSite {
+            url: "https://shop.battle.net/",
+            blurb: t("manage.stores.blurb.battlenet"),
+        },
         // Steam's games come from its own client and store opens in the browser.
         Runner::Steam
         | Runner::Sideload

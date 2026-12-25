@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use irori_ui::i18n::t;
 
-use super::FriendsDialog;
+use super::{FriendsDialog, FriendsSource};
 
 /// Each source with its name, in display order. Names are brands and stay
 /// as they are.
@@ -26,19 +26,33 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
     ),
 ];
 
+const LAUNCHERS_WITHOUT_BATTLENET: &str = "EA app · Ubisoft Connect · Rockstar";
+
+/// Display name for the third-party launchers row: omits Battle.net when its
+/// own opt-in Friends tab is shown.
+pub(super) fn launchers_label(has_battlenet_tab: bool) -> &'static str {
+    if has_battlenet_tab {
+        LAUNCHERS_WITHOUT_BATTLENET
+    } else {
+        "Battle.net · EA app · Ubisoft Connect · Rockstar"
+    }
+}
+
 /// Why `source`'s friends aren't listed.
-fn explanation(source: &str) -> SharedString {
+pub(super) fn explanation(source: &str, has_battlenet_tab: bool) -> SharedString {
     match source {
         "discord" => t("manage.friends.other.discord"),
         "epic" => t("manage.friends.other.epic"),
         "gog" => t("manage.friends.other.gog"),
-        _ => t("manage.friends.other.launchers"),
+        _ if has_battlenet_tab => t("manage.friends.other.launchers"),
+        _ => t("manage.friends.other.launchers_battlenet_opt_in"),
     }
 }
 
 impl FriendsDialog {
     pub(super) fn render_other_sources(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let has_battlenet = self.tabs.contains(&FriendsSource::BattleNet);
         v_flex()
             .gap_3()
             .child(
@@ -48,6 +62,11 @@ impl FriendsDialog {
                     .child(t("manage.friends.other.intro")),
             )
             .children(SOURCES.iter().map(|(id, name)| {
+                let display_name = if *id == "launchers" {
+                    launchers_label(has_battlenet)
+                } else {
+                    *name
+                };
                 h_flex()
                     .debug_selector(move || format!("friends-other-{id}"))
                     .gap_3()
@@ -63,8 +82,13 @@ impl FriendsDialog {
                             .flex_1()
                             .min_w_0()
                             .gap_0p5()
-                            .child(div().font_medium().child(*name))
-                            .child(div().text_sm().text_color(muted).child(explanation(id))),
+                            .child(div().font_medium().child(display_name))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(explanation(id, has_battlenet)),
+                            ),
                     )
             }))
             .into_any_element()

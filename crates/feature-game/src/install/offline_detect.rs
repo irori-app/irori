@@ -67,7 +67,10 @@ impl DetectedInstall {
 /// Whether the install modal should offer "Run Installer" for a game.
 pub(super) fn can_run_offline_installer_for(runner: Runner, platform: InstallPlatform) -> bool {
     runner.manages_installs()
-        && !matches!(runner, Runner::Xbox | Runner::Sideload | Runner::Emulation)
+        && !matches!(
+            runner,
+            Runner::Xbox | Runner::BattleNet | Runner::Sideload | Runner::Emulation
+        )
         && platform != InstallPlatform::Browser
 }
 
