@@ -38,6 +38,7 @@ define_irori_icons!(
     BatteryFull,
     BatteryLow,
     BatteryMedium,
+    Bell,
     Biohazard,
     Bluetooth,
     BluetoothOff,
