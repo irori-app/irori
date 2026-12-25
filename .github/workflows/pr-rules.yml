@@ -4,10 +4,13 @@ name: PR rules
 # re-runs the check; a misnamed branch needs a new pull request.
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: pr-rules-${{ github.event.pull_request.number }}
@@ -22,6 +25,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Read review metadata before running any PR code. No write token or secrets.
+      - name: Read approvals for a UI exception
+        if: contains(github.event.pull_request.labels.*.name, 'no-visual-change') && !github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json"
+          echo "PR_REVIEWS_FILE=$RUNNER_TEMP/reviews.json" >> "$GITHUB_ENV"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -39,6 +51,7 @@ jobs:
         # Passed through the environment, never interpolated into the script:
         # titles, branch names, bodies, and labels are untrusted input.
         env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_HEAD: ${{ github.event.pull_request.head.ref }}
           PR_BASE: ${{ github.event.pull_request.base.ref }}
