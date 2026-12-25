@@ -34,8 +34,8 @@ use crate::common::{
 
 use super::sections::{cover_art_el, mono_xs, render_steam_review_badge};
 use super::{
-    DealsSection, display_money, open_deal_url, open_external_url, product_cover_url, store_label,
-    wishlist_entry_for_product,
+    DealsSection, display_money, is_deal_owned, open_deal_url, open_external_url,
+    product_cover_url, store_label, wishlist_entry_for_product,
 };
 
 fn render_coupon_pill(
@@ -327,6 +327,7 @@ fn render_offer_row(
 impl DealsSection {
     fn render_panel_hero(
         p: &CatalogProduct,
+        is_owned: bool,
         proton_badge: Option<AnyElement>,
         window: &mut Window,
         cx: &mut App,
@@ -368,10 +369,30 @@ impl DealsSection {
                     })
                     .children(proton_badge),
             )
-            .when(p.is_historical_low, |col| {
+            .when(is_owned || p.is_historical_low, |col| {
                 col.child(
-                    Pill::tonal(t("manage.deals.historical_low"), PillTone::Warning)
-                        .icon(IconName::TrendingDown),
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .flex_wrap()
+                        .when(is_owned, |r| {
+                            r.child(
+                                pill_div(
+                                    t("manage.deals.owned"),
+                                    PillTone::Success,
+                                    Some(IconName::CircleCheck),
+                                    false,
+                                    cx,
+                                )
+                                .debug_selector(|| "deals-panel-owned".into()),
+                            )
+                        })
+                        .when(p.is_historical_low, |r| {
+                            r.child(
+                                Pill::tonal(t("manage.deals.historical_low"), PillTone::Warning)
+                                    .icon(IconName::TrendingDown),
+                            )
+                        }),
                 )
             });
         h_flex()
@@ -474,6 +495,7 @@ impl DealsSection {
             .filter(|cur| !cur.is_empty())
             .unwrap_or(region.currency_code);
 
+        let is_owned = is_deal_owned(p, &self.owned);
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
         let chart_el = {
             let cache = self.cache.read(cx);
@@ -598,7 +620,13 @@ impl DealsSection {
             .p_3p5()
             .gap_3()
             .child(header)
-            .child(Self::render_panel_hero(p, proton_badge, window, cx))
+            .child(Self::render_panel_hero(
+                p,
+                is_owned,
+                proton_badge,
+                window,
+                cx,
+            ))
             .children(self.editing_alert.then(|| {
                 self.render_alert_editor(
                     p,

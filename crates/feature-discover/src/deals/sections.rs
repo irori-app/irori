@@ -30,7 +30,7 @@ use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tool
 
 use super::{
     DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
-    open_external_url, open_free_url, product_cover_url, store_short_label,
+    is_deal_owned, open_external_url, open_free_url, product_cover_url, store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
@@ -323,6 +323,23 @@ fn deal_discount_overlay(p: &CatalogProduct, percent: u32, c: &UiColors, cx: &Ap
         .into_any_element()
 }
 
+fn deal_owned_overlay(p: &CatalogProduct, c: &UiColors) -> AnyElement {
+    let owned_tip = t("manage.deals.owned");
+    let owned_sel = format!("deal-owned-{}", p.id);
+    art_overlay_pill(c.success.opacity(0.65), c.success, true)
+        .id(ElementId::Name(owned_sel.clone().into()))
+        .debug_selector(move || owned_sel.clone())
+        .absolute()
+        .bottom_2()
+        .right_2()
+        .p_1()
+        .justify_center()
+        .flex_shrink_0()
+        .tooltip(move |w, cx| wrapped_tooltip(owned_tip.clone(), w, cx))
+        .child(Icon::new(IconName::CircleCheck).xsmall())
+        .into_any_element()
+}
+
 impl DealsSection {
     pub(super) fn render_deal_grid(
         &self,
@@ -334,6 +351,7 @@ impl DealsSection {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let percent = discount_percent(p);
+        let is_owned = is_deal_owned(p, &self.owned);
         let selected = self.selected_deal_id.as_deref() == Some(p.id.as_str());
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
         let wish_source = (self.scope_tab == DealsScopeTab::Wishlist)
@@ -372,7 +390,8 @@ impl DealsSection {
         })
         .when(percent > 0 || p.is_historical_low, |el| {
             el.child(deal_discount_overlay(p, percent, &c, cx))
-        });
+        })
+        .when(is_owned, |el| el.child(deal_owned_overlay(p, &c)));
 
         let note = if extra > 0 {
             Some(t_args(

@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} boutiques",
   "manage.deals.no_match": "Aucune promotion ne correspond à ces filtres.",
   "manage.deals.none": "Aucun jeu en promotion.",
+  "manage.deals.owned": "Dans la bibliothèque",
   "manage.deals.panel.title": "Comparaison",
   "manage.deals.partial": "Impossible de charger les promotions de {stores}.",
   "manage.deals.price_cap.any": "Tous",
