@@ -1,6 +1,6 @@
 # gpui-pre-windows, patched
 
-reviewed: 2026-12-25
+reviewed: 2026-12-23
 
 GPUI's Windows backend, copied unchanged from crates.io's `gpui-pre-windows` 0.3.9
 (a snapshot of Zed's `gpui_windows` at `93d745668805029476e6d7fbb19652116fed51de`,
