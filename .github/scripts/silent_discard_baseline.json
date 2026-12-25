@@ -239,7 +239,6 @@
   "crates/feature-settings/src/backup/overlays.rs": 2,
   "crates/feature-settings/src/backup/saves_tab.rs": 1,
   "crates/feature-settings/src/crash_report.rs": 5,
-  "crates/feature-settings/src/feedback.rs": 1,
   "crates/feature-settings/src/form.rs": 1,
   "crates/feature-settings/src/form/actions.rs": 1,
   "crates/feature-settings/src/form/frame_rate.rs": 1,
