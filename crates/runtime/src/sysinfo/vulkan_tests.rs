@@ -1,9 +1,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use super::vulkan::{
-    PciGpuHint, discover_icd_paths_with, parse_api_version, probe_icds_with, read_pci_gpu_hints,
-};
+use super::vulkan::{PciGpuHint, discover_icd_paths_with, parse_api_version, probe_icds_with};
 use super::*;
 
 fn vulkan_api_version_from_icds(
@@ -389,6 +387,8 @@ fn scopes_distro_icds_to_present_pci_gpus() {
 #[cfg(unix)]
 #[test]
 fn reads_pci_gpu_hints_from_sysfs() {
+    use super::vulkan::read_pci_gpu_hints;
+
     let root = tempfile::tempdir().unwrap();
     let drivers = tempfile::tempdir().unwrap();
     let nv_driver = drivers.path().join("nvidia");
