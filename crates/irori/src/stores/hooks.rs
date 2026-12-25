@@ -216,6 +216,7 @@ fn manage_hooks() -> Hooks {
         })),
         #[cfg(feature = "feature-emulators")]
         import_folder: Some(Arc::new(irori_library::open_platform_folder)),
+        #[cfg(feature = "feature-emulators")]
         install_for_import: Some(Arc::new(|choice, installed, cx| {
             use irori_emulators::{InstallTarget, start_install};
             if !installed {
@@ -233,6 +234,7 @@ fn manage_hooks() -> Hooks {
             }
         })),
         open_play_with: Some(Arc::new(irori_game::open_play_with_dialog)),
+        #[cfg(feature = "feature-emulators")]
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
         #[cfg(feature = "feature-emulators")]
         open_rom_sources_dialog: Some(Arc::new(irori_emulators::open_rom_sources_dialog)),
