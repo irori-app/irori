@@ -5,12 +5,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use irori_core::{
     AppSettings, EventBus, GameSettings, InstallPlatform, InstallRequest, LaunchEnvironment,
-    LaunchRequest, OpContext, Outcome, PrepareMode, PrepareRequest, PrepareStepOutcome, SettingsFn,
-    Store as _, WineKind, WineLaunch,
+    LaunchRequest, OpContext, Outcome, SettingsFn, Store as _, WineKind, WineLaunch,
 };
 use irori_depot::test_server::{Resp, TestServer};
 use irori_epic_api::Endpoints;
@@ -21,8 +20,7 @@ use serde_json::json;
 
 use crate::state::Layout;
 use crate::ubisoft::{
-    ThirdPartyTarget, build_third_party_plan, is_ubisoft_connect_installed,
-    match_ubisoft_product_id, normalize_title,
+    ThirdPartyTarget, build_third_party_plan, match_ubisoft_product_id, normalize_title,
 };
 use crate::{EpicStore, SETUP_MARKER};
 
@@ -516,6 +514,11 @@ fn matches_normalized_ubisoft_titles_without_false_positives() {
 #[tokio::test]
 async fn prepare_disables_ubisoft_overlay_and_skips_installer_when_already_installed() {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    use irori_core::{PrepareMode, PrepareRequest, PrepareStepOutcome};
+
+    use crate::ubisoft::is_ubisoft_connect_installed;
 
     let fx = start_fixture(json!({
         "id": "cat-fc2",
