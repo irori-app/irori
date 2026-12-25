@@ -1,6 +1,7 @@
 {
   lib,
   irori-unwrapped,
+  makeBinaryWrapper,
   steam,
   extraEnv ? { },
   extraLibraries ? _: [ ],
@@ -19,13 +20,15 @@ steam.buildRuntimeEnv {
   }
   // extraEnv;
 
+  nativeBuildInputs = [ makeBinaryWrapper ];
+
   extraInstallCommands = ''
     mkdir -p $out/bin $out/share/wayland-sessions
     ln -s ${irori-unwrapped}/share/applications $out/share/applications
     ln -s ${irori-unwrapped}/share/icons $out/share/icons
     ln -s ${irori-unwrapped}/share/metainfo $out/share/metainfo
-    printf '#!/bin/sh\nexport IRORI_BIN="%s/bin/irori"\nexec "%s/bin/irori-session" "$@"\n' "$out" "${irori-unwrapped}" > "$out/bin/irori-session"
-    chmod 755 "$out/bin/irori-session"
+    makeWrapper ${irori-unwrapped}/bin/irori-session $out/bin/irori-session \
+      --set IRORI_BIN $out/bin/irori
     substitute ${irori-unwrapped}/share/wayland-sessions/irori-session.desktop \
       $out/share/wayland-sessions/irori-session.desktop \
       --replace-fail "TryExec=${irori-unwrapped}/bin/irori-session" "TryExec=$out/bin/irori-session" \

@@ -28,11 +28,13 @@ Options:
   -V, --version            Print the version
   -h, --help               Print this help
 
-Environment (~/.config/environment.d/*.conf is also loaded):
+Environment (~/.config/irori/session.conf and ~/.config/environment.d/*.conf are loaded):
   IRORI_SESSION_COMPOSITOR   auto (default), kwin, sway, or gamescope
+  IRORI_SESSION_OUTPUT       Preferred DRM output connector (e.g. DP-1, HDMI-A-1)
   IRORI_BIN                  Path to the irori executable (default: irori)
-  IRORI_GAMESCOPE_ARGS       Custom gamescope arguments (default: -f --hide-cursor-delay 3000)
-  VULKAN_ADAPTER             Passed as --prefer-vk-device to gamescope when set
+  IRORI_GAMESCOPE_ARGS         Custom gamescope arguments (default: -f --hide-cursor-delay 3000)
+  IRORI_GAMESCOPE_INTEGRATION  Set to '1' for opt-in gamescope -e and --mangoapp integration
+  VULKAN_ADAPTER               Passed as --prefer-vk-device to gamescope when set
   IRORI_POWER_BUTTON         Set to 'suspend' on handhelds to inhibit power-key shutdown";
 
 fn main() -> ExitCode {
@@ -65,7 +67,8 @@ fn main() -> ExitCode {
 mod linux {
     use super::*;
     use compositor::{
-        Compositor, compositor_env, find_in_path, gamescope_args, resolve_compositor,
+        Compositor, GamescopeLaunchOptions, compositor_env, find_in_path, gamescope_args,
+        gamescope_integration_enabled, resolve_compositor,
     };
     use std::collections::BTreeMap;
     use std::fs;
@@ -108,10 +111,12 @@ mod linux {
     struct ClientSessionGuard {
         helpers: Vec<Child>,
         path_env: String,
+        home_dir: Option<PathBuf>,
     }
 
     impl Drop for ClientSessionGuard {
         fn drop(&mut self) {
+            shutdown_steam_cleanly(self.home_dir.as_deref(), &self.path_env);
             for child in &mut self.helpers {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -124,6 +129,108 @@ mod linux {
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .status();
+            }
+        }
+    }
+
+    /// Parse Steam's PID from `~/.steam/steam.pid` or Flatpak Steam's pid file,
+    /// returning `(pid, is_flatpak)`.
+    pub(super) fn read_steam_pid(home: &Path) -> Option<(u32, bool)> {
+        let candidates = [
+            (home.join(".steam/steam.pid"), false),
+            (
+                home.join(".var/app/com.valvesoftware.Steam/.steam/steam.pid"),
+                true,
+            ),
+        ];
+        for (path, is_flatpak) in candidates {
+            if let Ok(raw) = fs::read_to_string(&path)
+                && let Ok(pid) = raw.trim().parse::<u32>()
+                && pid > 1
+            {
+                return Some((pid, is_flatpak));
+            }
+        }
+        None
+    }
+
+    fn process_is_steam(pid: u32) -> bool {
+        let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else {
+            return false;
+        };
+        let name = comm.trim();
+        name == "steam" || name == "steamwebhelper"
+    }
+
+    /// Ask a background Steam client started during the session to exit cleanly
+    /// via `steam -shutdown` (or Flatpak equivalent, capped at 4s) so the
+    /// compositor returns directly to GDM/SDDM instead of dropping into Steam
+    /// Big Picture.
+    fn shutdown_steam_cleanly(home: Option<&Path>, path_env: &str) {
+        let Some(home) = home else {
+            return;
+        };
+        let Some((pid, is_flatpak)) = read_steam_pid(home) else {
+            return;
+        };
+        if !process_is_steam(pid) {
+            return;
+        }
+        let mut shutdown_child = if !is_flatpak && let Some(steam) = find_in_path("steam", path_env)
+        {
+            Command::new(steam)
+                .arg("-shutdown")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+        } else if is_flatpak && let Some(flatpak) = find_in_path("flatpak", path_env) {
+            Command::new(flatpak)
+                .args(["run", "com.valvesoftware.Steam", "-shutdown"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+        } else {
+            None
+        };
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline {
+            if !process_is_steam(pid) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if let Some(ref mut child) = shutdown_child {
+            if let Err(err) = child.kill() {
+                eprintln!("irori-session: stopping Steam shutdown helper failed: {err}");
+            }
+            if let Err(err) = child.wait() {
+                eprintln!("irori-session: waiting for Steam shutdown helper failed: {err}");
+            }
+        }
+        if process_is_steam(pid) {
+            if is_flatpak && let Some(flatpak) = find_in_path("flatpak", path_env) {
+                if let Err(err) = Command::new(flatpak)
+                    .args(["kill", "com.valvesoftware.Steam"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                {
+                    eprintln!("irori-session: flatpak kill Steam failed: {err}");
+                }
+            } else if let Some(kill_bin) = find_in_path("kill", path_env)
+                && let Err(err) = Command::new(kill_bin)
+                    .args(["-TERM", &pid.to_string()])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+            {
+                eprintln!("irori-session: SIGTERM Steam pid {pid} failed: {err}");
             }
         }
     }
@@ -213,10 +320,18 @@ mod linux {
     fn collect_session_env() -> BTreeMap<String, String> {
         let mut env: BTreeMap<String, String> = std::env::vars().collect();
         if let Some(config_dir) = xdg_config_home(&env) {
-            let overrides = env_d::load_dir(&config_dir.join("environment.d"), &env);
-            env.extend(overrides);
+            load_config_overrides(&config_dir, &mut env);
         }
         env
+    }
+
+    pub(super) fn load_config_overrides(config_dir: &Path, env: &mut BTreeMap<String, String>) {
+        // Load Irori's managed session.conf first so manual environment.d/*.conf
+        // overrides still take precedence.
+        let session_conf = env_d::load_file(&config_dir.join("irori").join("session.conf"), env);
+        env.extend(session_conf);
+        let overrides = env_d::load_dir(&config_dir.join("environment.d"), env);
+        env.extend(overrides);
     }
 
     fn xdg_config_home(env: &BTreeMap<String, String>) -> Option<PathBuf> {
@@ -275,11 +390,17 @@ mod linux {
                 println!("command={} -c <temp-sway-conf>", comp_bin.display());
             }
             Compositor::Gamescope => {
-                let args = gamescope_args(
-                    env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
-                    env.get("VULKAN_ADAPTER").map(String::as_str),
-                    probe_gamescope_hide_cursor_delay(comp_bin),
-                );
+                let path_env = env.get("PATH").map(String::as_str).unwrap_or_default();
+                let integration_mode = gamescope_integration_enabled(env);
+                let has_mangoapp = integration_mode && find_in_path("mangoapp", path_env).is_some();
+                let args = gamescope_args(GamescopeLaunchOptions {
+                    user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+                    vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+                    preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+                    supports_hide_cursor_delay: probe_gamescope_hide_cursor_delay(comp_bin),
+                    integration_mode,
+                    has_mangoapp,
+                });
                 println!(
                     "command={} {} -- {} --run-client",
                     comp_bin.display(),
@@ -313,8 +434,11 @@ mod linux {
                     std::process::id(),
                     guard::now_secs()
                 ));
-                let config_text =
-                    compositor::sway_config(self_exe, compositor::suspend_on_power_key(env));
+                let config_text = compositor::sway_config(
+                    self_exe,
+                    compositor::suspend_on_power_key(env),
+                    env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+                );
                 let mut file = fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -330,17 +454,48 @@ mod linux {
                     .status()
             }
             Compositor::Gamescope => {
-                let args = gamescope_args(
-                    env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
-                    env.get("VULKAN_ADAPTER").map(String::as_str),
-                    probe_gamescope_hide_cursor_delay(comp_bin),
-                );
+                let path_env = env.get("PATH").map(String::as_str).unwrap_or_default();
+                let integration_mode = gamescope_integration_enabled(env);
+                let has_mangoapp = integration_mode && find_in_path("mangoapp", path_env).is_some();
+                let args = gamescope_args(GamescopeLaunchOptions {
+                    user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+                    vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+                    preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+                    supports_hide_cursor_delay: probe_gamescope_hide_cursor_delay(comp_bin),
+                    integration_mode,
+                    has_mangoapp,
+                });
+                let mut child_env = env.clone();
+                let mut _mango_guard = None;
+                if has_mangoapp
+                    && child_env
+                        .get("MANGOAPP_CONFIGFILE")
+                        .is_none_or(|v| v.trim().is_empty())
+                {
+                    let mango_path = runtime_dir(env).join(format!(
+                        "irori-mangoapp-{}-{}.conf",
+                        std::process::id(),
+                        guard::now_secs()
+                    ));
+                    let mut file = fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&mango_path)?;
+                    std::io::Write::write_all(&mut file, b"no_display\n")?;
+                    drop(file);
+                    child_env.insert(
+                        "MANGOAPP_CONFIGFILE".into(),
+                        mango_path.to_string_lossy().into_owned(),
+                    );
+                    _mango_guard = Some(TempFileGuard(mango_path));
+                }
                 Command::new(comp_bin)
                     .args(&args)
                     .arg("--")
                     .arg(self_exe)
                     .arg("--run-client")
-                    .envs(env)
+                    .envs(&child_env)
                     .status()
             }
         }
@@ -365,11 +520,20 @@ mod linux {
         let mut session_guard = ClientSessionGuard {
             helpers: Vec::new(),
             path_env: path_env.to_string(),
+            home_dir: env.get("HOME").filter(|s| !s.is_empty()).map(PathBuf::from),
         };
 
         let is_kde = env
             .get("XDG_CURRENT_DESKTOP")
             .is_some_and(|v| v.split(':').any(|d| d.eq_ignore_ascii_case("kde")));
+        if is_kde
+            && let Some(output) = env
+                .get("IRORI_SESSION_OUTPUT")
+                .map(|s| s.trim())
+                .filter(|s| compositor::valid_output_connector(s))
+        {
+            apply_kwin_primary_output_best_effort(output, env, path_env);
+        }
         if !is_kde {
             start_gnome_keyring_secrets(env, path_env);
         }
@@ -473,15 +637,35 @@ mod linux {
         }
     }
 
+    fn apply_kwin_primary_output_best_effort(
+        output: &str,
+        env: &BTreeMap<String, String>,
+        path_env: &str,
+    ) {
+        if let Some(kscreen) = find_in_path("kscreen-doctor", path_env)
+            && let Err(err) = Command::new(kscreen)
+                .arg(format!("output.{output}.primary"))
+                .envs(env)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        {
+            eprintln!("irori-session: kscreen-doctor failed: {err}");
+        }
+    }
+
     fn start_gnome_keyring_secrets(env: &BTreeMap<String, String>, path_env: &str) {
-        if let Some(daemon) = find_in_path("gnome-keyring-daemon", path_env) {
-            let _ = Command::new(daemon)
+        if let Some(daemon) = find_in_path("gnome-keyring-daemon", path_env)
+            && let Err(err) = Command::new(daemon)
                 .args(["--start", "--components=secrets"])
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+        {
+            eprintln!("irori-session: gnome-keyring-daemon failed: {err}");
         }
     }
 
@@ -519,14 +703,16 @@ mod linux {
     }
 
     fn start_ibus_best_effort(env: &BTreeMap<String, String>, path_env: &str) {
-        if let Some(ibus) = find_in_path("ibus-daemon", path_env) {
-            let _ = Command::new(ibus)
+        if let Some(ibus) = find_in_path("ibus-daemon", path_env)
+            && let Err(err) = Command::new(ibus)
                 .args(["-d", "-r", "--panel=disable", "--emoji-extension=disable"])
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+        {
+            eprintln!("irori-session: ibus-daemon failed: {err}");
         }
     }
 
@@ -551,5 +737,58 @@ mod tests {
         assert!(HELP.contains("--print-compositor"));
         assert!(HELP.contains("--dry-run"));
         assert!(HELP.contains("IRORI_SESSION_COMPOSITOR"));
+        assert!(HELP.contains("IRORI_SESSION_OUTPUT"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unit test cleanup in zero-dependency crate without irori-core"
+    )]
+    fn session_conf_loads_before_environment_d_and_reads_steam_pid() {
+        let dir =
+            std::env::temp_dir().join(format!("irori-session-main-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("irori")).unwrap();
+        std::fs::create_dir_all(dir.join("environment.d")).unwrap();
+        std::fs::write(
+            dir.join("irori/session.conf"),
+            "IRORI_SESSION_OUTPUT=DP-1\nIRORI_SESSION_COMPOSITOR=gamescope\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("environment.d/10-user.conf"),
+            "IRORI_SESSION_COMPOSITOR=sway\n",
+        )
+        .unwrap();
+
+        let mut env = std::collections::BTreeMap::new();
+        linux::load_config_overrides(&dir, &mut env);
+        assert_eq!(
+            env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+            Some("DP-1")
+        );
+        assert_eq!(
+            env.get("IRORI_SESSION_COMPOSITOR").map(String::as_str),
+            Some("sway"),
+            "environment.d must keep precedence over session.conf"
+        );
+
+        std::fs::create_dir_all(dir.join(".steam")).unwrap();
+        std::fs::write(dir.join(".steam/steam.pid"), "4242\n").unwrap();
+        assert_eq!(linux::read_steam_pid(&dir), Some((4242, false)));
+
+        let flatpak_dir = dir.join("fp");
+        std::fs::create_dir_all(flatpak_dir.join(".var/app/com.valvesoftware.Steam/.steam"))
+            .unwrap();
+        std::fs::write(
+            flatpak_dir.join(".var/app/com.valvesoftware.Steam/.steam/steam.pid"),
+            "5150\n",
+        )
+        .unwrap();
+        assert_eq!(linux::read_steam_pid(&flatpak_dir), Some((5150, true)));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,19 +1,20 @@
 //! Account row and opt-in store toggle rendering for the Stores Hub.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::{Runner, StoreAccount};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, pill_div};
+use irori_ui::deals_steam_hooks::open_steam_url;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::theme::UiColors;
@@ -61,165 +62,9 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let key = (runner, account.slot.clone());
-        let refreshing = self.refreshing.contains(&key) || self.syncing_all;
-        let logging_out = self.logging_out.contains(&key);
         let name = account_name(account);
-        let (detail, warn) = if account.expired.is_some() {
-            (t("manage.accounts.account_expired"), true)
-        } else if account.signed_in {
-            let games = match account.games {
-                1 => t("manage.accounts.games_one"),
-                n => t_args("manage.accounts.games_other", &[("count", &n.to_string())]),
-            };
-            (games, false)
-        } else {
-            let installed = match account.installed {
-                1 => t("manage.accounts.signed_out_installed_one"),
-                n => t_args(
-                    "manage.accounts.signed_out_installed_other",
-                    &[("count", &n.to_string())],
-                ),
-            };
-            (installed, false)
-        };
-        let login = |id: &'static str, label: SharedString, primary: bool| {
-            let slot = account.slot.clone();
-            CapsuleBtn {
-                icon: Some(IconName::LogIn),
-                label: Some(label),
-                disabled: !self.online,
-                on_click: Some(Box::new(move |_, window, cx| {
-                    open_account_login_dialog(runner, Some(slot.clone()), window, cx)
-                })),
-                ..CapsuleBtn::new(
-                    id.into(),
-                    if primary {
-                        CapsuleBtnVariant::Primary
-                    } else {
-                        CapsuleBtnVariant::Outline
-                    },
-                )
-            }
-        };
-        let account_overflow = {
-            let view = cx.entity().downgrade();
-            let account = account.clone();
-            let menu_id =
-                ElementId::Name(format!("acc-more-{}-{}", runner.id(), account.slot).into());
-            let show_set_default = several && account.signed_in && !is_default;
-            Button::new(menu_id)
-                .xsmall()
-                .ghost()
-                .rounded_full()
-                .icon(IconName::Ellipsis)
-                .tooltip(t("manage.accounts.account_actions"))
-                .loading(logging_out)
-                .disabled(logging_out)
-                .dropdown_menu(move |mut menu, _, cx| {
-                    let theme = cx.theme();
-                    let star_c = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
-                    let danger_c = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
-                    if show_set_default {
-                        let v = view.clone();
-                        let account_id = account.account_id.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.set_default"))
-                                .icon(Icon::new(IconName::Star).text_color(star_c))
-                                .on_click(move |_, _, cx| {
-                                    let _ = v.update(cx, |this, cx| {
-                                        this.set_store_default_account(
-                                            runner,
-                                            Some(account_id.clone()),
-                                            cx,
-                                        )
-                                    });
-                                }),
-                        );
-                    }
-                    let v = view.clone();
-                    let acc = account.clone();
-                    menu.item(
-                        danger_menu_item(
-                            t("manage.accounts.logout"),
-                            Icon::new(IconName::LogOut).text_color(danger_c),
-                            logging_out,
-                        )
-                        .on_click(move |_, window, cx| {
-                            let _ = v.update(cx, |this, cx| {
-                                this.confirm_logout(runner, acc.clone(), several, window, cx)
-                            });
-                        }),
-                    )
-                })
-        };
-        let actions = if account.expired.is_some() {
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(login("login-again", t("manage.accounts.login_again"), true))
-                .child(account_overflow)
-        } else if account.signed_in {
-            let slot = account.slot.clone();
-            let show_set_default = several && !is_default;
-            let set_default_id: SharedString =
-                format!("set-default-{}-{}", runner.id(), account.slot).into();
-            let default_account_id = account.account_id.clone();
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .items_center()
-                .when(show_set_default, |row| {
-                    let account_id = default_account_id.clone();
-                    row.child(CapsuleBtn {
-                        debug_id: Some(set_default_id.clone()),
-                        icon: Some(IconName::Star),
-                        label: Some(t("manage.accounts.set_default")),
-                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
-                            this.set_store_default_account(runner, Some(account_id.clone()), cx);
-                        }))),
-                        ..CapsuleBtn::new(
-                            ElementId::Name(set_default_id.clone()),
-                            CapsuleBtnVariant::Outline,
-                        )
-                    })
-                })
-                .when(
-                    runner == Runner::Xbox
-                        && account.slot == irori_core::store::MAIN_ACCOUNT
-                        && crate::xbox::xbox_offline_available(cx),
-                    |row| {
-                        row.child(CapsuleBtn {
-                            icon: Some(IconName::HardDrive),
-                            on_click: Some(Box::new(|_, window, cx| {
-                                crate::xbox::open_offline_play_dialog(window, cx)
-                            })),
-                            ..CapsuleBtn::ghost(
-                                "xbox-offline-play",
-                                t("manage.xbox.offline.button"),
-                            )
-                        })
-                    },
-                )
-                .child(CapsuleBtn {
-                    size: Size::XSmall,
-                    icon: Some(IconName::RefreshCw),
-                    a11y_label: Some(t("manage.accounts.sync")),
-                    tooltip: Some(t("manage.accounts.refresh")),
-                    loading: refreshing,
-                    disabled: !self.online || refreshing,
-                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                        this.refresh(runner, slot.clone(), window, cx)
-                    }))),
-                    ..CapsuleBtn::new("refresh".into(), CapsuleBtnVariant::Ghost)
-                })
-                .child(account_overflow)
-        } else {
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(login("login", t("manage.accounts.login"), false))
-        };
+        let (detail, warn) = account_summary(account);
+        let actions = self.account_actions(runner, account, several, is_default, cx);
         let default_badge = (several && is_default && account.signed_in)
             .then(|| Pill::tonal(t("manage.accounts.default_badge"), PillTone::Primary));
         let auto_switch_indicator = steam_auto_switch_ready.map(|ready| {
@@ -263,7 +108,7 @@ impl AccountsView {
                             .cancel_text(t("manage.login.cancel"))
                             .ok_text(t("manage.accounts.steam_auto_switch_open_steam"))
                             .on_ok(|_, _, cx| {
-                                cx.open_url("steam://open/main");
+                                open_steam_url("steam://open/main", cx);
                                 true
                             })
                     });
@@ -275,34 +120,266 @@ impl AccountsView {
         h_flex()
             .id(ElementId::Name(id.clone().into()))
             .debug_selector(move || id.clone())
-            .gap_3()
+            .flex_wrap()
+            .gap_2()
             .px_3p5()
             .py_3()
             .when(warn, |row| row.bg(c.warning.opacity(0.08)))
             .items_center()
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
+                    .min_w(rems(10.))
+                    .items_center()
+                    .gap_2()
+                    .children(account_initial(account, runner, cx))
                     .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
+                        v_flex()
+                            .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().font_medium().truncate().child(name))
-                            .children(default_badge)
-                            .children(auto_switch_indicator),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(if warn { c.warning } else { c.muted })
-                            .child(detail),
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .min_w_0()
+                                    .child(div().text_sm().font_medium().truncate().child(name))
+                                    .children(default_badge)
+                                    .children(auto_switch_indicator),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(if warn { c.warning } else { c.muted })
+                                    .child(detail),
+                            ),
                     ),
             )
-            .child(actions.flex_shrink_0())
+            .child(actions)
             .into_any_element()
     }
+
+    fn account_actions(
+        &self,
+        runner: Runner,
+        account: &StoreAccount,
+        several: bool,
+        is_default: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = (runner, account.slot.clone());
+        let refreshing = self.refreshing.contains(&key) || self.syncing_all;
+        let logging_out = self.logging_out.contains(&key);
+        let disconnecting = self.disconnecting_all || self.disconnecting.contains(&runner);
+        let busy = refreshing || logging_out || disconnecting;
+        let login = |id: &'static str, label: SharedString, primary: bool| {
+            let slot = account.slot.clone();
+            CapsuleBtn {
+                icon: Some(IconName::LogIn),
+                label: Some(label),
+                disabled: !self.online || disconnecting,
+                tooltip: (!self.online).then(|| t("manage.accounts.offline")),
+                on_click: Some(Box::new(move |_, window, cx| {
+                    open_account_login_dialog(runner, Some(slot.clone()), window, cx)
+                })),
+                ..CapsuleBtn::new(
+                    id.into(),
+                    if primary {
+                        CapsuleBtnVariant::Primary
+                    } else {
+                        CapsuleBtnVariant::Outline
+                    },
+                )
+            }
+        };
+        let account_overflow = {
+            let view = cx.entity().downgrade();
+            let account = account.clone();
+            let menu_debug = format!("acc-more-{}-{}", runner.id(), account.slot);
+            let menu_id = ElementId::Name(menu_debug.clone().into());
+            let show_set_default = several && account.signed_in && !is_default;
+            let menu_label: SharedString = format!(
+                "{} · {}",
+                t("manage.accounts.account_actions"),
+                account_name(&account)
+            )
+            .into();
+            Button::new(menu_id)
+                .debug_selector(move || menu_debug.clone())
+                .small()
+                .outline()
+                .rounded_full()
+                .icon(IconName::Ellipsis)
+                .accessibility_label(menu_label.clone())
+                .tooltip(menu_label)
+                .loading(logging_out)
+                .disabled(logging_out || disconnecting)
+                .dropdown_menu(move |mut menu, _, cx| {
+                    let theme = cx.theme();
+                    let star_c = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                    let danger_c = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
+                    if show_set_default {
+                        let v = view.clone();
+                        let account_id = account.account_id.clone();
+                        menu = menu
+                            .item(
+                                PopupMenuItem::new(t("manage.accounts.set_default"))
+                                    .icon(Icon::new(IconName::Star).text_color(star_c))
+                                    .on_click(move |_, _, cx| {
+                                        let _ = v.update(cx, |this, cx| {
+                                            this.set_store_default_account(
+                                                runner,
+                                                Some(account_id.clone()),
+                                                cx,
+                                            )
+                                        });
+                                    }),
+                            )
+                            .separator();
+                    }
+                    let v = view.clone();
+                    let acc = account.clone();
+                    menu.item(
+                        danger_menu_item(
+                            t("manage.accounts.logout"),
+                            Icon::new(IconName::LogOut).text_color(danger_c),
+                            busy,
+                        )
+                        .on_click(move |_, window, cx| {
+                            let _ = v.update(cx, |this, cx| {
+                                this.confirm_logout(runner, acc.clone(), several, window, cx)
+                            });
+                        }),
+                    )
+                })
+        };
+        let actions = if account.expired.is_some() {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(login("login-again", t("manage.accounts.login_again"), true))
+                .child(account_overflow)
+        } else if account.signed_in {
+            let slot = account.slot.clone();
+            let show_set_default = several && !is_default;
+            let set_default_id: SharedString =
+                format!("set-default-{}-{}", runner.id(), account.slot).into();
+            let default_account_id = account.account_id.clone();
+            h_flex()
+                .flex_wrap()
+                .gap_1p5()
+                .items_center()
+                .when(show_set_default, |row| {
+                    let account_id = default_account_id.clone();
+                    row.child(CapsuleBtn {
+                        debug_id: Some(set_default_id.clone()),
+                        disabled: logging_out || disconnecting,
+                        icon: Some(IconName::Star),
+                        label: Some(t("manage.accounts.set_default")),
+                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                            this.set_store_default_account(runner, Some(account_id.clone()), cx);
+                        }))),
+                        ..CapsuleBtn::new(
+                            ElementId::Name(set_default_id.clone()),
+                            CapsuleBtnVariant::Outline,
+                        )
+                    })
+                })
+                .when(
+                    runner == Runner::Xbox
+                        && account.slot == irori_core::store::MAIN_ACCOUNT
+                        && crate::xbox::xbox_offline_available(cx),
+                    |row| {
+                        row.child(CapsuleBtn {
+                            icon: Some(IconName::HardDrive),
+                            on_click: Some(Box::new(|_, window, cx| {
+                                crate::xbox::open_offline_play_dialog(window, cx)
+                            })),
+                            ..CapsuleBtn::ghost(
+                                "xbox-offline-play",
+                                t("manage.xbox.offline.button"),
+                            )
+                        })
+                    },
+                )
+                .child(CapsuleBtn {
+                    debug_id: Some(format!("acc-refresh-{}-{}", runner.id(), account.slot).into()),
+                    icon: Some(IconName::RefreshCw),
+                    a11y_label: Some(t("manage.accounts.refresh")),
+                    tooltip: Some(if self.online {
+                        t("manage.accounts.refresh")
+                    } else {
+                        t("manage.accounts.offline")
+                    }),
+                    loading: refreshing,
+                    disabled: !self.online || busy,
+                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                        this.refresh(runner, slot.clone(), window, cx)
+                    }))),
+                    ..CapsuleBtn::new("refresh".into(), CapsuleBtnVariant::Outline)
+                })
+                .child(account_overflow)
+        } else {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(login("login", t("manage.accounts.login"), false))
+        };
+        actions
+            .max_w_full()
+            .flex_wrap()
+            .justify_end()
+            .into_any_element()
+    }
+}
+
+fn account_summary(account: &StoreAccount) -> (SharedString, bool) {
+    if account.expired.is_some() {
+        (t("manage.accounts.account_expired"), true)
+    } else if account.signed_in {
+        let games = match account.games {
+            1 => t("manage.accounts.games_one"),
+            n => t_args("manage.accounts.games_other", &[("count", &n.to_string())]),
+        };
+        (games, false)
+    } else {
+        let installed = match account.installed {
+            1 => t("manage.accounts.signed_out_installed_one"),
+            n => t_args(
+                "manage.accounts.signed_out_installed_other",
+                &[("count", &n.to_string())],
+            ),
+        };
+        (installed, false)
+    }
+}
+
+fn account_initial(
+    account: &StoreAccount,
+    runner: Runner,
+    cx: &gpui_kit::App,
+) -> Option<AnyElement> {
+    if !account.signed_in {
+        return None;
+    }
+    let initial = account.display_name.trim().chars().next()?;
+    let tone = store_accent(runner, cx);
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(gpui_kit::rems(2.35))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(tone.opacity(0.16))
+            .border_1()
+            .border_color(tone.opacity(0.4))
+            .text_color(cx.theme().foreground)
+            .text_lg()
+            .font_semibold()
+            .child(initial.to_uppercase().to_string())
+            .into_any_element(),
+    )
 }

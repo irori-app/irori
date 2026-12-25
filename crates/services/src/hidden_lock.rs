@@ -65,7 +65,7 @@ pub struct HiddenLock {
 impl HiddenLock {
     /// Read the PIN file. Hidden games start locked when it holds a PIN or
     /// when a sealed PIN file is present on disk but cannot be decrypted.
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self::load_from(&file())
     }
 
@@ -100,12 +100,12 @@ impl HiddenLock {
         self.file_present.store(file_present, Ordering::Relaxed);
     }
 
-    pub fn has_pin(&self) -> bool {
+    fn has_pin(&self) -> bool {
         self.stored.read().is_some() || self.file_present.load(Ordering::Relaxed)
     }
 
     /// Whether hidden games must stay out of sight now.
-    pub fn locked(&self) -> bool {
+    pub(crate) fn locked(&self) -> bool {
         self.has_pin() && !self.unlocked.load(Ordering::Relaxed)
     }
 

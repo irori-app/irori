@@ -29,7 +29,7 @@ pub(crate) fn videos_of(details: &AppDetails) -> Vec<Video> {
             let video = Video {
                 name: m.name.trim().to_string(),
                 thumbnail: m.thumbnail_url(),
-                url: m.stream_url()?,
+                url: m.hd_stream_url()?,
             };
             Some((m.highlight, video))
         })

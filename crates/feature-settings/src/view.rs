@@ -27,7 +27,6 @@ use crate::appearance::AppearancePreview;
 use crate::backup::BackupPanel;
 use crate::changed_defaults::ChangedSettingsIndex;
 use crate::form::SettingsForm;
-use crate::hud::HudPanel;
 use crate::i18n::LanguageStamp;
 use crate::logs::LogsHubView;
 use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
@@ -45,7 +44,7 @@ pub struct SettingsView {
     pub(super) query: String,
     pub(super) app_form: Entity<SettingsForm>,
     pub(super) defaults_form: Option<Entity<SettingsForm>>,
-    pub(super) hud: Option<Entity<HudPanel>>,
+    pub(super) hud: Option<irori_ui::hooks::HudPanelHandle>,
     pub(super) log: Option<Entity<LogsHubView>>,
     pub(super) backup: Option<Entity<BackupPanel>>,
     pub(super) about_system: Option<Entity<AboutSystemPanel>>,
@@ -93,6 +92,10 @@ impl SettingsView {
         }
     }
 
+    fn hud_view(&self) -> Option<AnyView> {
+        self.hud.as_ref().map(|h| h.view.clone())
+    }
+
     /// The shared application-fields form (General, Appearance, Advanced).
     pub fn app_form(&self) -> &Entity<SettingsForm> {
         &self.app_form
@@ -106,10 +109,6 @@ impl SettingsView {
     /// The game defaults form (lazily initialized on Game Defaults or search).
     pub fn defaults_form(&self) -> Option<&Entity<SettingsForm>> {
         self.defaults_form.as_ref()
-    }
-
-    pub(crate) fn defaults_tab(&self) -> &'static str {
-        self.defaults_tab
     }
 
     #[cfg(test)]
@@ -146,7 +145,7 @@ impl SettingsView {
         if let Some(storage) = &self.storage {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
-        crate::frame_gen::drop_cached_logos(window, cx);
+        irori_ui::hooks::drop_frame_gen_cached_logos(window, cx);
     }
 
     #[cfg(test)]
@@ -509,7 +508,7 @@ impl Render for SettingsView {
                 .pb_4()
                 .gap_2()
                 .child(PageHeader::new(section.label()).action(self.render_hud_reset_action(cx)))
-                .child(div().flex_1().min_h_0().children(self.hud.clone()))
+                .child(div().flex_1().min_h_0().children(self.hud_view()))
                 .into_any_element()
         } else if !searching && section == SettingsSection::Appearance {
             let wide_split = crate::appearance::use_wide_split(window);
@@ -620,7 +619,7 @@ impl Render for SettingsView {
                     }
                     SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
                     SettingsSection::PerformanceHud => {
-                        opt_el(self.hud.clone().map(IntoElement::into_any_element))
+                        opt_el(self.hud_view().map(IntoElement::into_any_element))
                     }
                     SettingsSection::Backup => {
                         opt_el(self.backup.clone().map(IntoElement::into_any_element))
@@ -639,7 +638,7 @@ impl Render for SettingsView {
                 match section {
                     SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
                     SettingsSection::Controller => {
-                        rems(crate::controller_map::CONTROLLER_MAX_WIDTH_REM)
+                        rems(irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM)
                     }
                     SettingsSection::GameDefaults => rems(84.),
                     SettingsSection::About => rems(72.),

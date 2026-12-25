@@ -87,10 +87,13 @@ enum Target {
     Tool(DxTool),
     Wine(Box<manager::Release>),
     Engine(String, Box<releases::Release>),
+    /// User-adopted external portable folder updated in-place.
+    ExternalPortableEngine(String, Box<releases::Release>),
     /// User-scope Flathub app installed by Irori (`flatpak update --user -y`).
     ManagedFlatpak(String),
     Runtime(runtimes::RuntimeName),
     Aurelia,
+    Satellite(String),
     Cores(Vec<String>),
     /// Something else installs it; Irori only tells.
     External,
@@ -260,6 +263,7 @@ fn engine_update_entry(
     installed: String,
     newest: releases::Release,
     track_only: bool,
+    in_place_external: bool,
 ) -> ComponentUpdate {
     let latest = newest.version.clone();
     ComponentUpdate {
@@ -271,10 +275,12 @@ fn engine_update_entry(
         skip_key: latest,
         skipped: false,
         external: track_only,
-        in_place: false,
+        in_place: in_place_external,
         notes_url: None,
         target: if track_only {
             Target::External
+        } else if in_place_external {
+            Target::ExternalPortableEngine(id.to_string(), Box::new(newest))
         } else {
             Target::Engine(id.to_string(), Box::new(newest))
         },
@@ -785,6 +791,9 @@ impl Backend {
             }
             Err(e) => record_err(e),
         }
+        if !self.isolated && self.is_online() {
+            self.sync_catalogs_for_check(check).await;
+        }
         let engines = self.engine_statuses().await;
         let from_flatpak = engines
             .iter()
@@ -813,7 +822,7 @@ impl Backend {
                     &status.manifest.name,
                     version,
                     managed,
-                    status.manifest.track_only,
+                    status.effective_track_only,
                 ));
             }
             match retroarch::check_core_updates(&status.cores).await {
@@ -835,7 +844,15 @@ impl Backend {
                 Ok(None) => {}
                 Err(e) => record_err(e),
             }
-            let Some(have) = status.newest_managed().map(str::to_string) else {
+            let (have, in_place_external) = if let Some(v) = status.newest_managed() {
+                (v.to_string(), false)
+            } else if let Some(v) = status
+                .external_portable
+                .as_ref()
+                .and_then(|e| e.version.as_deref())
+            {
+                (v.to_string(), true)
+            } else {
                 continue;
             };
             let id = status.manifest.id.clone();
@@ -853,7 +870,8 @@ impl Backend {
                         &status.manifest.name,
                         have,
                         newest,
-                        status.manifest.track_only,
+                        status.effective_track_only,
+                        in_place_external,
                     ));
                 }
                 Err(e) => record_err(e),
@@ -880,10 +898,39 @@ impl Backend {
             Ok(None) => {}
             Err(e) => record_err(e),
         }
+        let (extra_updates, extra_errors) = self.collect_extra_component_updates(check).await;
+        found.extend(extra_updates);
+        for e in extra_errors {
+            record_err(e);
+        }
         if let Err(e) = tools::refresh_winetricks().await {
             record_err(e);
         }
         (found, errors, rate_limited_until)
+    }
+
+    async fn collect_extra_component_updates(
+        &self,
+        check: irori_core::github_releases::CheckKind,
+    ) -> (Vec<ComponentUpdate>, Vec<anyhow::Error>) {
+        let (extra, errors) = self.check_extra_component_updates_hook(check).await;
+        let updates = extra
+            .into_iter()
+            .map(|u| ComponentUpdate {
+                id: u.id.clone(),
+                kind: u.kind,
+                name: u.name,
+                installed: u.installed,
+                latest: u.latest.clone(),
+                skip_key: u.latest,
+                skipped: false,
+                external: false,
+                in_place: true,
+                notes_url: u.notes_url,
+                target: Target::Satellite(u.id),
+            })
+            .collect();
+        (updates, errors)
     }
 
     /// The daily check: online, once a session and when a day has passed.
@@ -1004,6 +1051,10 @@ impl Backend {
                 .install_engine(engine, Some((**release).clone()), true, &ctx)
                 .await
                 .map(|_| ()),
+            Target::ExternalPortableEngine(engine, release) => self
+                .update_external_portable(engine, Some((**release).clone()), &ctx)
+                .await
+                .map(|_| ()),
             Target::ManagedFlatpak(app_id) => {
                 let updated = irori_engines::flatpak::update(app_id, &update.name, &ctx).await?;
                 if updated {
@@ -1015,6 +1066,10 @@ impl Backend {
             Target::Aurelia => irori_runtime::aurelia::install(&progress, &cancel)
                 .await
                 .map(|_| ()),
+            Target::Satellite(sat_id) => {
+                self.apply_extra_component_update_hook(sat_id, progress.clone(), cancel.clone())
+                    .await
+            }
             Target::External => Ok(()),
             Target::Cores(cores) => self.update_cores(cores, &progress, &cancel).await,
         };

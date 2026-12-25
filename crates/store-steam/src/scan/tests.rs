@@ -609,3 +609,36 @@ fn detects_linux_steam_installs_with_steamapps_before_libraryfolders_vdf_and_rea
     let libs = libraries(std::slice::from_ref(&debian));
     assert_eq!(libs, vec![debian, extra_drive]);
 }
+
+#[test]
+fn local_art_prefers_2x_hero_logo_and_header_variants() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_cache = dir.path().join("appcache/librarycache/620");
+    let nested = app_cache.join("abcd1234");
+    std::fs::create_dir_all(&nested).unwrap();
+
+    for name in [
+        "library_600x900.jpg",
+        "library_600x900_2x.jpg",
+        "library_hero.jpg",
+        "library_hero_2x.jpg",
+        "logo.png",
+        "library_logo_2x.png",
+        "header.jpg",
+        "library_header.jpg",
+        "header_2x.jpg",
+        "library_header_2x.jpg",
+    ] {
+        std::fs::write(nested.join(name), b"img").unwrap();
+    }
+
+    let art = local_art(dir.path(), "620");
+    assert_eq!(art.cover, Some(nested.join("library_600x900_2x.jpg")));
+    assert_eq!(art.hero, Some(nested.join("library_hero_2x.jpg")));
+    assert_eq!(art.logo, Some(nested.join("library_logo_2x.png")));
+    assert_eq!(art.header, Some(nested.join("library_header_2x.jpg")));
+
+    std::fs::remove_file(nested.join("library_header_2x.jpg")).unwrap();
+    let fallback = local_art(dir.path(), "620");
+    assert_eq!(fallback.header, Some(nested.join("header_2x.jpg")));
+}

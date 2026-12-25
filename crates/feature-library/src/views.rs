@@ -175,6 +175,18 @@ pub enum TabKey {
 }
 
 impl TabKey {
+    /// Whether this tab is one of the built-in library presets.
+    pub fn is_preset(&self) -> bool {
+        matches!(
+            self,
+            TabKey::All
+                | TabKey::Installed
+                | TabKey::Favorites
+                | TabKey::Emulated
+                | TabKey::RecentlyAdded
+        )
+    }
+
     /// Canonical JSON map key for per-tab visualization preferences.
     pub fn storage_key(&self) -> String {
         match self {
@@ -291,6 +303,14 @@ pub struct SavedViews {
     /// remain distinct even when sort was customized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_tab: Option<TabKey>,
+    /// Built-in preset tabs pinned to the sidebar, in user-pinned order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_presets: Vec<TabKey>,
+    /// Custom display order of pinned sidebar entries (presets, smart
+    /// collections, and manual collections mixed together). Empty falls back
+    /// to `pinned_presets` followed by pinned categories.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_sidebar_order: Vec<TabKey>,
 }
 
 impl SavedViews {
@@ -501,6 +521,32 @@ impl SavedViews {
         self.active_tab = key;
     }
 
+    /// Whether built-in preset tab `key` is pinned to the sidebar.
+    pub fn is_preset_pinned(&self, key: &TabKey) -> bool {
+        key.is_preset() && self.pinned_presets.contains(key)
+    }
+
+    /// Pin or unpin a built-in preset tab in the sidebar. Returns `true` when
+    /// the pinned list changed.
+    pub fn set_preset_pinned(&mut self, key: &TabKey, pinned: bool) -> bool {
+        if !key.is_preset() {
+            return false;
+        }
+        if pinned {
+            if self.pinned_presets.contains(key) {
+                return false;
+            }
+            self.pinned_presets.push(key.clone());
+            self.append_sidebar_pin(key);
+            true
+        } else {
+            let before = self.pinned_presets.len();
+            self.pinned_presets.retain(|k| k != key);
+            let removed_order = self.remove_sidebar_pin(key);
+            self.pinned_presets.len() != before || removed_order
+        }
+    }
+
     /// Remove and return the saved visualization preferences for `key` (used
     /// when deleting a collection with Undo support).
     pub fn take_tab_prefs(&mut self, key: &TabKey) -> Option<TabViewPrefs> {
@@ -554,6 +600,7 @@ impl SavedViews {
     /// deleted tab.
     pub fn forget_tab(&mut self, key: &TabKey) {
         self.tab_order.retain(|k| k != key);
+        self.pinned_sidebar_order.retain(|k| k != key);
         self.hidden_tabs.remove(key);
         self.tab_prefs.remove(&key.storage_key());
         if self.active_tab.as_ref() == Some(key) {
@@ -693,6 +740,7 @@ pub fn apply_view(id: u64, cx: &mut App) {
 }
 
 mod manual_tabs;
+mod sidebar_order;
 pub use manual_tabs::all_collection_tabs;
 
 #[cfg(test)]

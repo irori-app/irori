@@ -69,7 +69,8 @@ impl Backend {
     }
 
     /// Most recent [`PrepareReport`] recorded for `id` this session.
-    pub fn last_prepare_report(&self, id: &GameId) -> Option<PrepareReport> {
+    #[cfg(test)]
+    pub(crate) fn last_prepare_report(&self, id: &GameId) -> Option<PrepareReport> {
         self.last_prepare_reports.lock().get(id).cloned()
     }
 
@@ -628,7 +629,7 @@ impl Backend {
         }
     }
 
-    pub(super) fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    pub fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
         let key = std::fs::canonicalize(prefix).unwrap_or_else(|_| prefix.to_path_buf());
         self.prefix_locks
             .lock()

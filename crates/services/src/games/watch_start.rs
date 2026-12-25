@@ -83,6 +83,11 @@ impl DeferredPlayStart {
         self.backend
             .userdata
             .record_launch(&self.id, self.max_recent_games);
+        if let Some(revert) = self.backend.userdata.auto_mark_playing(&self.id)
+            && let Some(running) = self.backend.running.lock().get_mut(&self.id)
+        {
+            running.auto_play_revert = Some(revert);
+        }
         if let Some(application) = self.discord {
             let presence = self.backend.presence.clone();
             let started_ms = (util::unix_now() as i64).saturating_mul(1000);

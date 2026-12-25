@@ -12,7 +12,8 @@ use crate::registry::{self, CustomKind, FieldKind, TextKind};
 use crate::value::{
     env_text, get_path, override_key, parse_env_text, plan_game_write, remove_row,
     split_assignment, text_to_value, upsert_row, validate_discord_client_id, validate_dll_override,
-    validate_env_key, validate_launcher_args, value_to_text, with_path,
+    validate_env_key, validate_launcher_args, validate_session_track_process, value_to_text,
+    with_path,
 };
 
 use super::controls::slider_json;
@@ -42,6 +43,42 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
+        if path == "winePrefix" && matches!(self.target, FormTarget::Defaults) {
+            let trimmed = value.as_str().map(str::trim).unwrap_or("");
+            let current = b.settings.app().game.wine_prefix.trim().to_owned();
+            if trimmed.is_empty() {
+                if !current.is_empty() {
+                    if let Some(input) = self.texts.get("winePrefix") {
+                        let restore = current.clone();
+                        input.update(cx, |s, cx| s.set_value(restore, window, cx));
+                    }
+                    window.push_notification(
+                        irori_ui::toast::Toast::info(t(
+                            "settings.game_defaults.wine.shared_prefix_restored",
+                        ))
+                        .build(cx),
+                        cx,
+                    );
+                }
+                return;
+            }
+            if trimmed == current {
+                return;
+            }
+            self.last_shared_prefix = Some(trimmed.to_owned());
+            let view = cx.entity().downgrade();
+            irori_ui::default_prefix_switch::request_default_prefix_switch(
+                Some(trimmed.to_owned()),
+                Some(Box::new(move |_, window, cx| {
+                    if let Err(e) = view.update(cx, |this, cx| this.reload(window, cx)) {
+                        tracing::debug!("settings form dropped before prefix reload: {e:#}");
+                    }
+                })),
+                window,
+                cx,
+            );
+            return;
+        }
         if path == "githubApiToken" && matches!(self.target, FormTarget::App | FormTarget::Defaults)
         {
             self.save_github_token(value, window, cx);
@@ -201,16 +238,21 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.target, FormTarget::App | FormTarget::Defaults) {
-            return;
+        match &self.target {
+            FormTarget::App | FormTarget::Defaults => {
+                backend(cx).settings.update_app(|s| {
+                    crate::changed_defaults::reset_app_field(s, first);
+                    crate::changed_defaults::reset_app_field(s, second);
+                });
+                self.errors.remove(first);
+                self.errors.remove(second);
+                self.reload(window, cx);
+            }
+            FormTarget::Game(_) => {
+                self.reset_field(first, window, cx);
+                self.reset_field(second, window, cx);
+            }
         }
-        backend(cx).settings.update_app(|s| {
-            crate::changed_defaults::reset_app_field(s, first);
-            crate::changed_defaults::reset_app_field(s, second);
-        });
-        self.errors.remove(first);
-        self.errors.remove(second);
-        self.reload(window, cx);
     }
 
     pub(super) fn commit_text(
@@ -241,6 +283,9 @@ impl SettingsForm {
             }
             if path == "discordClientId" {
                 validate_discord_client_id(s)?;
+            }
+            if path == "iroriSessionTrackProcess" {
+                validate_session_track_process(s)?;
             }
             Ok(v)
         });

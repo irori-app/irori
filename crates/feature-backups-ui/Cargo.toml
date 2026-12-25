@@ -1,0 +1,25 @@
+[package]
+name = "irori-backups-ui"
+description = "Save backups, Ludusavi panel, and Wine/Proton prefix backup and snapshot dialogs for Irori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs.workspace = true
+futures.workspace = true
+gpui-kit.workspace = true
+irori-core.workspace = true
+irori-runtime.workspace = true
+irori-services-backups.workspace = true
+irori-ui.workspace = true
+open.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -101,7 +101,7 @@ impl SteamTagsGuard<'_> {
 }
 
 impl SteamTagsService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self {
             cache: RwLock::new(json_store::read_or_default(&file())),
             busy: AtomicBool::new(false),
@@ -167,7 +167,7 @@ impl SteamTagsService {
     /// answer, and for the names in `language` (and English, the fallback)
     /// when they are old. Returns whether anything was learned. One round
     /// runs at a time.
-    pub async fn refresh(&self, apps: &[u32], language: &str) -> bool {
+    pub(crate) async fn refresh(&self, apps: &[u32], language: &str) -> bool {
         let now = util::unix_now();
         let missing = self.missing(apps, now);
         let mut languages = vec![language.to_owned()];

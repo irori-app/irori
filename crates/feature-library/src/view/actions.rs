@@ -1,5 +1,4 @@
-//! Game commands, launching, keyboard navigation, and layout or filter
-//! actions on [`LibraryView`].
+//! Game commands, launching, keyboard navigation, and layout/filter actions on [`LibraryView`].
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,8 +23,7 @@ use crate::launch::{self, LaunchChoice};
 use crate::views::{self, TabKey, TabViewPrefs};
 
 impl LibraryView {
-    /// Run a command on a game. Commands owned by other features are emitted
-    /// as [`LibraryEvent`]s.
+    /// Run a command on a game, emitting [`LibraryEvent`]s for other features.
     pub fn run_command(
         &mut self,
         id: &GameId,
@@ -91,6 +89,9 @@ impl LibraryView {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
+            GameCommand::DownloadMetadata => {
+                irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, window, cx)
+            }
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
                     .detach();
@@ -127,7 +128,7 @@ impl LibraryView {
                         }
                         Err(e) => {
                             this.shortcuts.remove(&id);
-                            crate::notify_error(failed, &e, window, cx);
+                            irori_ui::toast::notify_error(failed, &e, window, cx);
                         }
                     })
                     .ok();
@@ -202,7 +203,7 @@ impl LibraryView {
             GameCommand::Uninstall => cx.emit(LibraryEvent::RequestUninstall(id)),
             GameCommand::Locate => cx.emit(LibraryEvent::RequestLocate(id)),
             GameCommand::PlayAsPcGame => {
-                dialogs::sideload::open_play_as_pc_game_dialog(&id, window, cx)
+                irori_ui::import_dialogs::open_play_as_pc_game_dialog(&id, window, cx)
             }
             GameCommand::SyncRomm => super::helpers::sync_romm(window, cx),
             GameCommand::RemoveFromLibrary => self.remove_single_game(&game, window, cx),
@@ -352,6 +353,7 @@ impl LibraryView {
             cx.notify();
             return;
         }
+        irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
         let task = {
             let params = params.clone();
             irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await })
@@ -369,7 +371,7 @@ impl LibraryView {
                     && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     let failed = t_args("library.error.start", &[("title", &title)]);
-                    crate::notify_error(failed, &e, window, cx);
+                    irori_ui::toast::notify_error(failed, &e, window, cx);
                 }
                 cx.notify();
             })
@@ -394,8 +396,7 @@ impl LibraryView {
         self.step_focus(step, false, window, cx);
     }
 
-    /// Move the selection by `step`; with `extend` (Shift), pick the games
-    /// from where the Shift steps began to the new one.
+    /// Move selection by `step`, extending the Shift range when `extend` is set.
     pub(super) fn step_focus(
         &mut self,
         step: Move,
@@ -403,8 +404,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Leave arrow keys on child controls (such as Continue playing cards
-        // or buttons inside a tile) to those controls.
+        // Leave arrow keys on child controls to those controls.
         if !self.grid_focus.is_focused(window) {
             cx.propagate();
             return;
@@ -814,8 +814,7 @@ impl LibraryView {
         }
     }
 
-    /// Scroll the selected game into view once the next render has laid
-    /// out the new view's rows.
+    /// Scroll the selected game into view after the next layout pass.
     pub(super) fn scroll_to_focused(&mut self) {
         self.scroll_pending = true;
     }
@@ -857,7 +856,7 @@ fn report<T: 'static>(
 ) {
     cx.spawn_in(window, async move |_, cx| {
         if let Err(e) = task.await {
-            cx.update(|window, cx| crate::notify_error(title, &e, window, cx))
+            cx.update(|window, cx| irori_ui::toast::notify_error(title, &e, window, cx))
                 .ok();
         }
     })
@@ -879,7 +878,7 @@ fn notify_result<T: 'static>(
                 gpui_kit::component::notification::Notification::success(on_ok(val)),
                 cx,
             ),
-            Err(e) => crate::notify_error(failed, &e, window, cx),
+            Err(e) => irori_ui::toast::notify_error(failed, &e, window, cx),
         })
         .ok();
     })

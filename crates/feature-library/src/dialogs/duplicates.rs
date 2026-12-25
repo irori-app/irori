@@ -83,7 +83,7 @@ impl DuplicatesDialog {
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = result {
                     this.busy = None;
-                    crate::notify_error(t("library.duplicates.failed"), &e, window, cx);
+                    irori_ui::toast::notify_error(t("library.duplicates.failed"), &e, window, cx);
                     cx.notify();
                 } else {
                     this.load(window, cx);

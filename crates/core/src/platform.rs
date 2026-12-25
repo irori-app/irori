@@ -324,8 +324,52 @@ fn steam_gamepad_ui_with(var: impl Fn(&str) -> Option<String>, standalone_flag: 
         || (gamescope_session_from(&var) && !standalone_flag && !standalone_session_from(&var))
 }
 
+/// Whether Irori was launched directly inside Steam's Game Mode or Big Picture
+/// (`SteamGamepadUI=1`).
+///
+/// Unlike [`in_steam_gamepad_ui`], this returns `false` for generic desktop
+/// `gamescope -- irori` sessions where Steam does not own the shell.
+pub fn in_steam_game_mode() -> bool {
+    in_steam_game_mode_from(|key| std::env::var(key).ok())
+}
+
+/// [`in_steam_game_mode`] over an environment lookup.
+pub fn in_steam_game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("SteamGamepadUI").is_some_and(|v| v.trim() == "1")
+}
+
 pub fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
+}
+
+/// Read the first available Linux `os-release` file (checking Flatpak host
+/// paths before container paths).
+pub fn read_linux_os_release() -> Option<String> {
+    [
+        "/run/host/os-release",
+        "/run/host/etc/os-release",
+        "/etc/os-release",
+        "/usr/lib/os-release",
+    ]
+    .iter()
+    .find_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// Detect the active Linux desktop environment and display session type
+/// (`wayland` / `x11`) from standard XDG and display environment variables.
+pub fn detect_linux_desktop_env() -> (Option<String>, Option<String>) {
+    let non_empty = |k: &str| std::env::var(k).ok().filter(|s| !s.trim().is_empty());
+    let desktop = [
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_DESKTOP",
+        "DESKTOP_SESSION",
+    ]
+    .into_iter()
+    .find_map(non_empty);
+    let session = non_empty("XDG_SESSION_TYPE")
+        .or_else(|| non_empty("WAYLAND_DISPLAY").map(|_| "wayland".into()))
+        .or_else(|| non_empty("DISPLAY").map(|_| "x11".into()));
+    (desktop, session)
 }
 
 /// Resolve a macOS app bundle to its declared executable, preserving process
@@ -372,6 +416,12 @@ mod tests {
         )])));
         assert!(steam_gamepad_ui_from(env(&[("SteamGamepadUI", "1")])));
         assert!(!steam_gamepad_ui_from(env(&[("SteamGamepadUI", "0")])));
+        assert!(in_steam_game_mode_from(env(&[("SteamGamepadUI", "1")])));
+        assert!(!in_steam_game_mode_from(env(&[("SteamGamepadUI", "0")])));
+        assert!(!in_steam_game_mode_from(env(&[(
+            "XDG_CURRENT_DESKTOP",
+            "gamescope",
+        )])));
         assert!(!steam_gamepad_ui_from(env(&[(
             "XDG_CURRENT_DESKTOP",
             "KDE"

@@ -23,6 +23,12 @@ fn apply_restored_queued_statuses(
     }
 }
 
+fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
+    if matches!(ev, Event::LibraryChanged(Runner::Emulation)) {
+        b.refresh_launchbox_ready_async();
+    }
+}
+
 impl Backend {
     pub(crate) fn restore_queued_statuses(&self) {
         let active = self.downloads().active;
@@ -30,21 +36,14 @@ impl Backend {
     }
 
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
-        // Only the app: a command-line run may sit beside a running game.
-        // Games still running from before are followed again first, so
-        // their mods stay in while they play.
+        // Only the app: follow running games first so satellites (e.g. mod recovery)
+        // can observe adopted sessions without racing.
         if interactive {
             let b = self.clone();
             self.spawn(async move {
                 b.adopt_sessions().await;
-                b.recover_mods().await;
+                b.sessions_adopted_tx.send_replace(true);
             });
-        }
-
-        // A new version of Irori backs up what the old one wrote first.
-        if interactive {
-            let b = self.clone();
-            self.spawn(async move { b.back_up_before_update().await });
             self.spawn_blocking(|| {
                 let removed =
                     irori_core::json_store::sweep_stale_temps_for_paths(irori_core::Paths::get());
@@ -52,6 +51,8 @@ impl Backend {
                     tracing::debug!(removed, "removed orphaned json_store temp files");
                 }
             });
+        } else {
+            self.sessions_adopted_tx.send_replace(true);
         }
 
         // Subscribe before spawning store init so early startup events are never missed.
@@ -132,26 +133,11 @@ impl Backend {
                 });
             }
             b.web_downloads_wake.notify_one();
-            // Global shortcuts: bind immediately when replay or quick launch is
-            // enabled; otherwise silently attach to already-authorized portal
-            // shortcuts or an X11 grab so Alt+F12 screenshots work without a
-            // permission prompt.
-            if cfg!(target_os = "linux") {
-                let app = b.settings.app();
-                let shortcut = b.clone();
-                if app.game.replay.enabled || app.ui.quick_launch_shortcut {
-                    b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
-                } else {
-                    b.spawn(async move { shortcut.listen_for_existing_shortcuts().await });
-                }
-            }
             if irori_secrets::unreadable_logins() {
                 b.bus
                     .startup_notice(crate::keyring_unlock::logins_locked_notice());
             }
             b.sync_steam_tools().await;
-            b.sync_when_due().await;
-            b.back_up_when_due().await;
             if b.app_update.refine_environment().await {
                 b.bus.emit(Event::AppUpdateChanged);
             }
@@ -211,7 +197,8 @@ impl Backend {
                     None => rx.recv().await,
                 };
                 match next {
-                    Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
+                    Ok(ev @ (Event::LibraryChanged(_) | Event::GameChanged(_))) => {
+                        maybe_refresh_launchbox(&b, &ev);
                         if b.init_in_progress.load(Ordering::SeqCst) || b.defer_rebuild_to_refresh()
                         {
                             continue;
@@ -245,6 +232,8 @@ impl Backend {
                         });
                     }
                     Ok(Event::SettingsChanged) => {
+                        b.refresh_launchbox_ready_async();
+                        b.sync_dsu_server();
                         let app = b.settings.app();
                         if app.download_proton_to_steam != proton_to_steam {
                             proton_to_steam = app.download_proton_to_steam;
@@ -370,16 +359,20 @@ impl Backend {
         let b = self.clone();
         self.spawn(async move { b.web_progress_emitter().await });
 
-        // Periodic update checks and connectivity.
+        // Periodic update checks, connectivity, and event-driven missing-artwork fill.
         if interactive && !self.isolated {
-            let b = self.clone();
-            self.spawn(async move {
-                b.load_steam_shortcut_queue().await;
-                b.note_other_launchers().await;
-                b.periodic_tasks().await
-            });
-            self.watch_for_sunshine();
+            self.spawn_interactive_tasks();
         }
+    }
+
+    fn spawn_interactive_tasks(&self) {
+        self.spawn_auto_artwork_worker();
+        let b = self.clone();
+        self.spawn(async move {
+            b.load_steam_shortcut_queue().await;
+            b.note_other_launchers().await;
+            b.periodic_tasks().await
+        });
     }
 
     async fn periodic_tasks(&self) {
@@ -394,11 +387,10 @@ impl Backend {
             let was_online = self.is_online_now();
             let online = self.check_connectivity().await;
             self.pause_downloads_while_offline(was_online, online);
-            self.sync_when_due().await;
-            self.cloud_copies_when_due().await;
-            self.sync_sunshine_when_due().await;
+            for task in self.extensions.periodic_tasks() {
+                task.run_periodic(self).await;
+            }
             self.steam_shortcuts_when_due().await;
-            self.back_up_when_due().await;
             self.check_app_update_when_due().await;
             self.check_components_when_due().await;
             self.trim_art_cache_when_due().await;

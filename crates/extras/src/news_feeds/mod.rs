@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use futures::stream::{self, StreamExt as _};
 use irori_core::{Paths, json_store};
 use md5::{Digest as _, Md5};
 use once_cell::sync::Lazy;
@@ -21,7 +20,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::{Rfc2822, Rfc3339};
 use url::Url;
 
-use crate::util::{cache_dir, cache_read, cache_read_entry, cache_write};
+use crate::util::{cache_dir, cache_read_entry, cache_write};
 
 pub use reader::{
     ArticleContent, fallback_article_content, fetch_reader_article, sanitize_article_html,
@@ -29,13 +28,13 @@ pub use reader::{
 };
 
 /// Feed cache freshness window (30 minutes).
-const FEED_TTL: Duration = Duration::from_secs(30 * 60);
+pub const FEED_TTL: Duration = Duration::from_secs(30 * 60);
 /// Per-feed HTTP request timeout.
 const FEED_TIMEOUT: Duration = Duration::from_secs(15);
 /// Hard byte cap per RSS/Atom response so malformed feeds cannot exhaust RAM.
 const MAX_FEED_BYTES: usize = 2_500_000;
 /// Maximum parallel feed requests during a refresh.
-const FEED_CONCURRENCY: usize = 4;
+pub const FEED_CONCURRENCY: usize = 4;
 /// Maximum items retained per feed source.
 const MAX_ITEMS_PER_FEED: usize = 30;
 /// Maximum characters kept in a plain-text card excerpt.
@@ -192,70 +191,28 @@ fn feed_cache_path(url: &str) -> PathBuf {
         .join(format!("{}.json", url_hash(url)))
 }
 
-/// Read cached articles for all enabled feeds without touching the network.
-pub async fn fetch_cached_feeds(cfg: &NewsFeedsConfig) -> Vec<FeedArticle> {
-    let sources = enabled_sources(cfg);
-    let mut all = Vec::new();
-    for source in sources {
-        if let Some((items, _)) =
-            cache_read_entry::<Vec<FeedArticle>>(&feed_cache_path(&source.url)).await
-        {
-            all.extend(items);
-        }
-    }
-    dedup_and_sort(all)
+/// Read one cached feed entry and its age, or an empty list with `Duration::MAX`.
+pub async fn read_cached_source(url: &str) -> (Vec<FeedArticle>, Duration) {
+    cache_read_entry(&feed_cache_path(url))
+        .await
+        .unwrap_or_else(|| (Vec::new(), Duration::MAX))
 }
 
-/// Refresh enabled RSS/Atom feeds in parallel, falling back to stale cache per
-/// source if a server fails.
-pub async fn fetch_feeds(cfg: &NewsFeedsConfig, force: bool) -> FeedFetchResult {
-    let sources = enabled_sources(cfg);
-    let results: Vec<(String, Vec<FeedArticle>, bool)> = stream::iter(sources)
-        .map(|source| async move {
-            let path = feed_cache_path(&source.url);
-            if !force && let Some(cached) = cache_read::<Vec<FeedArticle>>(&path, FEED_TTL).await {
-                return (source.name, cached, false);
-            }
-            match download_text_bounded(&source.url, FEED_TIMEOUT, MAX_FEED_BYTES).await {
-                Ok(xml) => {
-                    let parsed = parse_feed_xml(&xml, &source);
-                    if !parsed.is_empty() {
-                        let _ = cache_write(&path, &parsed).await;
-                        return (source.name, parsed, false);
-                    }
-                    let stale = cache_read_entry::<Vec<FeedArticle>>(&path)
-                        .await
-                        .map(|(v, _)| v)
-                        .unwrap_or_default();
-                    (source.name, stale, true)
+/// Download, parse, and cache one RSS/Atom feed source; returns `None` on failure.
+pub async fn refresh_source(source: &FeedSource) -> Option<Vec<FeedArticle>> {
+    match download_text_bounded(&source.url, FEED_TIMEOUT, MAX_FEED_BYTES).await {
+        Ok(xml) => {
+            let parsed = parse_feed_xml(&xml, source);
+            if !parsed.is_empty() {
+                if let Err(e) = cache_write(&feed_cache_path(&source.url), &parsed).await {
+                    tracing::debug!("caching feed {}: {e:#}", source.name);
                 }
-                Err(e) => {
-                    tracing::warn!("fetching feed {} ({}): {e:#}", source.name, source.url);
-                    let stale = cache_read_entry::<Vec<FeedArticle>>(&path)
-                        .await
-                        .map(|(v, _)| v)
-                        .unwrap_or_default();
-                    (source.name, stale, true)
-                }
+                return Some(parsed);
             }
-        })
-        .buffer_unordered(FEED_CONCURRENCY)
-        .collect()
-        .await;
-
-    let mut articles = Vec::new();
-    let mut failed_sources = Vec::new();
-    for (name, items, failed) in results {
-        if failed {
-            failed_sources.push(name);
         }
-        articles.extend(items);
+        Err(e) => tracing::warn!("fetching feed {} ({}): {e:#}", source.name, source.url),
     }
-    failed_sources.sort();
-    FeedFetchResult {
-        articles: dedup_and_sort(articles),
-        failed_sources,
-    }
+    None
 }
 
 pub(crate) async fn download_text_bounded(
@@ -282,7 +239,7 @@ pub(crate) async fn download_text_bounded(
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
-fn dedup_and_sort(mut articles: Vec<FeedArticle>) -> Vec<FeedArticle> {
+pub fn dedup_and_sort(mut articles: Vec<FeedArticle>) -> Vec<FeedArticle> {
     irori_core::util::sort_by(&mut articles, |a, b| {
         b.published_at
             .cmp(&a.published_at)

@@ -21,13 +21,22 @@ use crate::chips::PresetChip;
 use crate::dialogs::collection::{delete_collection_with_undo, open_collection_dialog};
 use crate::views::{self, TabKey};
 
-/// Floating drag preview while reordering tabs directly in the tab strip.
+/// Floating drag preview while reordering tabs in the tab strip or dragging a
+/// collection tab onto the sidebar to pin it.
 #[derive(Clone)]
-pub(super) struct DraggedTab {
-    pub key: TabKey,
-    pub icon: IconName,
-    pub tint: Option<Hsla>,
-    pub label: SharedString,
+pub struct DraggedTab {
+    pub(super) key: TabKey,
+    pub(super) icon: IconName,
+    pub(super) tint: Option<Hsla>,
+    pub(super) label: SharedString,
+}
+
+impl DraggedTab {
+    /// The sidebar pin target represented by this tab (any built-in preset,
+    /// smart collection, or manual collection), or `None` for legacy views.
+    pub fn sidebar_pin(&self) -> Option<crate::SidebarPin> {
+        crate::SidebarPin::from_tab_key(&self.key)
+    }
 }
 
 impl Render for DraggedTab {
@@ -256,6 +265,14 @@ pub(super) fn collection_tab_menu(
             }))
             .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
         );
+    let scrape_cat = CategoryRef::Smart(id.clone());
+    menu = menu.item(
+        PopupMenuItem::new(t("library.scrape.button"))
+            .icon(Icon::new(IconName::Download))
+            .on_click(move |_, window, cx| {
+                crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
+            }),
+    );
     if can_hide {
         menu = menu.item(hide_tab_item(hide_key, view.clone()));
     }
@@ -285,10 +302,40 @@ pub(super) fn simple_tab_menu(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let mut has_prior = false;
+    if let Some(pin) = crate::SidebarPin::from_tab_key(&key) {
+        let pinned = crate::is_sidebar_pinned(&pin, cx);
+        menu = menu.item(
+            PopupMenuItem::new(t(if pinned {
+                "library.categories.unpin"
+            } else {
+                "library.categories.pin"
+            }))
+            .icon(Icon::new(if pinned {
+                IconName::PinOff
+            } else {
+                IconName::Pin
+            }))
+            .on_click(move |_, _, cx| crate::set_sidebar_pinned(&pin, !pinned, cx)),
+        );
+        has_prior = true;
+    }
+    if let TabKey::ManualCollection(ref name) = key {
+        let scrape_cat = CategoryRef::Manual(name.clone());
+        menu = menu.item(
+            PopupMenuItem::new(t("library.scrape.button"))
+                .icon(Icon::new(IconName::Download))
+                .on_click(move |_, window, cx| {
+                    crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
+                }),
+        );
+        has_prior = true;
+    }
     if can_hide {
         menu = menu.item(hide_tab_item(key, view.clone()));
+        has_prior = true;
     }
-    append_tab_management_items(menu, can_hide, view, window, cx)
+    append_tab_management_items(menu, has_prior, view, window, cx)
 }
 
 /// Default filter criteria for a tab before per-tab sort/group overrides.
@@ -317,5 +364,48 @@ mod tests {
 
         assert!(saved.set_tab_hidden_all(&TabKey::Emulated, false, &[]));
         assert!(hidden_tab_keys(&saved, &[]).is_empty());
+    }
+
+    #[test]
+    fn dragged_tab_sidebar_pin_resolves_presets_and_collections() {
+        let dragged = |key: TabKey| DraggedTab {
+            key,
+            icon: IconName::Folder,
+            tint: None,
+            label: "Tab".into(),
+        };
+        assert_eq!(
+            dragged(TabKey::All).sidebar_pin(),
+            Some(crate::SidebarPin::All)
+        );
+        assert_eq!(
+            dragged(TabKey::Installed).sidebar_pin(),
+            Some(crate::SidebarPin::Installed)
+        );
+        assert_eq!(
+            dragged(TabKey::Favorites).sidebar_pin(),
+            Some(crate::SidebarPin::Favorites)
+        );
+        assert_eq!(
+            dragged(TabKey::Emulated).sidebar_pin(),
+            Some(crate::SidebarPin::Emulated)
+        );
+        assert_eq!(
+            dragged(TabKey::RecentlyAdded).sidebar_pin(),
+            Some(crate::SidebarPin::RecentlyAdded)
+        );
+        assert_eq!(
+            dragged(TabKey::Collection("smart-1".into())).sidebar_pin(),
+            Some(crate::SidebarPin::Category(CategoryRef::Smart(
+                "smart-1".into()
+            )))
+        );
+        assert_eq!(
+            dragged(TabKey::ManualCollection("RPG".into())).sidebar_pin(),
+            Some(crate::SidebarPin::Category(CategoryRef::Manual(
+                "RPG".into()
+            )))
+        );
+        assert_eq!(dragged(TabKey::View(1)).sidebar_pin(), None);
     }
 }

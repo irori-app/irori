@@ -1,9 +1,16 @@
-//! Native Performance HUD domain model (MangoHud on Linux, Metal HUD on macOS).
+//! Native Performance HUD domain model (MangoHud on Linux, Metal HUD on macOS,
+//! RTSS on Windows).
 //!
 //! All types in this module compile unconditionally on every target OS so
 //! cross-platform validation (`cargo check`, `cargo test`) covers Linux, macOS
 //! and Windows code paths together. Only [`HudBackend::current`] branches on
 //! `target_os`.
+
+pub mod rtss;
+pub use rtss::{
+    RtssDetectionLevel, RtssFramePacing, RtssLimiterOptions, RtssLocalState, RtssSessionMarker,
+    RtssSettings, RtssSource, is_newer_version, parse_rtss_version,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +49,7 @@ const fn default_fps_color_high() -> u32 {
 pub enum HudBackend {
     MangoHud,
     MetalHud,
+    Rtss,
     Unsupported,
 }
 
@@ -56,7 +64,11 @@ impl HudBackend {
         {
             Self::MetalHud
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(target_os = "windows")]
+        {
+            Self::Rtss
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         {
             Self::Unsupported
         }
@@ -65,6 +77,12 @@ impl HudBackend {
     /// Whether the host platform supports a native Performance HUD.
     pub const fn is_supported(self) -> bool {
         !matches!(self, Self::Unsupported)
+    }
+
+    /// Whether the backend uses the rich Irori HUD studio profile
+    /// (`MangoHudProfile` shared across Linux MangoHud and Windows RTSS).
+    pub const fn uses_rich_profile(self) -> bool {
+        matches!(self, Self::MangoHud | Self::Rtss)
     }
 }
 
@@ -666,6 +684,7 @@ impl MangoHudProfile {
         match preset {
             HudPreset::MinimalFps => {
                 self.fps = true;
+                self.frametime = true;
                 self.orientation = HudOrientation::Vertical;
                 self.hud_compact = true;
             }
@@ -674,13 +693,14 @@ impl MangoHudProfile {
             }
             HudPreset::BalancedGaming => {
                 self.gpu_stats = true;
-                self.gpu_temp = true;
+                self.gpu_junction_temp = true;
                 self.gpu_power = true;
                 self.vram = true;
                 self.cpu_stats = true;
                 self.cpu_temp = true;
                 self.ram = true;
                 self.fps = true;
+                self.fps_1_low = true;
                 self.frametime = true;
                 self.frame_timing = true;
                 self.orientation = HudOrientation::Vertical;
@@ -759,7 +779,7 @@ impl MangoHudProfile {
 
     fn apply_horizontal_compact_metrics(&mut self) {
         self.gpu_stats = true;
-        self.gpu_temp = true;
+        self.gpu_junction_temp = true;
         self.vram = true;
         self.cpu_stats = true;
         self.cpu_temp = true;
@@ -808,6 +828,34 @@ impl MangoHudProfile {
             && !self.fps_1_low
             && !self.fps_0_1_low
             && !self.frametime
+            && !self.frame_timing
+            && !self.histogram
+            && !self.present_mode
+            && !self.resolution
+            && !self.refresh_rate
+            && !self.wine
+            && !self.winesync
+            && !self.fsr
+            && !self.hdr
+            && !self.gamemode
+            && !self.throttling_status
+            && !self.device_battery
+            && !self.gamepad_battery
+    }
+
+    /// Whether the profile is the compact Minimal preset showing only FPS and
+    /// frametime without any graphics API or hardware label prefix.
+    pub const fn is_minimal_fps_frametime(&self) -> bool {
+        matches!(self.preset, HudPreset::MinimalFps)
+            && self.fps
+            && self.frametime
+            && !self.effective_gpu_stats()
+            && !self.vram
+            && !self.effective_cpu_stats()
+            && !self.ram
+            && !self.fps_avg
+            && !self.fps_1_low
+            && !self.fps_0_1_low
             && !self.frame_timing
             && !self.histogram
             && !self.present_mode
@@ -1081,6 +1129,10 @@ pub struct GlobalHudSettings {
     pub mode: GlobalHudMode,
     pub mangohud: MangoHudProfile,
     pub metal: MetalHudSettings,
+    /// Windows RTSS backend preferences (syncable; machine-local install state
+    /// lives in `<data>/state/rtss-install.json`).
+    #[serde(default)]
+    pub rtss: RtssSettings,
     /// Last theme palette extracted on the UI thread so headless/CLI launches
     /// still honor `SyncIroriTheme` without depending on GPUI.
     pub cached_theme_colors: Option<ThemeHudColors>,
@@ -1184,6 +1236,8 @@ pub enum ResolvedHud {
     MangoHudUserConfig,
     /// macOS: enable Metal Performance HUD with the selected corner alignment.
     MetalHud(MetalHudSettings),
+    /// Windows: enable RTSS with the shared Irori HUD profile.
+    RtssProfile(Box<MangoHudProfile>),
 }
 
 /// Resolve the effective HUD behavior combining global settings, per-game
@@ -1249,6 +1303,38 @@ pub fn resolve_effective_hud(
                 // The legacy `showFps` toggle counts as "On".
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_show_fps => {
                     ResolvedHud::MetalHud(global.metal.clone())
+                }
+                GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => ResolvedHud::Off,
+            },
+        },
+        HudBackend::Rtss => match game.mode {
+            GameHudMode::Disabled => {
+                // Honor per-game FPS cap even when the visual overlay is
+                // disabled by running RTSS headless (no OSD slot output).
+                if let Some(custom) = game.custom_mangohud.as_ref()
+                    && custom.fps_limit.is_some()
+                {
+                    let mut profile = custom.clone();
+                    global.hydrate_profile(&mut profile);
+                    profile.no_display = true;
+                    ResolvedHud::RtssProfile(Box::new(profile))
+                } else {
+                    ResolvedHud::Disabled
+                }
+            }
+            GameHudMode::Custom => {
+                let mut profile = game
+                    .custom_mangohud
+                    .clone()
+                    .unwrap_or_else(|| global.mangohud.clone());
+                global.hydrate_profile(&mut profile);
+                ResolvedHud::RtssProfile(Box::new(profile))
+            }
+            GameHudMode::InheritGlobal => match global.mode {
+                GlobalHudMode::IroriProfile => {
+                    let mut profile = global.mangohud.clone();
+                    global.hydrate_profile(&mut profile);
+                    ResolvedHud::RtssProfile(Box::new(profile))
                 }
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => ResolvedHud::Off,
             },

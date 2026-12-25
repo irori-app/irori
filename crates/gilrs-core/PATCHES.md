@@ -1,5 +1,7 @@
 # gilrs-core, patched
 
+reviewed: 2026-12-23
+
 The platform layer of gilrs, copied unchanged from crates.io's `gilrs-core` 0.6.8
 (gilrs at `07e286e24b046cf39e5c367daa2770b805a64692`, dual Apache-2.0/MIT, used here
 under MIT, `LICENSE-MIT`; its `Cargo.lock` and changelog left out) and used through

@@ -6,7 +6,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
-    ParentElement, SharedString, Styled, WeakEntity, Window, div, rems,
+    ParentElement, SharedString, StatefulInteractiveElement as _, Styled, WeakEntity, Window, div,
+    rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
 use irori_ui::components::ProgressSummary;
@@ -172,18 +173,7 @@ impl GamePage {
             );
         }
         if game.runner() == Runner::Sideload && !game.is_installed && game.browser_url.is_none() {
-            let path = game
-                .install
-                .as_ref()
-                .map(|i| i.executable.as_str())
-                .unwrap_or_default();
-            return Some(
-                sm(
-                    t_args("game.hero.program_missing", &[("path", path)]),
-                    c.warning,
-                )
-                .into_any_element(),
-            );
+            return Some(render_sideload_uninstalled_status(game, c));
         }
         if !self.files_available && game.is_installed {
             let path = game
@@ -415,6 +405,56 @@ pub(crate) fn needs_mac_steam_bottle_cta(
         && !game.platforms.is_empty()
         && game.platforms.contains(&InstallPlatform::Windows)
         && !game.platforms.contains(&InstallPlatform::Mac)
+}
+
+/// Status hint for a sideloaded non-browser entry that is not currently
+/// installed: missing local path, synced path hint from another computer, or
+/// generic unset hint.
+fn render_sideload_uninstalled_status(game: &GameInfo, c: UiColors) -> AnyElement {
+    let install = game.install.as_ref();
+    let path = install.map(|i| i.executable.as_str()).unwrap_or_default();
+    if !path.is_empty() {
+        return sm(
+            t_args("game.hero.program_missing", &[("path", path)]),
+            c.warning,
+        )
+        .into_any_element();
+    }
+    if let Some(hint) = install
+        .and_then(|i| i.remote_path_hint.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let full_hint = SharedString::from(hint.to_string());
+        let text = t_args("game.hero.synced_program_hint", &[("path", hint)]);
+        return h_flex()
+            .id("synced-program-hint")
+            .w_full()
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .text_xs()
+            .text_color(c.muted)
+            .tooltip(move |window, cx| irori_ui::tooltip::plain(full_hint.clone(), window, cx))
+            .child(Icon::new(IconName::Info).xsmall().flex_shrink_0())
+            .child(div().min_w_0().truncate().child(text))
+            .into_any_element();
+    }
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .gap_1p5()
+        .items_center()
+        .text_xs()
+        .text_color(c.muted)
+        .child(Icon::new(IconName::Info).xsmall().flex_shrink_0())
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(t("game.hero.program_unset")),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

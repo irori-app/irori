@@ -11,10 +11,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
@@ -22,7 +21,7 @@ use irori_core::settings::{
     UiPrefs,
 };
 use irori_ui::UiColors;
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, PillTone, pill_div};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{backend, models};
@@ -33,6 +32,7 @@ mod backdrop;
 mod card_preview;
 mod controls;
 mod focus;
+mod media;
 mod previews;
 mod sections;
 use backdrop::build_backdrop_tab;
@@ -41,6 +41,7 @@ pub(super) use controls::{
     active_accent, control_label, control_label_with_icon, primary_toggle_pill,
     semantic_toggle_pill, separator, surface_card,
 };
+use media::build_media_tab;
 use sections::{build_cards_tab, build_layout_tab};
 
 /// Active sub-tab inside Irori's Display studio popover.
@@ -50,6 +51,7 @@ pub(super) enum LookTab {
     Layout,
     Cards,
     Backdrop,
+    Media,
 }
 
 /// Persist `AppSettings::library_top_section` off the UI thread.
@@ -75,7 +77,6 @@ pub(super) fn offers_background(ui: &UiPrefs, background: LibraryBackground) -> 
 fn layout_strip(
     current: LibraryLayout,
     focus_sidebar_mode: FocusSidebarMode,
-    tab_hint: Option<SharedString>,
     view: &WeakEntity<LibraryView>,
     cx: &App,
 ) -> AnyElement {
@@ -126,29 +127,11 @@ fn layout_strip(
         .w_full()
         .gap_2()
         .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_bold()
-                        .text_color(c.fg)
-                        .child(t("library.look.button")),
-                )
-                .when_some(tab_hint, |el, text| {
-                    el.child(
-                        pill_div(text, PillTone::Primary, None, false, cx)
-                            .id("look-tab-hint")
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(t(
-                                    "library.look.per_tab_tooltip",
-                                ))
-                                .build(window, cx)
-                            }),
-                    )
-                }),
+            div()
+                .text_sm()
+                .font_bold()
+                .text_color(c.fg)
+                .child(t("library.look.button")),
         )
         .child(h_flex().w_full().gap_2().children(tiles))
         .into_any_element()
@@ -195,6 +178,13 @@ fn studio_tabs(
             IconName::Image,
             "library.look.tab.backdrop",
         ),
+        (
+            true,
+            LookTab::Media,
+            "look-tab-media",
+            IconName::Music,
+            "library.look.tab.media",
+        ),
     ];
     h_flex()
         .w_full()
@@ -239,7 +229,6 @@ pub(super) struct TabLookState {
     pub(super) focus_max_columns: usize,
     pub(super) tile_rem: f32,
     pub(super) rem_px: f32,
-    pub(super) per_tab: bool,
 }
 
 /// Reset visual display preferences to defaults.
@@ -277,6 +266,41 @@ fn reset_display_defaults(cx: &App) {
         u.library_list_row_size = defaults.library_list_row_size;
         u.library_open_details_on_select = defaults.library_open_details_on_select;
     });
+}
+
+fn active_collection_for_media(
+    view: &WeakEntity<LibraryView>,
+    music_volume: u32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(irori_services::CategoryRef, String)> {
+    let v = view.upgrade()?;
+    v.update(cx, |this, cx| {
+        this.sync_music_slider(music_volume, window, cx);
+    });
+    let cat = super::preview::single_category(&v.read(cx).filter(cx))?;
+    let lib = models(cx).library.read(cx);
+    let name = match &cat {
+        irori_services::CategoryRef::Manual(n) => n.clone(),
+        irori_services::CategoryRef::Smart(id) => lib
+            .user
+            .smart_categories
+            .get(id)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| id.clone()),
+    };
+    Some((cat, name))
+}
+
+fn intersperse_separators(items: Vec<AnyElement>, cx: &App) -> Vec<AnyElement> {
+    let mut out = Vec::with_capacity(items.len() * 2);
+    for (ix, item) in items.into_iter().enumerate() {
+        if ix > 0 {
+            out.push(separator(cx));
+        }
+        out.push(item);
+    }
+    out
 }
 
 impl LibraryView {
@@ -330,6 +354,7 @@ impl LibraryView {
     pub(super) fn render_look_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let view: WeakEntity<LibraryView> = cx.entity().downgrade();
         let tile_slider = self.tile_slider.clone();
+        let music_slider = self.ambient.music_slider.clone();
         let layout = self.layout;
         let selecting = self.selection.is_active();
         let open = self.look_open;
@@ -387,7 +412,6 @@ impl LibraryView {
                             focus_max_columns,
                             tile_rem: lib.tile_rem,
                             rem_px,
-                            per_tab: lib.active_tab.is_some(),
                         }
                     })
                     .unwrap_or(TabLookState {
@@ -398,7 +422,6 @@ impl LibraryView {
                         focus_max_columns: 3,
                         tile_rem: ui.tile_size,
                         rem_px,
-                        per_tab: false,
                     });
                 let show_cards = shows_cards_tab(layout, tab_state.focus_sidebar_mode);
                 let effective_tab = if !show_cards && active_tab == LookTab::Cards {
@@ -406,10 +429,6 @@ impl LibraryView {
                 } else {
                     active_tab
                 };
-                let tab_has_per_tab_controls = effective_tab == LookTab::Layout
-                    || (effective_tab == LookTab::Cards && layout == LibraryLayout::Grid);
-                let tab_hint = (tab_state.per_tab && tab_has_per_tab_controls)
-                    .then(|| t("library.look.per_tab_hint"));
                 let max_h = (irori_ui::style::visible_bounds(window).size.height - rem * 15.)
                     .max(rem * 10.);
                 let (select_view, reset_view, more_view) =
@@ -426,15 +445,20 @@ impl LibraryView {
                     ),
                     LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, cx),
                     LookTab::Backdrop => build_backdrop_tab(layout, ui, cx),
+                    LookTab::Media => build_media_tab(
+                        &app.ambient_media,
+                        &music_slider,
+                        active_collection_for_media(
+                            &view,
+                            app.ambient_media.music_volume,
+                            window,
+                            cx,
+                        ),
+                        cx,
+                    ),
                 };
 
-                let mut separated_items: Vec<AnyElement> = Vec::new();
-                for (ix, item) in body_items.into_iter().enumerate() {
-                    if ix > 0 {
-                        separated_items.push(separator(cx));
-                    }
-                    separated_items.push(item);
-                }
+                let separated_items = intersperse_separators(body_items, cx);
 
                 let mut select_btn = CapsuleBtn::new(
                     "library-look-select".into(),
@@ -487,7 +511,6 @@ impl LibraryView {
                     .child(layout_strip(
                         layout,
                         tab_state.focus_sidebar_mode,
-                        tab_hint,
                         &view,
                         cx,
                     ))

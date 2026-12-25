@@ -76,7 +76,9 @@ impl AccountsView {
         let valid = match self.selected {
             Some(SourceSelection::Store(r)) => self.cards.iter().any(|c| c.runner == r),
             Some(SourceSelection::Importer(_) | SourceSelection::Romm) => true,
-            Some(SourceSelection::WineLauncher(_)) => self.launchers.is_some(),
+            Some(SourceSelection::WineLauncher(_) | SourceSelection::XboxApp) => {
+                self.launchers.is_some()
+            }
             None => false,
         };
         if valid {
@@ -107,10 +109,16 @@ impl AccountsView {
 
     pub(super) fn select_source(&mut self, selection: SourceSelection, cx: &mut Context<Self>) {
         self.selected = Some(selection);
+        self.shelf_offset = 0;
+        self.show_library = false;
+        self.sync_preview(cx);
         self.hidden_open = false;
         if let Some(launchers) = &self.launchers {
             let focused = match selection {
-                SourceSelection::WineLauncher(kind) => Some(kind),
+                SourceSelection::WineLauncher(kind) => {
+                    Some(crate::launchers::LauncherFocus::Launcher(kind))
+                }
+                SourceSelection::XboxApp => Some(crate::launchers::LauncherFocus::XboxApp),
                 _ => None,
             };
             launchers.update(cx, |l, cx| l.set_focused(focused, cx));
@@ -121,14 +129,14 @@ impl AccountsView {
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            irori_core::task::spawn_blocking(move || importers::probe_all(&paths))
+            irori_core::task::spawn_blocking(move || importers::probe_all_with_scummvm(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(results) = task.await {
+            if let Ok((results, configs)) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.importers = results;
+                    (this.importers, this.scummvm_configs) = (results, configs);
                     cx.notify();
                 });
             }
@@ -364,79 +372,9 @@ impl AccountsView {
         });
     }
 
-    /// Trigger a one-click import from an external launcher.
-    pub(super) fn run_importer(
-        &mut self,
-        launcher: ExternalLauncher,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.importing.insert(launcher) {
-            return;
-        }
-        cx.notify();
-        let task = launcher.run_import(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.importing.remove(&launcher);
-                match result {
-                    Ok(count) if count > 0 => {
-                        notify_success(
-                            t_args(
-                                "manage.importers.imported_summary",
-                                &[
-                                    ("count", &count.to_string()),
-                                    ("launcher", launcher.short_name()),
-                                ],
-                            ),
-                            window,
-                            cx,
-                        );
-                    }
-                    Ok(_) => {
-                        notify_success(
-                            t_args(
-                                "manage.importers.nothing_new",
-                                &[("launcher", launcher.short_name())],
-                            ),
-                            window,
-                            cx,
-                        );
-                    }
-                    Err(e) => {
-                        notify_error(
-                            t_args(
-                                "manage.importers.failed",
-                                &[("launcher", launcher.short_name())],
-                            ),
-                            &e,
-                            window,
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Toggle 15-minute background auto-sync for an external launcher.
-    pub(super) fn toggle_importer_auto_sync(
-        &mut self,
-        launcher: ExternalLauncher,
-        on: bool,
-        cx: &mut Context<Self>,
-    ) {
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| launcher.set_auto_sync(s, on));
-        });
-    }
-
     /// Refresh every connected store in one action.
     pub(crate) fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing_all || !self.online {
+        if self.syncing_all || self.disconnecting_all || !self.online {
             return;
         }
         self.syncing_all = true;
@@ -519,6 +457,7 @@ impl AccountsView {
                 .confirm()
                 .title(title.clone())
                 .description(description.clone())
+                .cancel_text(t("manage.login.cancel"))
                 .ok_text(ok_text.clone())
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -676,7 +615,7 @@ impl AccountsView {
             if let Some(store) = launchers
                 && store.has_xbox_account()
             {
-                irori_core::Store::logout(store.as_ref()).await?;
+                store.logout().await?;
             }
             Ok(())
         });
@@ -716,7 +655,7 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if runners.is_empty() || self.disconnecting_all {
+        if runners.is_empty() || self.disconnecting_all || self.syncing_all {
             return;
         }
         self.confirm_danger(
@@ -736,7 +675,7 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if runners.is_empty() || self.disconnecting_all {
+        if runners.is_empty() || self.disconnecting_all || self.syncing_all {
             return;
         }
         self.disconnecting_all = true;
@@ -769,9 +708,7 @@ impl AccountsView {
         }
         self.xbox_live_signing_out = true;
         cx.notify();
-        let task = irori_ui::run(cx, async move {
-            irori_core::Store::logout(store.as_ref()).await
-        });
+        let task = irori_ui::run(cx, async move { store.logout().await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

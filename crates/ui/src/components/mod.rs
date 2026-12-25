@@ -9,33 +9,45 @@ mod clip;
 pub mod color_wheel;
 mod cover;
 pub mod fomod;
+mod logo_media;
 pub mod match_dialog;
+mod protondb;
 mod status;
 mod store_badge;
 mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, dialog_helpers, form_controls, modal_shell, pill, section_card, setting_row,
-    status_card,
+    action_button, bp_layout_preview, capsule_controls, dialog_controls, dialog_helpers, ext_slot,
+    form_controls, layout, modal_shell, pill, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
-pub use action_button::{CapsuleBtn, CapsuleBtnVariant};
+pub use action_button::{
+    CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
+    tonal_secondary_btn,
+};
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
+pub use bp_layout_preview::{
+    bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
+};
 pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
+pub use capsule_controls::{
+    capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
+};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{
     ColorSwatchTrigger, ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset,
-    ColorWheelSwatch,
+    ColorWheelSwatch, ColorWheelTarget, standard_color_wheel_labels,
 };
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
-    art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_missing, cover_art_for,
-    cover_radius, missing_art_fill, physical_width, program_icon_cover, program_icon_img,
+    art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
+    art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
+    program_icon_img,
 };
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
@@ -44,10 +56,19 @@ pub use dialog_helpers::{
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use fomod::{
-    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog,
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog_any,
 };
 pub use form_controls::{
-    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_rail, select_row, switch_row,
+    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
+    segmented_track, select_row, switch_row, tonal_pill_surface,
+};
+pub use layout::{
+    GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
+    divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,
+    responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
+};
+pub use logo_media::{
+    LogoBoundsFn, LogoMediaHooks, MediaTransformFn, logo_with_media, logo_with_media_custom,
 };
 pub use match_dialog::{
     MatchAfterSaveFn, MatchCandidate, MatchDialogLabels, MatchDialogSpec, MatchSaveFn,
@@ -59,6 +80,9 @@ pub use modal_shell::{
 };
 pub use page::{PageHeader, SectionTitle};
 pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use protondb::{
+    protondb_badge_pill, protondb_tier_accent, protondb_tier_fg, protondb_tier_label,
+};
 pub use section_card::{SectionCard, divided_stack};
 pub use setting_row::{
     DisclosureRow, PairedSettingRow, RowClickFn, SettingRow, capsule_input_shell,

@@ -152,8 +152,11 @@ mod tests {
         let mut own_files = Vec::new();
         sources(&manifest.join("src"), &mut own_files);
         let mut shared_files = Vec::new();
-        sources(&manifest.join("../ui/src"), &mut shared_files);
-        sources(&manifest.join("../feature-library/src"), &mut shared_files);
+        for rel in "../ui/src ../feature-library/src ../feature-backups-ui/src ../feature-mods/src"
+            .split_whitespace()
+        {
+            sources(&manifest.join(rel), &mut shared_files);
+        }
         let mut used = BTreeSet::new();
         let mut mentioned = BTreeSet::new();
         for file in &own_files {

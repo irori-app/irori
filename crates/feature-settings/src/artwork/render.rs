@@ -14,21 +14,23 @@ use gpui_kit::{
     Window, black, div, linear_color_stop, linear_gradient, rems, transparent_black,
 };
 use irori_core::{GameInfo, GameOverrides};
+use irori_ui::art::physical_art_img;
 use irori_ui::art_picker::{self, ArtSlot};
-use irori_ui::components::{ArtImage, art_image, art_loading, label_with_tooltip, physical_width};
+use irori_ui::components::{
+    ArtImage, art_image, art_loading, label_with_tooltip, logo_with_media, physical_width,
+};
 use irori_ui::i18n::t;
-use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
 
-use crate::widgets::{
-    CAPSULE_RADIUS, group_panel, neutral_pill_tag, plain_tooltip, semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pill_tag};
 
 use super::ArtworkPanel;
 use super::slots::{
-    Source, accepts_screenshot, is_local_runner, override_of, slot_hint, slot_id, slot_label,
-    source_with_exe, store_art,
+    Source, accepts_screenshot, effective_physical_media, is_local_runner, override_of,
+    show_physical_media_row, slot_hint, slot_id, slot_kind, slot_label, source_with_auto,
+    store_art,
 };
 
 /// Max content width in rem (keeps 21:9 / 32:9 ultrawide layouts balanced).
@@ -43,12 +45,13 @@ const ROW2_TWO_COL_REM: f32 = 46.0;
 const COVER_CARD_W: f32 = 13.0;
 const ICON_CARD_W: f32 = 12.5;
 const ROW1_WELL_H: f32 = 16.5;
-const ROW2_WELL_H: f32 = 8.5;
+pub(super) const ROW2_WELL_H: f32 = 8.5;
 
 struct SlotCardCtx<'a> {
     overrides: &'a GameOverrides,
     store: Option<&'a GameInfo>,
     logo_overlay: Option<&'a str>,
+    media_candidates: &'a [String],
     wide_layout: bool,
 }
 
@@ -56,11 +59,12 @@ struct WellSpec<'a> {
     slot: ArtSlot,
     url: Option<&'a str>,
     logo_overlay: Option<&'a str>,
+    media_candidates: &'a [String],
     wide_layout: bool,
     online: bool,
 }
 
-fn compact_art_btn(id: ElementId, icon: IconName, tip_key: &str) -> Button {
+pub(super) fn compact_art_btn(id: ElementId, icon: IconName, tip_key: &str) -> Button {
     let tip = t(tip_key);
     Button::new(id)
         .outline()
@@ -86,11 +90,21 @@ impl ArtworkPanel {
         let three_col_row2 = viewport_rem >= ROW2_THREE_COL_REM;
         let two_col_row2 = viewport_rem >= ROW2_TWO_COL_REM;
 
+        let show_physical = show_physical_media_row(
+            self.id.runner,
+            models(cx).settings.read(cx).app.physical_media_logos,
+        );
+        let media_candidates = if show_physical {
+            effective_physical_media(overrides, store)
+        } else {
+            Vec::new()
+        };
         let logo_url = self.effective_url(ArtSlot::Logo, overrides, store, cx);
         let ctx_of = |logo_overlay, wide_layout| SlotCardCtx {
             overrides,
             store,
             logo_overlay,
+            media_candidates: &media_candidates,
             wide_layout,
         };
 
@@ -173,6 +187,11 @@ impl ArtworkPanel {
             .filter(|s| matches!(s, ArtSlot::Wide))
             .map(|slot| self.render_shots_tray(slot, window, cx));
 
+        let physical_row = show_physical.then(|| {
+            self.render_physical_media_row(overrides, store, &media_candidates, window, cx)
+        });
+        let media_row = self.render_media_row(overrides, two_col_row2, window, cx);
+
         v_flex()
             .w_full()
             .max_w(rems(MAX_PANEL_REM))
@@ -181,6 +200,8 @@ impl ArtworkPanel {
             .children(tray_row1)
             .child(row2)
             .children(tray_row2)
+            .children(physical_row)
+            .child(media_row)
             .child(self.render_footer(overrides, store, cx))
             .into_any_element()
     }
@@ -193,43 +214,35 @@ impl ArtworkPanel {
         cx: &Context<Self>,
     ) -> Option<String> {
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
-        let source = source_with_exe(overrides, store, slot, from_exe, self.exe_icon.is_some());
-        if source == Source::Program {
-            self.exe_icon.clone()
-        } else {
-            override_of(overrides, slot)
+        let auto_art = backend(cx).learned_art_slot(&self.id, slot_kind(slot));
+        let source = source_with_auto(
+            overrides,
+            store,
+            slot,
+            from_exe,
+            self.exe_icon.is_some(),
+            auto_art.is_some(),
+        );
+        match source {
+            Source::Program => self.exe_icon.clone(),
+            Source::Auto => auto_art,
+            _ => override_of(overrides, slot)
                 .or_else(|| store.and_then(|g| store_art(g, slot)))
-                .map(str::to_string)
+                .map(str::to_string),
         }
     }
 
-    fn render_slot_card(
+    fn render_slot_badge_cluster(
         &self,
         slot: ArtSlot,
-        ctx: SlotCardCtx<'_>,
-        window: &mut Window,
+        source: Source,
+        overrides: &GameOverrides,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let SlotCardCtx {
-            overrides,
-            store,
-            logo_overlay,
-            wide_layout,
-        } = ctx;
         let name = slot_id(slot);
         let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
-        let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
-        let has_exe_icon = self.exe_icon.is_some();
-        let source = source_with_exe(overrides, store, slot, from_exe, has_exe_icon);
-        let shown = if source == Source::Program {
-            self.exe_icon.as_deref()
-        } else {
-            override_of(overrides, slot).or_else(|| store.and_then(|g| store_art(g, slot)))
-        };
         let custom = matches!(source, Source::File | Source::Web);
-        let show_exe_button = slot == ArtSlot::Icon && has_exe_icon && source != Source::Program;
-        let online = art_picker::available(cx);
-        let choosing = self.choosing == Some(slot);
+        let is_auto = source == Source::Auto;
         let reset_label = t(
             if slot == ArtSlot::Icon || is_local_runner(self.id.runner) {
                 "settings.art.use_default"
@@ -237,8 +250,8 @@ impl ArtworkPanel {
                 "settings.art.use_store"
             },
         );
+        let clear_label = t("settings.art.clear_slot");
         let info_tone = UiColors::of(cx).info;
-
         let source_badge = match source {
             Source::Web => Some((
                 id("badge-web"),
@@ -257,10 +270,14 @@ impl ArtworkPanel {
                 t("settings.art.source.program"),
                 neutral_pill_tag(t("settings.art.badge.exe"), cx),
             )),
+            Source::Auto => Some((
+                id("badge-auto"),
+                t("settings.art.source.auto"),
+                neutral_pill_tag(t("settings.art.badge.auto"), cx),
+            )),
             Source::Store | Source::None => None,
         };
-
-        let badge_cluster = h_flex()
+        h_flex()
             .items_center()
             .gap_1()
             .flex_shrink_0()
@@ -268,7 +285,9 @@ impl ArtworkPanel {
                 row.child(
                     div()
                         .id(bid)
-                        .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                        .tooltip(move |window, cx| {
+                            irori_ui::tooltip::plain(tip.clone(), window, cx)
+                        })
                         .child(pill),
                 )
             })
@@ -284,7 +303,61 @@ impl ArtworkPanel {
                         .accessibility_label(reset_label)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_art(slot, None, cx))),
                 )
-            });
+            })
+            .when(is_auto, |row| {
+                row.child(
+                    Button::new(id("clear-auto"))
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::X)
+                        .tooltip(clear_label.clone())
+                        .accessibility_label(clear_label)
+                        .on_click(cx.listener(move |this, _, _, cx| this.clear_slot(slot, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_slot_card(
+        &self,
+        slot: ArtSlot,
+        ctx: SlotCardCtx<'_>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let SlotCardCtx {
+            overrides,
+            store,
+            logo_overlay,
+            media_candidates,
+            wide_layout,
+        } = ctx;
+        let name = slot_id(slot);
+        let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
+        let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
+        let has_exe_icon = self.exe_icon.is_some();
+        let auto_art = backend(cx).learned_art_slot(&self.id, slot_kind(slot));
+        let source = source_with_auto(
+            overrides,
+            store,
+            slot,
+            from_exe,
+            has_exe_icon,
+            auto_art.is_some(),
+        );
+        let shown: Option<&str> = match source {
+            Source::Program => self.exe_icon.as_deref(),
+            Source::Auto => auto_art.as_deref(),
+            _ => override_of(overrides, slot).or_else(|| store.and_then(|g| store_art(g, slot))),
+        };
+        let custom = matches!(source, Source::File | Source::Web);
+        let info_tone = UiColors::of(cx).info;
+        let show_exe_button = slot == ArtSlot::Icon && has_exe_icon && source != Source::Program;
+        let online = art_picker::available(cx);
+        let choosing = self.choosing == Some(slot);
+        let badge_cluster = self.render_slot_badge_cluster(slot, source, overrides, cx);
 
         let can_preview_logo =
             slot == ArtSlot::Background && shown.is_some() && logo_overlay.is_some();
@@ -329,6 +402,7 @@ impl ArtworkPanel {
                 slot,
                 url: shown,
                 logo_overlay: logo_overlay.filter(|_| self.preview_logo),
+                media_candidates,
                 wide_layout,
                 online,
             },
@@ -402,6 +476,7 @@ impl ArtworkPanel {
             slot,
             url,
             logo_overlay,
+            media_candidates,
             wide_layout,
             online,
         } = spec;
@@ -486,6 +561,8 @@ impl ArtworkPanel {
         };
 
         let composite_overlay: Option<AnyElement> = logo_overlay.and_then(|u| {
+            let media_img =
+                physical_art_img(media_candidates, physical_width(Rems(10.0), window), cx);
             match art_image(u, physical_width(Rems(18.0), window), true, cx) {
                 ArtImage::Ready(img) => Some(
                     div()
@@ -502,12 +579,7 @@ impl ArtworkPanel {
                         .items_end()
                         .justify_start()
                         .p_4()
-                        .child(
-                            div()
-                                .max_w(rems(18.0))
-                                .max_h(rems(5.5))
-                                .child(img.size_full().object_fit(ObjectFit::Contain)),
-                        )
+                        .child(logo_with_media(img, media_img, 5.0, 18.0, false, None))
                         .into_any_element(),
                 ),
                 _ => None,
@@ -537,7 +609,7 @@ impl ArtworkPanel {
             .hover(move |s| s.border_color(ring))
             .focus(move |s| s.border_color(ring))
             .keyboard_focusable(cx)
-            .tooltip(move |window, cx| plain_tooltip(well_tip.clone(), window, cx))
+            .tooltip(move |window, cx| irori_ui::tooltip::plain(well_tip.clone(), window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if online {
                     this.search_online(slot, window, cx);

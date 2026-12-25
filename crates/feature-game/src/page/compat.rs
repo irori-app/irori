@@ -13,11 +13,18 @@ use gpui_kit::{
     SharedString, Styled, Window, div, rems,
 };
 use irori_core::GameInfo;
+use irori_extras::pc_check::Verdict;
+use irori_services_mods::ModsServiceExt as _;
+use irori_services_mods::workshop::SteamVacFallback;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
+mod badges;
+
+pub(crate) use self::badges::{CompatBadgeTone, anticheat_badge, tier_label};
+pub(super) use self::badges::{protondb_tier_accent, protondb_tier_fg};
 use super::ui::{pill_shell, skeleton_lines, sm, trunc_xs, xs};
 use super::{GamePage, InfoTab};
 use crate::hooks::{
@@ -64,39 +71,6 @@ pub(super) fn hours(h: Option<f32>) -> String {
     }
 }
 
-/// Short label of a ProtonDB tier ("gold" → "Gold").
-pub(crate) fn tier_label(tier: &str) -> String {
-    let mut c = tier.chars();
-    match c.next() {
-        Some(f) => f
-            .to_uppercase()
-            .chain(c.flat_map(|c| c.to_lowercase()))
-            .collect(),
-        None => String::new(),
-    }
-}
-
-/// Accent colour for a ProtonDB tier string.
-pub(super) fn protondb_tier_accent(tier: &str, cx: &App) -> Hsla {
-    let c = UiColors::of(cx);
-    match tier.to_ascii_lowercase().as_str() {
-        "platinum" | "gold" | "native" => c.success,
-        "silver" | "bronze" => c.warning,
-        "borked" => c.danger,
-        _ => c.muted,
-    }
-}
-
-/// Legible foreground colour for a ProtonDB tier over `surface`.
-pub(super) fn protondb_tier_fg(tier: &str, surface: Hsla, cx: &App) -> Hsla {
-    legible(
-        protondb_tier_accent(tier, cx),
-        &[surface],
-        TEXT_CONTRAST,
-        cx,
-    )
-}
-
 /// Hero-facing compatibility fields merged from full `compat` (preferred) and
 /// the fast-path `quick_compat` preview while full data is still loading.
 pub(super) struct HeroCompat<'a> {
@@ -110,8 +84,19 @@ pub(super) struct HeroCompat<'a> {
 enum BadgeAction {
     None,
     CompatTab,
+    RequirementsTab,
     Url(String),
     Diagnostics,
+}
+
+struct BadgeSpec {
+    id: &'static str,
+    label: SharedString,
+    tooltip: Option<SharedString>,
+    border: Hsla,
+    fg: Hsla,
+    lead: Option<AnyElement>,
+    action: BadgeAction,
 }
 
 impl GamePage {
@@ -217,17 +202,88 @@ impl GamePage {
             .is_some_and(CompatibilityInfo::has_extra_details)
     }
 
-    /// Compatibility and score chips for the Hero.
-    pub(super) fn render_compat_badges(
+    fn build_badge(&self, spec: BadgeSpec, cx: &mut Context<Self>) -> AnyElement {
+        let hov = cx.theme().secondary_hover;
+        let id = spec.id;
+        let accessible = spec.tooltip.clone().unwrap_or_else(|| spec.label.clone());
+        let mut el = pill_shell(self.ink.panel, spec.border)
+            .id(id)
+            .debug_selector(move || id.into())
+            .gap_1p5()
+            .px_2p5()
+            .py_0p5()
+            .text_xs()
+            .font_semibold()
+            .text_color(spec.fg)
+            .children(spec.lead)
+            .child(spec.label);
+        if let Some(tip) = spec.tooltip {
+            el = el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx));
+        }
+        if !matches!(spec.action, BadgeAction::None) {
+            el = el
+                .role(Role::Button)
+                .aria_label(accessible)
+                .keyboard_focusable(cx)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hov));
+            el = match spec.action {
+                BadgeAction::Url(u) => el.on_click(move |_, _, cx| cx.open_url(&u)),
+                BadgeAction::CompatTab => el.on_click(cx.listener(|this, _, w, cx| {
+                    this.jump_to_tab(InfoTab::Compatibility, w, cx);
+                })),
+                BadgeAction::RequirementsTab => el.on_click(cx.listener(|this, _, w, cx| {
+                    this.jump_to_tab(InfoTab::Requirements, w, cx);
+                })),
+                BadgeAction::Diagnostics => {
+                    let crash_id = self.id.clone();
+                    el.on_click(move |_, w, cx| {
+                        crate::open_diagnostics(crash_id.clone(), w, cx);
+                    })
+                }
+                BadgeAction::None => el,
+            };
+        }
+        el.into_any_element()
+    }
+
+    /// Wrapping Hero badge row directly below the title, or `None` when empty.
+    pub(super) fn render_hero_badge_row(
+        &self,
+        game: &GameInfo,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let badges = self.render_hero_badges(game, cx);
+        (!badges.is_empty()).then(|| {
+            h_flex()
+                .id("hero-compat-badges")
+                .debug_selector(|| "hero-compat-badges".into())
+                .w_full()
+                .items_center()
+                .gap_1p5()
+                .flex_wrap()
+                .children(badges)
+                .into_any_element()
+        })
+    }
+
+    /// Compatibility, anti-cheat, pre-download PC fit, and safety chips shown in
+    /// the Hero directly below the title.
+    pub(super) fn render_hero_badges(
         &self,
         game: &GameInfo,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let c = UiColors::of(cx);
-        let hov = cx.theme().secondary_hover;
         let (ink, can_jump) = (self.ink, self.has_compat());
         let hc = self.hero_compat();
-        let ink_fg = |color| legible(color, &[ink.panel], TEXT_CONTRAST, cx);
+        let proton_tier = hc.protondb_tier.map(str::to_owned);
+        let proton_url = hc.protondb_url.map(str::to_owned);
+        let steam_deck = hc.steam_deck;
+        let anticheat_info = hc
+            .anticheat
+            .and_then(|ac| anticheat_badge(ac).map(|badge| (badge, ac.reference.clone())));
+        let ink_fg = |color, cx: &App| legible(color, &[ink.panel], TEXT_CONTRAST, cx);
         let jump_or_url = |url: Option<&str>| {
             if can_jump {
                 BadgeAction::CompatTab
@@ -235,52 +291,6 @@ impl GamePage {
                 url.and_then(irori_ui::web_url)
                     .map_or(BadgeAction::None, BadgeAction::Url)
             }
-        };
-        let mut out: Vec<AnyElement> = Vec::new();
-        let mut push_badge = |id: &'static str,
-                              lbl: SharedString,
-                              tip: Option<SharedString>,
-                              border: Hsla,
-                              fg: Hsla,
-                              lead: Option<AnyElement>,
-                              action: BadgeAction| {
-            let accessible = tip.clone().unwrap_or_else(|| lbl.clone());
-            let mut el = pill_shell(ink.panel, border)
-                .id(id)
-                .debug_selector(move || id.into())
-                .gap_1p5()
-                .px_2p5()
-                .py_0p5()
-                .text_xs()
-                .font_semibold()
-                .text_color(fg)
-                .children(lead)
-                .child(lbl);
-            if let Some(tip) = tip {
-                el = el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx));
-            }
-            if !matches!(action, BadgeAction::None) {
-                el = el
-                    .role(Role::Button)
-                    .aria_label(accessible)
-                    .keyboard_focusable(cx)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hov));
-                el = match action {
-                    BadgeAction::Url(u) => el.on_click(move |_, _, cx| cx.open_url(&u)),
-                    BadgeAction::CompatTab => el.on_click(cx.listener(|this, _, w, cx| {
-                        this.jump_to_tab(InfoTab::Compatibility, w, cx);
-                    })),
-                    BadgeAction::Diagnostics => {
-                        let crash_id = self.id.clone();
-                        el.on_click(move |_, w, cx| {
-                            crate::open_diagnostics(crash_id.clone(), w, cx);
-                        })
-                    }
-                    BadgeAction::None => el,
-                };
-            }
-            out.push(el.into_any_element());
         };
         let ic = |name, color| {
             Some(
@@ -290,109 +300,183 @@ impl GamePage {
                     .into_any_element(),
             )
         };
-        if let Some(tier) = hc.protondb_tier {
-            let acc = protondb_tier_accent(tier, cx);
-            let t_s = tier_label(tier);
-            let fg = ink_fg(acc);
+        let mut out: Vec<AnyElement> = Vec::new();
+        if let Some(tier) = proton_tier {
+            let acc = protondb_tier_accent(&tier, cx);
+            let t_s = tier_label(&tier);
+            let fg = ink_fg(acc, cx);
             let pdb = irori_ui::components::protondb_icon()
                 .size(rems(0.75))
                 .text_color(fg)
                 .into_any_element();
-            push_badge(
-                "hero-badge-protondb",
-                t_s.clone().into(),
-                Some(t_args("game.header.protondb", &[("tier", &t_s)])),
-                acc.opacity(0.45),
-                fg,
-                Some(pdb),
-                jump_or_url(hc.protondb_url),
-            );
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-protondb",
+                    label: t_s.clone().into(),
+                    tooltip: Some(t_args("game.header.protondb", &[("tier", &t_s)])),
+                    border: acc.opacity(0.45),
+                    fg,
+                    lead: Some(pdb),
+                    action: jump_or_url(proton_url.as_deref()),
+                },
+                cx,
+            ));
         }
-        if let Some(deck) = hc.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
+        if let Some((ac_badge, ac_ref)) = anticheat_info {
+            let acc = ac_badge.tone.accent(cx);
+            let (border, fg, icon_color) = if ac_badge.tone == CompatBadgeTone::Neutral {
+                (c.border, ink.text, c.muted)
+            } else {
+                let fg = ink_fg(acc, cx);
+                (acc.opacity(0.45), fg, fg)
+            };
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-anticheat",
+                    label: ac_badge.label,
+                    tooltip: Some(ac_badge.tooltip),
+                    border,
+                    fg,
+                    lead: ic(ac_badge.icon, icon_color),
+                    action: jump_or_url(ac_ref.as_deref()),
+                },
+                cx,
+            ));
+        }
+        if let Some(deck) = steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
             let (icon, acc) = match deck {
                 SteamDeckStatus::Verified => (IconName::CircleCheck, c.success),
                 SteamDeckStatus::Playable => (IconName::Info, c.warning),
                 SteamDeckStatus::Unsupported => (IconName::Ban, c.danger),
                 SteamDeckStatus::Unknown => (IconName::Info, c.muted),
             };
-            push_badge(
-                "hero-badge-deck",
-                t_args("game.header.deck", &[("status", &deck.label())]),
-                None,
-                c.border,
-                ink.text,
-                ic(icon, acc),
-                jump_or_url(None),
-            );
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-deck",
+                    label: SharedString::new_static("Steam Deck"),
+                    tooltip: Some(t_args("game.header.deck", &[("status", &deck.label())])),
+                    border: c.border,
+                    fg: ink.text,
+                    lead: ic(icon, acc),
+                    action: jump_or_url(None),
+                },
+                cx,
+            ));
         }
-        if let Some(ac) = hc.anticheat
-            && matches!(ac.status, AnticheatStatus::Broken | AnticheatStatus::Denied)
+        if !game.is_installed
+            && let Some(check) = self.pc_check.as_ref()
+            && let Some(label) = super::pc_check::verdict_badge_label(check.verdict)
         {
-            let lbl = format!("{} · {}", t("game.compat.anticheat"), ac.status.label()).into();
-            push_badge(
-                "hero-badge-anticheat",
-                lbl,
-                None,
-                c.danger.opacity(0.45),
-                ink_fg(c.danger),
-                None,
-                jump_or_url(None),
-            );
+            let (border, fg, icon_color) = match check.verdict {
+                Verdict::Below => {
+                    let fg = ink_fg(c.danger, cx);
+                    (c.danger.opacity(0.45), fg, fg)
+                }
+                Verdict::Minimum => (c.border, ink.text, c.warning),
+                Verdict::Recommended => (c.border, ink.text, c.success),
+                Verdict::Unknown => (c.border, ink.text, c.muted),
+            };
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-pc-check",
+                    label,
+                    tooltip: Some(super::pc_check::verdict_badge_tooltip(check)),
+                    border,
+                    fg,
+                    lead: ic(IconName::Cpu, icon_color),
+                    action: BadgeAction::RequirementsTab,
+                },
+                cx,
+            ));
         }
+        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
+        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
+            let fg = ink_fg(c.warning, cx);
+            let tip = match reason {
+                SteamVacFallback::Vac => t("game.hero.aurelia_vac_fallback_tip"),
+                SteamVacFallback::AntiCheat(p) => t_args(
+                    "game.hero.aurelia_anticheat_fallback_tip",
+                    &[("products", &p.join(", "))],
+                ),
+            };
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-aurelia-vac-fallback",
+                    label: t("game.hero.aurelia_vac_fallback_badge"),
+                    tooltip: Some(tip),
+                    border: c.warning.opacity(0.45),
+                    fg,
+                    lead: ic(IconName::ShieldCheck, fg),
+                    action: BadgeAction::None,
+                },
+                cx,
+            ));
+        }
+        if backend(cx).last_crash_diagnosis(&self.id).is_some() {
+            let fg = ink_fg(c.danger, cx);
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-last-crash",
+                    label: t("game.hero.last_crash_fix"),
+                    tooltip: None,
+                    border: c.danger.opacity(0.5),
+                    fg,
+                    lead: ic(IconName::Wrench, fg),
+                    action: BadgeAction::Diagnostics,
+                },
+                cx,
+            ));
+        }
+        out
+    }
+
+    /// Score chip and store tags for the About card (compatibility badges live
+    /// in the Hero so they aren't duplicated).
+    pub(super) fn render_about_badges(
+        &self,
+        game: &GameInfo,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let c = UiColors::of(cx);
+        let (ink, can_jump) = (self.ink, self.has_compat());
+        let hc_score = self
+            .hero_compat()
+            .score
+            .map(|(v, u)| (v, u.map(str::to_owned)));
         let e_sc = self
             .extra
             .ready()
             .and_then(|e| e.score.as_ref())
             .map(|s| s.score);
-        if let Some(s) = hc.score.map(|(v, _)| v).or(e_sc).or(game.rating) {
+        let mut out: Vec<AnyElement> = Vec::new();
+        if let Some(s) = hc_score.as_ref().map(|(v, _)| *v).or(e_sc).or(game.rating) {
             let acc = match s {
                 75.. => c.success,
                 50..75 => c.warning,
                 _ => c.danger,
             };
-            push_badge(
-                "hero-badge-score",
-                s.to_string().into(),
-                None,
-                acc.opacity(0.45),
-                ink_fg(acc),
-                None,
-                jump_or_url(hc.score.and_then(|(_, u)| u)),
-            );
-        }
-        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
-        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
-            let fg = ink_fg(c.warning);
-            let tip = match reason {
-                irori_services::workshop::SteamVacFallback::Vac => {
-                    t("game.hero.aurelia_vac_fallback_tip")
-                }
-                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
-                    "game.hero.aurelia_anticheat_fallback_tip",
-                    &[("products", &products.join(", "))],
-                ),
+            let action = if can_jump {
+                BadgeAction::CompatTab
+            } else {
+                hc_score
+                    .as_ref()
+                    .and_then(|(_, u)| u.as_deref())
+                    .and_then(irori_ui::web_url)
+                    .map_or(BadgeAction::None, BadgeAction::Url)
             };
-            push_badge(
-                "hero-badge-aurelia-vac-fallback",
-                t("game.hero.aurelia_vac_fallback_badge"),
-                Some(tip),
-                c.warning.opacity(0.45),
-                fg,
-                ic(IconName::ShieldCheck, fg),
-                BadgeAction::None,
-            );
-        }
-        if backend(cx).last_crash_diagnosis(&self.id).is_some() {
-            let fg = ink_fg(c.danger);
-            push_badge(
-                "hero-badge-last-crash",
-                t("game.hero.last_crash_fix"),
-                None,
-                c.danger.opacity(0.5),
-                fg,
-                ic(IconName::Wrench, fg),
-                BadgeAction::Diagnostics,
-            );
+            let fg = legible(acc, &[ink.panel], TEXT_CONTRAST, cx);
+            out.push(self.build_badge(
+                BadgeSpec {
+                    id: "hero-badge-score",
+                    label: s.to_string().into(),
+                    tooltip: None,
+                    border: acc.opacity(0.45),
+                    fg,
+                    lead: None,
+                    action,
+                },
+                cx,
+            ));
         }
         out.extend(game.tags.iter().map(|tag| {
             Tag::secondary()
@@ -443,12 +527,14 @@ impl GamePage {
             );
         }
         if let Some(tier) = &info.protondb_tier {
-            let val = opt_link(
-                "compat-protondb",
-                info.protondb_url.as_deref(),
-                tier_label(tier),
-            );
-            rows.push(row("ProtonDB".into(), val, cx));
+            let mut pill = irori_ui::components::protondb_badge_pill(tier, None, None, cx)
+                .id("compat-protondb");
+            if let Some(url) = info.protondb_url.as_deref().and_then(irori_ui::web_url) {
+                pill = pill
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| cx.open_url(&url));
+            }
+            rows.push(row("ProtonDB".into(), pill, cx));
         } else if let Some(url) = &info.protondb_url {
             let val = opt_link("compat-protondb", Some(url), t("game.compat.reports"));
             rows.push(row("ProtonDB".into(), val, cx));

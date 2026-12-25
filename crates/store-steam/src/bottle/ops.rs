@@ -130,25 +130,40 @@ pub fn bottle_command(
         "No Windows Steam bottle folder is configured"
     );
     let steam_exe = steam_exe_windows_path(&prefix);
-    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
-        return bottle_program_command(config, app, runtime, steam_exe, steam_args);
-    }
-
     let is_shutdown = steam_args
         .iter()
         .any(|a| a.eq_ignore_ascii_case("-shutdown"));
-    let mut args = Vec::with_capacity(3 + steam_args.len());
+    let client_args: Vec<String> = if is_shutdown {
+        Vec::new()
+    } else {
+        let already_silent = steam_args.iter().any(|a| a.eq_ignore_ascii_case("-silent"));
+        app.effective_steam_client_args(true)
+            .into_iter()
+            .filter(|a| !(already_silent && a.eq_ignore_ascii_case("-silent")))
+            .collect()
+    };
+    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
+        let mut args = Vec::with_capacity(client_args.len() + steam_args.len());
+        args.extend(client_args);
+        args.extend(steam_args.iter().cloned());
+        return bottle_program_command(config, app, runtime, steam_exe, &args);
+    }
+
+    let mut args = Vec::with_capacity(3 + client_args.len() + steam_args.len());
     if !is_shutdown {
         for flag in [
             "-no-cef-sandbox",
             "-cef-disable-gpu",
             "-cef-disable-gpu-compositing",
         ] {
-            if !steam_args.iter().any(|a| a.eq_ignore_ascii_case(flag)) {
+            if !steam_args.iter().any(|a| a.eq_ignore_ascii_case(flag))
+                && !client_args.iter().any(|a| a.eq_ignore_ascii_case(flag))
+            {
                 args.push(flag.to_string());
             }
         }
     }
+    args.extend(client_args);
     args.extend(steam_args.iter().cloned());
     bottle_program_command(config, app, runtime, steam_exe, &args)
 }
@@ -291,13 +306,14 @@ pub async fn is_bottle_steam_running(config: &MacSteamBottleConfig) -> Result<bo
     let bottle_name = effective_bottle_name(config, &prefix);
     tokio::task::spawn_blocking(move || {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        let mut sys =
+            System::new().map_err(|e| anyhow::anyhow!("initializing process list: {e}"))?;
         let refresh = ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
             .with_exe(UpdateKind::Always)
             .with_environ(UpdateKind::Always);
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
-        sys.processes().values().any(|p| {
+        Ok(sys.processes().values().any(|p| {
             let cmd: Vec<String> = p
                 .cmd()
                 .iter()
@@ -309,10 +325,10 @@ pub async fn is_bottle_steam_running(config: &MacSteamBottleConfig) -> Result<bo
                 .map(|e| e.to_string_lossy().into_owned())
                 .collect();
             is_bottle_steam_process(&prefix, bottle_name.as_deref(), p.exe(), &cmd, &env)
-        })
+        }))
     })
     .await
-    .context("Could not check whether Windows Steam is running in the bottle")
+    .context("Could not check whether Windows Steam is running in the bottle")?
 }
 
 /// Politely shut down ONLY the Windows Steam instance inside `config`'s bottle

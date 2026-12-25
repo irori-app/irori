@@ -123,11 +123,19 @@ pub enum Event {
     /// Login state or user info of a store changed.
     AccountChanged(Runner),
     DownloadQueueChanged,
+    /// Long-running local tasks (prefix backup, restore, snapshot) changed.
+    LocalTasksChanged,
     WineVersionsChanged,
     /// An emulator, core or BIOS folder was installed, removed or rescanned.
     EnginesChanged,
     /// A game's mods were installed, removed, reordered or switched.
     ModsChanged(GameId),
+    /// An external modding tool exited and mods were restored.
+    ModToolFinished {
+        id: GameId,
+        tool_name: String,
+        written_delta: usize,
+    },
     /// A store saw a running game unlock an achievement (GOG's Galaxy
     /// service). Raw store signal: services ask the store again, and UIs
     /// wait for [`Event::AchievementsUnlocked`].
@@ -151,6 +159,12 @@ pub enum Event {
     NewsChanged,
     /// Active system media player metadata or playback state changed (MPRIS / SMTC).
     NowPlayingChanged,
+    /// Background or bulk missing-artwork lookup started, progressed, finished, or undid.
+    ArtworkFillChanged,
+    /// The host OS is about to suspend (`org.freedesktop.login1.Manager.PrepareForSleep(true)`).
+    SystemSuspending,
+    /// The host OS just woke from suspend (`org.freedesktop.login1.Manager.PrepareForSleep(false)`).
+    SystemResumed,
     Notice(Notice),
     /// A game process exited after `seconds` of play. `crashed` means it
     /// failed to start: it exited with an error within seconds, unasked.

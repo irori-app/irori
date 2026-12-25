@@ -35,20 +35,21 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
 };
 use irori_core::{InstallProgress, OpContext, Runner, WineInstallation};
-use irori_launchers::{LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersStore};
-#[cfg(not(target_os = "linux"))]
-use irori_launchers::{XboxAccountStatus, XboxStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::{
+    LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,
+    XboxStatus,
+};
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, capsule_input, card, heading_xs, info_tip, muted_sm, muted_xs, notify_error,
-    notify_success, row_between, wrapped_tooltip,
+    capsule_input, card, heading_xs, info_tip, muted_sm, muted_xs, notify_error, notify_success,
+    row_between, wrapped_tooltip,
 };
 
 pub(crate) fn about_launcher(launcher: Launcher) -> SharedString {
@@ -81,17 +82,13 @@ pub(crate) fn wine_choices_from_found(
     (wines, items, ix)
 }
 
-struct LaunchersHandle(Arc<LaunchersStore>);
-impl Global for LaunchersHandle {}
-
-/// Give the management screens the launchers store (the backend exposes
-/// stores only as `dyn Store`).
-pub fn install_launchers_store(store: Arc<LaunchersStore>, cx: &mut App) {
-    cx.set_global(LaunchersHandle(store));
+/// Give the management screens the launchers port.
+pub fn install_launchers_store(store: Arc<dyn LaunchersPort>, cx: &mut App) {
+    irori_ui::store_ports::install_launchers_port(Some(store), cx);
 }
 
-pub(crate) fn launchers_store(cx: &App) -> Option<Arc<LaunchersStore>> {
-    cx.try_global::<LaunchersHandle>().map(|h| h.0.clone())
+pub(crate) fn launchers_store(cx: &App) -> Option<Arc<dyn LaunchersPort>> {
+    irori_ui::store_ports::launchers_port(cx)
 }
 
 /// The launchers set up in a prefix of their own, for the command palette.
@@ -199,8 +196,14 @@ impl SelectItem for WineChoice {
 }
 
 /// Where the Xbox app comes from when it isn't installed.
-#[cfg(not(target_os = "linux"))]
 const XBOX_APP_PAGE: &str = "https://www.xbox.com/apps/xbox-app-for-pc";
+
+/// Which item inside [`LaunchersSection`] is focused in the Stores Hub detail pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LauncherFocus {
+    Launcher(Launcher),
+    XboxApp,
+}
 
 /// What a card's buttons ask of the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,18 +223,16 @@ struct Live {
 /// The section of the Stores page.
 pub struct LaunchersSection {
     statuses: Vec<LauncherStatus>,
-    #[cfg(not(target_os = "linux"))]
     xbox: Option<XboxStatus>,
-    #[cfg(not(target_os = "linux"))]
     xbox_account: XboxAccountStatus,
-    #[cfg(not(target_os = "linux"))]
     signing_out: bool,
     wines: Vec<WineInstallation>,
     wine_select: Entity<SelectState<Vec<WineChoice>>>,
     prefix_inputs: HashMap<Launcher, Entity<InputState>>,
     default_prefixes: HashMap<Launcher, std::path::PathBuf>,
     running: HashMap<Launcher, Arc<Mutex<Live>>>,
-    focused: Option<Launcher>,
+    pub(crate) recent: Option<crate::accounts::Session>,
+    focused: Option<LauncherFocus>,
     grid_width: Rc<Cell<Pixels>>,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -254,17 +255,15 @@ impl LaunchersSection {
         subscriptions.append(&mut prefix_state.subscriptions);
         let mut this = Self {
             statuses: Vec::new(),
-            #[cfg(not(target_os = "linux"))]
             xbox: None,
-            #[cfg(not(target_os = "linux"))]
             xbox_account: XboxAccountStatus::default(),
-            #[cfg(not(target_os = "linux"))]
             signing_out: false,
             wines: Vec::new(),
             wine_select,
             prefix_inputs: prefix_state.inputs,
             default_prefixes: prefix_state.defaults,
             running: HashMap::new(),
+            recent: None,
             focused: None,
             grid_width: Rc::new(Cell::new(px(0.))),
             _ticker: None,
@@ -281,9 +280,20 @@ impl LaunchersSection {
         &self.statuses
     }
 
-    pub(crate) fn set_focused(&mut self, kind: Option<Launcher>, cx: &mut Context<Self>) {
-        if self.focused != kind {
-            self.focused = kind;
+    pub(crate) fn xbox_status(&self) -> Option<XboxStatus> {
+        self.xbox
+    }
+
+    pub(crate) fn xbox_account_status(&self) -> &XboxAccountStatus {
+        &self.xbox_account
+    }
+
+    pub(crate) fn set_focused(&mut self, focus: Option<LauncherFocus>, cx: &mut Context<Self>) {
+        if self.focused != focus {
+            self.focused = focus;
+            if focus.is_none() {
+                self.recent = None;
+            }
             cx.notify();
         }
     }
@@ -296,11 +306,8 @@ impl LaunchersSection {
     fn refresh_statuses(&mut self, cx: &mut Context<Self>) {
         if let Some(store) = launchers_store(cx) {
             self.statuses = store.statuses();
-            #[cfg(not(target_os = "linux"))]
-            {
-                self.xbox = Some(store.xbox_status());
-                self.xbox_account = store.xbox_account_status();
-            }
+            self.xbox = Some(store.xbox_status());
+            self.xbox_account = store.xbox_account_status();
         }
         cx.notify();
     }
@@ -438,7 +445,7 @@ impl LaunchersSection {
         let task = irori_ui::run(cx, async move {
             match action {
                 Action::Open => store.open(launcher).await,
-                Action::Scan => irori_core::Store::refresh(store.as_ref(), false).await,
+                Action::Scan => store.refresh(false).await,
                 Action::Close => store.close(launcher).await,
                 Action::Forget => store.forget(launcher).await,
             }
@@ -475,6 +482,7 @@ impl LaunchersSection {
             let view = view.clone();
             alert
                 .confirm()
+                .cancel_text(t("manage.login.cancel"))
                 .title(t_args(
                     "manage.launchers.close_confirm.title",
                     &[("launcher", name)],
@@ -535,7 +543,6 @@ impl LaunchersSection {
     }
 
     /// Open the Xbox app, or look for its games again.
-    #[cfg(not(target_os = "linux"))]
     fn xbox_act(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = launchers_store(cx) else {
             return;
@@ -545,14 +552,14 @@ impl LaunchersSection {
             if open {
                 store.open_xbox_app().await
             } else {
-                irori_core::Store::refresh(store.as_ref(), false).await
+                store.refresh(false).await
             }
         });
         self.finish_store_op(
             task,
             t_args(
                 "manage.launchers.open_failed",
-                &[("launcher", irori_launchers::XBOX_APP)],
+                &[("launcher", irori_ui::store_ports::launchers::XBOX_APP)],
             ),
             window,
             cx,
@@ -560,16 +567,13 @@ impl LaunchersSection {
     }
 
     /// Sign out of the Xbox account.
-    #[cfg(not(target_os = "linux"))]
     fn xbox_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = launchers_store(cx) else {
             return;
         };
         self.signing_out = true;
         cx.notify();
-        let task = irori_ui::run(cx, async move {
-            irori_core::Store::logout(store.as_ref()).await
-        });
+        let task = irori_ui::run(cx, async move { store.logout().await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -593,15 +597,9 @@ mod cards;
 mod prefix;
 mod render;
 
-pub(crate) fn ensure_third_party_launchers_enabled(cx: &mut App) {
-    if !models(cx).settings.read(cx).app.third_party_launchers {
-        backend_op(cx, |b| {
-            b.settings.update_app(|s| s.third_party_launchers = true);
-            b.bus
-                .emit(irori_core::Event::LibraryChanged(Runner::Launchers));
-        });
-    }
-}
+pub(crate) use irori_ui::store_cards::{
+    ensure_third_party_launchers_enabled, set_third_party_launchers_enabled,
+};
 
 fn installed_only_tooltip(launcher: Launcher) -> Option<SharedString> {
     match launcher {

@@ -198,7 +198,9 @@ fn turned_on(was: LauncherImports, now: LauncherImports) -> bool {
 }
 
 const HEROIC: &str = "Heroic";
+#[cfg(feature = "store-epic")]
 const HEROIC_EPIC: &str = "Heroic/Epic Games";
+#[cfg(feature = "store-gog")]
 const HEROIC_GOG: &str = "Heroic/GOG";
 #[cfg(feature = "store-amazon")]
 const HEROIC_AMAZON: &str = "Heroic/Amazon Games";
@@ -237,15 +239,36 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     state.games.insert(HEROIC.to_string(), sideload_seen);
 
     // Sync Heroic store installs through each store's own lock so active installs don't race.
+    #[cfg(any(
+        feature = "store-epic",
+        feature = "store-gog",
+        feature = "store-amazon",
+        feature = "store-zoom"
+    ))]
     let mut store_added = 0usize;
+    #[cfg(not(any(
+        feature = "store-epic",
+        feature = "store-gog",
+        feature = "store-amazon",
+        feature = "store-zoom"
+    )))]
+    let store_added = 0usize;
+    #[cfg(any(
+        feature = "store-epic",
+        feature = "store-gog",
+        feature = "store-amazon",
+        feature = "store-zoom"
+    ))]
     let mut tally = |label: &str, res: anyhow::Result<usize>| match res {
         Ok(n) => store_added += n,
         Err(e) => tracing::warn!("reading {label} installs: {e:#}"),
     };
+    #[cfg(feature = "store-epic")]
     if let Some(s) = crate::stores::EPIC.get() {
         let seen = state.games.entry(HEROIC_EPIC.to_string()).or_default();
         tally(HEROIC_EPIC, s.main().sync_heroic_installs(&dir, seen).await);
     }
+    #[cfg(feature = "store-gog")]
     if let Some(s) = crate::stores::GOG.get() {
         let seen = state.games.entry(HEROIC_GOG.to_string()).or_default();
         tally(HEROIC_GOG, s.main().sync_heroic_installs(&dir, seen).await);
@@ -296,7 +319,9 @@ fn notify_added(backend: &Backend, launcher: &str, added: usize) {
 }
 
 async fn sync(backend: &Backend, app: &AppSettings) {
-    use crate::stores::{EMULATION, SIDELOAD};
+    #[cfg(feature = "store-emulation")]
+    use crate::stores::EMULATION;
+    use crate::stores::SIDELOAD;
     let on = app.launcher_imports;
     if on.heroic {
         match sync_heroic(backend).await {
@@ -315,8 +340,11 @@ async fn sync(backend: &Backend, app: &AppSettings) {
         let sideload = SIDELOAD.get().cloned();
         let result = match launcher {
             crate::lutris::LUTRIS => {
-                crate::lutris::import_lutris(backend, sideload, EMULATION.get().cloned(), true)
-                    .await
+                #[cfg(feature = "store-emulation")]
+                let emu = EMULATION.get().cloned();
+                #[cfg(not(feature = "store-emulation"))]
+                let emu = None;
+                crate::lutris::import_lutris(backend, sideload, emu, true).await
             }
             crate::lutris::BOTTLES => {
                 crate::lutris::import_bottles_with(backend, sideload, true).await

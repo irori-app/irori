@@ -9,17 +9,19 @@ use gpui_kit::{
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, div, img, rems,
 };
-use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
-use irori_bigpicture::gamepad::{ControllerKind, PadButton};
-use irori_bigpicture::overlay::support::Os;
-use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
+use irori_core::overlay_support::Os;
+use irori_core::settings::{
+    HoldButton, OverlayChordAction, OverlayPrefs, OverlayToggleTrigger, VolumeChordMode,
+};
 use irori_ui::UiColors;
+use irori_ui::appearance::hex;
 use irori_ui::components::{Pill, PillTone};
+use irori_ui::controller_ui::overlay_shortcuts::chord_action_label;
+use irori_ui::controller_ui::{guide_label, layout_family_name, render_text_keycap};
+use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_ui::gamepad::{ControllerKind, PadButton};
 use irori_ui::i18n::t;
 
-use crate::appearance::hex;
-use crate::controller_map::overlay_shortcuts::chord_action_label;
-use crate::controller_map::{guide_label, layout_family_name, render_text_keycap};
 use crate::widgets::group_panel;
 
 use super::{OverlayPanel, shows_replay_shortcut_row};
@@ -31,6 +33,7 @@ pub(super) enum HoveredShortcutRow {
     Screenshot,
     Moment,
     Volume,
+    Osk,
     Replay,
 }
 
@@ -42,19 +45,21 @@ pub(super) struct PreviewInput<'a> {
     pub svg_w: f32,
 }
 
-const ALL_ROWS: [HoveredShortcutRow; 6] = [
+const ALL_ROWS: [HoveredShortcutRow; 7] = [
     HoveredShortcutRow::OpenWith,
     HoveredShortcutRow::Switch,
     HoveredShortcutRow::Screenshot,
     HoveredShortcutRow::Moment,
     HoveredShortcutRow::Volume,
+    HoveredShortcutRow::Osk,
     HoveredShortcutRow::Replay,
 ];
 
-const ROW_PRIORITY: [HoveredShortcutRow; 6] = [
+const ROW_PRIORITY: [HoveredShortcutRow; 7] = [
     HoveredShortcutRow::Screenshot,
     HoveredShortcutRow::Moment,
     HoveredShortcutRow::Volume,
+    HoveredShortcutRow::Osk,
     HoveredShortcutRow::Replay,
     HoveredShortcutRow::Switch,
     HoveredShortcutRow::OpenWith,
@@ -84,10 +89,16 @@ fn parts_for_row(row: HoveredShortcutRow, hold: HoldButton, overlay: &OverlayPre
             HoldButton::Off => {}
         },
         HoveredShortcutRow::Switch => {
-            push_buttons(&mut parts, &[PadButton::Select, PadButton::Start])
+            match overlay.effective_toggle_trigger(irori_core::platform::in_steam_game_mode()) {
+                OverlayToggleTrigger::Guide => push_buttons(&mut parts, &[PadButton::Guide]),
+                OverlayToggleTrigger::SelectStart => {
+                    push_buttons(&mut parts, &[PadButton::Select, PadButton::Start])
+                }
+            }
         }
         HoveredShortcutRow::Screenshot => chord(OverlayChordAction::Screenshot),
         HoveredShortcutRow::Moment => chord(OverlayChordAction::Moment),
+        HoveredShortcutRow::Osk => chord(OverlayChordAction::Osk),
         HoveredShortcutRow::Replay => chord(OverlayChordAction::Clip),
         HoveredShortcutRow::Volume => {
             if let Some(mode) = overlay.volume_chord_mode() {
@@ -160,15 +171,20 @@ fn hovered_caption(
             };
             (combo, t("settings.overlay.open_with"))
         }
-        HoveredShortcutRow::Switch => (
-            format!(
-                "{} + {}",
-                shown.button_label(PadButton::Select),
-                shown.button_label(PadButton::Start)
-            )
-            .into(),
-            t("settings.overlay.switch_game_bp"),
-        ),
+        HoveredShortcutRow::Switch => {
+            let combo: SharedString = match overlay
+                .effective_toggle_trigger(irori_core::platform::in_steam_game_mode())
+            {
+                OverlayToggleTrigger::Guide => guide.into(),
+                OverlayToggleTrigger::SelectStart => format!(
+                    "{} + {}",
+                    shown.button_label(PadButton::Select),
+                    shown.button_label(PadButton::Start)
+                )
+                .into(),
+            };
+            (combo, t("settings.overlay.ingame_trigger"))
+        }
         HoveredShortcutRow::Volume => {
             let combo: SharedString = match overlay.volume_chord_mode() {
                 Some(VolumeChordMode::DPadVertical) => format!("{guide} + ↑ / ↓").into(),
@@ -185,6 +201,7 @@ fn hovered_caption(
         }
         HoveredShortcutRow::Screenshot => chord(OverlayChordAction::Screenshot),
         HoveredShortcutRow::Moment => chord(OverlayChordAction::Moment),
+        HoveredShortcutRow::Osk => chord(OverlayChordAction::Osk),
         HoveredShortcutRow::Replay => chord(OverlayChordAction::Clip),
     }
 }
@@ -222,6 +239,26 @@ fn placed_box(left: f32, top: f32, w: f32, h: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
+}
+
+fn row_for_preview_part(
+    part: Part,
+    hold: HoldButton,
+    overlay: &OverlayPrefs,
+    include_replay: bool,
+) -> Option<HoveredShortcutRow> {
+    if part == Part::Button(PadButton::Guide) {
+        if overlay.effective_toggle_trigger(irori_core::platform::in_steam_game_mode())
+            == OverlayToggleTrigger::Guide
+        {
+            return Some(HoveredShortcutRow::Switch);
+        }
+        return (hold == HoldButton::Guide).then_some(HoveredShortcutRow::OpenWith);
+    }
+    ROW_PRIORITY.into_iter().find(|&row| {
+        (row != HoveredShortcutRow::Replay || include_replay)
+            && parts_for_row(row, hold, overlay).contains(&part)
+    })
 }
 
 impl OverlayPanel {
@@ -288,15 +325,7 @@ impl OverlayPanel {
             .unwrap_or_default();
         let has_focus = self.hovered_row.is_some();
 
-        let row_for_part = |part: Part| -> Option<HoveredShortcutRow> {
-            if part == Part::Button(PadButton::Guide) {
-                return (hold == HoldButton::Guide).then_some(HoveredShortcutRow::OpenWith);
-            }
-            ROW_PRIORITY.into_iter().find(|&row| {
-                (row != HoveredShortcutRow::Replay || include_replay)
-                    && parts_for_row(row, hold, overlay).contains(&part)
-            })
-        };
+        let row_for_part = |part: Part| row_for_preview_part(part, hold, overlay, include_replay);
 
         let mut markers: Vec<AnyElement> = Vec::with_capacity(lit_parts.len() * 3);
         for (idx, &part) in lit_parts.iter().enumerate() {

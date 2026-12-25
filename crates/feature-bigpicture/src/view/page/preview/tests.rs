@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::ExtraInfo;
+use irori_core::{ExtraInfo, GameInfo};
 
 #[test]
 fn preview_art_prefers_screenshot_then_hero_then_wide() {

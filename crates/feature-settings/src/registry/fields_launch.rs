@@ -1,4 +1,6 @@
-use super::options::{AURELIA_STEAM_MODE, GOG_LAUNCH_MODE, LUDUSAVI_INTERVAL, STEAM_RUNTIME};
+use super::options::{
+    AURELIA_STEAM_MODE, GOG_LAUNCH_MODE, LUDUSAVI_INTERVAL, SESSION_TRACK_MODE, STEAM_RUNTIME,
+};
 use super::types::{
     CustomKind,
     FieldKind::{self, Choice, Custom, Panel, Text, Toggle},
@@ -135,6 +137,43 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.target_exe.tip")
     .placeholder(Key("settings.field.target_exe.placeholder"))
     .keywords(&["exe", "executable", "override", "alternative"]),
+    lnch_only(
+        "iroriWorkingDir",
+        "settings.field.working_dir.label",
+        G_CMD,
+        Text(TextKind::Directory),
+    )
+    .tooltip("settings.field.working_dir.tip")
+    .placeholder(Key("settings.field.working_dir.placeholder"))
+    .keywords(&["working directory", "cwd", "flatpak", "folder", "start in"]),
+    lnch_only(
+        "iroriSessionTrackMode",
+        "settings.field.session_track_mode.label",
+        G_CMD,
+        Choice(SESSION_TRACK_MODE),
+    )
+    .tooltip("settings.field.session_track_mode.tip")
+    .keywords(&[
+        "track", "session", "playtime", "process", "folder", "launcher", "flatpak",
+    ]),
+    lnch_only(
+        "iroriSessionTrackProcess",
+        "settings.field.session_track_process.label",
+        G_CMD,
+        Text(TextKind::Plain),
+    )
+    .tooltip("settings.field.session_track_process.tip")
+    .placeholder(Key("settings.field.session_track_process.placeholder"))
+    .keywords(&["track", "process", "playtime", "launcher", "flatpak"]),
+    lnch_only(
+        "iroriSessionTrackFolder",
+        "settings.field.session_track_folder.label",
+        G_CMD,
+        Text(TextKind::Directory),
+    )
+    .tooltip("settings.field.session_track_folder.tip")
+    .placeholder(Key("settings.field.session_track_folder.placeholder"))
+    .keywords(&["track", "folder", "playtime", "launcher", "flatpak"]),
     lnch(
         "language",
         "settings.field.language.label",
@@ -159,6 +198,40 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "buttons",
         "sdl",
         "controle",
+    ]),
+    lnch_only(
+        "iroriScControllerProfile",
+        "settings.field.sc_controller_profile.label",
+        G_CMD,
+        Custom(CustomKind::ScControllerProfile),
+    )
+    .needs(&[super::types::Need::Linux])
+    .tooltip("settings.field.sc_controller_profile.help")
+    .keywords(&[
+        "sc-controller",
+        "scc",
+        "controller",
+        "gamepad",
+        "gyro",
+        "profile",
+    ]),
+    lnch_only(
+        "iroriVirtualXboxPad",
+        "settings.field.virtual_xbox_pad.label",
+        G_CMD,
+        Custom(CustomKind::VirtualXboxPad),
+    )
+    .needs(&[super::types::Need::Linux])
+    .tooltip("settings.field.virtual_xbox_pad.help")
+    .keywords(&[
+        "uinput",
+        "virtual",
+        "xbox",
+        "360",
+        "xinput",
+        "controller",
+        "gamepad",
+        "remap",
     ]),
     lnch_only(
         "iroriSteamAppId",

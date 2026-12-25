@@ -6,18 +6,13 @@
 //! browser.
 
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
 use tokio::io::AsyncReadExt as _;
 
-/// The helper's file name.
-const HELPER: &str = if cfg!(windows) {
-    "irori-sign-in.exe"
-} else {
-    "irori-sign-in"
-};
+pub(crate) use irori_ui::sign_in_helper::{Helper, helper};
+
 /// The helper's exit status when its window was closed without signing in.
 const CLOSED: i32 = 2;
 
@@ -30,8 +25,6 @@ pub(super) enum WindowOutcome {
     Closed,
 }
 
-/// Irori's first argument for its sign-in mode (`irori_sign_in::SIGN_IN_FLAG`).
-const SIGN_IN_FLAG: &str = "--sign-in-window";
 /// The window's first argument for the Microsoft account sign-in
 /// (`irori_sign_in::microsoft::MICROSOFT_ACCOUNT_FLAG`).
 const MICROSOFT_ACCOUNT_FLAG: &str = "--microsoft-account";
@@ -41,36 +34,6 @@ const STEAM_ACCOUNT_FLAG: &str = "--steam-account";
 /// The window's first argument for Game Jolt's official web sign-in
 /// (`irori_sign_in::gamejolt::GAMEJOLT_ACCOUNT_FLAG`).
 const GAMEJOLT_ACCOUNT_FLAG: &str = "--gamejolt-account";
-
-/// The program that shows the sign-in window.
-#[derive(Debug, Clone)]
-pub(crate) struct Helper {
-    pub(crate) program: PathBuf,
-    /// Arguments before the window's own.
-    pub(crate) args: &'static [&'static str],
-}
-
-/// The helper installed next to Irori or on `PATH`; otherwise, on macOS and
-/// Windows, Irori itself (which a plain `cargo run -p irori` leaves without the
-/// helper).
-pub(crate) fn helper() -> Option<Helper> {
-    if cfg!(test) {
-        return None;
-    }
-    let exe = std::env::current_exe().ok();
-    let beside = exe
-        .as_ref()
-        .map(|exe| exe.with_file_name(HELPER))
-        .filter(|p| p.is_file());
-    if let Some(program) = beside.or_else(|| which::which(HELPER).ok()) {
-        return Some(Helper { program, args: &[] });
-    }
-    exe.filter(|_| cfg!(any(target_os = "macos", target_os = "windows")))
-        .map(|program| Helper {
-            program,
-            args: &[SIGN_IN_FLAG],
-        })
-}
 
 /// Options for the generic sign-in window (`irori-sign-in`).
 pub(super) struct SignInRequest {
@@ -180,18 +143,7 @@ pub(super) async fn sign_in_gamejolt(
 
 /// Run the window with `args` after the helper's own.
 async fn run(helper: Helper, args: &[&str], cancel: CancellationToken) -> Result<WindowOutcome> {
-    let mut command = tokio::process::Command::new(&helper.program);
-    // `irori-sign-in` is a console program; its output comes through pipes.
-    irori_core::process::hide_console(command.as_std_mut());
-    let mut child = command
-        .args(helper.args)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .with_context(|| format!("starting {}", helper.program.display()))?;
+    let mut child = helper.spawn(args.iter().copied(), false)?;
     let mut stdout = child
         .stdout
         .take()

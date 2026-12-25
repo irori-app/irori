@@ -17,6 +17,7 @@ pub enum ExternalLauncherKind {
     Faugus,
     Bottles,
     Playnite,
+    Scummvm,
 }
 
 impl ExternalLauncherKind {
@@ -30,15 +31,20 @@ impl ExternalLauncherKind {
                 ExternalLauncherKind::Lutris,
                 ExternalLauncherKind::Faugus,
                 ExternalLauncherKind::Bottles,
+                ExternalLauncherKind::Scummvm,
             ]
         }
         #[cfg(target_os = "windows")]
         {
-            &[ExternalLauncherKind::Heroic, ExternalLauncherKind::Playnite]
+            &[
+                ExternalLauncherKind::Heroic,
+                ExternalLauncherKind::Playnite,
+                ExternalLauncherKind::Scummvm,
+            ]
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            &[ExternalLauncherKind::Heroic]
+            &[ExternalLauncherKind::Heroic, ExternalLauncherKind::Scummvm]
         }
     }
 
@@ -49,6 +55,7 @@ impl ExternalLauncherKind {
             ExternalLauncherKind::Faugus => "faugus",
             ExternalLauncherKind::Bottles => "bottles",
             ExternalLauncherKind::Playnite => "playnite",
+            ExternalLauncherKind::Scummvm => "scummvm",
         }
     }
 
@@ -59,6 +66,7 @@ impl ExternalLauncherKind {
             ExternalLauncherKind::Faugus => "Faugus Launcher",
             ExternalLauncherKind::Bottles => "Bottles",
             ExternalLauncherKind::Playnite => "Playnite",
+            ExternalLauncherKind::Scummvm => "ScummVM",
         }
     }
 
@@ -69,6 +77,7 @@ impl ExternalLauncherKind {
             ExternalLauncherKind::Faugus => "Faugus",
             ExternalLauncherKind::Bottles => "Bottles",
             ExternalLauncherKind::Playnite => "Playnite",
+            ExternalLauncherKind::Scummvm => "ScummVM",
         }
     }
 }
@@ -112,6 +121,10 @@ pub fn probe_launcher(kind: ExternalLauncherKind, paths: &LauncherPaths) -> Laun
         ExternalLauncherKind::Playnite => {
             crate::playnite::PlayniteDirs::discover().map(|d| d.library_dir)
         }
+        ExternalLauncherKind::Scummvm => crate::scummvm_import::discover_configs()
+            .into_iter()
+            .next()
+            .and_then(|c| c.path.parent().map(Path::to_path_buf)),
     };
     LauncherProbe {
         detected: path.is_some(),
@@ -146,6 +159,8 @@ pub fn validate_custom_path(kind: ExternalLauncherKind, path: &Path) -> Option<P
             crate::playnite::PlayniteDirs::from_custom(path, appdata.as_deref())
                 .map(|d| d.library_dir)
         }
+        ExternalLauncherKind::Scummvm => crate::scummvm_import::resolve_custom(path)
+            .and_then(|file| file.parent().map(Path::to_path_buf)),
     }
 }
 
@@ -174,12 +189,13 @@ pub fn identify_folder_among(
 mod tests {
     use super::*;
 
-    const ALL: [ExternalLauncherKind; 5] = [
+    const ALL: [ExternalLauncherKind; 6] = [
         ExternalLauncherKind::Heroic,
         ExternalLauncherKind::Lutris,
         ExternalLauncherKind::Faugus,
         ExternalLauncherKind::Bottles,
         ExternalLauncherKind::Playnite,
+        ExternalLauncherKind::Scummvm,
     ];
 
     #[test]
@@ -231,6 +247,14 @@ mod tests {
         assert_eq!(
             identify_folder_among(&playnite, &ALL),
             Some((ExternalLauncherKind::Playnite, pn_lib))
+        );
+
+        let scummvm = root.join("scummvm-custom");
+        std::fs::create_dir_all(&scummvm).unwrap();
+        std::fs::write(scummvm.join("scummvm.ini"), b"[scummvm]\n").unwrap();
+        assert_eq!(
+            identify_folder_among(&scummvm, &ALL),
+            Some((ExternalLauncherKind::Scummvm, scummvm))
         );
     }
 

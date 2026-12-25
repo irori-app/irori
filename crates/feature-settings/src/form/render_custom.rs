@@ -33,7 +33,7 @@ impl SettingsForm {
         spec: &'static FieldSpec,
         kind: CustomKind,
         row: &mut RowState,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = spec.path;
@@ -157,11 +157,14 @@ impl SettingsForm {
                     _ => format!("{v:.0}%"),
                 };
                 let defaults = UiPrefs::default();
+                let ambient = irori_core::settings::AmbientMediaPrefs::default();
                 let reset_value = match path {
                     "iroriUi.fontSize" => defaults.font_size,
                     "iroriUi.libraryBackgroundStrength" => {
                         defaults.library_background_strength as f32
                     }
+                    "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
+                    "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
                     _ => defaults.library_background_dim as f32,
                 };
                 let mut reset_btn = capsule_btn(
@@ -278,145 +281,324 @@ impl SettingsForm {
                     cx,
                 )
             }
-            CustomKind::TrayIcon => {
-                let host = HostPlatform::current();
-                let current = TrayIconMode::from_flags(
-                    self.bool_value("noTrayIcon"),
-                    self.bool_value("darkTrayIcon"),
-                    self.bool_value("iroriGenericTrayIcon"),
-                    host,
-                );
-                row.help = t(match current {
-                    TrayIconMode::Off => "settings.tray_icon.hint.off",
-                    TrayIconMode::Show => "settings.tray_icon.hint.show",
-                    TrayIconMode::Generic => "settings.tray_icon.hint.generic",
-                    TrayIconMode::Silhouette => "settings.tray_icon.hint.silhouette",
-                });
-                let mut options = vec![
-                    (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
-                    (
-                        TrayIconMode::Show,
-                        "show",
-                        t("settings.option.tray_icon.show"),
-                    ),
-                ];
-                if host == HostPlatform::Linux {
-                    options.push((
-                        TrayIconMode::Generic,
-                        "generic",
-                        t("settings.option.tray_icon.generic"),
+            CustomKind::TrayIcon => self.render_tray_icon(row, cx),
+            CustomKind::ControllerProfile => {
+                self.render_controller_profile(path, row.disabled_reason.is_some(), cx)
+            }
+            CustomKind::ScControllerProfile => {
+                self.render_sc_controller_profile(path, row.disabled_reason.is_some(), cx)
+            }
+            CustomKind::VirtualXboxPad => {
+                self.render_virtual_xbox_pad(path, row.disabled_reason.is_some(), cx)
+            }
+            CustomKind::BigPictureLayout
+            | CustomKind::BigPictureCoverShape
+            | CustomKind::BigPictureTheme
+            | CustomKind::BigPictureAccent
+            | CustomKind::BigPictureSoundPack => self.render_bp_appearance(kind, path, window, cx),
+        }
+    }
+
+    fn render_tray_icon(&self, row: &mut RowState, cx: &mut Context<Self>) -> AnyElement {
+        let host = HostPlatform::current();
+        let current = TrayIconMode::from_flags(
+            self.bool_value("noTrayIcon"),
+            self.bool_value("darkTrayIcon"),
+            self.bool_value("iroriGenericTrayIcon"),
+            host,
+        );
+        row.help = t(match current {
+            TrayIconMode::Off => "settings.tray_icon.hint.off",
+            TrayIconMode::Show => "settings.tray_icon.hint.show",
+            TrayIconMode::Generic => "settings.tray_icon.hint.generic",
+            TrayIconMode::Silhouette => "settings.tray_icon.hint.silhouette",
+        });
+        let mut options = vec![
+            (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
+            (
+                TrayIconMode::Show,
+                "show",
+                t("settings.option.tray_icon.show"),
+            ),
+        ];
+        if host == HostPlatform::Linux {
+            options.push((
+                TrayIconMode::Generic,
+                "generic",
+                t("settings.option.tray_icon.generic"),
+            ));
+        }
+        options.push((
+            TrayIconMode::Silhouette,
+            "silhouette",
+            t("settings.option.tray_icon.silhouette"),
+        ));
+        capsule_choice(
+            options.into_iter().map(|(mode, key, label)| {
+                let seg_id = format!("tray-icon-{key}");
+                SegmentedOption {
+                    id: ElementId::Name(seg_id.clone().into()),
+                    debug_id: seg_id,
+                    label,
+                    tooltip: None,
+                    selected: current == mode,
+                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                        this.write_tray_icon_mode(mode, window, cx);
+                    })),
+                }
+            }),
+            row.disabled_reason.is_some(),
+            cx,
+        )
+    }
+
+    fn render_bp_appearance(
+        &self,
+        kind: CustomKind,
+        path: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let field = match kind {
+            CustomKind::BigPictureLayout => irori_ui::hooks::BpAppearanceField::Layout,
+            CustomKind::BigPictureCoverShape => irori_ui::hooks::BpAppearanceField::CoverShape,
+            CustomKind::BigPictureTheme => irori_ui::hooks::BpAppearanceField::Theme,
+            CustomKind::BigPictureAccent => irori_ui::hooks::BpAppearanceField::Accent,
+            _ => irori_ui::hooks::BpAppearanceField::SoundPack,
+        };
+        let current = self.string_value(path);
+        let form = cx.entity().downgrade();
+        let write: irori_ui::hooks::SettingsWriteFn =
+            std::rc::Rc::new(move |key, value, window, cx| {
+                if let Err(err) = form.update(cx, |this, cx| {
+                    this.write(key, value, window, cx);
+                }) {
+                    tracing::debug!(?err, "settings form dropped before BP appearance write");
+                }
+            });
+        irori_ui::hooks::render_bp_appearance_field(field, path, current, write, window, cx)
+            .unwrap_or_else(|| div().into_any_element())
+    }
+
+    fn render_controller_profile(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let controller = models(cx).settings.read(cx).app.controller.clone();
+        let current = self.string_value(path);
+        let default_label = t("settings.controller_map.games.profile_default");
+        let global_profile_name: SharedString = match controller.active_game_profile_id() {
+            DEFAULT_GAME_PROFILE_ID => default_label.clone(),
+            id => controller
+                .game_profile(id)
+                .map(|p| SharedString::from(p.name.clone()))
+                .unwrap_or_else(|| default_label.clone()),
+        };
+        let follow_label: SharedString = if controller.game_remap_enabled {
+            t_args(
+                "settings.field.controller_profile.follow_global_active",
+                &[("profile", global_profile_name.as_ref())],
+            )
+        } else {
+            t("settings.field.controller_profile.follow_global_off")
+        };
+        let off_label = t("settings.field.controller_profile.off");
+        let selected_label: SharedString = if current.is_empty() {
+            follow_label.clone()
+        } else if current == GAME_PROFILE_OFF {
+            off_label.clone()
+        } else if current == DEFAULT_GAME_PROFILE_ID {
+            default_label.clone()
+        } else {
+            controller
+                .game_profile(&current)
+                .map(|p| SharedString::from(p.name.clone()))
+                .unwrap_or_else(|| SharedString::from(current.clone()))
+        };
+
+        let mut choices: Vec<(String, SharedString)> = vec![
+            (String::new(), follow_label),
+            (GAME_PROFILE_OFF.to_owned(), off_label),
+            (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
+        ];
+        choices.extend(
+            controller
+                .game_profiles
+                .iter()
+                .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
+        );
+
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriControllerProfile")
+            .debug_selector(|| "field-iroriControllerProfile".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (ix, (val, label)) in choices.iter().enumerate() {
+                    if ix == 2 {
+                        menu = menu.separator();
+                    }
+                    let form = form.clone();
+                    let val = val.clone();
+                    let checked = current == val;
+                    menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                        move |_, window, cx| {
+                            let _ = form.update(cx, |this, cx| {
+                                this.write(
+                                    "iroriControllerProfile",
+                                    Value::String(val.clone()),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        },
                     ));
                 }
-                options.push((
-                    TrayIconMode::Silhouette,
-                    "silhouette",
-                    t("settings.option.tray_icon.silhouette"),
-                ));
-                capsule_choice(
-                    options.into_iter().map(|(mode, key, label)| {
-                        let seg_id = format!("tray-icon-{key}");
-                        SegmentedOption {
-                            id: ElementId::Name(seg_id.clone().into()),
-                            debug_id: seg_id,
-                            label,
-                            tooltip: None,
-                            selected: current == mode,
-                            on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                                this.write_tray_icon_mode(mode, window, cx);
-                            })),
-                        }
-                    }),
-                    row.disabled_reason.is_some(),
-                    cx,
-                )
-            }
-            CustomKind::ControllerProfile => {
-                let controller = models(cx).settings.read(cx).app.controller.clone();
-                let current = self.string_value(path);
-                let default_label = t("settings.controller_map.games.profile_default");
-                let global_profile_name: SharedString = match controller.active_game_profile_id() {
-                    DEFAULT_GAME_PROFILE_ID => default_label.clone(),
-                    id => controller
-                        .game_profile(id)
-                        .map(|p| SharedString::from(p.name.clone()))
-                        .unwrap_or_else(|| default_label.clone()),
-                };
-                let follow_label: SharedString = if controller.game_remap_enabled {
-                    t_args(
-                        "settings.field.controller_profile.follow_global_active",
-                        &[("profile", global_profile_name.as_ref())],
-                    )
-                } else {
-                    t("settings.field.controller_profile.follow_global_off")
-                };
-                let off_label = t("settings.field.controller_profile.off");
-                let selected_label: SharedString = if current.is_empty() {
-                    follow_label.clone()
-                } else if current == GAME_PROFILE_OFF {
-                    off_label.clone()
-                } else if current == DEFAULT_GAME_PROFILE_ID {
-                    default_label.clone()
-                } else {
-                    controller
-                        .game_profile(&current)
-                        .map(|p| SharedString::from(p.name.clone()))
-                        .unwrap_or_else(|| SharedString::from(current.clone()))
-                };
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
+    }
 
-                let mut choices: Vec<(String, SharedString)> = vec![
-                    (String::new(), follow_label),
-                    (GAME_PROFILE_OFF.to_owned(), off_label),
-                    (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
-                ];
-                choices.extend(
-                    controller
-                        .game_profiles
-                        .iter()
-                        .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
-                );
-
-                let form = cx.entity().downgrade();
-                let dropdown = Button::new("field-iroriControllerProfile")
-                    .debug_selector(|| "field-iroriControllerProfile".into())
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .dropdown_caret(true)
-                    .disabled(row.disabled_reason.is_some())
-                    .label(selected_label)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for (ix, (val, label)) in choices.iter().enumerate() {
-                            if ix == 2 {
-                                menu = menu.separator();
-                            }
-                            let form = form.clone();
-                            let val = val.clone();
-                            let checked = current == val;
-                            menu = menu.item(
-                                PopupMenuItem::new(label.clone()).checked(checked).on_click(
-                                    move |_, window, cx| {
-                                        let _ = form.update(cx, |this, cx| {
-                                            this.write(
-                                                "iroriControllerProfile",
-                                                Value::String(val.clone()),
-                                                window,
-                                                cx,
-                                            );
-                                        });
-                                    },
-                                ),
-                            );
-                        }
-                        menu
-                    });
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .items_center()
-                    .child(dropdown)
-                    .into_any_element()
-            }
+    fn render_sc_controller_profile(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = self.string_value(path);
+        let none_label = t("settings.field.sc_controller_profile.none");
+        let selected_label: SharedString = if current.is_empty() {
+            none_label.clone()
+        } else {
+            SharedString::from(current.clone())
+        };
+        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, none_label)];
+        for name in &self.sc_controller.profiles {
+            choices.push((Some(name.clone()), SharedString::from(name.clone())));
         }
+        if !current.is_empty() && !self.sc_controller.profiles.iter().any(|p| p == &current) {
+            choices.push((Some(current.clone()), SharedString::from(current.clone())));
+        }
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriScControllerProfile")
+            .debug_selector(|| "field-iroriScControllerProfile".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (val, label) in &choices {
+                    let form = form.clone();
+                    let val = val.clone();
+                    let checked = match &val {
+                        None => current.is_empty(),
+                        Some(s) => current == *s,
+                    };
+                    menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                        move |_, window, cx| {
+                            if let Err(err) = form.update(cx, |this, cx| {
+                                let json = match &val {
+                                    Some(s) => Value::String(s.clone()),
+                                    None => Value::Null,
+                                };
+                                this.write("iroriScControllerProfile", json, window, cx);
+                            }) {
+                                tracing::debug!(
+                                    ?err,
+                                    "settings form dropped before SC Controller write"
+                                );
+                            }
+                        },
+                    ));
+                }
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
+    }
+
+    fn render_virtual_xbox_pad(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let global_on = models(cx).settings.read(cx).app.controller.virtual_xbox_pad;
+        let current = self.value(path).and_then(Value::as_bool);
+        let follow_label = if global_on {
+            t("settings.field.virtual_xbox_pad.follow_on")
+        } else {
+            t("settings.field.virtual_xbox_pad.follow_off")
+        };
+        let on_label = t("settings.preview.on");
+        let off_label = t("settings.preview.off");
+        let selected_label = match current {
+            None => follow_label.clone(),
+            Some(true) => on_label.clone(),
+            Some(false) => off_label.clone(),
+        };
+        let choices = [
+            (None, follow_label),
+            (Some(true), on_label),
+            (Some(false), off_label),
+        ];
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriVirtualXboxPad")
+            .debug_selector(|| "field-iroriVirtualXboxPad".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (val, label) in &choices {
+                    let form = form.clone();
+                    let val = *val;
+                    menu = menu.item(
+                        PopupMenuItem::new(label.clone())
+                            .checked(current == val)
+                            .on_click(move |_, window, cx| {
+                                if let Err(err) = form.update(cx, |this, cx| {
+                                    let json = match val {
+                                        Some(flag) => Value::Bool(flag),
+                                        None => Value::Null,
+                                    };
+                                    this.write("iroriVirtualXboxPad", json, window, cx);
+                                }) {
+                                    tracing::debug!(
+                                        ?err,
+                                        "settings form dropped before virtual Xbox pad write"
+                                    );
+                                }
+                            }),
+                    );
+                }
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
     }
 
     /// 1-click chips for local proxy DLLs detected inside the game folder,

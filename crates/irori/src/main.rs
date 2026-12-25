@@ -15,13 +15,13 @@ mod crash;
 mod crash_toast;
 #[cfg(all(test, target_os = "linux"))]
 mod dbus_tests;
+#[cfg(feature = "services-discover")]
 mod deals_alerts;
 mod export;
 mod external_launch;
 mod headless;
 mod helpers;
 mod icons;
-mod import;
 mod instance;
 mod launcher_sync;
 mod lutris;
@@ -39,6 +39,7 @@ mod routing;
 mod shell;
 mod sidebar;
 mod steam_collections;
+mod store_ports;
 mod stores;
 mod strings;
 mod title_bar;
@@ -151,6 +152,36 @@ fn isolate_appimage_portable_xdg() {
     }
 }
 
+/// Register the enabled service satellite crates on `backend`.
+pub(crate) fn register_service_satellites(_backend: &Backend) {
+    #[cfg(feature = "services-backups")]
+    irori_services_backups::register(_backend);
+    #[cfg(feature = "services-mods")]
+    irori_services_mods::register(_backend);
+    #[cfg(feature = "services-discover")]
+    irori_services_discover::register(_backend);
+    #[cfg(feature = "services-media-tuning")]
+    irori_services_media_tuning::register(_backend);
+}
+
+pub(crate) fn save_clip(_backend: &Backend) {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.save_clip();
+    }
+}
+
+pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.replay().map(|r| r.title)
+    }
+    #[cfg(not(feature = "services-media-tuning"))]
+    None
+}
+
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -220,11 +251,16 @@ fn main() -> Result<()> {
         return Ok(());
     };
     init_logging(true);
-    crash::install();
-    tracing::info!("Irori {} starting", env!("CARGO_PKG_VERSION"));
+    crash::install_and_log_startup();
     irori_core::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();
+    if irori_core::platform::in_standalone_session() {
+        // Defer interactive Secret Service unlock dialogs on standalone
+        // autologin boot so gcr-prompter cannot freeze input over gamescope.
+        // The user can unlock on demand from Quick Access -> System.
+        irori_secrets::defer_interactive_unlock();
+    }
 
     let backend = Backend::start(stores::build)?;
     stores::install_sideload_bridge(&backend);
@@ -260,15 +296,11 @@ fn main() -> Result<()> {
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
-        irori_ui::art_picker::install(irori_library::open_art_picker_dialog, cx);
+        irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
         irori_ui::art::set_burst_drain_hook(|cx| {
-            cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "art_burst_done"));
+            cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
         });
-        irori_bigpicture::init(cx);
-        irori_library::init(cx);
-        irori_manage::init(cx);
-        irori_settings::init(cx);
-        irori_game::init(cx);
+        init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
         install_feature_store_handles(cx);
         actions::bind_keys(cx);
@@ -291,35 +323,12 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        let prefs = backend.settings.app().ui.clone();
-        irori_ui::theme::apply(&prefs, None, cx);
+        helpers::apply_boot_safety(cli.safe_mode, &backend, cx);
 
-        launcher_sync::start(backend.clone());
-        deals_alerts::start(backend.clone());
-        if let Some(steam) = stores::STEAM.get() {
-            steam_collections::start_auto_sync(backend.clone(), steam.clone());
-        }
+        start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
         #[cfg(unix)]
-        {
-            let quit_tx = tx.clone();
-            backend.spawn(async move {
-                let mut sigterm =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    _ = async {
-                        match sigterm.as_mut() {
-                            Some(signal) => {
-                                signal.recv().await;
-                            }
-                            None => std::future::pending::<()>().await,
-                        }
-                    } => {}
-                }
-                let _ = quit_tx.unbounded_send(ShellCommand::Quit);
-            });
-        }
+        install_unix_signal_quit(&backend, tx.clone());
         if !irori_core::platform::in_standalone_session() {
             start_tray(&backend, tx.clone(), app.clone(), cx);
         }
@@ -345,7 +354,7 @@ fn main() -> Result<()> {
             move || _ = ql_tx.unbounded_send(ShellCommand::QuickLaunch),
             cx,
         );
-        irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
+        irori_bp_overlay::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
         irori_ui::system_notify::install(
             move |route, cx| {
                 open_main_window(&open, cx);
@@ -403,33 +412,76 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn install_feature_store_handles(cx: &mut gpui_kit::App) {
-    let epic = stores::EPIC.get().map(|epic| epic.main());
-    irori_manage::install_epic_store(epic.clone(), cx);
-    irori_settings::install_store_handles(stores::STEAM.get().cloned(), cx);
-    irori_game::install_store_handles(epic, stores::GOG.get().cloned(), cx);
+#[cfg(unix)]
+fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<ShellCommand>) {
+    backend.spawn(async move {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                match sigterm.as_mut() {
+                    Some(signal) => {
+                        signal.recv().await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {}
+        }
+        if let Err(err) = quit_tx.unbounded_send(ShellCommand::Quit) {
+            tracing::debug!("forwarding Unix quit signal failed: {err}");
+        }
+    });
+}
+
+fn start_background_services(backend: &Backend) {
+    launcher_sync::start(backend.clone());
+    #[cfg(feature = "services-discover")]
+    deals_alerts::start(backend.clone());
+    #[cfg(feature = "store-steam")]
     if let Some(steam) = stores::STEAM.get() {
-        irori_manage::install_steam_store(steam.clone(), cx);
-        irori_manage::install_steam_library_store(steam.clone(), cx);
+        steam_collections::start_auto_sync(backend.clone(), steam.clone());
     }
+}
+
+fn init_features(cx: &mut gpui_kit::App) {
+    macro_rules! opt {
+        ($f:literal, $call:expr) => {
+            #[cfg(feature = $f)]
+            $call;
+        };
+    }
+    irori_bp_overlay::init(cx);
+    opt!("feature-bp-tuning", irori_bp_tuning::init(cx));
+    opt!("feature-bp-store", irori_bp_store::init(cx));
+    irori_bigpicture::init(cx);
+    irori_library::init(cx);
+    irori_import_dialogs::init(cx);
+    irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
+    opt!("feature-stats", irori_stats::init());
+    irori_manage::init(cx);
+    irori_downloads::init(cx);
+    irori_onboarding::init(cx);
+    opt!("feature-mods", irori_feature_mods::init(cx));
+    opt!("feature-discover", irori_discover::init(cx));
+    opt!("feature-emulators", irori_emulators::init(cx));
+    opt!("feature-wine", irori_wine::init(cx));
+    irori_settings::init(cx);
+    opt!("feature-hud", irori_hud::init(cx));
+    opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
+    opt!("feature-controller", irori_controller::init(cx));
+    irori_game::init(cx);
+}
+
+fn install_feature_store_handles(cx: &mut gpui_kit::App) {
+    store_ports::install(cx);
     #[cfg(all(target_os = "linux", feature = "store-xbox"))]
     if let Some(xbox) = stores::XBOX.get() {
         irori_manage::install_xbox_store(stores::xbox_account_store(xbox.clone()), cx);
     }
-    if let Some(recomp) = stores::RECOMP.get() {
-        irori_manage::install_recomp_store(recomp.clone(), cx);
-        irori_game::install_recomp_store(recomp.clone(), cx);
-    }
-    if let Some(sideload) = stores::SIDELOAD.get() {
-        irori_library::install_sideload_store(sideload.clone(), cx);
-        if let Some(launchers) = stores::LAUNCHERS.get() {
-            irori_manage::install_launchers_store(launchers.clone(), cx);
-        }
-        if let Some(emulation) = stores::EMULATION.get() {
-            irori_library::install_emulation_store(emulation.clone(), cx);
-            irori_manage::install_emulation_store(emulation.clone(), cx);
-            irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
-        }
+    #[cfg(feature = "store-emulation")]
+    if let Some(emulation) = stores::EMULATION.get() {
+        irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
     }
 }
 
@@ -460,7 +512,7 @@ struct AppHandles {
 fn init_logging(gui: bool) {
     use tracing_subscriber::prelude::*;
     let default = if gui { "info" } else { "warn" };
-    let filter = log_filter(default);
+    let filter = helpers::log_filter(default);
     restrict_logs_dir();
     let file = gui
         .then(|| {
@@ -484,26 +536,6 @@ fn init_logging(gui: bool) {
             .init(),
         None => registry.init(),
     }
-}
-
-fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
-    let mut filter =
-        tracing_subscriber::EnvFilter::try_from_env("IRORI_LOG").unwrap_or_else(|_| {
-            let mut base = tracing_subscriber::EnvFilter::new(default);
-            // ashpd creates short-lived portal Request/Session proxies whose
-            // default zbus GetAll property cache races object lifetime and logs
-            // harmless UnknownMethod warnings.
-            if let Ok(directive) = "zbus::proxy=error".parse() {
-                base = base.add_directive(directive);
-            }
-            base
-        });
-    // comet logs network errors with their address, and the address of a
-    // token refresh holds the GOG refresh token. Logs get shared.
-    if let Ok(directive) = "comet=off".parse() {
-        filter = filter.add_directive(directive);
-    }
-    filter
 }
 
 /// Logs can hold paths and account names: only the user may enter the folder.
@@ -545,9 +577,15 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     {
         return;
     }
-    let prefs = models(cx).settings.read(cx).app.ui.clone();
+    let app_settings = models(cx).settings.read(cx).app.clone();
     let route = shell::initial_route(cx);
-    let (bounds, display_id) = placement::open_bounds(&prefs, cx);
+    let preferred_display = (route == Route::BigPicture
+        || irori_core::platform::in_standalone_session()
+        || app_settings.start_in_console_mode)
+        .then(|| app_settings.big_picture.preferred_display.as_deref())
+        .flatten();
+    let (bounds, display_id) =
+        placement::open_bounds_with_preferred(&app_settings.ui, preferred_display, cx);
     let options = WindowOptions {
         window_bounds: Some(bounds),
         display_id,
@@ -612,7 +650,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         quick_launch::toggle(cx);
     }
     if cli.save_clip {
-        irori_ui::backend(cx).save_clip();
+        save_clip(&irori_ui::backend(cx));
     }
     if cli.screenshot {
         let backend = irori_ui::backend(cx);
@@ -632,17 +670,19 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if let Some(slug) = cli.lutris.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_library::open_lutris_installer(Some(slug), w, cx)
+            irori_import_dialogs::open_lutris_installer(Some(slug), w, cx)
         });
     }
+    #[cfg(feature = "feature-mods")]
     if let Some(link) = cli.nxm.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_game::open_nxm_dialog(&link, w, cx)
+            irori_feature_mods::open_nxm_dialog(&link, w, cx)
         });
     }
+    #[cfg(feature = "feature-mods")]
     if let Some(link) = cli.thunderstore.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_game::open_thunderstore_link_dialog(&link, w, cx)
+            irori_feature_mods::open_thunderstore_link_dialog(&link, w, cx)
         });
     }
     if let Some(file) = cli.windows_file.clone() {
@@ -660,6 +700,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if let Some(id) = &cli.open_launcher {
         open_launcher(id, app, cx);
+    }
+    if cli.addon.is_some() {
+        open_route(app, Route::Settings("appearance".into()), cx);
     }
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {
@@ -706,7 +749,7 @@ fn listen(
                 ShellCommand::Quit => cx.quit(),
                 ShellCommand::Launch(id) => launch_from_outside(id, &app, cx),
                 ShellCommand::BigPicture => open_route(&app, Route::BigPicture, cx),
-                ShellCommand::SaveClip => irori_ui::backend(cx).save_clip(),
+                ShellCommand::SaveClip => save_clip(&irori_ui::backend(cx)),
                 ShellCommand::QuickLaunch => quick_launch::toggle(cx),
                 ShellCommand::Wait(args, waiter, activation_token) => {
                     with_activation_token(activation_token, || {

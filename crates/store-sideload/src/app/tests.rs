@@ -124,10 +124,11 @@ fn normalizes_games_started_by_a_command() {
     assert_eq!(program, PathBuf::from("flatpak"));
     assert_eq!(args, ["run", "com.example.Celeste", "--fullscreen"]);
 
-    // A command needs a folder (or a program) to be installed by.
+    // A command works even with neither folder nor executable (cwd defaults to $HOME).
     let mut no_folder = app.clone();
     no_folder.install_folder = None;
-    assert!(no_folder.clone().normalized().is_err());
+    let normalized_cmd = no_folder.clone().normalized().unwrap();
+    assert!(normalized_cmd.presence_path().is_none());
     let mut with_program = no_folder.clone();
     with_program.executable = Some(absolute("/games/Celeste/Celeste").into());
     assert!(with_program.normalized().is_ok());
@@ -261,6 +262,101 @@ fn library_file_roundtrip() {
     assert!(json.contains("\"platform\":\"windows\""));
     let back: LibraryFile = serde_json::from_str(&json).unwrap();
     assert_eq!(back.apps, file.apps);
+}
+
+#[test]
+fn normalizes_flatpak_apps_and_session_tracking() {
+    let app = SideloadApp {
+        title: " Prism Launcher ".into(),
+        platform: SideloadPlatform::Linux,
+        flatpak_id: Some(" org.prismlauncher.PrismLauncher ".into()),
+        executable: Some(absolute("/ignored/file").into()),
+        install_folder: Some(absolute("/ignored/dir").into()),
+        command: Some("ignored".into()),
+        track: SessionTrack::Process {
+            query: " java ".into(),
+        },
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.flatpak_id.as_deref(),
+        Some("org.prismlauncher.PrismLauncher")
+    );
+    assert!(app.executable.is_none());
+    assert!(app.install_folder.is_none());
+    assert!(app.command.is_none());
+    assert_eq!(
+        app.track,
+        SessionTrack::Process {
+            query: "java".into()
+        }
+    );
+
+    let mut invalid_id = app.clone();
+    invalid_id.flatpak_id = Some("--bad".into());
+    assert!(invalid_id.normalized().is_err());
+
+    let mut wrong_platform = app.clone();
+    wrong_platform.platform = SideloadPlatform::Windows;
+    assert!(wrong_platform.normalized().is_err());
+
+    let mut short_proc = app.clone();
+    short_proc.track = SessionTrack::Process { query: "ja".into() };
+    assert!(short_proc.normalized().is_err());
+
+    let mut rel_folder = app;
+    rel_folder.track = SessionTrack::Folder {
+        folder: PathBuf::from("relative/dir"),
+    };
+    assert!(rel_folder.normalized().is_err());
+}
+
+#[test]
+fn normalizes_ms_store_apps_and_roundtrips_through_game_info() {
+    let dir = absolute("/games/Minecraft");
+    let app = SideloadApp {
+        title: " Minecraft ".into(),
+        platform: SideloadPlatform::Windows,
+        ms_store_aumid: Some(" Microsoft.MinecraftUWP_8wekyb3d8bbwe!App ".into()),
+        install_folder: Some(dir.into()),
+        executable: Some(PathBuf::from("Minecraft.Windows.exe")),
+        launcher_args: "--ignored".into(),
+        track: SessionTrack::Process {
+            query: "Minecraft.Windows".into(),
+        },
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    assert!(app.launcher_args.is_empty());
+    assert!(app.presence_path().is_none());
+
+    let stored = StoredApp {
+        app_name: "ms-mc".into(),
+        prefix_name: None,
+        app: app.clone(),
+    };
+    let (info, extras) = stored.clone().into_game_info_and_extras(true);
+    assert_eq!(
+        info.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    let back = StoredApp::from_game_info(&info, extras.as_ref());
+    assert_eq!(back, stored);
+
+    let mut invalid_aumid = app.clone();
+    invalid_aumid.ms_store_aumid = Some("bad aumid!App".into());
+    assert!(invalid_aumid.normalized().is_err());
+
+    let mut wrong_platform = app;
+    wrong_platform.platform = SideloadPlatform::Linux;
+    assert!(wrong_platform.normalized().is_err());
 }
 
 #[test]

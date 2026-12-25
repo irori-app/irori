@@ -26,7 +26,7 @@ use crate::steam_launch::SteamLaunchSaved;
 use crate::steam_launch_bar::{
     compose_for_ui_with_extras, flush_sidecars, save_to_steam_with_callback,
 };
-use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::{GameSection, GameSettingsView};
 
@@ -98,11 +98,17 @@ impl GameSettingsView {
         let settings_model = models(cx).settings.clone();
         self._subscriptions
             .push(cx.observe(&settings_model, |_, _, cx| cx.notify()));
-        self._subscriptions.push(
-            cx.observe_in(&self.mods_quick, window, |this, _, window, cx| {
-                this.refresh_steam_extras(window, cx);
-            }),
-        );
+        if let Some(mq) = &self.mods_quick {
+            let weak = cx.entity().downgrade();
+            let sub = (mq.observe_in)(
+                std::rc::Rc::new(move |window, cx| {
+                    drop(weak.update(cx, |this, cx| this.refresh_steam_extras(window, cx)));
+                }),
+                window,
+                cx,
+            );
+            self._subscriptions.push(sub);
+        }
         if let Some(panel) = self.form.read(cx).steam_launch_panel() {
             self._subscriptions.push(cx.subscribe(
                 &panel,
@@ -360,7 +366,9 @@ impl GameSettingsView {
                     .rounded_full()
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.secondary.opacity(0.65)))
-                    .tooltip(move |window, cx| plain_tooltip(open_tip.clone(), window, cx))
+                    .tooltip(move |window, cx| {
+                        irori_ui::tooltip::plain(open_tip.clone(), window, cx)
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_steam_launch_options(window, cx);
                     }))
@@ -425,7 +433,9 @@ impl GameSettingsView {
                     .rounded_lg()
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.secondary.opacity(0.65)))
-                    .tooltip(move |window, cx| plain_tooltip(open_tip.clone(), window, cx))
+                    .tooltip(move |window, cx| {
+                        irori_ui::tooltip::plain(open_tip.clone(), window, cx)
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_steam_launch_options(window, cx);
                     }))

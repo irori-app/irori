@@ -15,12 +15,12 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, InstallRequest, Runner};
-use irori_gog::FoundInstaller;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, SectionCard, close_modal_button, inline_empty_state,
     modal_footer,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::gog::FoundInstaller;
 use irori_ui::style::max_h_scroll;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -46,7 +46,7 @@ pub fn open_import_installers_dialog(window: &mut Window, cx: &mut App) {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(found) => show(folder, found, window, cx),
-                Err(e) => notify_error(window, cx, t("game.import.scan_failed"), &e),
+                Err(e) => notify_error(t("game.import.scan_failed"), &e, window, cx),
             });
         })
         .detach();

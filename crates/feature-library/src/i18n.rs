@@ -90,13 +90,7 @@ pub(crate) fn sort_summary_label(sort: LibrarySort, provider: ScoreProvider) -> 
 
 /// "45 min", "2 h", "2 h 5 min", "1,234 h".
 pub(crate) fn playtime(minutes: u64) -> String {
-    irori_ui::i18n::format_playtime_keys(
-        minutes,
-        "library.playtime.minutes",
-        "library.playtime.hours",
-        "library.playtime.hours_minutes",
-    )
-    .to_string()
+    irori_ui::format::playtime(minutes)
 }
 
 #[cfg(test)]
@@ -176,6 +170,8 @@ mod tests {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         sources(&manifest.join("src"), &mut files);
+        sources(&manifest.join("../feature-import-dialogs/src"), &mut files);
+        sources(&manifest.join("../feature-stats/src"), &mut files);
         sources(&manifest.join("../ui/src"), &mut files);
         let mut used = BTreeSet::new();
         for file in files {

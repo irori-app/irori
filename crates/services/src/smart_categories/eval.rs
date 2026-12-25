@@ -41,13 +41,13 @@ pub enum Truth {
 }
 
 impl Truth {
-    pub fn from_bool(b: bool) -> Self {
+    fn from_bool(b: bool) -> Self {
         if b { Truth::Yes } else { Truth::No }
     }
 
     /// The opposite; unknown stays unknown.
     #[allow(clippy::should_implement_trait, reason = "Kleene not, not ! on bools")]
-    pub fn not(self) -> Self {
+    pub(crate) fn not(self) -> Self {
         match self {
             Truth::Yes => Truth::No,
             Truth::No => Truth::Yes,
@@ -56,7 +56,7 @@ impl Truth {
     }
 
     /// Both: a known "no" decides, else an unknown leaves it unknown.
-    pub fn and(self, other: Truth) -> Self {
+    pub(crate) fn and(self, other: Truth) -> Self {
         match (self, other) {
             (Truth::No, _) | (_, Truth::No) => Truth::No,
             (Truth::Unknown, _) | (_, Truth::Unknown) => Truth::Unknown,
@@ -65,7 +65,7 @@ impl Truth {
     }
 
     /// Either: a known "yes" decides, else an unknown leaves it unknown.
-    pub fn or(self, other: Truth) -> Self {
+    pub(crate) fn or(self, other: Truth) -> Self {
         match (self, other) {
             (Truth::Yes, _) | (_, Truth::Yes) => Truth::Yes,
             (Truth::Unknown, _) | (_, Truth::Unknown) => Truth::Unknown,
@@ -99,7 +99,7 @@ pub struct Inputs {
 /// RFC 3339 times count by their day in `tz` (a game played at 23:30 local
 /// time was played that day, whatever the UTC date), plain `YYYY-MM-DD`
 /// dates as written.
-pub fn days_ago<Tz: TimeZone>(stamp: &str, today: NaiveDate, tz: &Tz) -> Option<i64> {
+pub(crate) fn days_ago<Tz: TimeZone>(stamp: &str, today: NaiveDate, tz: &Tz) -> Option<i64> {
     let day = match chrono::DateTime::parse_from_rfc3339(stamp) {
         Ok(at) => at.with_timezone(tz).date_naive(),
         Err(_) => NaiveDate::parse_from_str(stamp.get(..10)?, "%Y-%m-%d").ok()?,

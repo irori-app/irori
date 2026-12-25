@@ -14,27 +14,15 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_ui::components::{CapsuleBtn, PillTone, StoreLogo, status_banner};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone, StoreLogo, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
 
-/// Stores with an entry on the Stores Hub, in display order. Steam is
-/// detected on this computer and also supports optional multi-account sign-in.
-pub(crate) const ACCOUNT_STORES: [Runner; 9] = [
-    Runner::Legendary,
-    Runner::Gog,
-    Runner::Nile,
-    Runner::Zoom,
-    Runner::Itch,
-    Runner::GameJolt,
-    Runner::Xbox,
-    Runner::Steam,
-    Runner::Psn,
-];
+pub(crate) use irori_ui::store_cards::ACCOUNT_STORES;
 
 /// Fixed width of the left source rail, in rem.
 const RAIL_WIDTH_REM: f32 = 17.5;
@@ -45,6 +33,7 @@ mod detail;
 pub(crate) mod epic_tools;
 mod importers;
 mod model;
+mod preview;
 mod romm_detail;
 #[cfg(test)]
 pub(crate) use detail::aurelia::aurelia_ops;
@@ -57,12 +46,15 @@ mod widgets;
 mod xbox_rows;
 
 pub use detail::aurelia_login::open_aurelia_login_dialog;
+pub(crate) use detail::hero::activity_layers;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
-    AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card, classify_romm,
-    connect_steam_one_click, connected_summary_text, set_store_enabled, sort_connected_by_priority,
-    store_cards, store_icon,
+    AccountSection, SourceSelection, StoreCard, classify_card, classify_romm,
+    connect_steam_one_click, connected_summary_text, sort_connected_by_priority, store_cards,
+    store_icon,
 };
+pub(crate) use preview::Session;
+pub(crate) use widgets::{SourceHeroSpec, render_source_hero, source_columns};
 
 /// Master-Detail Stores & Accounts hub view.
 pub struct AccountsView {
@@ -70,7 +62,13 @@ pub struct AccountsView {
     launchers: Option<Entity<crate::launchers::LaunchersSection>>,
     cards: Vec<StoreCard>,
     selected: Option<SourceSelection>,
+    preview: preview::Preview,
+    shelf_offset: usize,
+    show_library: bool,
+    shelf_width: std::rc::Rc<std::cell::Cell<gpui_kit::Pixels>>,
+    aurelia_open: bool,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
+    scummvm_configs: Vec<irori_extras::scummvm_import::ScummvmConfigLocation>,
     launcher_paths: irori_core::LauncherPaths,
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
@@ -83,7 +81,7 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
-    steam_bottles: Vec<irori_steam::DetectedBottle>,
+    steam_bottles: Vec<irori_ui::store_ports::steam::DetectedBottle>,
     steam_bottle_creating: bool,
     steam_bottle_opening: bool,
     steam_bottle_killing: bool,
@@ -91,9 +89,12 @@ pub struct AccountsView {
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     romm_detail: Entity<romm_detail::RommDetailPanel>,
+    steam_client_args: Entity<InputState>,
+    steam_client_args_debounce: Option<Task<()>>,
+    steam_flags_open: bool,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
-    xbox_live: irori_launchers::XboxAccountStatus,
+    xbox_live: irori_ui::store_ports::launchers::XboxAccountStatus,
     #[cfg(target_os = "linux")]
     xbox_live_signing_out: bool,
     _subscriptions: Vec<Subscription>,
@@ -103,6 +104,11 @@ impl AccountsView {
     #[cfg(test)]
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(false, None, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn steam_client_args_input(&self) -> &Entity<InputState> {
+        &self.steam_client_args
     }
 
     pub(crate) fn new_embedded(
@@ -134,6 +140,12 @@ impl AccountsView {
             None => (None, None),
         };
         let romm_detail = cx.new(|cx| romm_detail::RommDetailPanel::new(window, cx));
+        let initial_steam_args = m.settings.read(cx).app.steam_client_args.clone();
+        let steam_client_args = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("manage.steam.client_args.placeholder"))
+                .default_value(initial_steam_args)
+        });
         let initial_market = m.settings.read(cx).app.xbox_market.clone();
         let xbox_market = cx.new(|cx| {
             InputState::new(window, cx)
@@ -142,8 +154,12 @@ impl AccountsView {
         });
         let mut subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
-            cx.observe(&m.library, |this, _, cx| this.rebuild(cx)),
+            cx.observe(&m.library, |this, _, cx| {
+                this.rebuild(cx);
+                this.sync_preview(cx);
+            }),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+                this.sync_steam_client_args(window, cx);
                 this.sync_xbox_market(window, cx);
                 let next_paths = settings.read(cx).app.launcher_paths.clone();
                 if next_paths != this.launcher_paths {
@@ -156,6 +172,19 @@ impl AccountsView {
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
             cx.observe(&aurelia_ops, |_, _, cx| cx.notify()),
             cx.observe(&romm_detail, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &steam_client_args,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        this.commit_steam_client_args(window, cx);
+                    }
+                    InputEvent::Change => {
+                        this.on_steam_client_args_changed(window, cx);
+                    }
+                    InputEvent::Focus => {}
+                },
+            ),
             cx.subscribe_in(
                 &xbox_market,
                 window,
@@ -174,7 +203,13 @@ impl AccountsView {
             launchers,
             cards: Vec::new(),
             selected: None,
+            preview: Default::default(),
+            shelf_offset: 0,
+            show_library: false,
+            shelf_width: Default::default(),
+            aurelia_open: false,
             importers: HashMap::new(),
+            scummvm_configs: Vec::new(),
             launcher_paths: m.settings.read(cx).app.launcher_paths.clone(),
             importing: HashSet::new(),
             hidden_open: false,
@@ -194,9 +229,12 @@ impl AccountsView {
             eos_overlay,
             egl_sync,
             romm_detail,
+            steam_client_args,
+            steam_client_args_debounce: None,
+            steam_flags_open: false,
             xbox_market,
             #[cfg(target_os = "linux")]
-            xbox_live: irori_launchers::XboxAccountStatus::default(),
+            xbox_live: irori_ui::store_ports::launchers::XboxAccountStatus::default(),
             #[cfg(target_os = "linux")]
             xbox_live_signing_out: false,
             _subscriptions: subscriptions,
@@ -215,26 +253,76 @@ impl AccountsView {
 
     pub(crate) fn select_wine_launcher(
         &mut self,
-        launcher: irori_launchers::LauncherKind,
+        launcher: irori_ui::store_ports::launchers::LauncherKind,
         cx: &mut Context<Self>,
     ) {
         self.select_source(SourceSelection::WineLauncher(launcher), cx);
     }
 
-    pub(crate) fn header_state(&self) -> AccountsHeaderState {
-        let connected_runners = self
+    pub(crate) fn select_xbox_app(&mut self, cx: &mut Context<Self>) {
+        self.select_source(SourceSelection::XboxApp, cx);
+    }
+
+    /// Keep the embedded and standalone Stores toolbars in sync.
+    pub(crate) fn header_actions(&self, owner: gpui_kit::WeakEntity<Self>) -> Vec<AnyElement> {
+        let mut actions = Vec::new();
+        if let Some(summary) = connected_summary_text(&self.cards) {
+            actions.push(
+                div()
+                    .debug_selector(|| "accounts-summary".into())
+                    .child(Pill::neutral(summary))
+                    .into_any_element(),
+            );
+        }
+        let runners: Vec<_> = self
             .cards
             .iter()
-            .filter(|c| classify_card(c) == AccountSection::Connected)
-            .map(|c| c.runner)
+            .filter(|card| classify_card(card) == AccountSection::Connected)
+            .map(|card| card.runner)
             .collect();
-        AccountsHeaderState {
-            summary: connected_summary_text(&self.cards),
-            connected_runners,
-            online: self.online,
-            syncing_all: self.syncing_all,
-            disconnecting_all: self.disconnecting_all,
+        if runners.is_empty() {
+            return actions;
         }
+        let sync_owner = owner.clone();
+        let busy = self.syncing_all || self.disconnecting_all;
+        actions.push(
+            CapsuleBtn {
+                debug_id: Some("accounts-sync-all".into()),
+                icon: Some(IconName::RefreshCw),
+                loading: self.syncing_all,
+                disabled: !self.online || busy,
+                tooltip: (!self.online).then(|| t("manage.accounts.offline")),
+                on_click: Some(Box::new(move |_, window, cx| {
+                    if let Some(view) = sync_owner.upgrade() {
+                        view.update(cx, |this, cx| this.refresh_all(window, cx));
+                    }
+                })),
+                ..CapsuleBtn::primary("accounts-sync-all", t("manage.accounts.sync_all"))
+            }
+            .into_any_element(),
+        );
+        actions.push(
+            CapsuleBtn {
+                debug_id: Some("accounts-disconnect-all".into()),
+                icon: Some(IconName::Unlink),
+                loading: self.disconnecting_all,
+                disabled: busy,
+                tooltip: Some(t("manage.accounts.disconnect_all_confirm.description")),
+                on_click: Some(Box::new(move |_, window, cx| {
+                    if let Some(view) = owner.upgrade() {
+                        view.update(cx, |this, cx| {
+                            this.confirm_disconnect_all(runners.clone(), window, cx)
+                        });
+                    }
+                })),
+                ..CapsuleBtn::ghost(
+                    "accounts-disconnect-all",
+                    t("manage.accounts.disconnect_all"),
+                )
+            }
+            .into_any_element(),
+        );
+        actions
     }
 }
 
@@ -275,7 +363,6 @@ impl Render for AccountsView {
             }
         }
         sort_connected_by_priority(&mut connected_cards, &store_priority);
-        let connected_runners: Vec<Runner> = connected_cards.iter().map(|c| c.runner).collect();
         let can_reorder_connected = connected_cards.len() > 1;
 
         let mut detected_importers = Vec::new();
@@ -292,11 +379,7 @@ impl Render for AccountsView {
             }
         }
 
-        let wine_statuses: Vec<irori_launchers::LauncherStatus> = self
-            .launchers
-            .as_ref()
-            .map(|l| l.read(cx).statuses().to_vec())
-            .unwrap_or_default();
+        let launcher_rows = self.render_launchers_rail_rows(cx);
 
         let romm_status = crate::emulation_store(cx)
             .map(|s| s.romm_status())
@@ -380,16 +463,12 @@ impl Render for AccountsView {
                             })
                         },
                     )
-                    .when(!wine_statuses.is_empty(), |col| {
+                    .when(!launcher_rows.is_empty(), |col| {
                         col.child(Self::render_rail_heading(
                             t("manage.accounts.section.wine_launchers"),
                             cx,
                         ))
-                        .children(
-                            wine_statuses
-                                .iter()
-                                .map(|s| self.render_wine_launcher_rail_row(s, cx)),
-                        )
+                        .children(launcher_rows)
                     }),
             )
             .when(hidden_count > 0, |rail| {
@@ -408,7 +487,7 @@ impl Render for AccountsView {
                 .map(|card_data| self.render_store_detail(card_data, window, cx))
                 .unwrap_or_else(|| div().into_any_element()),
             Some(SourceSelection::Importer(launcher)) => self.render_importer_detail(launcher, cx),
-            Some(SourceSelection::WineLauncher(_)) => self
+            Some(SourceSelection::WineLauncher(_) | SourceSelection::XboxApp) => self
                 .launchers
                 .clone()
                 .map(IntoElement::into_any_element)
@@ -479,59 +558,7 @@ impl Render for AccountsView {
         }
 
         // Standalone mode (used by direct AccountsView UI tests).
-        let summary_text = connected_summary_text(&snapshot);
-        let has_connected = !connected_cards.is_empty();
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if let Some(summary) = summary_text {
-            actions.push(
-                div()
-                    .debug_selector(|| "accounts-summary".into())
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .bg(c.muted_bg.opacity(0.55))
-                    .border_1()
-                    .border_color(c.hairline)
-                    .text_xs()
-                    .font_medium()
-                    .text_color(c.muted)
-                    .child(summary)
-                    .into_any_element(),
-            );
-        }
-        if has_connected {
-            let runners_to_disconnect = connected_runners.clone();
-            actions.push(
-                CapsuleBtn {
-                    debug_id: Some("accounts-sync-all".into()),
-                    icon: Some(IconName::RefreshCw),
-                    loading: self.syncing_all,
-                    disabled: !self.online || self.syncing_all,
-                    on_click: Some(Box::new(
-                        cx.listener(|this, _, window, cx| this.refresh_all(window, cx)),
-                    )),
-                    ..CapsuleBtn::outline("accounts-sync-all", t("manage.accounts.sync_all"))
-                }
-                .into_any_element(),
-            );
-            actions.push(
-                CapsuleBtn {
-                    debug_id: Some("accounts-disconnect-all".into()),
-                    icon: Some(IconName::Unlink),
-                    loading: self.disconnecting_all,
-                    disabled: self.disconnecting_all,
-                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                        this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
-                    }))),
-                    ..CapsuleBtn::ghost(
-                        "accounts-disconnect-all",
-                        t("manage.accounts.disconnect_all"),
-                    )
-                }
-                .into_any_element(),
-            );
-        }
-
+        let actions = self.header_actions(cx.entity().downgrade());
         v_flex()
             .id("accounts-page")
             .size_full()

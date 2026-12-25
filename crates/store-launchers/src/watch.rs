@@ -43,6 +43,9 @@ pub(crate) fn build_watch_map(setups: &BTreeMap<Launcher, Setup>) -> WatchMap {
                 .join(rockstar::DOCUMENTS_DIR);
             insert_target(&mut map, &path, true);
         }
+        for folder in irori_launchers_data::xbox::gaming_root_folders_windows() {
+            insert_target(&mut map, &folder, true);
+        }
     } else {
         for (launcher, setup) in setups {
             let root = wine_root(&setup.prefix);

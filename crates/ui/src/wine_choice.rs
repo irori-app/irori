@@ -12,13 +12,12 @@ use std::path::{Path, PathBuf};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
@@ -26,11 +25,12 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, WineInstallation};
 use irori_runtime::discovery::WineSource;
-use irori_services::Backend;
+use irori_services::{Backend, PrefixChoice};
 
 use crate::i18n::{t, t_args};
 use crate::nav::{Route, navigate};
 use crate::state::backend;
+use crate::theme::UiColors;
 
 /// One build in the list; the value "" is "Default".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +130,7 @@ impl WineSetup {
             .is_overridden("winePrefix")
             .then_some(effective.wine_prefix.as_str())
             .filter(|p| !p.is_empty());
-        let default = irori_runtime::default_prefix(&backend.settings.app(), game);
+        let default = irori_runtime::effective_default_prefix(&backend.settings.app(), game);
         for (key, value) in self.changes(pinned_wine, pinned_prefix, &default) {
             backend.settings.set_game_value(id, key, value);
         }
@@ -144,14 +144,34 @@ pub struct WineChoice {
     chosen: Option<WineInstallation>,
     select: Entity<WineSelect>,
     prefix: Entity<InputState>,
+    per_game_prefix: PathBuf,
+    shared_default: Option<PathBuf>,
+    prefix_choices: Option<Vec<PrefixChoice>>,
     _subscriptions: Vec<Subscription>,
+}
+
+fn folder_basename(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 impl WineChoice {
     /// The choice for a game not in the library yet: "Default" and the
-    /// default prefix, which `default_prefix` shows.
-    pub fn new(default_prefix: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with(None, String::new(), default_prefix, window, cx)
+    /// effective default prefix (shared default if configured, else
+    /// `per_game_prefix`).
+    pub fn new(per_game_prefix: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let shared = irori_runtime::shared_default_prefix(&backend(cx).settings.app());
+        Self::with(
+            None,
+            String::new(),
+            per_game_prefix.to_path_buf(),
+            shared,
+            None,
+            window,
+            cx,
+        )
     }
 
     /// The choice for `id`, starting at the build and prefix it is pinned to.
@@ -162,6 +182,7 @@ impl WineChoice {
         cx: &mut Context<Self>,
     ) -> Self {
         let b = backend(cx);
+        let app = b.settings.app();
         let overrides = b.settings.overrides(id);
         let effective = b.settings.game(id);
         let wine = (overrides.is_overridden("wineVersion") && effective.wine_version.is_set())
@@ -171,19 +192,23 @@ impl WineChoice {
         } else {
             String::new()
         };
-        let default = irori_runtime::default_prefix(&b.settings.app(), game);
-        Self::with(wine, prefix, &default, window, cx)
+        let per_game = irori_runtime::default_prefix(&app, game);
+        let shared = irori_runtime::shared_default_prefix(&app);
+        Self::with(wine, prefix, per_game, shared, Some(id.clone()), window, cx)
     }
 
     fn with(
         wine: Option<WineInstallation>,
         prefix: String,
-        default_prefix: &Path,
+        per_game_prefix: PathBuf,
+        shared_default: Option<PathBuf>,
+        exclude: Option<GameId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let select = cx.new(|cx| SelectState::new(Vec::<WineItem>::new(), None, window, cx));
-        let placeholder = SharedString::from(default_prefix.to_string_lossy().into_owned());
+        let effective_default = shared_default.as_deref().unwrap_or(&per_game_prefix);
+        let placeholder = SharedString::from(effective_default.to_string_lossy().into_owned());
         let prefix = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(placeholder)
@@ -216,10 +241,47 @@ impl WineChoice {
             chosen: wine,
             select,
             prefix,
+            per_game_prefix,
+            shared_default,
+            prefix_choices: None,
             _subscriptions: subscriptions,
         };
         this.look_for_builds(window, cx);
+        this.load_prefix_choices(exclude, window, cx);
         this
+    }
+
+    fn effective_default(&self) -> &Path {
+        self.shared_default
+            .as_deref()
+            .unwrap_or(&self.per_game_prefix)
+    }
+
+    fn load_prefix_choices(
+        &mut self,
+        exclude: Option<GameId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        let job = b.spawn_blocking({
+            let b = b.clone();
+            move || match exclude {
+                Some(ref id) => b.prefix_choices(id),
+                None => b.all_prefix_choices(),
+            }
+        });
+        let task = crate::state::run(cx, async move { Ok(job.await?) });
+        cx.spawn_in(window, async move |this, cx| {
+            let choices = task.await.unwrap_or_default();
+            if let Err(e) = this.update(cx, |this, cx| {
+                this.prefix_choices = Some(choices);
+                cx.notify();
+            }) {
+                tracing::debug!("wine choice dropped before prefix list loaded: {e:#}");
+            }
+        })
+        .detach();
     }
 
     fn look_for_builds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -269,10 +331,12 @@ impl WineChoice {
         .detach();
     }
 
-    /// Show `prefix` as the default location (an added app's follows its
-    /// title).
+    /// Update the game's isolated per-game prefix target (an added app's
+    /// follows its title) and keep the placeholder synced to the effective
+    /// default (the shared default when active, else `prefix`).
     pub fn set_default_prefix(&mut self, prefix: &Path, window: &mut Window, cx: &mut App) {
-        let text = SharedString::from(prefix.to_string_lossy().into_owned());
+        self.per_game_prefix = prefix.to_path_buf();
+        let text = SharedString::from(self.effective_default().to_string_lossy().into_owned());
         self.prefix
             .update(cx, |s, cx| s.set_placeholder(text, window, cx));
     }
@@ -284,12 +348,30 @@ impl WineChoice {
             .update(cx, |s, cx| s.set_value(text, window, cx));
     }
 
+    /// Clear any custom per-game prefix so the game follows the effective default.
+    pub fn clear_prefix(&mut self, window: &mut Window, cx: &mut App) {
+        self.prefix
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+    }
+
     /// The choice as it stands.
     pub fn setup(&self, cx: &App) -> WineSetup {
         WineSetup {
             wine: self.chosen.clone(),
             prefix: self.prefix.read(cx).value().trim().to_string(),
         }
+    }
+
+    /// Whether the prefix input overrides the effective default prefix.
+    pub fn has_custom_prefix(&self, cx: &App) -> bool {
+        let raw = self.prefix.read(cx).value();
+        let trimmed = raw.trim();
+        !trimmed.is_empty() && irori_core::paths::expand_home(trimmed) != self.effective_default()
+    }
+
+    /// Whether this choice is currently inheriting a shared default prefix.
+    pub fn uses_shared_default(&self, cx: &App) -> bool {
+        self.shared_default.is_some() && !self.has_custom_prefix(cx)
     }
 
     /// Short display name for the active Wine or Proton build, suitable for
@@ -310,7 +392,7 @@ impl WineChoice {
 
     /// Whether the user picked a non-default build or custom prefix path.
     pub fn is_customized(&self, cx: &App) -> bool {
-        self.chosen.is_some() || !self.prefix.read(cx).value().trim().is_empty()
+        self.chosen.is_some() || self.has_custom_prefix(cx)
     }
 
     /// Whether build discovery finished without finding any Wine or Proton build.
@@ -335,17 +417,213 @@ impl WineChoice {
             else {
                 return;
             };
-            let _ = this.update_in(cx, |this, window, cx| this.set_prefix(&path, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if path == this.effective_default() {
+                    this.clear_prefix(window, cx);
+                } else {
+                    this.set_prefix(&path, window, cx);
+                }
+            });
         })
         .detach();
+    }
+
+    fn render_prefix_action(
+        &self,
+        has_custom: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let is_shared = self.shared_default.is_some();
+        let existing = self.prefix_choices.clone().unwrap_or_default();
+        if !is_shared && !has_custom && existing.is_empty() {
+            return Button::new("wine-choice-browse-prefix")
+                .outline()
+                .rounded_full()
+                .icon(IconName::FolderOpen)
+                .label(t("ui.wine.browse"))
+                .on_click(cx.listener(|this, _, window, cx| this.browse_prefix(window, cx)))
+                .into_any_element();
+        }
+        let view = cx.entity().downgrade();
+        let shared = self.shared_default.clone();
+        let per_game = self.per_game_prefix.clone();
+        let effective = self.effective_default().to_path_buf();
+        let current_raw = self.prefix.read(cx).value().trim().to_string();
+        let current_expanded =
+            (!current_raw.is_empty()).then(|| irori_core::paths::expand_home(&current_raw));
+
+        Button::new("wine-choice-prefix-menu")
+            .outline()
+            .rounded_full()
+            .label(t("ui.wine.change"))
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |mut menu, window, _| {
+                menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                let mut had_section = false;
+
+                if let Some(ref shared_path) = shared {
+                    let shared_name = folder_basename(shared_path);
+                    let per_game_name = folder_basename(&per_game);
+                    let v_shared = view.clone();
+                    let v_iso = view.clone();
+                    let iso_path = per_game.clone();
+                    let is_iso_checked = current_expanded.as_deref() == Some(per_game.as_path());
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new(t_args(
+                                "ui.wine.use_shared_default",
+                                &[("folder", &shared_name)],
+                            ))
+                            .checked(!has_custom)
+                            .on_click(move |_, window, cx| {
+                                if let Err(e) = v_shared.update(cx, |this, cx| {
+                                    this.clear_prefix(window, cx);
+                                    cx.notify();
+                                }) {
+                                    tracing::debug!("wine choice dropped on clear prefix: {e:#}");
+                                }
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t_args(
+                                "ui.wine.use_per_game_prefix",
+                                &[("name", &per_game_name)],
+                            ))
+                            .checked(is_iso_checked)
+                            .on_click(move |_, window, cx| {
+                                let p = iso_path.clone();
+                                if let Err(e) = v_iso.update(cx, |this, cx| {
+                                    this.set_prefix(&p, window, cx);
+                                    cx.notify();
+                                }) {
+                                    tracing::debug!("wine choice dropped on isolate prefix: {e:#}");
+                                }
+                            }),
+                        );
+                    had_section = true;
+                } else if has_custom {
+                    let per_game_name = folder_basename(&per_game);
+                    let v_iso = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t_args(
+                            "ui.wine.use_per_game_prefix",
+                            &[("name", &per_game_name)],
+                        ))
+                        .on_click(move |_, window, cx| {
+                            if let Err(e) = v_iso.update(cx, |this, cx| {
+                                this.clear_prefix(window, cx);
+                                cx.notify();
+                            }) {
+                                tracing::debug!("wine choice dropped on reset prefix: {e:#}");
+                            }
+                        }),
+                    );
+                    had_section = true;
+                }
+
+                if !existing.is_empty() {
+                    if had_section {
+                        menu = menu.separator();
+                    }
+                    menu = menu.label(t("ui.wine.existing_prefixes"));
+                    for choice in &existing {
+                        let path_str = choice.path.to_string_lossy().into_owned();
+                        let label: SharedString = match choice.games.as_slice() {
+                            [] => path_str.clone().into(),
+                            games => t_args(
+                                "ui.wine.prefix_used_by",
+                                &[("path", &path_str), ("games", &games.join(", "))],
+                            ),
+                        };
+                        let v_pick = view.clone();
+                        let picked = choice.path.clone();
+                        let eff = effective.clone();
+                        menu =
+                            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                                let p = picked.clone();
+                                let eff = eff.clone();
+                                if let Err(e) = v_pick.update(cx, |this, cx| {
+                                    if p == eff {
+                                        this.clear_prefix(window, cx);
+                                    } else {
+                                        this.set_prefix(&p, window, cx);
+                                    }
+                                    cx.notify();
+                                }) {
+                                    tracing::debug!("wine choice dropped on pick prefix: {e:#}");
+                                }
+                            }));
+                    }
+                    had_section = true;
+                }
+
+                if had_section {
+                    menu = menu.separator();
+                }
+                let v_browse = view.clone();
+                menu.item(
+                    PopupMenuItem::new(t("ui.wine.browse_folder"))
+                        .icon(IconName::FolderOpen)
+                        .on_click(move |_, window, cx| {
+                            if let Err(e) =
+                                v_browse.update(cx, |this, cx| this.browse_prefix(window, cx))
+                            {
+                                tracing::debug!("wine choice dropped on browse prefix: {e:#}");
+                            }
+                        }),
+                )
+            })
+            .into_any_element()
     }
 }
 
 impl Render for WineChoice {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
+        let muted = c.muted;
         let label = |text: SharedString| div().text_sm().font_semibold().child(text);
         let none_found = self.wines.as_ref().is_some_and(Vec::is_empty);
+        let has_custom = self.has_custom_prefix(cx);
+        let is_shared = self.shared_default.is_some();
+        let help_text = if has_custom {
+            t("ui.wine.prefix_help_custom")
+        } else if is_shared {
+            t("ui.wine.prefix_help_shared")
+        } else {
+            t("ui.wine.prefix_help_per_game")
+        };
+
+        let prefix_shell = h_flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .pl_3()
+            .pr_1p5()
+            .rounded_full()
+            .bg(c.secondary.opacity(0.6))
+            .border_1()
+            .border_color(c.hairline)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.prefix).appearance(false)),
+            )
+            .when(has_custom, |row| {
+                row.child(
+                    Button::new("wine-choice-clear-prefix")
+                        .ghost()
+                        .xsmall()
+                        .rounded_full()
+                        .icon(IconName::X)
+                        .tooltip(t("ui.wine.reset_prefix"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.clear_prefix(window, cx);
+                            cx.notify();
+                        })),
+                )
+            });
+
         v_flex()
             .w_full()
             .min_w_0()
@@ -389,24 +667,12 @@ impl Render for WineChoice {
                     .child(
                         h_flex()
                             .w_full()
+                            .items_center()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
-                            .child(
-                                Button::new("wine-choice-browse-prefix")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("ui.wine.browse"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_prefix(window, cx)
-                                    })),
-                            ),
+                            .child(prefix_shell)
+                            .child(self.render_prefix_action(has_custom, cx)),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("ui.wine.prefix_help")),
-                    ),
+                    .child(div().text_xs().text_color(muted).child(help_text)),
             )
     }
 }
@@ -483,5 +749,29 @@ mod tests {
         };
         let changes = setup.changes(Some(&wine("/w/a")), None, Path::new("/p/Game"));
         assert_eq!(keys(&changes), [("wineVersion", true)]);
+    }
+
+    #[test]
+    fn shared_default_prefix_writes_no_override_unless_isolated() {
+        let shared = Path::new("/p/Default");
+        let blank = WineSetup::default();
+        assert!(blank.changes(None, None, shared).is_empty());
+
+        let same_as_shared = WineSetup {
+            wine: None,
+            prefix: "/p/Default".into(),
+        };
+        assert!(same_as_shared.changes(None, None, shared).is_empty());
+
+        let isolated = WineSetup {
+            wine: None,
+            prefix: "/p/Hollow Knight".into(),
+        };
+        let changes = isolated.changes(None, None, shared);
+        assert_eq!(keys(&changes), [("winePrefix", true)]);
+        assert_eq!(
+            changes[0].1,
+            Some(serde_json::Value::String("/p/Hollow Knight".into()))
+        );
     }
 }

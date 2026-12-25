@@ -48,3 +48,10 @@ fn account_hash_is_stable_and_hides_the_account() {
     assert_ne!(account_hash("abc"), account_hash("abd"));
     assert!(!account_hash("abc").contains("abc"));
 }
+
+#[test]
+fn login_url_localizes_market_safely() {
+    assert!(login_url().contains("mkt=en-US"));
+    assert!(login_url_for_locale("pt_BR").contains("mkt=pt-BR"));
+    assert!(login_url_for_locale("bad\r\nvalue").contains("mkt=en-US"));
+}

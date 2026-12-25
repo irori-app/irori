@@ -18,7 +18,7 @@
 //!    not own.
 //!
 //! Other features can open the library's dialogs directly:
-//! [`open_add_game_dialog`], [`open_edit_game_dialog`] (a game page's
+//! [`open_edit_game_dialog`] (a game page's
 //! "Edit…") and [`open_categories_dialog`] (`Some(id)` for a game page's
 //! "Categories…", `None` for the category manager).
 
@@ -39,7 +39,7 @@ mod launchbox;
 mod layouts;
 mod random;
 mod selection;
-mod stats;
+mod sidebar_pins;
 mod top;
 mod value_search;
 mod view;
@@ -49,7 +49,7 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Global, KeyBinding, Window};
 use irori_core::GameId;
-use irori_sideload::SideloadStore;
+use irori_ui::store_ports::sideload::SideloadPort;
 
 pub use commands::{GameCommand, GameState};
 pub use dialogs::categories::{export_categories, import_categories, open_categories_dialog};
@@ -57,15 +57,10 @@ pub use dialogs::collection::open_collection_dialog;
 pub use dialogs::duplicates::open_duplicates_dialog;
 pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dialog_tab};
 pub use dialogs::fields::open_fields_dialog;
-pub use dialogs::folder::open_add_folder_dialog;
-pub use dialogs::lutris::open_lutris_installer;
+pub use dialogs::folder::{open_add_dropped_folder_dialog, open_add_folder_dialog};
 pub use dialogs::metadata::open_metadata_dialog;
-pub use dialogs::sideload::{
-    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
-    open_sideload_dialog_for_path,
-};
+pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};
 pub use dialogs::smart::open_smart_category_editor;
-pub use dialogs::steamgrid::open_art_picker_dialog;
 pub use dialogs::views::{open_manage_views_dialog, open_save_view_dialog};
 pub use filter::{CategoryFilter, GroupKind, Grouping, HiddenMode, InstallFilter, ViewFilter};
 pub use filters_panel::active_filters;
@@ -74,14 +69,20 @@ pub use launchbox::{download_launchbox, offers_launchbox};
 pub use random::{
     Pool as RandomPool, open_random_game, pick_from as pick_random_from, pools as random_pools,
 };
-pub use stats::StatsView;
-pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
+pub use sidebar_pins::{
+    DraggedGame, PinnedSidebarEntry, SidebarPin, add_game_to_pin, any_sidebar_pin_active,
+    can_add_game_to_pin, can_pin_game, can_pin_sidebar, is_sidebar_pin_active, is_sidebar_pinned,
+    move_pinned_game, move_sidebar_pin, pinned_sidebar_entries, pinned_sidebar_menu,
+    set_game_pinned, set_sidebar_pinned, show_sidebar_pin,
+};
 pub use view::LibraryView;
+pub use view::art_fetch::{find_library_artwork, find_picked_artwork};
 pub use view::details::{
     edit_picked_metadata, link_picked_to_steam, picked_count, refresh_picked_details,
 };
 pub use view::quick::pinned_category_menu;
 pub use view::remove::{removable_picks, remove_picked_from_library};
+pub use view::tabs_manager::DraggedTab;
 pub use views::{BuiltinView, active_view, apply_view, list as saved_view_list, saved_views};
 
 /// Requests for actions owned by other features. The shell routes them (for
@@ -124,19 +125,12 @@ gpui_kit::actions!(
         ToggleStatusGroups,
         ToggleModeGroups,
         ToggleHiddenGames,
+        ToggleAmbientMute,
         ShowGrid,
         ShowList,
         ShowFocus,
         NextLibraryView,
         ToggleDrawer,
-        ArtPickerUp,
-        ArtPickerDown,
-        ArtPickerLeft,
-        ArtPickerRight,
-        UseArt,
-        SearchArt,
-        PrevArtSource,
-        NextArtSource,
     ]
 );
 
@@ -154,16 +148,13 @@ pub fn init(cx: &mut App) {
         return;
     }
     cx.set_global(KeysBound);
-    let (lib, grid, art) = (
-        Some(LIBRARY_CONTEXT),
-        Some(GRID_CONTEXT),
-        Some(dialogs::steamgrid::ART_PICKER_CONTEXT),
-    );
+    let (lib, grid) = (Some(LIBRARY_CONTEXT), Some(GRID_CONTEXT));
     cx.bind_keys([
         KeyBinding::new("ctrl-f", FocusSearch, lib),
         KeyBinding::new("ctrl-g", ToggleStatusGroups, lib),
         KeyBinding::new("ctrl-alt-g", ToggleModeGroups, lib),
         KeyBinding::new("ctrl-h", ToggleHiddenGames, lib),
+        KeyBinding::new("ctrl-m", ToggleAmbientMute, lib),
         KeyBinding::new("alt-1", ShowGrid, lib),
         KeyBinding::new("alt-2", ShowList, lib),
         KeyBinding::new("alt-3", ShowFocus, lib),
@@ -194,38 +185,28 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAllGames, grid),
         KeyBinding::new("delete", RemovePicked, grid),
         KeyBinding::new("escape", EndSelection, grid),
-        KeyBinding::new("up", ArtPickerUp, art),
-        KeyBinding::new("down", ArtPickerDown, art),
-        KeyBinding::new("left", ArtPickerLeft, art),
-        KeyBinding::new("right", ArtPickerRight, art),
-        KeyBinding::new("enter", UseArt, art),
-        KeyBinding::new("ctrl-enter", SearchArt, art),
-        KeyBinding::new("ctrl-f", SearchArt, art),
-        KeyBinding::new("pageup", PrevArtSource, art),
-        KeyBinding::new("pagedown", NextArtSource, art),
     ]);
 }
 
-struct SideloadHandle(Arc<SideloadStore>);
-impl Global for SideloadHandle {}
-
-pub fn install_sideload_store(store: Arc<SideloadStore>, cx: &mut App) {
-    cx.set_global(SideloadHandle(store));
+pub fn install_sideload_store(store: Arc<dyn SideloadPort>, cx: &mut App) {
+    irori_ui::store_ports::install_sideload_port(Some(store), cx);
 }
 
-pub(crate) fn sideload_store(cx: &App) -> Option<Arc<SideloadStore>> {
-    cx.try_global::<SideloadHandle>().map(|h| h.0.clone())
+pub(crate) fn sideload_store(cx: &App) -> Option<Arc<dyn SideloadPort>> {
+    irori_ui::store_ports::sideload_port(cx)
 }
 
-struct EmulationHandle(Arc<irori_emulation::EmulationStore>);
-impl Global for EmulationHandle {}
-
-pub fn install_emulation_store(store: Arc<irori_emulation::EmulationStore>, cx: &mut App) {
-    cx.set_global(EmulationHandle(store));
+pub fn install_emulation_store(
+    store: Arc<dyn irori_ui::store_ports::emulation::EmulationPort>,
+    cx: &mut App,
+) {
+    irori_ui::store_ports::install_emulation_port(Some(store), cx);
 }
 
-pub(crate) fn emulation_store(cx: &App) -> Option<Arc<irori_emulation::EmulationStore>> {
-    cx.try_global::<EmulationHandle>().map(|h| h.0.clone())
+pub(crate) fn emulation_store(
+    cx: &App,
+) -> Option<Arc<dyn irori_ui::store_ports::emulation::EmulationPort>> {
+    irori_ui::store_ports::emulation_port(cx)
 }
 
 fn read_filter<T>(cx: &App, f: impl FnOnce(&ViewFilter) -> T) -> Option<T> {
@@ -371,7 +352,13 @@ pub fn category_list(cx: &App) -> Vec<irori_ui::categories::CategoryEntry> {
     irori_ui::categories::entries(&library.user, &library.categories)
 }
 
-pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &App) {
+/// Whether `category` exists and is not yet pinned to the sidebar.
+pub fn can_pin_category(category: &irori_services::CategoryRef, cx: &App) -> bool {
+    let user = &irori_ui::models(cx).library.read(cx).user;
+    user.category_name(category).is_some() && !user.category_look(category).pinned
+}
+
+pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &mut App) {
     let mut look = irori_ui::models(cx)
         .library
         .read(cx)
@@ -381,6 +368,19 @@ pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool,
         return;
     }
     look.pinned = pinned;
+    let tab_key = SidebarPin::Category(category.clone()).to_tab_key();
+    views::saved_views(cx).update(cx, |m, cx| {
+        m.update(
+            |v| {
+                if pinned {
+                    v.append_sidebar_pin(&tab_key);
+                } else {
+                    v.remove_sidebar_pin(&tab_key);
+                }
+            },
+            cx,
+        );
+    });
     let (category, b) = (category.clone(), irori_ui::backend(cx));
     irori_ui::state::run_infallible(cx, async move {
         b.userdata.set_category_look(&category, look);
@@ -501,22 +501,21 @@ pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-pub(crate) fn notify_error(
-    title: impl Into<gpui_kit::SharedString>,
-    error: &anyhow::Error,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let title = title.into();
-    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
-        return;
-    }
-    use gpui_kit::component::WindowExt as _;
-    use gpui_kit::component::notification::Notification;
-    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+/// Navigate to the Library screen filtered to a single play status.
+pub fn open_with_status(status: irori_services::EffectiveStatus, cx: &mut App) {
+    filters_panel::change_filters(
+        move |f| {
+            f.clear_all();
+            f.statuses = [status].into();
+        },
+        cx,
+    );
+    irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
 #[cfg(test)]
 mod pass2_ui_tests;
+#[cfg(test)]
+mod test_ports;
 #[cfg(test)]
 mod ui_tests;

@@ -11,17 +11,16 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Runner;
-
 use super::{
-    AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel,
-    SandboxSettings, SunshinePrefs, SyncPrefs, UiPrefs, WebDownloadPrefs,
+    AchievementToastPrefs, AmbientMediaPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT,
+    DEFAULT_STEAM_TAG_LIMIT, FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig,
+    OverlayPrefs, ProtonCpuLevel, SandboxSettings, ScreenScraperPrefs, SunshinePrefs, SyncPrefs,
+    UiPrefs, WebDownloadPrefs,
 };
 
+mod methods;
 mod serde_flat;
 pub(super) mod types;
-use types::installs_per_store;
 pub use types::{
     DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryFolder, LibraryTopSection,
     NotificationTime, TrayIconMode, folder_name, library_folder_of, same_folder,
@@ -72,6 +71,12 @@ serde_flat::define_app_settings! {
     /// Big Picture's sounds and idle screen (`iroriBigPicture`). Irori-only.
     #[serde(rename = "iroriBigPicture")]
     pub big_picture: crate::big_picture_prefs::BigPicturePrefs,
+    /// Previews and background music preferences (`iroriAmbientMedia`). Local-only.
+    #[serde(rename = "iroriAmbientMedia", default)]
+    pub ambient_media: AmbientMediaPrefs,
+    /// Optional ScreenScraper integration (`iroriScreenScraper`). Local-only.
+    #[serde(rename = "iroriScreenScraper", default)]
+    pub screenscraper: ScreenScraperPrefs,
     pub disable_playtime_sync: bool,
     pub disable_logs: bool,
     pub disable_animations: bool,
@@ -166,6 +171,24 @@ serde_flat::define_app_settings! {
     /// Defaults to `true`. Irori-only.
     #[serde(rename = "iroriSteamSilentLaunch")]
     pub steam_silent_launch: bool,
+    /// Launch Steam in Steam China mode (`-steamchina`) for games and Steam
+    /// links. Takes effect the next time the Steam client starts. Irori-only.
+    #[serde(
+        default,
+        rename = "iroriSteamChina",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub steam_china: bool,
+    /// Extra command-line arguments passed to the Steam client executable.
+    /// When set (or when `steam_china` is enabled), direct Steam invocation
+    /// is preferred over the OS `steam://` URL handler so flags reach the
+    /// client. Irori-only.
+    #[serde(
+        default,
+        rename = "iroriSteamClientArgs",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub steam_client_args: String,
     /// Keep new Steam favourites and manual collections synced into Irori
     /// automatically when Steam's local data changes (off by default).
     /// Irori-only.
@@ -242,6 +265,11 @@ serde_flat::define_app_settings! {
     /// checked first for that system.
     #[serde(rename = "iroriSystemBiosFolders", default)]
     pub system_bios_folders: BTreeMap<String, String>,
+    /// Optional root folder of portable emulators (e.g. `D:\Emulators`),
+    /// scanned on demand when the Emulators page opens or on manual rescan
+    /// (zero background polling).
+    #[serde(rename = "iroriEmulatorsFolder", default)]
+    pub emulators_folder: String,
     /// List games of Battle.net, EA app, Ubisoft Connect and Rockstar
     /// (off until turned on). Irori-only.
     #[serde(
@@ -358,24 +386,31 @@ serde_flat::define_app_settings! {
     /// their own executable. Irori-only.
     #[serde(rename = "iroriFileAchievements")]
     pub file_achievements: bool,
-    /// Fill what store pages leave out (descriptions, genres, release
-    /// dates, screenshots) from IGDB, and offer its art in the art picker.
-    /// Needs the user's own Twitch application, kept with `irori_secrets`;
-    /// off by default. Irori-only.
+    /// Fill gaps from IGDB (requires personal Twitch app in `irori_secrets`). Off by default.
     #[serde(rename = "iroriIgdb")]
     pub igdb: bool,
-    /// Fill what store pages and IGDB leave out of visual novels
-    /// (descriptions, release dates, developers, covers, screenshots) from
-    /// VNDB, and offer its covers in the art picker. VNDB's public API
-    /// needs no account; off by default. Irori-only.
+    /// Fill visual novel gaps from VNDB (public API, no account). Off by default.
     #[serde(rename = "iroriVndb")]
     pub vndb: bool,
-    /// Box art for the ROM library from the LaunchBox Games Database: its
-    /// game list (about 110 MB) is downloaded, and again once a week while
-    /// the ROM library has games. Off by default; the art picker's and the
-    /// palette's download turn it on. Irori-only.
+    /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
+    /// Show transparent cartridge or disc art behind emulated game logos on
+    /// Game pages and Big Picture. On by default (emulated games only). Irori-only.
+    #[serde(rename = "iroriPhysicalMediaLogos")]
+    pub physical_media_logos: bool,
+    /// Keyless PC metadata and artwork fallback from LizardByte GameDB (on demand).
+    #[serde(rename = "iroriGameDb")]
+    pub gamedb: bool,
+    /// Keyless metadata and artwork fallback from Lutris (on demand).
+    #[serde(rename = "iroriLutris")]
+    pub lutris: bool,
+    /// Last-resort localized description fallback from Wikipedia (on demand).
+    #[serde(rename = "iroriWikipedia")]
+    pub wikipedia: bool,
+    /// Automatically fill empty artwork slots for newly added games. Irori-only.
+    #[serde(rename = "iroriAutoFillArtwork")]
+    pub auto_fill_artwork: bool,
     /// Link games of other stores to the Steam app of their exact title
     /// (edition words aside, and a release year apart at most), for
     /// Steam's tags, ProtonDB and screenshots, when no source names their
@@ -487,6 +522,7 @@ impl Default for AppSettings {
             romm: false,
             romm_download_folder: String::new(),
             bios_folder: String::new(),
+            emulators_folder: String::new(),
             system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,
             launchers_rescan: 5,
@@ -517,6 +553,11 @@ impl Default for AppSettings {
             igdb: false,
             vndb: false,
             launchbox: false,
+            physical_media_logos: true,
+            gamedb: true,
+            lutris: true,
+            wikipedia: true,
+            auto_fill_artwork: true,
             steam_title_match: false,
             steam_tag_limit: DEFAULT_STEAM_TAG_LIMIT,
             news: true,
@@ -561,6 +602,8 @@ impl Default for AppSettings {
             disable_controller: false,
             controller: Default::default(),
             big_picture: Default::default(),
+            ambient_media: Default::default(),
+            screenscraper: Default::default(),
             disable_playtime_sync: false,
             disable_logs: false,
             disable_animations: false,
@@ -602,6 +645,8 @@ impl Default for AppSettings {
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,
+            steam_china: false,
+            steam_client_args: String::new(),
             steam_sync_collections: false,
             steam_use_aurelia: false,
             steam_aurelia_launch: false,
@@ -669,104 +714,5 @@ impl AppSettings {
             own
         };
         (!id.is_empty()).then(|| id.to_string())
-    }
-
-    /// The folder new installs of a store's games are offered, as the user
-    /// wrote it (`~` unexpanded): `defaultInstallPath`, and with
-    /// `iroriInstallPerStore` the store's own folder inside it, named as the
-    /// store is (`Epic Games`, `GOG`). Stores whose games Irori doesn't
-    /// install, and added games, keep `defaultInstallPath`.
-    pub fn install_folder(&self, runner: Runner) -> String {
-        if let Some(custom) = self
-            .store_install_folders
-            .get(runner.id())
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-        {
-            return custom.to_string();
-        }
-        self.install_folder_in(&self.default_install_path, runner)
-    }
-
-    /// Whether `runner` has an explicit per-store install folder override.
-    pub fn has_custom_install_folder(&self, runner: Runner) -> bool {
-        self.store_install_folders
-            .get(runner.id())
-            .is_some_and(|s| !s.trim().is_empty())
-    }
-
-    /// The folder new installs of a store's games go to inside the library
-    /// folder `base`: `base` itself, or with `iroriInstallPerStore` the
-    /// store's own folder inside it, as [`Self::install_folder`] does for the
-    /// default one.
-    pub fn install_folder_in(&self, base: &str, runner: Runner) -> String {
-        if !self.install_per_store || base.trim().is_empty() || !installs_per_store(runner) {
-            return base.to_string();
-        }
-        let separator = if base.contains('\\') && !base.contains('/') {
-            '\\'
-        } else {
-            '/'
-        };
-        let base = base.trim_end_matches(['/', '\\']);
-        format!("{base}{separator}{}", runner.store_name())
-    }
-
-    /// Effective folder for direct-link and BitTorrent downloads.
-    pub fn web_download_folder(&self) -> PathBuf {
-        self.web_downloads
-            .resolved_default_folder(&self.default_install_path)
-    }
-
-    /// Effective folder where ROMs downloaded from RomM are saved:
-    /// `romm_download_folder` when non-empty, else the first non-empty entry
-    /// in `rom_folders`, else `<default_install_path>/ROMs`, with a leading
-    /// `~` expanded.
-    pub fn effective_romm_download_folder(&self) -> PathBuf {
-        let custom = self.romm_download_folder.trim();
-        if !custom.is_empty() {
-            return crate::paths::expand_home(custom);
-        }
-        if let Some(first) = self
-            .rom_folders
-            .iter()
-            .map(|s| s.trim())
-            .find(|s| !s.is_empty())
-        {
-            return crate::paths::expand_home(first);
-        }
-        crate::paths::expand_home(self.default_install_path.trim()).join("ROMs")
-    }
-
-    /// Every library folder: the default install folder first (unnamed),
-    /// then the user's named ones with a folder, each folder once.
-    pub fn library_folders(&self) -> Vec<LibraryFolder> {
-        let mut out = vec![LibraryFolder {
-            name: String::new(),
-            path: self.default_install_path.clone(),
-        }];
-        for folder in &self.library_folders {
-            if folder.path.trim().is_empty()
-                || out.iter().any(|f| same_folder(&f.path, &folder.path))
-            {
-                continue;
-            }
-            let mut folder = folder.clone();
-            if folder.name.trim().is_empty() {
-                // An unnamed folder would read as the default one.
-                folder.name = folder_name(&folder.path);
-            }
-            out.push(folder);
-        }
-        out
-    }
-
-    /// Effective sandbox defaults for `runner`: per-store override when set,
-    /// otherwise the global game default (`self.game.sandbox`).
-    pub fn store_sandbox_for(&self, runner: Runner) -> SandboxSettings {
-        self.store_sandbox
-            .get(runner.id())
-            .copied()
-            .unwrap_or(self.game.sandbox)
     }
 }

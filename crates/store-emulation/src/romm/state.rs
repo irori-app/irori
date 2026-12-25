@@ -97,6 +97,12 @@ pub(crate) struct RommCatalogFile {
     pub platforms: Vec<RommPlatformConfig>,
     pub entries: Vec<RomEntry>,
     pub excluded_ids: BTreeSet<u64>,
+    /// Entries the user removed from the library, kept so the removed-games
+    /// list can show their title and platform. `excluded_ids` stays the
+    /// source of truth: catalogs saved before this field only have the IDs,
+    /// and a sync fills in the ones it can still find on the server.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded_entries: Vec<RomEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_synced_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,6 +124,16 @@ pub struct RommStatusSnapshot {
     pub last_synced_at: Option<String>,
     pub last_error: Option<String>,
     pub syncing: bool,
+}
+
+/// One RomM game the user removed from the library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RommExcludedGame {
+    pub rom_id: u64,
+    /// `None` when only the ID is known (removed before Irori kept the entry,
+    /// and not seen by a sync since).
+    pub title: Option<String>,
+    pub platform_name: Option<String>,
 }
 
 /// Summary returned by [`crate::EmulationStore::sync_romm`].
@@ -245,6 +261,46 @@ impl RommState {
     pub(crate) fn visible_entries(&self) -> Vec<RomEntry> {
         let catalog = self.catalog.read();
         filter_visible(&catalog)
+    }
+
+    /// Removed games, identified ones first by platform then title, followed
+    /// by the ones only known by ID.
+    pub(crate) fn excluded_games(&self) -> Vec<RommExcludedGame> {
+        let catalog = self.catalog.read();
+        let known: HashMap<u64, &RomEntry> = catalog
+            .excluded_entries
+            .iter()
+            .filter_map(|e| e.romm.as_ref().map(|m| (m.rom_id, e)))
+            .collect();
+        let mut games: Vec<RommExcludedGame> = catalog
+            .excluded_ids
+            .iter()
+            .map(|&rom_id| match known.get(&rom_id) {
+                Some(entry) => RommExcludedGame {
+                    rom_id,
+                    title: Some(entry.title.clone()),
+                    platform_name: entry
+                        .romm
+                        .as_ref()
+                        .map(|m| m.platform_name.clone())
+                        .filter(|name| !name.trim().is_empty()),
+                },
+                None => RommExcludedGame {
+                    rom_id,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        games.sort_by_cached_key(|g| {
+            (
+                g.title.is_none(),
+                g.platform_name.is_none(),
+                g.platform_name.as_deref().map(str::to_lowercase),
+                g.title.as_deref().map(str::to_lowercase),
+                g.rom_id,
+            )
+        });
+        games
     }
 
     /// Look up one RomM entry by `app_name`.

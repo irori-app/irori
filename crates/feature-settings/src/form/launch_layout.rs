@@ -35,8 +35,14 @@ fn is_handled_launch_field(spec: &FieldSpec) -> bool {
             | "panel.steamLaunchOptions"
             | "launcherArgs"
             | "targetExe"
+            | "iroriWorkingDir"
+            | "iroriSessionTrackMode"
+            | "iroriSessionTrackProcess"
+            | "iroriSessionTrackFolder"
             | "language"
             | "iroriControllerProfile"
+            | "iroriScControllerProfile"
+            | "iroriVirtualXboxPad"
             | "steamRuntime"
             | "iroriRosetta"
             | "panel.howItStarts"
@@ -198,6 +204,11 @@ impl SettingsForm {
                     .border_1()
                     .border_color(c.primary.opacity(0.45))
             })
+            .when(self.highlighted_field != Some(path) && changed, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_l_2()
+                    .border_color(c.warning)
+            })
             .child(
                 h_flex()
                     .w_full()
@@ -210,7 +221,7 @@ impl SettingsForm {
                             .items_center()
                             .gap_1p5()
                             .child(label_with_tooltip(row.label, row.tooltip, cx))
-                            .when(overridden, |r| {
+                            .when(overridden && !changed, |r| {
                                 r.child(semantic_pill_tag(
                                     t("settings.field.overridden"),
                                     c.primary,
@@ -243,7 +254,15 @@ impl SettingsForm {
             && viewport_rem(window) >= TWO_COL_MIN_REM;
         let mut rows: Vec<AnyElement> = Vec::new();
 
-        for path in ["panel.steamLaunchOptions", "launcherArgs", "targetExe"] {
+        for path in [
+            "panel.steamLaunchOptions",
+            "launcherArgs",
+            "targetExe",
+            "iroriWorkingDir",
+            "iroriSessionTrackMode",
+            "iroriSessionTrackProcess",
+            "iroriSessionTrackFolder",
+        ] {
             let Some(spec) = find(path) else {
                 continue;
             };
@@ -289,6 +308,23 @@ impl SettingsForm {
                     rows.push(self.render_field(spec, true, window, cx));
                 }
             }
+        }
+
+        if let Some(spec) = find("iroriScControllerProfile")
+            && (self.sc_controller.available
+                || self
+                    .effective
+                    .sc_controller_profile
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()))
+        {
+            rows.push(self.render_field(spec, true, window, cx));
+        }
+
+        if cfg!(target_os = "linux")
+            && let Some(spec) = find("iroriVirtualXboxPad")
+        {
+            rows.push(self.render_field(spec, true, window, cx));
         }
 
         for path in ["steamRuntime", "iroriRosetta"] {

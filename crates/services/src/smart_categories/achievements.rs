@@ -43,7 +43,7 @@ impl AchievementStatus {
 
 /// Whether an emulated system ID (`assets/engines/systems.json`) is supported
 /// by RetroAchievements.
-pub fn is_retroachievements_supported_system(system: &str) -> bool {
+pub(crate) fn is_retroachievements_supported_system(system: &str) -> bool {
     matches!(
         system,
         "genesis"

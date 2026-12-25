@@ -210,3 +210,108 @@ fn profile_file_sync_and_combined_steam_launch_options() {
     assert_eq!(both, format!("{prefix} {hud}"));
     assert_eq!(both.matches("%command%").count(), 1);
 }
+
+#[test]
+fn presets_seed_remaps_and_count_non_identity_entries() {
+    let mut prefs = ControllerPrefs::default();
+    let key = "045e:0b12".to_owned();
+    prefs.sdl_profiles.insert(
+        key.clone(),
+        SdlControllerProfile {
+            guid: "030000005e040000120b000001050000".into(),
+            name: "Xbox Controller".into(),
+            base_mapping: "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5".into(),
+        },
+    );
+
+    let std_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::Standard.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::Standard,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&std_id, Some(&key)), 0);
+    assert_eq!(
+        prefs.sdl_gamecontrollerconfig_for_profile(&std_id, Some(&key)),
+        None
+    );
+
+    let nin_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::NintendoSwap.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::NintendoSwap,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&nin_id, Some(&key)), 4);
+    let nin_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&nin_id, Some(&key))
+        .unwrap();
+    assert!(nin_sdl.contains("a:b1,") && nin_sdl.contains("b:b0,"));
+    assert!(nin_sdl.contains("x:b3,") && nin_sdl.contains("y:b2,"));
+
+    let souls_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::Souls.default_name(),
+        &[],
+        GameRemapPreset::Souls,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&souls_id, None), 2);
+    let souls_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&souls_id, Some(&key))
+        .unwrap();
+    assert!(souls_sdl.contains("b:b4,") && souls_sdl.contains("leftshoulder:b1,"));
+
+    let bj_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::BumperJumper.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::BumperJumper,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&bj_id, Some(&key)), 2);
+    let bj_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&bj_id, Some(&key))
+        .unwrap();
+    assert!(bj_sdl.contains("a:b4,") && bj_sdl.contains("leftshoulder:b0,"));
+
+    // GameSettings serde round-trip for iroriScControllerProfile and iroriVirtualXboxPad.
+    let mut gs = crate::settings::GameSettings::default();
+    assert!(serde_json::to_value(&gs).unwrap()["iroriScControllerProfile"].is_null());
+    assert!(serde_json::to_value(&gs).unwrap()["iroriVirtualXboxPad"].is_null());
+    gs.sc_controller_profile = Some("Desktop".into());
+    gs.virtual_xbox_pad = Some(true);
+    let val = serde_json::to_value(&gs).unwrap();
+    assert_eq!(val["iroriScControllerProfile"], "Desktop");
+    assert_eq!(val["iroriVirtualXboxPad"], true);
+    let back: crate::settings::GameSettings = serde_json::from_value(val).unwrap();
+    assert_eq!(back.sc_controller_profile.as_deref(), Some("Desktop"));
+    assert_eq!(back.virtual_xbox_pad, Some(true));
+
+    // Global ControllerPrefs virtual_xbox_pad default & override precedence.
+    let mut ctrl = ControllerPrefs::default();
+    assert!(!ctrl.virtual_xbox_pad);
+    assert!(!ctrl.effective_virtual_xbox_pad(None));
+    assert!(ctrl.effective_virtual_xbox_pad(Some(true)));
+    ctrl.virtual_xbox_pad = true;
+    assert!(ctrl.effective_virtual_xbox_pad(None));
+    assert!(!ctrl.effective_virtual_xbox_pad(Some(false)));
+    let json = serde_json::to_value(&ctrl).unwrap();
+    assert_eq!(json["virtualXboxPad"], true);
+    assert_eq!(json["dsuServerEnabled"], false);
+    assert_eq!(json["dsuPort"], DEFAULT_DSU_PORT);
+    let roundtrip: ControllerPrefs = serde_json::from_value(json).unwrap();
+    assert!(roundtrip.virtual_xbox_pad);
+    assert!(!roundtrip.dsu_server_enabled);
+    assert_eq!(roundtrip.dsu_port, DEFAULT_DSU_PORT);
+
+    // DSU port validation clamps privileged ports (< 1024) back to default.
+    assert_eq!(clamp_dsu_port(0), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(80), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(1023), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(1024), 1024);
+    assert_eq!(clamp_dsu_port(26761), 26761);
+    assert_eq!(clamp_dsu_port(65535), 65535);
+    let mut dsu_ctrl = ControllerPrefs {
+        dsu_server_enabled: true,
+        dsu_port: 500,
+        ..Default::default()
+    };
+    assert_eq!(dsu_ctrl.effective_dsu_port(), DEFAULT_DSU_PORT);
+    dsu_ctrl.dsu_port = 26765;
+    assert_eq!(dsu_ctrl.effective_dsu_port(), 26765);
+}

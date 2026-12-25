@@ -3,11 +3,13 @@
 //! `achievements`, `news`), plus full-height borderless screenshot lightbox.
 
 pub(crate) mod achievements;
+pub(crate) mod cheats;
 pub(crate) mod header;
 pub(crate) mod news;
 pub(crate) mod options;
 pub(crate) mod overview;
 pub(crate) mod preview;
+pub(crate) mod textures;
 
 pub(crate) use achievements::{AchCache, RarityTier};
 pub(crate) use overview::{hero_description, hero_tags, overview_screenshots};
@@ -20,7 +22,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{ExtraInfo, settings::WineInstallation};
-use irori_services::{GameAchievements, GameBackups, GameModsSummary, GameNewsResult};
+use irori_services::GameAchievements;
+use irori_services_backups::GameBackups;
+use irori_services_discover::GameNewsResult;
+use irori_services_mods::GameModsSummary;
 use irori_ui::motion::rise_in;
 
 use super::{BigPictureView, Colors, PageView};
@@ -129,6 +134,7 @@ pub(crate) struct PageExtras {
     pub(crate) wine_builds: Vec<WineInstallation>,
     pub(crate) ludusavi_installed: Option<bool>,
     pub(crate) ludusavi_backups: Option<GameBackups>,
+    pub(crate) sc_controller: irori_services::sc_controller::ScControllerStatus,
 }
 
 impl BigPictureView {

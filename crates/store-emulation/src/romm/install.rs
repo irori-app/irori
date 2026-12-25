@@ -19,6 +19,8 @@ use crate::romm::fs::{
 use crate::romm::sync::map_authenticated_error;
 use crate::{EmulationStore, RomEntry};
 
+mod folder_rom;
+
 /// Build [`InstallInfo`] for a RomM entry before starting a download,
 /// offering the platform's own download folder (if any) as the default.
 pub(crate) fn install_info(
@@ -117,7 +119,7 @@ pub(crate) async fn install(
             romm,
             &dest_dir,
             &ctx,
-            FolderSource::RommFiles,
+            FolderSource::RommFiles(None),
         )
         .await?
     } else if unpack_zip {
@@ -132,7 +134,7 @@ pub(crate) async fn install(
         )
         .await?
     } else {
-        install_single_file(&client, entry, romm, &dest_dir, &ctx).await?
+        install_from_file_list(store, &client, entry, romm, &dest_dir, &ctx).await?
     };
 
     let Some(installed) = installed else {
@@ -166,7 +168,8 @@ pub(crate) async fn install(
 /// - `args.delete_files && romm.installed`: delete only the local downloaded
 ///   copy, keeping the entry in the library as reinstallable.
 /// - `!args.delete_files`: remove the entry from the RomM catalog and record
-///   its `rom_id` in `excluded_ids` so future syncs keep it excluded.
+///   its `rom_id` in `excluded_ids` so future syncs keep it excluded, keeping
+///   the entry in `excluded_entries` for the removed-games list.
 pub(crate) async fn uninstall(
     store: &EmulationStore,
     entry: &RomEntry,
@@ -213,18 +216,28 @@ pub(crate) async fn uninstall(
         let mut catalog = store.romm.catalog.write();
         catalog.entries.retain(|e| e.app_name != entry.app_name);
         catalog.excluded_ids.insert(rom_id);
+        catalog
+            .excluded_entries
+            .retain(|e| e.romm.as_ref().is_none_or(|m| m.rom_id != rom_id));
+        catalog.excluded_entries.push(entry.clone());
     }
     store.romm.save_catalog().await?;
     store.republish();
     Ok(())
 }
 
+/// Download a ROM's content once. RomM sends the file itself, named in
+/// `Content-Disposition`, or a ZIP when the ROM has several files, which is
+/// unpacked into the game's own folder. `known_name` is the file's name from
+/// RomM's file list, when that was read.
 async fn install_single_file(
+    store: &EmulationStore,
     client: &Client,
     entry: &RomEntry,
     romm: &RommMeta,
     dest_dir: &Path,
     ctx: &OpContext,
+    known_name: Option<String>,
 ) -> Result<Option<InstalledLayout>> {
     let raw_name = if !romm.fs_name.trim().is_empty() {
         romm.fs_name.as_str()
@@ -232,7 +245,6 @@ async fn install_single_file(
         entry.title.as_str()
     };
     let safe_name = safe_component(raw_name, &format!("rom-{}.bin", romm.rom_id));
-    let final_path = dest_dir.join(&safe_name);
     let part_path = dest_dir.join(format!(".{safe_name}.part"));
 
     let rom_stub = Rom {
@@ -258,11 +270,21 @@ async fn install_single_file(
         )
         .await;
 
-    match download {
-        Ok(_) => {}
+    let served_name = match download {
+        Ok(outcome) => outcome.file_name,
         Err(RommError::Cancelled) => return Ok(None),
         Err(err) => return Err(map_authenticated_error(err)).context("Downloading ROM from RomM"),
+    };
+
+    if folder_rom::served_as_zip(served_name.as_deref(), romm) {
+        // RomM zips a ROM made of several files; unpack it like one.
+        return unpack_into_own_folder(store, entry, romm, dest_dir, ctx, &part_path).await;
     }
+    let final_name = known_name.or(served_name).map_or_else(
+        || safe_name.clone(),
+        |name| safe_component(&name, &safe_name),
+    );
+    let final_path = dest_dir.join(&final_name);
 
     tokio::fs::rename(&part_path, &final_path)
         .await
@@ -282,12 +304,44 @@ async fn install_single_file(
     }))
 }
 
+/// Install a ROM the catalog does not mark as multi-file. RomM's file list
+/// decides its shape (see [`folder_rom`]): several files go into the game's
+/// own folder one by one, one file keeps its real name. Without the list,
+/// what the download turns out to be decides instead.
+async fn install_from_file_list(
+    store: &EmulationStore,
+    client: &Client,
+    entry: &RomEntry,
+    romm: &RommMeta,
+    dest_dir: &Path,
+    ctx: &OpContext,
+) -> Result<Option<InstalledLayout>> {
+    match folder_rom::rom_detail(client, romm.rom_id, ctx).await {
+        Some(detail) if detail.files.len() > 1 => {
+            install_into_own_folder(
+                store,
+                client,
+                entry,
+                romm,
+                dest_dir,
+                ctx,
+                FolderSource::RommFiles(Some(Box::new(detail))),
+            )
+            .await
+        }
+        detail => {
+            let known_name = detail.as_ref().and_then(folder_rom::single_file_name);
+            install_single_file(store, client, entry, romm, dest_dir, ctx, known_name).await
+        }
+    }
+}
+
 /// Where the files of a game installed into its own folder come from.
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum FolderSource {
-    /// A multi-file ROM: its file list from RomM, or RomM's ZIP of it when
-    /// the server lists no files.
-    RommFiles,
+    /// A multi-file ROM: its file list from RomM (already fetched, or
+    /// `None` to fetch it), or RomM's ZIP of it when the server lists no
+    /// files.
+    RommFiles(Option<Box<Rom>>),
     /// A single `.zip` ROM unpacked because its platform has auto-extract on.
     SingleZip,
 }
@@ -305,7 +359,9 @@ async fn install_into_own_folder(
     source: FolderSource,
 ) -> Result<Option<InstalledLayout>> {
     // A single ZIP needs no file list: its own content URL is the archive.
-    let detail = if source == FolderSource::SingleZip {
+    let mut detail = if let FolderSource::RommFiles(Some(detail)) = source {
+        *detail
+    } else if matches!(source, FolderSource::SingleZip) {
         Rom::default()
     } else {
         (ctx.step)("Fetching ROM file list from RomM");
@@ -316,29 +372,16 @@ async fn install_into_own_folder(
             .context("Fetching multi-file ROM details from RomM")?
     };
 
-    let folder_seed = if !entry.stem.trim().is_empty() {
-        entry.stem.as_str()
-    } else if !romm.fs_name.trim().is_empty() {
-        romm.fs_name.as_str()
-    } else {
-        entry.title.as_str()
-    };
-    let safe_folder = safe_component(folder_seed, &format!("romm-{}", romm.rom_id));
-    let owned_dir = dest_dir.join(&safe_folder);
-    let staging_dir = dest_dir.join(format!(".irori-romm-staging-{}", romm.rom_id));
+    folder_rom::drop_extra_files(&mut detail.files);
+
+    let staging_dir = staging_dir_for(romm, dest_dir);
 
     if !detail.files.is_empty() {
         tokio::fs::create_dir_all(&staging_dir)
             .await
             .with_context(|| format!("creating {}", staging_dir.display()))?;
-        let outcome = download_multi_files(
-            client,
-            &detail.files,
-            romm.remote_size_bytes,
-            &staging_dir,
-            ctx,
-        )
-        .await;
+        let outcome =
+            download_multi_files(client, &detail, romm.remote_size_bytes, &staging_dir, ctx).await;
         match outcome {
             Ok(true) => {}
             Ok(false) => return Ok(None),
@@ -384,35 +427,96 @@ async fn install_into_own_folder(
             }
         }
 
-        let zip_for_extract = zip_part.clone();
-        let staging_for_extract = staging_dir.clone();
-        let ctx_for_extract = ctx.clone();
-        let extracted = irori_core::task::spawn_blocking(move || {
-            extract_zip_into_staging(&zip_for_extract, &staging_for_extract, &ctx_for_extract)
-        })
-        .await
-        .context("extracting RomM archive stopped")?;
-
-        match extracted {
-            Ok(Outcome::Done) => {
-                remove_file_best_effort(&zip_part).await;
-            }
-            Ok(Outcome::Abort) => {
-                cleanup_dir_best_effort(&staging_dir).await;
-                return Ok(None);
-            }
-            Ok(Outcome::Error(msg)) => {
-                cleanup_dir_best_effort(&staging_dir).await;
-                remove_file_best_effort(&zip_part).await;
-                bail!("{msg}");
-            }
-            Err(err) => {
-                cleanup_dir_best_effort(&staging_dir).await;
-                remove_file_best_effort(&zip_part).await;
-                return Err(err);
-            }
+        if !extract_downloaded_zip(&zip_part, &staging_dir, ctx).await? {
+            return Ok(None);
         }
     }
+
+    move_into_owned_dir(store, entry, romm, dest_dir, &staging_dir)
+        .await
+        .map(Some)
+}
+
+/// `<dest_dir>/.irori-romm-staging-<id>`, where a folder install is built.
+fn staging_dir_for(romm: &RommMeta, dest_dir: &Path) -> PathBuf {
+    dest_dir.join(format!(".irori-romm-staging-{}", romm.rom_id))
+}
+
+/// Unpack a ZIP RomM served for a ROM that looked like one file, then move
+/// it into the game's own folder like any multi-file install.
+async fn unpack_into_own_folder(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    romm: &RommMeta,
+    dest_dir: &Path,
+    ctx: &OpContext,
+    zip_path: &Path,
+) -> Result<Option<InstalledLayout>> {
+    let staging_dir = staging_dir_for(romm, dest_dir);
+    if !extract_downloaded_zip(zip_path, &staging_dir, ctx).await? {
+        return Ok(None);
+    }
+    move_into_owned_dir(store, entry, romm, dest_dir, &staging_dir)
+        .await
+        .map(Some)
+}
+
+/// Extract `zip_path` into `staging_dir`, removing the ZIP once done or on
+/// error. Returns `false` when cancelled.
+async fn extract_downloaded_zip(
+    zip_path: &Path,
+    staging_dir: &Path,
+    ctx: &OpContext,
+) -> Result<bool> {
+    let zip_for_extract = zip_path.to_path_buf();
+    let staging_for_extract = staging_dir.to_path_buf();
+    let ctx_for_extract = ctx.clone();
+    let extracted = irori_core::task::spawn_blocking(move || {
+        extract_zip_into_staging(&zip_for_extract, &staging_for_extract, &ctx_for_extract)
+    })
+    .await
+    .context("extracting RomM archive stopped")?;
+
+    match extracted {
+        Ok(Outcome::Done) => {
+            remove_file_best_effort(zip_path).await;
+            Ok(true)
+        }
+        Ok(Outcome::Abort) => {
+            cleanup_dir_best_effort(staging_dir).await;
+            Ok(false)
+        }
+        Ok(Outcome::Error(msg)) => {
+            cleanup_dir_best_effort(staging_dir).await;
+            remove_file_best_effort(zip_path).await;
+            bail!("{msg}");
+        }
+        Err(err) => {
+            cleanup_dir_best_effort(staging_dir).await;
+            remove_file_best_effort(zip_path).await;
+            Err(err)
+        }
+    }
+}
+
+/// Move a finished `staging_dir` into `<dest_dir>/<game folder>/`, replacing
+/// an older copy, and detect the file to launch inside it.
+async fn move_into_owned_dir(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    romm: &RommMeta,
+    dest_dir: &Path,
+    staging_dir: &Path,
+) -> Result<InstalledLayout> {
+    let folder_seed = if !entry.stem.trim().is_empty() {
+        entry.stem.as_str()
+    } else if !romm.fs_name.trim().is_empty() {
+        romm.fs_name.as_str()
+    } else {
+        entry.title.as_str()
+    };
+    let safe_folder = safe_component(folder_seed, &format!("romm-{}", romm.rom_id));
+    let owned_dir = dest_dir.join(&safe_folder);
 
     if tokio::fs::try_exists(&owned_dir).await.unwrap_or(false) {
         let app = (store.settings)();
@@ -426,8 +530,8 @@ async fn install_into_own_folder(
         .context("replacing existing ROM folder stopped")??;
     }
 
-    if let Err(err) = tokio::fs::rename(&staging_dir, &owned_dir).await {
-        cleanup_dir_best_effort(&staging_dir).await;
+    if let Err(err) = tokio::fs::rename(staging_dir, &owned_dir).await {
+        cleanup_dir_best_effort(staging_dir).await;
         return Err(err).with_context(|| format!("moving ROM folder to {}", owned_dir.display()));
     }
 
@@ -440,19 +544,20 @@ async fn install_into_own_folder(
     .await
     .context("inspecting downloaded ROM folder stopped")??;
 
-    Ok(Some(layout))
+    Ok(layout)
 }
 
 async fn download_multi_files(
     client: &Client,
-    files: &[RomFile],
+    rom: &Rom,
     fallback_total: u64,
     staging_dir: &Path,
     ctx: &OpContext,
 ) -> Result<bool> {
+    let files = rom.files.as_slice();
     let mut planned: Vec<(&RomFile, PathBuf)> = Vec::with_capacity(files.len());
     for file in files {
-        let rel = validate_rom_file_rel_path(file)?;
+        let rel = validate_rom_file_rel_path(rom, file)?;
         planned.push((file, rel));
     }
 

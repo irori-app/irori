@@ -13,12 +13,13 @@ use gpui_kit::{
     Pixels, Render, SharedString, Size as GpuiSize, Styled, Window, div, px, rems, size,
 };
 use irori_core::{GameId, GameInfo, Runner};
-use irori_gog::{CyberpunkConfig, GogStore};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, inline_empty_state};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::gog::CyberpunkConfig;
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
+#[cfg(test)]
 use serde_json::Value;
 
 use crate::hooks;
@@ -118,6 +119,7 @@ pub(crate) fn move_entry(entries: &mut [ModEntry], ix: usize, up: bool) -> bool 
 }
 
 /// The saved REDmod config of `app_name` in a GOG `installed.json`.
+#[cfg(test)]
 pub(crate) fn config_from_installed(json: &Value, app_name: &str) -> Option<CyberpunkConfig> {
     json.get("installed")?
         .as_array()?
@@ -125,17 +127,6 @@ pub(crate) fn config_from_installed(json: &Value, app_name: &str) -> Option<Cybe
         .find(|r| r.get("appName").and_then(Value::as_str) == Some(app_name))?
         .get("cyberpunk")
         .and_then(|c| serde_json::from_value(c.clone()).ok())
-}
-
-async fn saved_config(gog: &GogStore, app_name: &str) -> CyberpunkConfig {
-    let path = gog.paths().installed_file();
-    let Ok(bytes) = tokio::fs::read(&path).await else {
-        return CyberpunkConfig::default();
-    };
-    serde_json::from_slice::<Value>(&bytes)
-        .ok()
-        .and_then(|v| config_from_installed(&v, app_name))
-        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone)]
@@ -182,7 +173,7 @@ impl RedmodPanel {
 
     /// Re-read the available mods and the saved selection.
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(gog) = hooks::gog_store_for(&self.id.app_name, cx) else {
+        let Some(gog) = hooks::gog_store(cx) else {
             self.list = Load::Failed(t("game.redmod.gog_unavailable"));
             return;
         };
@@ -191,7 +182,7 @@ impl RedmodPanel {
         let app = self.id.app_name.to_string();
         let task = irori_ui::run(cx, async move {
             let available = gog.cyberpunk_mods(&app).await?;
-            let saved = saved_config(&gog, &app).await;
+            let saved = gog.saved_cyberpunk_config(&app).await;
             Ok(ModList {
                 mods_enabled: saved.mods_enabled,
                 entries: arrange_mods(&available, &saved.mods_to_load),
@@ -218,10 +209,7 @@ impl RedmodPanel {
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(gog), Some(list)) = (
-            hooks::gog_store_for(&self.id.app_name, cx),
-            self.list.ready(),
-        ) else {
+        let (Some(gog), Some(list)) = (hooks::gog_store(cx), self.list.ready()) else {
             return;
         };
         let config = mods_config(list.mods_enabled, &list.entries);
@@ -238,9 +226,9 @@ impl RedmodPanel {
                 match result {
                     Ok(()) => {
                         this.dirty = false;
-                        notify_success(window, cx, t("game.redmod.saved"));
+                        notify_success(t("game.redmod.saved"), window, cx);
                     }
-                    Err(e) => notify_error(window, cx, t("game.redmod.save_failed"), &e),
+                    Err(e) => notify_error(t("game.redmod.save_failed"), &e, window, cx),
                 }
                 cx.notify();
             });

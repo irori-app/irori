@@ -13,7 +13,10 @@ use crate::game::{CloudSaveLocation, LaunchOption, SavesPathFound};
 
 #[cfg(doc)]
 use super::GameSettingsOverrides;
-use super::{DEFAULT_SHADER_CACHE_GIB, FpsLimiter, de_false_or_string, ser_false_or_string};
+use super::{
+    AureliaSteamMode, DEFAULT_SHADER_CACHE_GIB, FpsLimiter, GogLaunchMode, SessionTrackMode,
+    de_false_or_string, ser_false_or_string,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -150,39 +153,6 @@ impl GamescopeSettings {
     }
 }
 
-/// How Irori launches a GOG game on Windows (`iroriGogLaunchMode`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GogLaunchMode {
-    /// Follow the global GOG setting (`gog_launch_via_galaxy`) when GOG Galaxy
-    /// owns the install; otherwise launch directly.
-    #[default]
-    Auto,
-    /// Always launch the game's executable directly with Irori's built-in
-    /// Galaxy service.
-    Direct,
-    /// Hand the launch over to `GalaxyClient.exe` when GOG Galaxy is installed.
-    Galaxy,
-}
-
-/// Steam integration mode used when Irori launches a Steam game through the
-/// optional external Aurelia backend (`iroriAureliaSteamMode`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AureliaSteamMode {
-    /// Follow Aurelia's recommended default launch target.
-    #[default]
-    Auto,
-    /// Bridge to the host Steam client (`--steam-mode host` for Windows builds,
-    /// `--steam` for native builds).
-    Host,
-    /// Run standalone without a Steam client (`--steam-mode none` for Windows
-    /// builds, plain launch for native builds).
-    None,
-    /// Run through Aurelia's in-Wine Steam client (`--steam-mode wine`).
-    Wine,
-}
-
 /// Settings that apply to launching a game. Global defaults and per-game
 /// effective values share this type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -261,6 +231,12 @@ pub struct GameSettings {
     /// Irori-only.
     #[serde(rename = "iroriFpsLimitMethod", default)]
     pub fps_limit_method: crate::hud::FpsLimitMethod,
+    /// RTSS frame limiter sync mode (`Async` / `FrontEdge` / `BackEdge` / `Reflex`). Windows only.
+    #[serde(rename = "iroriRtssFramePacing", default)]
+    pub rtss_frame_pacing: crate::hud::RtssFramePacing,
+    /// RTSS busy-wait precision (`true` -> `PassiveWait=0`). Windows only.
+    #[serde(rename = "iroriRtssMaxPrecision", default)]
+    pub rtss_max_precision: bool,
     /// VSync override (`Default` / `Off` / `Mailbox` / `Adaptive` / `On`),
     /// applied through MangoHud (`vsync` / `gl_vsync`). Linux only; Irori-only.
     #[serde(rename = "iroriVsync", default)]
@@ -482,6 +458,15 @@ pub struct GameSettings {
     /// game only. Irori-only.
     #[serde(rename = "iroriVndbId")]
     pub vndb_id: String,
+    /// Pinned LizardByte GameDB (IGDB) game id (`none` for no match). Irori-only.
+    #[serde(rename = "iroriGameDbId", default)]
+    pub gamedb_id: String,
+    /// Pinned LaunchBox `DatabaseID` (`none` for no match). Irori-only.
+    #[serde(rename = "iroriLaunchBoxId", default)]
+    pub launchbox_id: String,
+    /// Pinned Lutris game slug (`none` for no match). Irori-only.
+    #[serde(rename = "iroriLutrisSlug", default)]
+    pub lutris_slug: String,
     /// The Steam app the game is linked to, when the user chose one, or
     /// `none` for none: Steam's tags, store details, ProtonDB and the
     /// achievements read from game files follow it, and umu names the game
@@ -516,29 +501,43 @@ pub struct GameSettings {
     /// Linux vkBasalt Vulkan post-processing layer settings. Irori-only.
     #[serde(rename = "iroriVkBasalt", default)]
     pub vkbasalt: super::VkBasaltSettings,
-    /// Per-game controller button remap profile override
-    /// (`iroriControllerProfile`): empty follows the global Controller setting,
-    /// `"off"` disables `SDL_GAMECONTROLLERCONFIG` for this game, `"default"` or
-    /// a custom profile id forces that profile. Irori-only.
+    /// Per-game controller remap override: empty follows global, `"off"` disables, or profile id.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
-    /// Winetricks prefix profile applied once when a new Wine/Proton prefix is
-    /// created (`"none"`, `"gaming"`, or a saved custom profile id from
-    /// `iroriPrefixProfiles`). Irori-only.
+    /// Optional Linux SC Controller profile applied on launch and restored on exit.
+    #[serde(rename = "iroriScControllerProfile", default)]
+    pub sc_controller_profile: Option<String>,
+    /// Per-game Linux `/dev/uinput` virtual Xbox 360 pad override (`None` follows global).
+    #[serde(rename = "iroriVirtualXboxPad", default)]
+    pub virtual_xbox_pad: Option<bool>,
+    /// Winetricks prefix profile (`"none"`, `"gaming"`, or custom id).
     #[serde(rename = "iroriPrefixProfile", default = "default_prefix_profile")]
     pub prefix_profile: String,
     /// Per-game Steam integration mode for optional Aurelia launches.
-    /// Per game only. Irori-only.
     #[serde(rename = "iroriAureliaSteamMode", default)]
     pub aurelia_steam_mode: AureliaSteamMode,
     /// Per-game GOG launch mode on Windows (`auto`, `direct`, or `galaxy`).
-    /// Per game only. Irori-only.
     #[serde(rename = "iroriGogLaunchMode", default)]
     pub gog_launch_mode: GogLaunchMode,
-    /// RetroAchievements game id when the user manually linked an emulated
-    /// game, bypassing ROM hash lookup. Per game only. Irori-only.
+    /// Manually linked RetroAchievements game id, bypassing ROM hash lookup.
     #[serde(rename = "iroriRaGameId", default)]
     pub ra_game_id: Option<u64>,
+    /// Optional working directory (`--cwd`) for sideloaded Flatpak launches.
+    /// Empty uses `~/.var/app/<app-id>` when present, else `$HOME`. Irori-only.
+    #[serde(rename = "iroriWorkingDir", default)]
+    pub working_dir: String,
+    /// How Irori tracks a sideloaded game's running session (`auto`, `process`,
+    /// or `folder`). Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackMode", default)]
+    pub session_track_mode: SessionTrackMode,
+    /// Process command-line substring watched when `iroriSessionTrackMode` is
+    /// `process`. Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackProcess", default)]
+    pub session_track_process: String,
+    /// Folder whose child executables are watched when `iroriSessionTrackMode`
+    /// is `folder`. Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackFolder", default)]
+    pub session_track_folder: String,
 }
 
 fn default_prefix_profile() -> String {
@@ -700,6 +699,8 @@ impl Default for GameSettings {
             mangohud_hidden: false,
             fps_limiter: FpsLimiter::Auto,
             fps_limit_method: crate::hud::FpsLimitMethod::default(),
+            rtss_frame_pacing: crate::hud::RtssFramePacing::default(),
+            rtss_max_precision: false,
             vsync: crate::hud::HudVsync::default(),
             target_exe: String::new(),
             use_game_mode: false,
@@ -758,6 +759,9 @@ impl Default for GameSettings {
             hltb_id: String::new(),
             igdb_id: String::new(),
             vndb_id: String::new(),
+            gamedb_id: String::new(),
+            launchbox_id: String::new(),
+            lutris_slug: String::new(),
             steam_app_id: String::new(),
             umu_id: String::new(),
             replay: ReplaySettings::default(),
@@ -766,10 +770,16 @@ impl Default for GameSettings {
             auto_proxy_dlls: false,
             vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
+            sc_controller_profile: None,
+            virtual_xbox_pad: None,
             prefix_profile: default_prefix_profile(),
             aurelia_steam_mode: AureliaSteamMode::Auto,
             gog_launch_mode: GogLaunchMode::Auto,
             ra_game_id: None,
+            working_dir: String::new(),
+            session_track_mode: SessionTrackMode::Auto,
+            session_track_process: String::new(),
+            session_track_folder: String::new(),
         }
     }
 }

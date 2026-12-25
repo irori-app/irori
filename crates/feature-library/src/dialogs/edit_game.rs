@@ -4,6 +4,8 @@
 //! Sideloaded apps are edited in [`super::sideload`] instead.
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -17,7 +19,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
     rems,
 };
-use irori_core::{GameId, GameInfo, GameMode, GameOverrides, MetadataEdit, Runner};
+use irori_core::{ArtSlotKind, GameId, GameInfo, GameMode, GameOverrides, MetadataEdit, Runner};
 use irori_ui::components::{
     CapsuleBtnVariant, CapsuleTab, CapsuleTabs, Pill, PillTone, art_img, clamped_modal_width,
     close_modal_button, physical_width,
@@ -30,14 +32,18 @@ use irori_ui::tooltip::info_tip;
 use irori_ui::{backend, models};
 
 use super::collection_look::capsule_input;
-use super::metadata::{Shared, edit_from, shared};
-use super::metadata_fetch::{
-    ART_SLOTS, ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
+use super::media_picker::{
+    MediaCardSpec, MediaKind, MediaOrigin, SlotProbe, render_ffmpeg_hint, render_media_card,
 };
-use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
+use super::metadata::{Shared, edit_from, shared};
 use super::{
     CapsuleBtnExt as _, field_block, footer_bar, ghost_btn, icon_btn, labeled_input, pick_path,
     primary_btn, subscribe_enter, text,
+};
+use irori_ui::import_dialogs::{
+    ART_SLOTS, ArtKind, ArtPickerRequest, ArtSource, ExistingMetadata, FetchedMetadata,
+    FetcherMode, MetadataFetchOutcome, embed_art_picker, embed_metadata_fetcher,
+    open_edit_app_dialog,
 };
 
 /// Initial tab when opening `Edit details`.
@@ -135,7 +141,15 @@ pub struct EditGameDialog {
     has_overrides: bool,
     title: Entity<InputState>,
     art: [Option<String>; 6],
+    preview_video: Option<String>,
+    preview_audio: Option<String>,
+    hide_from_home: bool,
+    video_probe: SlotProbe,
+    audio_probe: SlotProbe,
+    ffmpeg_status: Option<irori_services::media::FfmpegStatus>,
+    installing_ffmpeg: bool,
     existing_game_modes: Option<Vec<GameMode>>,
+    existing_cleared_art: BTreeSet<ArtSlotKind>,
     before_meta: Shared,
     developer: Entity<InputState>,
     publisher: Entity<InputState>,
@@ -143,11 +157,10 @@ pub struct EditGameDialog {
     linked_steam_app: Option<u32>,
     pending_steam_link: Option<u32>,
     pending_igdb_id: Option<u64>,
-    picker: Option<Entity<ArtPicker>>,
-    fetcher: Option<Entity<MetadataFetcher>>,
+    pending_fetched_extra: irori_services::FetchedApply,
+    picker: Option<(SharedString, gpui_kit::AnyView)>,
+    fetcher: Option<gpui_kit::AnyView>,
     images: Entity<irori_ui::art::LruImageCache>,
-    _picker_subscription: Option<Subscription>,
-    _fetcher_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -170,6 +183,20 @@ impl EditGameDialog {
             .unwrap_or_default();
         let has_overrides = !current.is_empty();
         let existing_game_modes = current.game_modes.clone();
+        let existing_cleared_art = current.cleared_art.clone();
+        let hide_from_home = current.hide_from_home;
+        let preview_video = current
+            .preview_video
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let preview_audio = current
+            .preview_audio
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let art = ART_SLOTS.map(|kind| {
             override_of(&current, kind)
                 .map(|s| s.trim().to_string())
@@ -198,18 +225,32 @@ impl EditGameDialog {
         );
         let linked_steam_app = backend(cx).steam_link(&display).app_id();
         let store = irori_ui::art::art_store(cx);
-        let mut subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
+        let ambient = irori_ui::ambient_media::controller(cx);
+        let mut subscriptions = vec![
+            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&ambient, |_, _, cx| cx.notify()),
+        ];
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
         for input in [&title, &developer, &publisher, &genres] {
             subscriptions.push(subscribe_enter(input, window, cx, Self::save));
         }
-        Self {
+        let mut this = Self {
             id,
             original,
             tab,
             has_overrides,
             title,
             art,
+            preview_video,
+            preview_audio,
+            hide_from_home,
+            video_probe: SlotProbe::default(),
+            audio_probe: SlotProbe::default(),
+            ffmpeg_status: None,
+            installing_ffmpeg: false,
             existing_game_modes,
+            existing_cleared_art,
             before_meta,
             developer,
             publisher,
@@ -217,13 +258,27 @@ impl EditGameDialog {
             linked_steam_app,
             pending_steam_link: None,
             pending_igdb_id: None,
+            pending_fetched_extra: Default::default(),
             picker: None,
             fetcher: None,
             images: irori_ui::art::LruImageCache::new(24, cx),
-            _picker_subscription: None,
-            _fetcher_subscription: None,
             _subscriptions: subscriptions,
-        }
+        };
+        this.refresh_media_probes(cx);
+        let b = backend(cx);
+        let ff_task =
+            irori_ui::state::run_infallible(cx, async move { b.ffmpeg_status(false).await });
+        cx.spawn(async move |this, cx| {
+            if let Some(st) = ff_task.await {
+                this.update(cx, |this, cx| {
+                    this.ffmpeg_status = Some(st);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+        this
     }
 
     fn slot_index(kind: ArtKind) -> usize {
@@ -239,12 +294,27 @@ impl EditGameDialog {
 
     fn entered_overrides(&self, cx: &App) -> GameOverrides {
         let vals: [&str; 6] = std::array::from_fn(|i| self.art[i].as_deref().unwrap_or(""));
-        overrides_for(
+        let mut o = overrides_for(
             &self.original,
             &text(&self.title, cx),
             vals,
             self.existing_game_modes.clone(),
-        )
+        );
+        o.cleared_art = preserve_cleared_art(&self.existing_cleared_art, vals);
+        o.preview_video = self
+            .preview_video
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        o.preview_audio = self
+            .preview_audio
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        o.hide_from_home = self.hide_from_home;
+        o
     }
 
     fn entered_metadata(&self, cx: &App) -> MetadataEdit {
@@ -261,11 +331,12 @@ impl EditGameDialog {
             || !self.entered_metadata(cx).is_empty()
             || self.pending_steam_link.is_some()
             || self.pending_igdb_id.is_some()
+            || self.pending_fetched_extra != irori_services::FetchedApply::default()
     }
 
-    fn dialog_title(&self, cx: &App) -> SharedString {
-        if let Some(p) = &self.picker {
-            return p.read(cx).kind().title();
+    fn dialog_title(&self, _cx: &App) -> SharedString {
+        if let Some((title, _)) = &self.picker {
+            return title.clone();
         }
         if self.fetcher.is_some() {
             return t("library.meta_fetch.title");
@@ -277,41 +348,54 @@ impl EditGameDialog {
         let query = Some(text(&self.title, cx))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| self.original.title.clone());
+        let (has_series, has_themes) = backend(cx).learned_series_and_themes(&self.id);
         let existing = ExistingMetadata {
+            game_id: Some(self.id.clone()),
             linked_steam_app: self.pending_steam_link.or(self.linked_steam_app),
             exe_path: irori_extras::shortcuts::icon::windows_program(&self.original),
             emulated: self.id.runner == Runner::Emulation,
             rom_system: self.original.system.clone(),
+            has_title: !text(&self.title, cx).is_empty(),
+            has_developer: !text(&self.developer, cx).is_empty(),
+            has_publisher: !text(&self.publisher, cx).is_empty(),
+            has_genres: !text(&self.genres, cx).is_empty(),
+            has_release_date: self.original.release_date.is_some(),
+            has_description: self.original.description.is_some(),
+            has_series,
+            has_themes,
+            has_art: ART_SLOTS.map(|kind| self.effective_art(kind).is_some()),
         };
-        let fetcher =
-            cx.new(|cx| MetadataFetcher::new(FetcherMode::EditGame, &query, existing, window, cx));
-        fetcher.update(cx, |f, cx| f.focus(window, cx));
-        self._fetcher_subscription = Some(cx.subscribe_in(
-            &fetcher,
-            window,
-            |this, _, event: &MetadataFetchEvent, window, cx| {
-                this.fetcher = None;
-                this._fetcher_subscription = None;
-                match event {
-                    MetadataFetchEvent::Applied(data) => {
-                        this.apply_fetched((**data).clone(), window, cx);
+        let weak = cx.entity().downgrade();
+        let on_done = Rc::new(
+            move |outcome: MetadataFetchOutcome, window: &mut Window, cx: &mut App| {
+                if let Err(e) = weak.update(cx, |this, cx| {
+                    this.fetcher = None;
+                    match outcome {
+                        MetadataFetchOutcome::Applied(data) => {
+                            this.apply_fetched(*data, window, cx);
+                        }
+                        MetadataFetchOutcome::SearchWeb(query) => {
+                            this.find_art_with_source(
+                                ArtKind::Cover,
+                                Some(&query),
+                                Some(ArtSource::Web),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        MetadataFetchOutcome::Cancelled => {}
                     }
-                    MetadataFetchEvent::SearchWeb(query) => {
-                        this.find_art_with_source(
-                            ArtKind::Cover,
-                            Some(query),
-                            Some(ArtSource::Web),
-                            window,
-                            cx,
-                        );
-                        return;
-                    }
-                    MetadataFetchEvent::Cancelled => {}
+                    cx.notify();
+                }) {
+                    tracing::debug!(
+                        "edit game dialog closed before metadata fetch finished: {e:#}"
+                    );
                 }
-                cx.notify();
             },
-        ));
-        self.fetcher = Some(fetcher);
+        );
+        self.fetcher =
+            embed_metadata_fetcher(FetcherMode::EditGame, query, existing, on_done, window, cx);
         cx.notify();
     }
 
@@ -333,11 +417,32 @@ impl EditGameDialog {
         set(&self.developer, data.developer, window, cx);
         set(&self.publisher, data.publisher, window, cx);
         set(&self.genres, data.genres.map(|g| g.join(", ")), window, cx);
-        if let Some(app_id) = data.steam_app_id {
-            self.pending_steam_link = Some(app_id);
+        let has_structured_pin = data.steam_app_id.is_some()
+            || data.igdb_id.is_some()
+            || data.gamedb_id.is_some()
+            || data.launchbox_id.is_some()
+            || data.lutris_slug.is_some();
+        if has_structured_pin {
+            self.pending_steam_link = data.steam_app_id;
+            self.pending_igdb_id = data.igdb_id;
+            self.pending_fetched_extra.gamedb_id = data.gamedb_id;
+            self.pending_fetched_extra.launchbox_id = data.launchbox_id;
+            self.pending_fetched_extra.lutris_slug = data.lutris_slug;
         }
-        if let Some(igdb_id) = data.igdb_id {
-            self.pending_igdb_id = Some(igdb_id);
+        if data.release_date.is_some() {
+            self.pending_fetched_extra.release_date = data.release_date;
+        }
+        if data.description.is_some() {
+            self.pending_fetched_extra.description = data.description;
+        }
+        if data.series.is_some() {
+            self.pending_fetched_extra.series = data.series;
+        }
+        if data.themes.is_some() {
+            self.pending_fetched_extra.themes = data.themes;
+        }
+        if data.screenshots.is_some() {
+            self.pending_fetched_extra.screenshots = data.screenshots;
         }
         for (ix, url) in data.art.into_iter().enumerate() {
             if let Some(u) = url {
@@ -372,37 +477,38 @@ impl EditGameDialog {
             .or_else(|| Some(text(&self.title, cx)).filter(|t| !t.is_empty()))
             .unwrap_or_else(|| self.original.title.clone());
         let id = self.id.clone();
-        let picker = cx.new(|cx| {
-            let mut p = ArtPicker::for_game(kind, Some(&id), &title, window, cx);
-            if let Some(src) = initial_source {
-                p.set_source(src, cx);
-            }
-            p
-        });
-        picker.update(cx, |p, cx| p.focus(window, cx));
-        self._picker_subscription = Some(cx.subscribe_in(
-            &picker,
-            window,
-            move |this, _, event: &ArtPickerEvent, window, cx| {
-                if let ArtPickerEvent::Picked(url) = event {
-                    this.art[Self::slot_index(kind)] = Some(url.clone());
+        let weak = cx.entity().downgrade();
+        let on_done = Rc::new(
+            move |picked: Option<String>, window: &mut Window, cx: &mut App| {
+                if let Err(e) = weak.update(cx, |this, cx| {
+                    if let Some(url) = picked {
+                        this.art[Self::slot_index(kind)] = Some(url);
+                    }
+                    this.picker = None;
+                    this.title.focus_handle(cx).focus(window, cx);
+                    cx.notify();
+                }) {
+                    tracing::debug!("edit game dialog closed before art picker finished: {e:#}");
                 }
-                this.picker = None;
-                this._picker_subscription = None;
-                this.title.focus_handle(cx).focus(window, cx);
-                cx.notify();
             },
-        ));
-        self.picker = Some(picker);
+        );
+        let req = ArtPickerRequest {
+            kind,
+            game_id: Some(id),
+            query: title,
+            initial_source,
+        };
+        self.picker = embed_art_picker(req, on_done, window, cx);
         cx.notify();
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (overrides, meta, steam_link, igdb_id, b, id) = (
+        let (overrides, meta, steam_link, igdb_id, extra, b, id) = (
             self.entered_overrides(cx),
             self.entered_metadata(cx),
             self.pending_steam_link,
             self.pending_igdb_id,
+            self.pending_fetched_extra.clone(),
             backend(cx),
             self.id.clone(),
         );
@@ -421,6 +527,9 @@ impl EditGameDialog {
             }
             if let Some(igdb) = igdb_id {
                 b.set_igdb_match(&id, Some(igdb.to_string()));
+            }
+            if extra != irori_services::FetchedApply::default() {
+                b.apply_fetched_metadata(&id, extra).await;
             }
         })
         .detach();
@@ -444,9 +553,16 @@ impl EditGameDialog {
             input.update(cx, |s, cx| s.set_value(val, window, cx));
         }
         self.art = Default::default();
+        self.preview_video = None;
+        self.preview_audio = None;
+        self.hide_from_home = false;
+        self.video_probe = SlotProbe::default();
+        self.audio_probe = SlotProbe::default();
         self.existing_game_modes = None;
+        self.existing_cleared_art.clear();
         self.pending_steam_link = None;
         self.pending_igdb_id = None;
+        self.pending_fetched_extra = irori_services::FetchedApply::default();
         cx.notify();
     }
 
@@ -470,7 +586,12 @@ impl EditGameDialog {
                     Ok(png) => png.to_string_lossy().into_owned(),
                     Err(e) => {
                         this.update_in(cx, |_, window, cx| {
-                            crate::notify_error(t("library.edit.select_image"), &e, window, cx);
+                            irori_ui::toast::notify_error(
+                                t("library.edit.select_image"),
+                                &e,
+                                window,
+                                cx,
+                            );
                         })
                         .ok();
                         return;
@@ -489,6 +610,30 @@ impl EditGameDialog {
     }
 }
 
+fn preserve_cleared_art(
+    existing: &BTreeSet<ArtSlotKind>,
+    vals: [&str; 6],
+) -> BTreeSet<ArtSlotKind> {
+    const SLOT_KINDS: [ArtSlotKind; 6] = [
+        ArtSlotKind::Cover,
+        ArtSlotKind::Square,
+        ArtSlotKind::Wide,
+        ArtSlotKind::Background,
+        ArtSlotKind::Logo,
+        ArtSlotKind::Icon,
+    ];
+    existing
+        .iter()
+        .copied()
+        .filter(|k| {
+            let ix = SLOT_KINDS.iter().position(|s| s == k).unwrap_or(0);
+            vals[ix].trim().is_empty()
+        })
+        .collect()
+}
+
+#[path = "edit_game_media.rs"]
+mod media;
 #[path = "edit_game_ui.rs"]
 mod ui;
 
@@ -501,7 +646,7 @@ pub fn open_edit_game_dialog(id: &GameId, window: &mut Window, cx: &mut App) {
 /// Open `Edit details` directly on `tab` (`Artwork` or `Details`).
 pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window, cx: &mut App) {
     if id.runner == Runner::Sideload {
-        super::sideload::open_edit_app_dialog(id.app_name.to_string(), window, cx);
+        open_edit_app_dialog(id.app_name.to_string(), window, cx);
         return;
     }
     let b = backend(cx);
@@ -536,65 +681,4 @@ fn show(view: Entity<EditGameDialog>, window: &mut Window, cx: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overrides_skip_unchanged_fields() {
-        let original = GameInfo {
-            title: "Hades".into(),
-            art_cover: Some("https://cdn/cover.jpg".into()),
-            ..Default::default()
-        };
-        let o = overrides_for(
-            &original,
-            " Hades ",
-            ["https://cdn/cover.jpg", "", "", "", "", ""],
-            None,
-        );
-        assert!(o.is_empty());
-        let o = overrides_for(
-            &original,
-            "Hades II",
-            [" /home/me/cover.png ", "", "", "", "", ""],
-            None,
-        );
-        assert_eq!(o.title.as_deref(), Some("Hades II"));
-        assert_eq!(o.art_cover.as_deref(), Some("/home/me/cover.png"));
-        assert_eq!(
-            overrides_for(&original, "  ", ["", "", "", "", "", ""], None).title,
-            None
-        );
-    }
-
-    #[test]
-    fn overrides_cover_background_logo_and_preserve_modes() {
-        let original = GameInfo {
-            title: "Hades".into(),
-            art_logo: Some("https://cdn/logo.png".into()),
-            ..Default::default()
-        };
-        let art = [
-            "",
-            "",
-            "/home/me/wide.jpg",
-            "/home/me/hero.jpg",
-            "https://cdn/logo.png",
-            "https://cdn2.steamgriddb.com/icon/hades.png",
-        ];
-        let o = overrides_for(
-            &original,
-            "Hades",
-            art,
-            Some(vec![GameMode::Single, GameMode::Coop]),
-        );
-        assert_eq!(o.art_wide.as_deref(), Some("/home/me/wide.jpg"));
-        assert_eq!(o.art_background.as_deref(), Some("/home/me/hero.jpg"));
-        assert_eq!(o.art_logo, None);
-        assert_eq!(
-            o.art_icon.as_deref(),
-            Some("https://cdn2.steamgriddb.com/icon/hades.png")
-        );
-        assert_eq!(o.game_modes, Some(vec![GameMode::Single, GameMode::Coop]));
-    }
-}
+mod tests;

@@ -22,7 +22,7 @@ use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 /// Notes of every game: `GameId::key()` → local calendar day → that day's
-/// notes, in [`order`].
+/// notes, in `order`.
 pub type Journal = BTreeMap<String, BTreeMap<NaiveDate, Vec<JournalEntry>>>;
 
 /// The journal as Irori kept it before several notes a day: one note per
@@ -180,7 +180,7 @@ fn take_out(days: &mut BTreeMap<NaiveDate, Vec<JournalEntry>>, id: &str) -> Opti
 /// replaces the note with its id (on any day), and gets a new id when it
 /// has none. A note with nothing in it is removed instead. Returns the
 /// note's id.
-pub(crate) fn put(
+pub fn put(
     journal: &mut Journal,
     key: &str,
     day: NaiveDate,
@@ -206,11 +206,7 @@ pub(crate) fn put(
 }
 
 /// Remove the note `id` of `key`; returns it with the day it was on.
-pub(crate) fn remove(
-    journal: &mut Journal,
-    key: &str,
-    id: &str,
-) -> Option<(NaiveDate, JournalEntry)> {
+pub fn remove(journal: &mut Journal, key: &str, id: &str) -> Option<(NaiveDate, JournalEntry)> {
     let days = journal.get_mut(key)?;
     let found = days
         .iter()
@@ -301,7 +297,7 @@ fn day_mirror(notes: &[JournalEntry]) -> Option<JournalEntry> {
     (!entry.is_empty()).then_some(entry)
 }
 
-/// The journal as an older Irori reads it (see [`day_mirror`]).
+/// The journal as an older Irori reads it (see `day_mirror`).
 pub fn mirror(journal: &Journal) -> LegacyJournal {
     journal
         .iter()
@@ -345,7 +341,7 @@ fn words_hash(note: &JournalEntry) -> u64 {
 /// its days become whole-day notes. With both, a day whose older note no
 /// longer says what [`mirror`] writes was edited by an older Irori: its
 /// text is kept as a whole-day note beside that day's notes.
-pub(crate) fn read(mut notes: Journal, legacy: LegacyJournal) -> Journal {
+pub fn read(mut notes: Journal, legacy: LegacyJournal) -> Journal {
     if notes.is_empty() {
         migrate(&mut notes, legacy);
         return notes;
@@ -377,7 +373,7 @@ pub(crate) fn read(mut notes: Journal, legacy: LegacyJournal) -> Journal {
 
 /// Add a backup's notes: a note from the backup is taken when the current
 /// one of its id is missing or was written earlier.
-pub(crate) fn merge(journal: &mut Journal, backup: &Journal) {
+pub fn merge(journal: &mut Journal, backup: &Journal) {
     for (key, days) in backup {
         for (day, notes) in days {
             for entry in notes {
@@ -388,7 +384,7 @@ pub(crate) fn merge(journal: &mut Journal, backup: &Journal) {
                     .get(key)
                     .and_then(|days| days.values().flatten().find(|n| n.id == entry.id));
                 let newer =
-                    current.is_none_or(|c| crate::backup::later(&entry.updated, &c.updated));
+                    current.is_none_or(|c| crate::backup_paths::later(&entry.updated, &c.updated));
                 if newer {
                     let days = journal.entry(key.clone()).or_default();
                     take_out(days, &entry.id);
@@ -421,9 +417,7 @@ pub(crate) fn carry_over(journal: &mut Journal, from: &str, to: &str) {
 }
 
 /// A journal holding `notes` (game key, day, note), each day in its order.
-pub(crate) fn from_notes(
-    notes: impl IntoIterator<Item = (String, NaiveDate, JournalEntry)>,
-) -> Journal {
+pub fn from_notes(notes: impl IntoIterator<Item = (String, NaiveDate, JournalEntry)>) -> Journal {
     let mut journal = Journal::new();
     for (key, day, note) in notes {
         journal

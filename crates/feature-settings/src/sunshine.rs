@@ -10,9 +10,11 @@ use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use irori_services::{StreamHost, SunshineLogin, SunshineReport, SunshineStatus};
+use irori_services_media_tuning::{
+    MediaTuningServiceExt as _, StreamHost, SunshineLogin, SunshineReport, SunshineStatus,
+};
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -37,16 +39,27 @@ pub(crate) struct SunshinePanel {
     password: Entity<InputState>,
     status: Option<SunshineStatus>,
     busy: bool,
+    refresh_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 fn open_url_btn(id: &'static str, label: SharedString, url: String) -> CapsuleBtn {
     CapsuleBtn::ghost(id, label)
+        .debug(id)
         .btn_icon(IconName::ExternalLink)
         .on_press(move |_, _, cx| cx.open_url(&url))
 }
 
 impl SunshinePanel {
+    #[cfg(test)]
+    pub(crate) fn set_status_for_test(&mut self, status: SunshineStatus, cx: &mut Context<Self>) {
+        // Cancel any in-flight `refresh()` so the async tokio probe cannot
+        // overwrite the synthetic test status on a later frame.
+        self.refresh_task = None;
+        self.status = Some(status);
+        cx.notify();
+    }
+
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let username =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("settings.sunshine.username")));
@@ -59,16 +72,26 @@ impl SunshinePanel {
         let mut this = Self {
             _subscriptions: vec![
                 cx.observe(&settings, |this, _, cx| this.refresh(cx)),
-                cx.subscribe_in(&password, window, |this, _, ev: &InputEvent, w, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.save_login(w, cx);
+                cx.subscribe_in(&username, window, |_, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        cx.notify();
                     }
                 }),
+                cx.subscribe_in(
+                    &password,
+                    window,
+                    |this, _, ev: &InputEvent, w, cx| match ev {
+                        InputEvent::PressEnter { .. } => this.save_login(w, cx),
+                        InputEvent::Change => cx.notify(),
+                        _ => {}
+                    },
+                ),
             ],
             username,
             password,
             status: None,
             busy: false,
+            refresh_task: None,
         };
         this.refresh(cx);
         this
@@ -77,14 +100,14 @@ impl SunshinePanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.sunshine_status().await });
-        cx.spawn(async move |this, cx| {
+        self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let status = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.status = status;
+                this.refresh_task = None;
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn save_login(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -189,7 +212,12 @@ impl SunshinePanel {
                     .gap_2()
                     .flex_wrap()
                     .items_center()
-                    .child(Icon::new(IconName::Globe).small().text_color(c.muted))
+                    .child(
+                        Icon::new(IconName::Globe)
+                            .small()
+                            .flex_shrink_0()
+                            .text_color(c.muted),
+                    )
                     .child(div().flex_1().min_w_0().child(label_with_tooltip(
                         t_args("settings.sunshine.remote", &[("address", addr)]),
                         Some((
@@ -242,25 +270,31 @@ impl SunshinePanel {
             return self.render_remote(addr, st, cx);
         }
         let (c, port_s) = (UiColors::of(cx), st.port.to_string());
-        let (icon, color, text) = match &st.install {
-            Some(install) => {
-                let key = if st.host() == StreamHost::Apollo {
-                    "settings.sunshine.found_apollo"
-                } else if install.flatpak {
-                    "settings.sunshine.found_flatpak"
+        let (icon, color, text, flatpak_tip) = match &st.install {
+            Some(_) => {
+                let is_apollo = st.host() == StreamHost::Apollo;
+                let is_flatpak = !is_apollo && st.host_flatpak;
+                let text = if is_apollo {
+                    t_args("settings.sunshine.found_apollo", &[("port", &port_s)])
+                } else if is_flatpak {
+                    t_args("settings.sunshine.found_flatpak", &[("port", &port_s)])
                 } else {
-                    "settings.sunshine.found"
+                    t_args("settings.sunshine.found", &[("port", &port_s)])
                 };
-                (
-                    IconName::CircleCheck,
-                    c.success_fg,
-                    t_args(key, &[("port", &port_s)]),
-                )
+                (IconName::CircleCheck, c.success_fg, text, is_flatpak)
             }
-            None if st.program_installed => {
-                (IconName::Info, c.muted, t("settings.sunshine.never_ran"))
-            }
-            None => (IconName::Info, c.muted, t("settings.sunshine.missing")),
+            None if st.program_installed => (
+                IconName::Info,
+                c.muted,
+                t("settings.sunshine.never_ran"),
+                false,
+            ),
+            None => (
+                IconName::Info,
+                c.muted,
+                t("settings.sunshine.missing"),
+                false,
+            ),
         };
         let action = if st.install.is_some() {
             open_url_btn(
@@ -275,12 +309,25 @@ impl SunshinePanel {
                 SUNSHINE_URL.into(),
             )
         };
+        let label_el = if flatpak_tip {
+            label_with_tooltip(
+                text,
+                Some((
+                    SharedString::new_static("sunshine-flatpak-hint"),
+                    t("settings.sunshine.flatpak_hint"),
+                )),
+                c.muted,
+            )
+            .into_any_element()
+        } else {
+            div().text_sm().child(text).into_any_element()
+        };
         h_flex()
             .gap_2()
             .flex_wrap()
             .items_center()
-            .child(Icon::new(icon).small().text_color(color))
-            .child(div().flex_1().min_w_0().text_sm().child(text))
+            .child(Icon::new(icon).small().flex_shrink_0().text_color(color))
+            .child(div().flex_1().min_w_0().child(label_el))
             .child(action)
             .into_any_element()
     }
@@ -300,6 +347,8 @@ impl SunshinePanel {
                 )
                 .into_any_element(),
             None => {
+                let can_save = !self.username.read(cx).value().trim().is_empty()
+                    && !self.password.read(cx).value().is_empty();
                 let field = |state: &Entity<InputState>, label: SharedString, cx: &App| {
                     capsule_input_shell(cx).flex_1().min_w_32().child(
                         Input::new(state)
@@ -319,7 +368,9 @@ impl SunshinePanel {
                             "sunshine-save-login",
                             t("settings.sunshine.save_login"),
                         )
+                        .debug("sunshine-save-login")
                         .btn_icon(IconName::LogIn)
+                        .off(!can_save)
                         .tip(t("settings.sunshine.login_hint"))
                         .on_press(cx.listener(|this, _, w, cx| this.save_login(w, cx))),
                     )
@@ -364,6 +415,9 @@ impl SunshinePanel {
 }
 
 fn summary(report: &SunshineReport) -> SharedString {
+    if report.added == 0 && report.updated == 0 && report.removed == 0 {
+        return t("settings.sunshine.no_changes");
+    }
     t_args(
         "settings.sunshine.changes",
         &[
@@ -408,6 +462,7 @@ impl Render for SunshinePanel {
                         .flex_wrap()
                         .child(
                             CapsuleBtn::outline("sunshine-sync", t("settings.sunshine.sync_now"))
+                                .debug("sunshine-sync")
                                 .btn_icon(IconName::RefreshCw)
                                 .busy(busy)
                                 .off(!can_sync || !enabled)
@@ -436,5 +491,31 @@ impl Render for SunshinePanel {
             .when_some(st.last.clone(), |body, report| {
                 body.child(self.render_last(&report, cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_uses_no_changes_when_all_counts_are_zero() {
+        crate::i18n::register();
+        assert_eq!(
+            summary(&SunshineReport::default()),
+            t("settings.sunshine.no_changes")
+        );
+        assert_eq!(
+            summary(&SunshineReport {
+                added: 1,
+                updated: 2,
+                removed: 0,
+                ..Default::default()
+            }),
+            t_args(
+                "settings.sunshine.changes",
+                &[("added", "1"), ("updated", "2"), ("removed", "0")],
+            )
+        );
     }
 }

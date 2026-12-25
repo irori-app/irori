@@ -13,14 +13,15 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, BoxShadow, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement, SharedString, Styled, StyledImage as _, Window, canvas, div, linear_color_stop,
     linear_gradient, point, px, rems,
 };
 use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
+use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
-    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img,
+    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img, logo_with_media,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
@@ -81,6 +82,39 @@ impl GamePage {
         irori_ui::art::ambient(url, cx).map(|a| art_tint(a.rgb, cx))
     }
 
+    fn render_hero_heading(
+        &self,
+        game: &GameInfo,
+        logo_h: f32,
+        tight: bool,
+        is_dark: bool,
+        cx: &mut App,
+    ) -> AnyElement {
+        // Store logos are drawn for dark backgrounds; light themes show text instead.
+        match game
+            .art_logo
+            .as_deref()
+            .filter(|l| !l.is_empty() && is_dark)
+            .and_then(|u| art_img(u, 720, true, cx))
+        {
+            Some(logo) => {
+                let media = physical_art_for_game(game, 320, cx);
+                logo_with_media(logo, media, logo_h, 24., false, Some(&self.image_cache))
+            }
+            None => {
+                let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
+                div()
+                    .text_size(rems(ts))
+                    .line_height(rems(lh))
+                    .font_extrabold()
+                    .text_color(self.ink.text)
+                    .line_clamp(2)
+                    .child(game.title.clone())
+                    .into_any_element()
+            }
+        }
+    }
+
     /// Full-bleed Hero banner with fluid adaptive content, action bar, and KPI strip.
     pub(super) fn render_header(
         &mut self,
@@ -113,36 +147,7 @@ impl GamePage {
                 ArtImage::Ready(i) => Some(i),
                 ArtImage::Loading | ArtImage::Missing => None,
             });
-        // Store logos are drawn for dark backgrounds; light themes show text instead.
-        let heading: AnyElement = match game
-            .art_logo
-            .as_deref()
-            .filter(|l| !l.is_empty() && is_dark)
-            .and_then(|u| art_img(u, 720, true, cx))
-        {
-            Some(logo) => div()
-                .h(rems(logo_h))
-                .max_w_full()
-                .overflow_hidden()
-                .child(
-                    logo.image_cache(&self.image_cache)
-                        .h(rems(logo_h))
-                        .max_w(rems(24.))
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
-            None => {
-                let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
-                div()
-                    .text_size(rems(ts))
-                    .line_height(rems(lh))
-                    .font_extrabold()
-                    .text_color(ink.text)
-                    .line_clamp(2)
-                    .child(game.title.clone())
-                    .into_any_element()
-            }
-        };
+        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, cx);
         let store = store_display_name(game);
         let top_left = match self.panel {
             Some(_) => open_page_button(&self.id),
@@ -223,6 +228,7 @@ impl GamePage {
             .min_w_0()
             .gap_2p5()
             .child(heading)
+            .children(self.render_hero_badge_row(game, cx))
             .child(act)
             .child(marker)
             .children(status);

@@ -6,12 +6,26 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
+    time::{Duration, Instant},
 };
+
+const BATCH_FLUSH_COUNT: usize = 16;
+const BATCH_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(super) struct Journal {
     root: PathBuf,
     identity: String,
     entries: serde_json::Map<String, serde_json::Value>,
+    pending_lines: Vec<String>,
+    last_flush: Instant,
+}
+
+impl Drop for Journal {
+    fn drop(&mut self) {
+        if let Err(e) = self.flush() {
+            tracing::warn!("flushing xbox download journal on drop: {e}");
+        }
+    }
 }
 
 pub(super) struct Identity(String);
@@ -403,6 +417,8 @@ impl Journal {
             root: root.to_owned(),
             identity,
             entries,
+            pending_lines: Vec::new(),
+            last_flush: Instant::now(),
         };
         journal.compact()?;
         Ok(journal)
@@ -424,11 +440,21 @@ impl Journal {
         if valid { offset } else { 0 }
     }
 
+    #[cfg(test)]
     pub(super) fn checkpoint(&mut self, name: &str, offset: u64) -> io::Result<()> {
         let file = target(&self.root, name)?;
         // File data reaches storage before the journal claims it can be resumed.
         File::open(&file)?.sync_data()?;
-        self.append_checkpoint(name, &file, offset)
+        self.append_checkpoint(name, &file, offset, true)
+    }
+
+    /// Queue a durable checkpoint for a file whose data has already been synced,
+    /// flushing in batches (every 16 records or 1 second) to reduce journal
+    /// fsync contention on games with many small files.
+    pub(super) fn checkpoint_batched(&mut self, name: &str, offset: u64) -> io::Result<()> {
+        let file = target(&self.root, name)?;
+        File::open(&file)?.sync_data()?;
+        self.append_checkpoint(name, &file, offset, false)
     }
 
     pub(super) fn checkpoint_synced(
@@ -448,20 +474,47 @@ impl Journal {
                 "checkpoint output changed after data sync",
             ));
         }
-        self.append_checkpoint(name, &file, synced.offset)
+        self.append_checkpoint(name, &file, synced.offset, true)
     }
 
-    fn append_checkpoint(&mut self, name: &str, file: &Path, offset: u64) -> io::Result<()> {
-        let digest = tail(file, offset)?;
-        let entry = serde_json::json!({"offset": offset, "tailSha256": digest});
+    /// Persist all queued checkpoint lines to `.irori-xbox-journal.jsonl` and
+    /// sync the journal file once.
+    pub(super) fn flush(&mut self) -> io::Result<()> {
+        if self.pending_lines.is_empty() {
+            return Ok(());
+        }
         let path = target(&self.root, ".irori-xbox-journal.jsonl")?;
         let mut out = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)?;
-        writeln!(out, "{}", self.record(name, &entry))?;
+        for line in &self.pending_lines {
+            writeln!(out, "{line}")?;
+        }
         out.sync_all()?;
+        self.pending_lines.clear();
+        self.last_flush = Instant::now();
+        Ok(())
+    }
+
+    fn append_checkpoint(
+        &mut self,
+        name: &str,
+        file: &Path,
+        offset: u64,
+        immediate: bool,
+    ) -> io::Result<()> {
+        let digest = tail(file, offset)?;
+        let entry = serde_json::json!({"offset": offset, "tailSha256": digest});
+        let line = self.record(name, &entry).to_string();
+        self.pending_lines.push(line);
         self.entries.insert(name.to_owned(), entry);
+        if immediate
+            || self.pending_lines.len() >= BATCH_FLUSH_COUNT
+            || self.last_flush.elapsed() >= BATCH_FLUSH_INTERVAL
+        {
+            self.flush()?;
+        }
         Ok(())
     }
 
@@ -695,5 +748,27 @@ mod tests {
         assert!(target(root.path(), "../outside").is_err());
         let _guard = lock(root.path()).unwrap();
         assert!(lock(root.path()).is_err());
+    }
+
+    #[test]
+    fn batched_checkpoints_flush_on_demand_and_persist() {
+        let root = tempfile::tempdir().unwrap();
+        let files = HashMap::from([(
+            "small.bin".to_owned(),
+            SegmentFile {
+                offset: 0,
+                length: 4096,
+                keep_encrypted: false,
+                data_hashs: vec![],
+            },
+        )]);
+        fs::write(root.path().join("small.bin"), vec![11; 4096]).unwrap();
+        let mut journal = Journal::open(root.path(), "batch", &files).unwrap();
+        journal.checkpoint_batched("small.bin", 4096).unwrap();
+        assert_eq!(journal.offset("small.bin", 4096), 4096);
+        journal.flush().unwrap();
+        drop(journal);
+        let reopened = Journal::open(root.path(), "batch", &files).unwrap();
+        assert_eq!(reopened.offset("small.bin", 4096), 4096);
     }
 }

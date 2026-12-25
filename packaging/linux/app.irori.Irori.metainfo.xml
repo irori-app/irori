@@ -4,23 +4,22 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Irori</name>
-  <summary>Every game you own, around one fire</summary>
+  <summary>All your PC stores and emulators in one launcher</summary>
   <developer id="app.irori">
     <name>Irori developers</name>
   </developer>
   <description>
     <p>
-      Irori is a fast, native game launcher. It gathers your Epic Games, GOG, Amazon Games,
-      ZOOM Platform and itch.io libraries, your installed Steam games, your emulated games
-      and anything you add yourself into one calm library.
+      Stop juggling a dozen game launchers. Irori brings your PC stores,
+      Windows games, emulators, and custom games together in one fast, clean library.
     </p>
     <ul>
-      <li>One-click play, with Wine, Proton and umu managed for you</li>
-      <li>Downloads with pause, resume, verification and delta updates</li>
-      <li>Cloud saves, achievements and playtime</li>
-      <li>Emulators and ROM folders, with BIOS checks before a game starts</li>
-      <li>Big Picture mode with full controller navigation</li>
-      <li>Imports your Heroic and Lutris libraries</li>
+      <li>All your stores in one place: Steam, Epic Games, GOG, Amazon Games, itch.io, Game Jolt, ZOOM Platform, Xbox, PlayStation, and more</li>
+      <li>One-click play on Linux: installs and manages Wine and Proton for you, with easy per-game FPS overlay, upscaling, and mod support</li>
+      <li>Controller-friendly Big Screen mode: browse and launch your whole library from the couch or on a handheld</li>
+      <li>Built-in emulator manager: set up consoles from NES and PS1 to Switch and PS3, organize ROM folders, and track RetroAchievements</li>
+      <li>Built-in Mod Store and Deals: install mods in one click and compare game prices across stores with ProtonDB ratings</li>
+      <li>Easy migration: import your existing games from Heroic, Lutris, Bottles, and Faugus without starting over</li>
     </ul>
   </description>
   <launchable type="desktop-id">app.irori.Irori.desktop</launchable>
@@ -28,11 +27,13 @@
   <url type="bugtracker">https://github.com/irori-app/irori/issues</url>
   <url type="vcs-browser">https://github.com/irori-app/irori</url>
   <url type="donation">https://github.com/sponsors/countradooku</url>
+  <url type="contact">https://discord.gg/SxqY7ExZxY</url>
   <categories>
     <category>Game</category>
   </categories>
   <keywords>
     <keyword>launcher</keyword>
+    <keyword>steam</keyword>
     <keyword>epic</keyword>
     <keyword>gog</keyword>
     <keyword>wine</keyword>
@@ -52,40 +53,51 @@
   </requires>
   <screenshots>
     <screenshot type="default" environment="gnome:dark">
-      <caption>Every store in one library</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/library.png</image>
+      <caption>All your PC stores and games in one library</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/library-dark.webp</image>
     </screenshot>
-    <screenshot>
-      <caption>Every store in one library (light theme)</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/light-library.webp</image>
-    </screenshot>
-    <screenshot environment="gnome:dark">
-      <caption>A game's page, with its store, compatibility and mods</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/game.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>A game's page in the light theme</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/light-game.webp</image>
+    <screenshot environment="gnome">
+      <caption>Clean light theme for your game library</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/library-light.webp</image>
     </screenshot>
     <screenshot environment="gnome:dark">
-      <caption>Big Picture mode, made for controllers</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/bigpicture.png</image>
+      <caption>Playtime, achievements, ProtonDB ratings, and one-click settings</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/game-page.webp</image>
     </screenshot>
     <screenshot environment="gnome:dark">
-      <caption>Downloads that pause, resume and verify</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/downloads.png</image>
+      <caption>Big Screen mode designed for controllers, TVs, and handhelds</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/bigpicture.webp</image>
     </screenshot>
-    <screenshot>
-      <caption>Downloads in the light theme</caption>
-      <image type="source" width="1440" height="900">https://irori.app/screenshots/light-downloads.webp</image>
+    <screenshot environment="gnome:dark">
+      <caption>Built-in emulator setup across 67 classic and modern consoles</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/emulators.webp</image>
+    </screenshot>
+    <screenshot environment="gnome:dark">
+      <caption>Install and switch Wine and Proton versions in one click</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/wine-proton.webp</image>
+    </screenshot>
+    <screenshot environment="gnome:dark">
+      <caption>Compare game deals across stores with ProtonDB ratings</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/deals.webp</image>
     </screenshot>
   </screenshots>
   <branding>
-    <color type="primary" scheme_preference="light">#f4c7a8</color>
-    <color type="primary" scheme_preference="dark">#4a2a1c</color>
+    <color type="primary" scheme_preference="light">#ffd8b8</color>
+    <color type="primary" scheme_preference="dark">#7c2d12</color>
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.8" date="2026-12-20">
+      <description>
+        <p>Focuses on bug fixes, getting Irori ready for Flathub, and strengthening the foundation behind the scenes, plus easier game metadata and artwork, shared Wine prefixes, prefix backups, and a more useful sidebar.</p>
+        <ul>
+          <li>Updated Flatpak to work inside the standard sandbox with native notifications and better support for 32-bit Windows games and launchers like Ubisoft Connect</li>
+          <li>Fixed Epic Games Launcher detection, rare Epic download errors, GOG Galaxy tracking, itch.io login, RomM folders and cleanup, a Nexus Mods crash, the Workshop tab, PC port update checks, smoother Wayland scrolling, and Proton updates</li>
+          <li>Added free, no-API-key game details and cover art with one-click Download metadata, a cleaner Wine &amp; Proton manager with shared prefixes and backups, synced recent games and a compact collapsed sidebar, pre-download compatibility and PC requirement checks, Steam China toggle, OptiScaler ANR FG, Windows RTSS overlay, ScummVM import, and a Big Picture launch splash</li>
+          <li>Cleaned up internal code structure and added automatic safety checks to help prevent crashes, protect game folders, and keep future updates reliable</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.7" date="2026-12-16">
       <description>
         <p>Brings the redesigned desktop Library, side panel, Game Page, Focus mode, and Achievements view alongside official IsThereAnyDeal Deals, revamped News and Mod Store, Controller Studio, split OptiScaler and Frame gen tabs, and major startup, search, and binary-size optimizations.</p>

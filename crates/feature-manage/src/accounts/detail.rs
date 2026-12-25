@@ -20,11 +20,10 @@ use irori_core::Runner;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, PillTone, divided_stack, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
-use crate::common::{backend_op, card, info_tip, plain_tooltip};
+use crate::common::{backend_op, card, plain_tooltip};
 use crate::login::{open_account_login_dialog, open_login_dialog};
 use crate::stores::website_url_and_blurb;
 
@@ -57,13 +56,16 @@ impl AccountsView {
             || card_data.accounts.iter().any(|a| a.expired.is_some())
             || xbox_live_expired;
         let account_signed_in = card_data.accounts.iter().any(|a| a.signed_in);
-        let steam_local_found = card_data.local && card_data.user.is_some();
+        let steam_local_found = card_data.local_library_available();
 
         let state_pill = if card_data.disabled {
             status_pill(t("manage.accounts.state.turned_off"), StatusTone::Muted, cx)
         } else if any_expired {
             status_pill(t("manage.accounts.state.expired"), StatusTone::Warning, cx)
-        } else if account_signed_in || card_data.xbox_live_connected {
+        } else if account_signed_in
+            || card_data.xbox_live_connected
+            || (!card_data.local && card_data.user.is_some())
+        {
             status_pill(
                 t("manage.accounts.state.signed_in"),
                 StatusTone::Connected,
@@ -81,13 +83,7 @@ impl AccountsView {
             )
         };
 
-        let steam_connected = runner == Runner::Steam
-            && (steam_local_found
-                || account_signed_in
-                || card_data
-                    .steam_client
-                    .as_ref()
-                    .is_some_and(|cl| cl.steam_found && cl.read_at.is_some()));
+        let steam_connected = runner == Runner::Steam && (steam_local_found || account_signed_in);
 
         let blurb = website_url_and_blurb(runner)
             .map(|(_, b)| b)
@@ -207,6 +203,10 @@ impl AccountsView {
                 accounts_count: card_data.accounts.len(),
                 priority_rank,
             },
+            self.preview
+                .latest
+                .as_ref()
+                .filter(|_| is_connected && !card_data.disabled),
             cx,
         );
 
@@ -242,69 +242,33 @@ impl AccountsView {
                 .w_full()
                 .gap_4()
                 .child(hero)
-                .child(self.render_steam_detail_body(card_data, &app, cx))
+                .child(self.render_steam_detail_body(card_data, &app, window, cx))
                 .into_any_element();
         }
 
-        let accounts_card = self.render_accounts_panel(card_data, &app, window, cx);
-        if runner.is_read_only() {
-            return v_flex()
-                .w_full()
-                .gap_4()
-                .child(hero)
-                .children(unofficial_api_notice)
-                .child(accounts_card)
-                .into_any_element();
-        }
-
-        let store_extras = self.render_store_extras(runner, &app, cx);
-        let folder_card = self.render_install_folder_card(runner, &app, cx);
-        let cell = |min_rem: f32, el: AnyElement| div().flex_1().min_w(rems(min_rem)).child(el);
-
-        let bento: AnyElement = if store_extras.len() == 2 {
-            let mut extras = store_extras.into_iter();
-            let first = extras.next();
-            let second = extras.next();
-            v_flex()
-                .w_full()
-                .gap_4()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_stretch()
-                        .gap_4()
-                        .child(cell(22., accounts_card))
-                        .child(cell(22., folder_card)),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_stretch()
-                        .gap_4()
-                        .children(first.map(|el| cell(22., el)))
-                        .children(second.map(|el| cell(22., el))),
-                )
-                .into_any_element()
+        let library = v_flex()
+            .w_full()
+            .gap_4()
+            .child(self.render_accounts_panel(card_data, &app, window, cx))
+            .when(is_connected, |col| {
+                col.children(self.shelf_panel(window, cx))
+            });
+        let body = if runner.is_read_only() {
+            library.into_any_element()
         } else {
-            h_flex()
+            let settings = v_flex()
                 .w_full()
-                .flex_wrap()
-                .items_stretch()
                 .gap_4()
-                .child(cell(21., accounts_card))
-                .children(store_extras.into_iter().map(|el| cell(20., el)))
-                .child(cell(20., folder_card))
-                .into_any_element()
+                .child(self.render_install_folder_card(runner, &app, cx))
+                .children(self.render_store_extras(runner, &app, cx));
+            super::widgets::source_columns(library, settings).into_any_element()
         };
-
         v_flex()
             .w_full()
             .gap_4()
             .child(hero)
             .children(unofficial_api_notice)
-            .child(bento)
+            .child(body)
             .into_any_element()
     }
 
@@ -442,7 +406,6 @@ impl AccountsView {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .flex_1()
                 .px_3p5()
                 .py_3()
                 .child(
@@ -458,25 +421,9 @@ impl AccountsView {
         };
 
         #[cfg(target_os = "linux")]
-        let container = {
-            let mut rows = vec![body];
-            if runner == Runner::Xbox {
-                if let Some(live_row) = self.render_xbox_live_row(cx) {
-                    rows.push(div().p_3().child(live_row).into_any_element());
-                }
-                if classify_card(card_data) == AccountSection::Connected {
-                    rows.push(
-                        div()
-                            .p_3()
-                            .child(self.render_xbox_market_row(window, cx))
-                            .into_any_element(),
-                    );
-                }
-            }
-            inner_box(cx).child(divided_stack(rows, cx))
-        };
+        let container = self.account_rows(card_data, body, window, cx);
         #[cfg(not(target_os = "linux"))]
-        let container = inner_box(cx).child(body);
+        let container = inner_box(cx).flex_none().child(body);
 
         let add_account_btn = (!card_data.disabled
             && card_data.can_add
@@ -485,7 +432,7 @@ impl AccountsView {
             .then(|| {
                 CapsuleBtn {
                     debug_id: Some("add-account".into()),
-                    size: Size::XSmall,
+                    size: Size::Small,
                     icon: Some(IconName::Plus),
                     disabled: !self.online,
                     on_click: Some(Box::new(move |_, window, cx| {
@@ -500,7 +447,8 @@ impl AccountsView {
             .id(ElementId::Name(
                 format!("accounts-card-{}", runner.id()).into(),
             ))
-            .h_full()
+            .w_full()
+            .debug_selector(move || format!("accounts-card-{}", runner.id()))
             .p_4()
             .gap_3()
             .child(card_header(
@@ -509,6 +457,31 @@ impl AccountsView {
             ))
             .child(container)
             .into_any_element()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn account_rows(
+        &self,
+        card_data: &StoreCard,
+        body: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let mut rows = vec![body];
+        if card_data.runner == Runner::Xbox {
+            if let Some(live_row) = self.render_xbox_live_row(cx) {
+                rows.push(div().p_3().child(live_row).into_any_element());
+            }
+            if classify_card(card_data) == AccountSection::Connected {
+                rows.push(
+                    div()
+                        .p_3()
+                        .child(self.render_xbox_market_row(window, cx))
+                        .into_any_element(),
+                );
+            }
+        }
+        inner_box(cx).flex_none().child(divided_stack(rows, cx))
     }
 
     fn render_install_folder_card(
@@ -547,7 +520,6 @@ impl AccountsView {
                         this.reset_install_folder(runner, cx);
                     })) as irori_ui::components::RowClickFn
                 }),
-                full_height: true,
                 medium_actions: false,
             },
             cx,
@@ -559,7 +531,7 @@ pub(super) mod aurelia;
 pub(crate) mod aurelia_login;
 pub(super) mod aurelia_session;
 mod extras;
-mod hero;
+pub(super) mod hero;
 mod importer;
 mod steam;
 mod steam_bottle;

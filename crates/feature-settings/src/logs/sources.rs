@@ -92,7 +92,7 @@ pub(super) fn severity_badge(
     }
 }
 
-pub(super) fn scan_sources(
+pub(super) async fn scan_sources(
     logs_dir: &Path,
     app_log: &Path,
     game_map: &HashMap<PathBuf, (GameId, SharedString, bool)>,
@@ -107,26 +107,31 @@ pub(super) fn scan_sources(
         subtitle: None,
         path: app_log.to_path_buf(),
         upload_name: Some("Irori log".into()),
-        summary: summarize_log_file(app_log),
+        summary: summarize_log_file(app_log).await,
     }];
 
     let old_log = rotated_log_path(app_log);
-    if old_log.is_file() {
+    if tokio::fs::metadata(&old_log)
+        .await
+        .is_ok_and(|m| m.is_file())
+    {
         out.push(LogSource {
             id: "app-previous".into(),
             kind: SourceKind::AppPrevious,
             title: app_prev_label,
             subtitle: None,
-            summary: summarize_log_file(&old_log),
+            summary: summarize_log_file(&old_log).await,
             path: old_log,
             upload_name: Some("Irori previous log".into()),
         });
     }
 
-    for (ix, report) in irori_core::crash::list_reports(logs_dir)
-        .into_iter()
-        .enumerate()
-    {
+    let crash_dir = logs_dir.to_path_buf();
+    let reports =
+        irori_core::task::spawn_blocking(move || irori_core::crash::list_reports(&crash_dir))
+            .await
+            .unwrap_or_default();
+    for (ix, report) in reports.into_iter().enumerate() {
         let when = crate::crash_report::format_crash_timestamp(report.timestamp)
             .unwrap_or_else(|| "-".into());
         let title = report
@@ -142,42 +147,32 @@ pub(super) fn scan_sources(
             kind: SourceKind::Crash,
             title: SharedString::from(title.to_string()),
             subtitle: Some(SharedString::from(when)),
-            summary: summarize_log_file(&report.path),
+            summary: summarize_log_file(&report.path).await,
             path: report.path,
             upload_name: Some(upload_name.into()),
         });
     }
 
     let games_dir = logs_dir.join("games");
-    if let Ok(entries) = std::fs::read_dir(&games_dir) {
-        let mut files: Vec<(SystemTime, PathBuf)> = entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let p = e.path();
-                if p.extension().and_then(|s| s.to_str()) != Some("log") {
-                    return None;
-                }
-                let mtime = e
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                Some((mtime, p))
-            })
-            .collect();
+    if let Ok(mut entries) = tokio::fs::read_dir(&games_dir).await {
+        let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("log") {
+                continue;
+            }
+            let mtime = entry.metadata().await.ok().and_then(|m| m.modified().ok());
+            files.push((mtime.unwrap_or(SystemTime::UNIX_EPOCH), p));
+        }
         irori_core::util::sort_by_key(&mut files, |b| std::cmp::Reverse(b.0));
         for (ix, (_, path)) in files.into_iter().take(MAX_RECENT_GAME_LOGS).enumerate() {
             let (id, title, is_install) = if let Some((id, title, is_install)) = game_map.get(&path)
             {
                 (Some(id.clone()), title.clone(), *is_install)
             } else {
-                let stem = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("game")
-                    .to_string();
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("game");
                 let is_install = stem.ends_with(".install");
-                let clean = stem.strip_suffix(".install").unwrap_or(&stem).to_string();
+                let clean = stem.strip_suffix(".install").unwrap_or(stem).to_string();
                 (None, SharedString::from(clean), is_install)
             };
             let upload_name = format!("Log of {title}").into();
@@ -186,7 +181,7 @@ pub(super) fn scan_sources(
                 kind: SourceKind::Game(id),
                 title,
                 subtitle: is_install.then(|| install_sub.clone()),
-                summary: summarize_log_file(&path),
+                summary: summarize_log_file(&path).await,
                 path,
                 upload_name: Some(upload_name),
             });
@@ -199,8 +194,8 @@ pub(super) fn scan_sources(
 mod tests {
     use super::*;
 
-    #[test]
-    fn scans_app_rotated_crash_and_game_sources() {
+    #[tokio::test]
+    async fn scans_app_rotated_crash_and_game_sources() {
         crate::i18n::register();
         let dir = tempfile::tempdir().unwrap();
         let logs = dir.path();
@@ -239,7 +234,8 @@ mod tests {
             "Current".into(),
             "Previous".into(),
             "Install".into(),
-        );
+        )
+        .await;
         assert_eq!(sources.len(), 5);
         assert_eq!(sources[0].kind, SourceKind::AppCurrent);
         assert!(sources[0].subtitle.is_none());

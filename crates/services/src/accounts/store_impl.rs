@@ -660,7 +660,7 @@ macro_rules! fwd_async {
 }
 
 /// Forward every [`Store`] method directly to the non-generic
-/// [`MultiAccountInner`] without `#[async_trait]`, avoiding per-store
+/// `MultiAccountInner` without `#[async_trait]`, avoiding per-store
 /// monomorphized async state machines.
 impl<S: Store> Store for MultiAccountStore<S> {
     fwd_sync! {

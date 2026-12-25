@@ -29,12 +29,12 @@ use irori_core::{
     LoginFlow, OpContext, Outcome, PrepareReport, PrepareStep, PrepareStepOutcome, RemoveArgs,
     Requirement, Runner, Store, StoreAccount, UpdateRequest, UserInfo, Video, async_trait,
 };
-use irori_recomp::{ByodState, RecompStatus};
-use irori_recomp_api::FileMode;
 use irori_services::{Backend, FirstLaunchOffer, LaunchParams};
 use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::hooks::GamePanel;
 use irori_ui::nav::{Route, navigator};
+use irori_ui::store_ports::recomp::FileMode;
+use irori_ui::store_ports::recomp::{ByodState, RecompStatus};
 
 use crate::page::ULTRAWIDE_REM;
 use crate::{
@@ -374,8 +374,29 @@ fn start_backend(install_dir: &Path) -> (Backend, GameId, GameId, GameId) {
 }
 
 fn init_ui(backend: Backend, compat: CompatibilityInfo, cx: &mut App) {
+    struct StubModsPanel;
+    impl gpui_kit::Render for StubModsPanel {
+        fn render(
+            &mut self,
+            _window: &mut gpui_kit::Window,
+            _cx: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            gpui_kit::div()
+        }
+    }
     gpui_kit::init(cx);
     irori_ui::init(backend, cx);
+    irori_ui::hooks::install(
+        irori_ui::hooks::Hooks {
+            mods: irori_ui::hooks::ModHooks {
+                panel: Some(Arc::new(|_, _, cx| cx.new(|_| StubModsPanel).into())),
+                sheet: Some(Arc::new(|_, _, _| {})),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        cx,
+    );
     cx.set_reduce_motion(true);
     crate::init(cx);
     crate::install_hooks(
@@ -687,7 +708,7 @@ fn pass2_install_and_modify_sheets_open_and_close_via_escape(cx: &mut TestAppCon
     cx.update(|cx| init_ui(backend.clone(), rich_compat(), cx));
 
     let page_id = gog_uninstalled_id.clone();
-    let (handle, _page) = open_window_at(1280.0, 820.0, cx, |window, cx| {
+    let (handle, _page) = open_window_at(1280.0, 1100.0, cx, |window, cx| {
         cx.new(|cx| GamePage::new(page_id, window, cx))
     });
     settle();
@@ -770,73 +791,6 @@ fn pass2_mods_sheet_link_dialogs_and_confirm_modal(cx: &mut TestAppContext) {
     });
     settle();
     redraw(cx, handle);
-
-    // Mods sheet opens and closes cleanly.
-    let steam_game = backend.game(&steam_id).expect("steam game exists");
-    cx.update_window(handle, |_, window, cx| {
-        crate::open_mods_sheet(steam_game, window, cx);
-    })
-    .expect("open mods sheet");
-    settle();
-    redraw(cx, handle);
-    assert!(
-        cx.update_window(handle, |_, window, cx| window.has_active_sheet(cx))
-            .expect("mods sheet active")
-    );
-    cx.update_window(handle, |_, window, cx| window.close_sheet(cx))
-        .expect("close mods sheet");
-    redraw(cx, handle);
-    assert!(
-        !cx.update_window(handle, |_, window, cx| window.has_active_sheet(cx))
-            .expect("mods sheet closed")
-    );
-
-    // Bad NXM and Thunderstore links push error notifications without opening a modal.
-    cx.update_window(handle, |_, window, cx| {
-        window.clear_notifications(cx);
-        let before = window.notifications(cx).len();
-        crate::open_nxm_dialog("not-an-nxm-url", window, cx);
-        assert!(!window.has_active_dialog(cx));
-        let after_nxm = window.notifications(cx).len();
-        assert_eq!(after_nxm, before + 1);
-        crate::open_thunderstore_link_dialog("bad://url", window, cx);
-        assert!(!window.has_active_dialog(cx));
-        assert_eq!(window.notifications(cx).len(), after_nxm + 1);
-        window.clear_notifications(cx);
-    })
-    .expect("bad mod links");
-
-    // Valid NXM link opens modal via open_modal_shell and closes on Escape (pure local match, no network).
-    cx.update_window(handle, |_, window, cx| {
-        crate::open_nxm_dialog("nxm://stardewvalley/mods/1234/files/5678", window, cx);
-    })
-    .expect("valid nxm");
-    redraw(cx, handle);
-    assert!(
-        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("nxm modal open")
-    );
-    press_escape(cx, handle);
-    assert!(
-        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("nxm modal closed")
-    );
-
-    // Valid NXM link for an unmatched game opens modal with no game pre-selected (Install disabled).
-    cx.update_window(handle, |_, window, cx| {
-        crate::open_nxm_dialog("nxm://unmatchedgame/mods/99/files/100", window, cx);
-    })
-    .expect("unmatched nxm");
-    redraw(cx, handle);
-    assert!(
-        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("unmatched nxm modal open")
-    );
-    press_escape(cx, handle);
-    assert!(
-        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("unmatched nxm modal closed")
-    );
 
     // open_confirm_modal (shared by mods/saves/manage) respects Escape without firing callback.
     let confirmed = Arc::new(AtomicBool::new(false));

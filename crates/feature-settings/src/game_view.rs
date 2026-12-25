@@ -4,6 +4,7 @@
 //! `Extras`, and `System`.
 
 mod changed;
+mod changed_index;
 mod header;
 mod routing;
 mod sections;
@@ -14,6 +15,7 @@ mod tools;
 pub use sections::GameSection;
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -26,27 +28,31 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Runner};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtBackdrop, CapsuleTab, CapsuleTabs, EmptyState};
-use irori_ui::hooks::CloseFn;
-use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
+use irori_ui::backend;
+use irori_ui::components::{ArtBackdrop, EmptyState};
+use irori_ui::hooks::{
+    ActivatableViewHandle, CloseFn, EmuPanelKind, FrameGenHandle, OptiLane, RenodxHandle,
+    ReshadeHandle, VkBasaltHandle, emu_panel, frame_gen_panel, hex_patches_panel, mods_quick_panel,
+    renodx_panel, reshade_panel, vkbasalt_panel,
+};
+use irori_ui::i18n::t;
 
 use crate::form::{FormTarget, JumpToField, SettingsForm, info_alert};
-use crate::frame_gen::{FrameGenPanel, OpenOptiscalerFgRequested};
-use crate::graphics_mods::GraphicsModsChanged;
-use crate::hex_patches::HexPatchesPanel;
 use crate::i18n::LanguageStamp;
 use crate::logs::{LogViewer, LogViewerOptions};
-use crate::mods_quick::ModsQuickPanel;
-use crate::optiscaler::{OpenFrameGenRequested, OptiLane};
 use crate::registry::FieldSection;
-use crate::renodx::{EnableReshadeRequested, RenodxPanel};
-use crate::reshade::ReshadePanel;
-use crate::vkbasalt_panel::VkBasaltPanel;
 use crate::widgets::muted;
 use crate::winetricks::WinetricksPanel;
 
 use self::tools::Tool;
+
+struct GraphicsPanels {
+    reshade: Option<ReshadeHandle>,
+    renodx: Option<RenodxHandle>,
+    frame_gen: Option<FrameGenHandle>,
+    vkbasalt: Option<VkBasaltHandle>,
+    subs: Vec<Subscription>,
+}
 
 /// Settings of one game: the shared form bound to the game's overrides,
 /// ReShade/RenoDX panel, prefix tools and the game's log.
@@ -60,12 +66,14 @@ pub struct GameSettingsView {
     pub(super) form: Entity<SettingsForm>,
     log: Entity<LogViewer>,
     pub(super) winetricks: Entity<WinetricksPanel>,
-    pub(super) reshade: Entity<ReshadePanel>,
-    pub(super) renodx: Entity<RenodxPanel>,
-    pub(super) frame_gen: Option<Entity<FrameGenPanel>>,
-    pub(super) vkbasalt: Option<Entity<VkBasaltPanel>>,
-    pub(super) hex_patches: Entity<HexPatchesPanel>,
-    mods_quick: Entity<ModsQuickPanel>,
+    pub(super) reshade: Option<ReshadeHandle>,
+    pub(super) renodx: Option<RenodxHandle>,
+    pub(super) frame_gen: Option<FrameGenHandle>,
+    pub(super) vkbasalt: Option<VkBasaltHandle>,
+    pub(super) hex_patches: Option<ActivatableViewHandle>,
+    pub(super) emu_cheats: Option<ActivatableViewHandle>,
+    pub(super) emu_textures: Option<ActivatableViewHandle>,
+    pub(super) mods_quick: Option<ActivatableViewHandle>,
     running: HashSet<Tool>,
     image_cache: Entity<LruImageCache>,
     pub(super) nav_focus: gpui_kit::FocusHandle,
@@ -74,6 +82,7 @@ pub struct GameSettingsView {
     /// Set when another screen shows the view in place: Back calls it, and
     /// nothing leads off that screen.
     pub(super) on_close: Option<CloseFn>,
+    pub(super) changed_index: Option<changed_index::GameChangedIndex>,
     steam_sync: steam_sync::SteamSyncState,
     _subscriptions: Vec<Subscription>,
 }
@@ -137,125 +146,11 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|cx| WinetricksPanel::new(id, window, cx))
         };
-        let reshade = {
-            let id = id.clone();
-            cx.new(|cx| ReshadePanel::new(id, window, cx))
-        };
-        let renodx = {
-            let id = id.clone();
-            cx.new(|cx| RenodxPanel::new(id, window, cx))
-        };
-        let frame_gen = cfg!(target_os = "linux").then(|| {
-            let id = id.clone();
-            let opti = optiscaler.clone();
-            cx.new(|_| FrameGenPanel::new(id).with_optiscaler(opti))
-        });
-        let vkbasalt = cfg!(target_os = "linux").then(|| {
-            let id = id.clone();
-            cx.new(|cx| VkBasaltPanel::new(id, window, cx))
-        });
-        let opti_for_reshade = optiscaler.clone();
-        let opti_for_renodx = optiscaler.clone();
-        let mut mods_changed = vec![
-            cx.subscribe_in(
-                &reshade,
-                window,
-                move |this, _, _: &GraphicsModsChanged, window, cx| {
-                    this.renodx.update(cx, |r, cx| r.refresh(window, cx));
-                    if let Some(opti) = &opti_for_reshade {
-                        opti.update(cx, |o, cx| o.refresh(window, cx));
-                    }
-                    this.refresh_steam_extras(window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &renodx,
-                window,
-                move |this, _, _: &GraphicsModsChanged, window, cx| {
-                    this.reshade.update(cx, |r, cx| r.refresh(window, cx));
-                    if let Some(opti) = &opti_for_renodx {
-                        opti.update(cx, |o, cx| o.refresh(window, cx));
-                    }
-                    this.refresh_steam_extras(window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &renodx,
-                window,
-                |this, _, _: &EnableReshadeRequested, window, cx| {
-                    this.reshade
-                        .update(cx, |r, cx| r.enable_from_sibling(window, cx));
-                },
-            ),
-        ];
-        if let Some(fg) = &frame_gen {
-            mods_changed.push(cx.observe(fg, |_, _, cx| cx.notify()));
-            let opti_for_fg = optiscaler.clone();
-            mods_changed.push(cx.subscribe_in(
-                fg,
-                window,
-                move |this, _, _: &OpenOptiscalerFgRequested, window, cx| {
-                    if let Some(opti) = &opti_for_fg {
-                        opti.update(cx, |o, cx| o.select_lane(OptiLane::FrameGen, cx));
-                    }
-                    this.open(GameSection::OptiScaler, window, cx);
-                },
-            ));
-        }
-        mods_changed.push(cx.observe(&reshade, |_, _, cx| cx.notify()));
-        if let Some(vk) = &vkbasalt {
-            mods_changed.push(cx.observe(vk, |_, _, cx| cx.notify()));
-        }
-        if let Some(opti) = optiscaler {
-            opti.update(cx, |o, cx| o.probe_local_manifest(window, cx));
-            mods_changed.push(cx.observe(&opti, |_, _, cx| cx.notify()));
-            mods_changed.push(cx.subscribe_in(
-                &opti,
-                window,
-                |this, _, _: &GraphicsModsChanged, window, cx| {
-                    this.reshade.update(cx, |r, cx| r.refresh(window, cx));
-                    this.renodx.update(cx, |r, cx| r.refresh(window, cx));
-                    this.refresh_steam_extras(window, cx);
-                },
-            ));
-            mods_changed.push(cx.subscribe_in(
-                &opti,
-                window,
-                |this, _, _: &OpenFrameGenRequested, window, cx| {
-                    this.open(GameSection::FrameGen, window, cx);
-                },
-            ));
-        }
-        let library = models(cx).library.clone();
-        let observe = cx.observe_in(&library, window, |this, _, window, cx| {
-            let valid = this.sections(cx);
-            if !valid.contains(&this.section) {
-                let fallback = this.default_section(cx);
-                this.open(fallback, window, cx);
-                return;
-            }
-            let subtabs = this.active_subtabs(cx);
-            if !subtabs.is_empty() {
-                let current = match this.section {
-                    GameSection::Wine => this.wine_tab,
-                    GameSection::DisplayPerformance => this.display_perf_tab,
-                    _ => "",
-                };
-                if !subtabs.iter().any(|t| t.id == current) {
-                    this.open(this.section, window, cx);
-                    return;
-                }
-            }
-            cx.notify();
-        });
-        let mods_quick = {
-            let id = id.clone();
-            cx.new(|_| ModsQuickPanel::new(id, false))
-        };
-        let hex_patches = {
-            let id = id.clone();
-            cx.new(|cx| HexPatchesPanel::new(id, window, cx))
-        };
+        let gfx = Self::build_graphics_panels(&id, optiscaler, window, cx);
+        let mods_quick = mods_quick_panel(id.clone(), window, cx);
+        let hex_patches = hex_patches_panel(id.clone(), window, cx);
+        let emu_cheats = emu_panel(EmuPanelKind::Cheats, id.clone(), window, cx);
+        let emu_textures = emu_panel(EmuPanelKind::Textures, id.clone(), window, cx);
         let mut this = Self {
             id,
             section: GameSection::Launch,
@@ -266,11 +161,13 @@ impl GameSettingsView {
             form,
             log,
             winetricks,
-            reshade,
-            renodx,
-            frame_gen,
-            vkbasalt,
+            reshade: gfx.reshade,
+            renodx: gfx.renodx,
+            frame_gen: gfx.frame_gen,
+            vkbasalt: gfx.vkbasalt,
             hex_patches,
+            emu_cheats,
+            emu_textures,
             mods_quick,
             running: HashSet::new(),
             image_cache: LruImageCache::new(16, cx),
@@ -278,12 +175,14 @@ impl GameSettingsView {
             content_focus: cx.focus_handle(),
             language: LanguageStamp::new(),
             on_close: None,
+            changed_index: None,
             steam_sync: steam_sync::SteamSyncState::default(),
-            _subscriptions: [sub, form_obs, jump_sub, observe]
+            _subscriptions: [sub, form_obs, jump_sub]
                 .into_iter()
-                .chain(mods_changed)
+                .chain(gfx.subs)
                 .collect(),
         };
+        this.init_observers(window, cx);
         this.init_steam_sync(window, cx);
         match GameSection::parse_route(&section) {
             Some((sec, sub)) => this.open_with_subtab(sec, sub, window, cx),
@@ -306,7 +205,9 @@ impl GameSettingsView {
     ) -> Self {
         let mut this = Self::new(id, SharedString::default(), window, cx);
         this.on_close = Some(on_close);
-        this.mods_quick.update(cx, |m, _| m.set_embedded(true));
+        if let Some(mq) = &this.mods_quick {
+            (mq.set_embedded)(true, cx);
+        }
         this
     }
 
@@ -352,7 +253,131 @@ impl GameSettingsView {
 
     fn activate_optiscaler(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(opti) = self.form.read(cx).optiscaler_panel() {
-            opti.update(cx, |o, cx| o.activate(window, cx));
+            (opti.activate)(window, cx);
+        }
+    }
+
+    fn build_graphics_panels(
+        id: &GameId,
+        optiscaler: Option<irori_ui::hooks::OptiscalerHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> GraphicsPanels {
+        let weak = cx.entity().downgrade();
+        let opti_for_reshade = optiscaler.clone();
+        let weak_reshade = weak.clone();
+        let reshade = reshade_panel(
+            id.clone(),
+            Rc::new(move |window, cx| {
+                drop(weak_reshade.update(cx, |this, cx| {
+                    if let Some(renodx) = &this.renodx {
+                        (renodx.refresh)(window, cx);
+                    }
+                    if let Some(opti) = &opti_for_reshade {
+                        (opti.refresh)(window, cx);
+                    }
+                    this.refresh_steam_extras(window, cx);
+                }));
+            }),
+            window,
+            cx,
+        );
+        let opti_for_renodx = optiscaler.clone();
+        let weak_renodx = weak.clone();
+        let weak_enable_rs = weak.clone();
+        let renodx = renodx_panel(
+            id.clone(),
+            Rc::new(move |window, cx| {
+                drop(weak_renodx.update(cx, |this, cx| {
+                    if let Some(reshade) = &this.reshade {
+                        (reshade.refresh)(window, cx);
+                    }
+                    if let Some(opti) = &opti_for_renodx {
+                        (opti.refresh)(window, cx);
+                    }
+                    this.refresh_steam_extras(window, cx);
+                }));
+            }),
+            Rc::new(move |window, cx| {
+                drop(weak_enable_rs.update(cx, |this, cx| {
+                    if let Some(reshade) = &this.reshade {
+                        (reshade.enable_from_sibling)(window, cx);
+                    }
+                }));
+            }),
+            window,
+            cx,
+        );
+        let opti_for_fg = optiscaler.clone();
+        let weak_fg = weak.clone();
+        let frame_gen = cfg!(target_os = "linux")
+            .then(|| {
+                frame_gen_panel(
+                    id.clone(),
+                    optiscaler.clone(),
+                    Rc::new(move |window, cx| {
+                        drop(weak_fg.update(cx, |this, cx| {
+                            if let Some(opti) = &opti_for_fg {
+                                (opti.select_lane)(OptiLane::FrameGen, cx);
+                            }
+                            this.open(GameSection::OptiScaler, window, cx);
+                        }));
+                    }),
+                    window,
+                    cx,
+                )
+            })
+            .flatten();
+        let vkbasalt = cfg!(target_os = "linux")
+            .then(|| vkbasalt_panel(id.clone(), window, cx))
+            .flatten();
+        let mut subs = Vec::new();
+        let notify_weak = |w: gpui_kit::WeakEntity<Self>| -> Rc<dyn Fn(&mut gpui_kit::App)> {
+            Rc::new(move |cx| drop(w.update(cx, |_, cx| cx.notify())))
+        };
+        if let Some(fg) = &frame_gen {
+            subs.push((fg.observe)(notify_weak(weak.clone()), cx));
+        }
+        if let Some(rs) = &reshade {
+            subs.push((rs.observe)(notify_weak(weak.clone()), cx));
+        }
+        if let Some(vk) = &vkbasalt {
+            subs.push((vk.observe)(notify_weak(weak.clone()), cx));
+        }
+        if let Some(opti) = optiscaler {
+            (opti.probe_local_manifest)(window, cx);
+            subs.push((opti.observe)(notify_weak(weak.clone()), cx));
+            let weak_oc = weak.clone();
+            (opti.set_on_changed)(
+                Rc::new(move |window, cx| {
+                    drop(weak_oc.update(cx, |this, cx| {
+                        if let Some(rs) = &this.reshade {
+                            (rs.refresh)(window, cx);
+                        }
+                        if let Some(rn) = &this.renodx {
+                            (rn.refresh)(window, cx);
+                        }
+                        this.refresh_steam_extras(window, cx);
+                    }));
+                }),
+                cx,
+            );
+            let weak_ofg = weak;
+            (opti.set_on_open_frame_gen)(
+                Rc::new(move |window, cx| {
+                    drop(weak_ofg.update(cx, |this, cx| {
+                        this.open(GameSection::FrameGen, window, cx);
+                    }));
+                }),
+                cx,
+            );
+        }
+        GraphicsPanels {
+            reshade,
+            renodx,
+            frame_gen,
+            vkbasalt,
+            subs,
         }
     }
 
@@ -463,27 +488,45 @@ impl GameSettingsView {
             }
             GameSection::ShadersHdr => {
                 if self.supports_graphics_mods(cx) {
-                    self.reshade.update(cx, |r, cx| r.activate(window, cx));
-                    self.renodx.update(cx, |r, cx| r.activate(window, cx));
+                    if let Some(rs) = &self.reshade {
+                        (rs.activate)(window, cx);
+                    }
+                    if let Some(rn) = &self.renodx {
+                        (rn.activate)(window, cx);
+                    }
                 }
                 if self.supports_vkbasalt(cx)
                     && let Some(vk) = &self.vkbasalt
                 {
-                    vk.update(cx, |v, cx| v.activate(window, cx));
+                    (vk.activate)(window, cx);
                 }
             }
             GameSection::Mods => {
-                self.mods_quick.update(cx, |m, cx| m.activate(window, cx));
+                if let Some(mq) = &self.mods_quick {
+                    (mq.activate)(window, cx);
+                }
             }
             GameSection::HexPatches => {
-                self.hex_patches.update(cx, |h, cx| h.activate(window, cx));
+                if let Some(hp) = &self.hex_patches {
+                    (hp.activate)(window, cx);
+                }
+            }
+            GameSection::Cheats => {
+                if let Some(c) = &self.emu_cheats {
+                    (c.activate)(window, cx);
+                }
+            }
+            GameSection::Textures => {
+                if let Some(t) = &self.emu_textures {
+                    (t.activate)(window, cx);
+                }
             }
             GameSection::OptiScaler => {
                 self.activate_optiscaler(window, cx);
             }
             GameSection::FrameGen => {
                 if let Some(fg) = &self.frame_gen {
-                    fg.update(cx, |f, cx| f.activate(window, cx));
+                    (fg.activate)(window, cx);
                 }
             }
             _ => {}
@@ -532,35 +575,21 @@ impl GameSettingsView {
         cx.notify();
     }
 
-    fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let tabs = self.active_subtabs(cx);
-        if tabs.len() < 2 {
+    fn render_art_backdrop(&self, cx: &Context<Self>) -> Option<ArtBackdrop> {
+        if irori_ui::theme::reduce_transparency(cx) {
             return None;
         }
-        let (id, current) = match self.section {
-            GameSection::Wine => ("game-wine-tabs", self.wine_tab),
-            GameSection::DisplayPerformance => ("game-display-perf-tabs", self.display_perf_tab),
-            _ => return None,
-        };
-        let selected = tabs.iter().position(|t| t.id == current).unwrap_or(0);
-        let tab_ids: Vec<&'static str> = tabs.iter().map(|t| t.id).collect();
+        let art = backend(cx)
+            .game(&self.id)
+            .and_then(|g| g.hero_art().map(str::to_owned))?;
         Some(
-            div()
-                .pb_2()
-                .child(
-                    CapsuleTabs::new(id)
-                        .selected_index(selected)
-                        .children(
-                            tabs.iter()
-                                .map(|tab| CapsuleTab::new(t(tab.label_key)).icon(tab.icon)),
-                        )
-                        .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                            if let Some(&tab_id) = tab_ids.get(*ix) {
-                                this.set_active_subtab(tab_id, window, cx);
-                            }
-                        })),
-                )
-                .into_any_element(),
+            ArtBackdrop::new(Some(art))
+                .radius(gpui_kit::px(0.))
+                .panel_backed()
+                .soft_blur()
+                .strength(0.50)
+                .dim(0.30)
+                .image_cache(&self.image_cache),
         )
     }
 }
@@ -623,39 +652,18 @@ impl Render for GameSettingsView {
             } else {
                 Vec::new()
             };
-            let no_results =
-                searching && pages.is_empty() && self.form.read(cx).visible_count() == 0;
-            let body: AnyElement = if !searching && self.section == GameSection::Mods {
-                self.mods_quick.clone().into_any_element()
-            } else if !searching && self.section == GameSection::HexPatches {
-                self.hex_patches.clone().into_any_element()
-            } else if !searching && self.section == GameSection::FrameGen {
-                self.frame_gen
-                    .clone()
-                    .map(|fg| fg.into_any_element())
-                    .unwrap_or_else(|| div().into_any_element())
-            } else if !searching && self.section == GameSection::ShadersHdr {
-                self.render_reshade(window, cx)
-            } else if !searching && self.section == GameSection::Wine && self.wine_tab == "tools" {
-                self.render_tools(window, cx)
-            } else if !searching && self.section == GameSection::Changed && overridden == 0 {
-                EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
-                    .description(t("settings.game.changed.none"))
-                    .into_any_element()
-            } else if !searching && self.section == GameSection::Changed {
-                self.render_changed(window, cx)
-            } else if no_results {
-                EmptyState::new(
-                    IconName::Search,
-                    t_args("settings.common.no_match", &[("query", self.query.trim())]),
-                )
-                .description(t("settings.search.empty_hint_game"))
-                .into_any_element()
-            } else if searching && !pages.is_empty() {
-                self.render_search_with_pages(pages, cx)
-            } else {
-                self.form.clone().into_any_element()
-            };
+            let highlight_match = searching && self.search_matches_highlight_changed();
+            let no_results = searching
+                && pages.is_empty()
+                && !highlight_match
+                && self.form.read(cx).visible_count() == 0;
+            let body: AnyElement = self.render_section_body(
+                (searching, highlight_match, no_results),
+                overridden,
+                pages,
+                window,
+                cx,
+            );
             let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());
             let max_w = if searching {
@@ -668,7 +676,7 @@ impl Render for GameSettingsView {
             let pinned_opti_save_bar = (!searching && self.section == GameSection::OptiScaler)
                 .then(|| {
                     let opti = self.form.read(cx).optiscaler_panel()?;
-                    opti.read(cx).render_save_bar(opti.clone(), cx)
+                    (opti.render_save_bar)(cx)
                 })
                 .flatten();
             v_flex()
@@ -703,22 +711,7 @@ impl Render for GameSettingsView {
                 .children(pinned_opti_save_bar)
                 .into_any_element()
         };
-        let backdrop = (!irori_ui::theme::reduce_transparency(cx))
-            .then(|| {
-                let art = backend(cx)
-                    .game(&self.id)
-                    .and_then(|g| g.hero_art().map(str::to_owned))?;
-                Some(
-                    ArtBackdrop::new(Some(art))
-                        .radius(gpui_kit::px(0.))
-                        .panel_backed()
-                        .soft_blur()
-                        .strength(0.50)
-                        .dim(0.30)
-                        .image_cache(&self.image_cache),
-                )
-            })
-            .flatten();
+        let backdrop = self.render_art_backdrop(cx);
         let has_backdrop = backdrop.is_some();
         let content_pane = v_flex()
             .track_focus(&self.content_focus)

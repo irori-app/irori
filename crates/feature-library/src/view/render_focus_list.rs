@@ -308,12 +308,8 @@ impl LibraryView {
             let status_pill =
                 play_status_val.map(|st| pill(play_status::label(st), play_status::color(st, cx)));
             let compat_pill = compat_badge.and_then(|b| {
-                b.tier.map(|tier| {
-                    pill(
-                        tier.label().into(),
-                        crate::compat_badges::tier_color(tier, cx),
-                    )
-                })
+                b.tier
+                    .map(|tier| crate::compat_badges::render_focus_pill(tier, pill_bg, cx))
             });
             h_flex()
                 .w_full()
@@ -341,6 +337,7 @@ impl LibraryView {
                 h_flex()
                     .id(ElementId::Name(format!("focus-row:{key}").into()))
                     .debug_selector(move || format!("focus-row:{key}"))
+                    .map(|el| crate::DraggedGame::attach(el, !selecting, &game, &self.images))
                     .size_full()
                     .overflow_hidden()
                     .px_2()
@@ -351,18 +348,7 @@ impl LibraryView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
                     .when(selected || picked, |el| el.bg(active_bg))
-                    .when(selected, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_1p5()
-                                .bottom_1p5()
-                                .w(px(3.))
-                                .rounded_full()
-                                .bg(ring),
-                        )
-                    })
+                    .when(selected, |el| el.child(focus_accent_bar(ring)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         this.set_hovered(&hover_id, *hovered, cx)
                     }))
@@ -411,4 +397,16 @@ impl LibraryView {
             )
             .into_any_element()
     }
+}
+
+fn focus_accent_bar(ring: gpui_kit::Hsla) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .top_1p5()
+        .bottom_1p5()
+        .w(px(3.))
+        .rounded_full()
+        .bg(ring)
+        .into_any_element()
 }

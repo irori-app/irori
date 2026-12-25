@@ -143,3 +143,12 @@ Served via GitHub Pages (`packaging/install-linux.sh` and `publish.yml`): verify
 - Flathub (`flathub/app.irori.Irori` from `packaging/flatpak/app.irori.Irori.yml`): add `.well-known/org.flathub.VerifiedApps.txt` under `website/public/`, set `FLATHUB_TOKEN`, and set `PUBLISH_FLATHUB=true`.
 
 </details>
+
+<details>
+<summary><b>ScreenScraper developer key</b></summary>
+
+Documented exception to the repository secret policy: `crates/extras/src/screenscraper/credentials.rs` ships an obfuscated application identifier (`EMBEDDED_DEVID` and `EMBEDDED_DEVPASSWORD`, never `DebugPassword`) so Flathub, Nix, and source builds work out of the box with each user's own free ScreenScraper account. The application key only identifies Irori; daily request quotas and thread limits are enforced per user account (`ssid` / `sspassword`).
+
+For key rotation without a source change, `v*` tag builds in `release.yml` also accept optional repository secrets `IRORI_SCREENSCRAPER_DEVID` and `IRORI_SCREENSCRAPER_DEVPASSWORD`, which override the built-in key at compile time. Users can also supply a runtime override under *Settings -> Advanced -> Media* (sealed in `<config>/screenscraper_dev.json`).
+
+</details>

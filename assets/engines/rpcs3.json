@@ -76,6 +76,22 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "config",
+      "dev_hdd0",
+      "dev_flash",
+      "dev_flash2",
+      "dev_flash3",
+      "dev_usb000",
+      "savestates",
+      "patches"
+    ],
+    "preserveFiles": [
+      "GuiConfigs/CurrentSettings.ini"
+    ]
+  },
   "exitHotkey": "Esc",
   "experimental": true
 }

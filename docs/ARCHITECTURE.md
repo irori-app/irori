@@ -9,6 +9,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | Directory | Package | Structural responsibility |
 | --- | --- | --- |
 | `crates/core` | `irori-core` | Domain types, settings schema (`settings.rs` + `settings/`), `Store` trait, `EventBus`, `Paths`, `process`, `http`/`net`, `json_store`, `archive_guard`, `fs_guard`, `store_helpers` |
+| `crates/helper-ipc` | `irori-helper-ipc` | `#![forbid(unsafe_code)]` bounded NDJSON and `Content-Length` JSON-RPC 2.0 stdio framing plus helper supervision (`spawn_piped_helper`, `drain_bounded_stderr`, `KillSwitch`) |
+| `crates/rich-text` | `irori-rich-text` | `#![forbid(unsafe_code)]` pure, GPUI-free HTML/BBCode/Markdown sanitization, `NewsBlock` extraction, heading/read-time analysis, and web URL validation (fuzzed standalone without GPUI) |
 | `crates/secrets` | `irori-secrets` | AES-256-GCM credential envelopes keyed in the OS keyring (`keyring-core`) with `0600` atomic fallback |
 | `crates/depot` | `irori-depot` | Parallel chunked HTTP transfer engine with resume checkpoints, delta patching, digest verification, unified archive extraction (`archive.rs`), and offline `test-server` |
 | `crates/epic` | `irori-epic-api` | Epic Games Store protocol client (auth, catalog, chunk manifests, cloud saves, launch parameters) |
@@ -24,21 +26,28 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
 | `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
 | `crates/romm` | `irori-romm-api` | RomM self-hosted ROM manager protocol client (Bearer token auth, paginated platform/ROM sync, resumable downloads, optional TOFU TLS pinning) |
-| `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around vendored `crates/comet` for active GOG sessions |
+| `crates/gog-galaxy` | `irori-gog-galaxy` | Out-of-process `irori --galaxy-service` client/host wrapper isolating vendored `crates/comet` (client default-features off; `host` feature linked only in `irori`) |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
+| `crates/framegen` | `irori-framegen` | `#![forbid(unsafe_code)]` Linux Vulkan implicit frame generation layer installer, version tracker, and update checker (`lsfg-vk`, MAKO Renderer, `afmf-linux`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
+| `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` unified declarative packs (`manifest_version: 1`, `archive_guard`/`fs_guard`, WCAG contrast), boot-sentinel safe-mode recovery, declarative UI slot validation, and lazy `irori-ext-host` supervisor |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
 | `crates/reshade` | `irori-reshade` | Bounded PE header/API detection and journaled ReShade, RenoDX, and OptiScaler installation and removal |
 | `crates/app-update` | `irori-app-update` | Release update checker, Linux terminal package-manager handoff (`app_update/terminal.rs`), and staged `irori --apply-update` self-updater (`self_update.rs`) |
 | `crates/ludusavi` | `irori-ludusavi` | Ludusavi `--api` CLI runner, one-click installer, prefix path redirection, restore planner, and undo snapshots |
+| `crates/media-hls` | `irori-media-hls` | `#![forbid(unsafe_code)]` low-latency HLS playlist resolver/slicer, session-authenticated `127.0.0.1` loopback proxy with 48 MB RAM LRU cache, and 64 MB disk lead cache |
 | `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host discovery, TOFU-pinned TLS client, cover formatter, and `irori-id` app sync planner |
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP/HTTPS range prober, `.torrent`/magnet metadata parser, and loopback `aria2c` WebSocket JSON-RPC controller |
 | `crates/file-achievements` | `irori-file-achievements` | Local Steam-emulator achievement file discovery, watcher, and public Steam schema merger |
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
+| `crates/rtss` | `irori-rtss` | Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, hardware telemetry, hotkeys, managed installer) |
+| `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
+| `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
+| `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), bindings, diagrams, and 60 Hz telemetry |
 | `crates/store-epic` | `irori-epic` | Epic Games `Store` adapter (`Runner::Legendary`) |
 | `crates/store-gog` | `irori-gog` | GOG `Store` adapter (`Runner::Gog`, plus Windows GOG Galaxy registry import) |
 | `crates/store-amazon` | `irori-amazon` | Amazon Games `Store` adapter (`Runner::Nile`) |
@@ -52,16 +61,38 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
-| `crates/services` | `irori-services` | `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, OS network/display/power/replay bridges |
-| `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (12 controls/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
-| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
+| `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, media/trailers, web downloads, `art_cache`, and `extensions` hook host delegating OS FFI to `irori-platform`/`irori-windows-sandbox` |
+| `crates/services-backups` | `irori-services-backups` | `#![forbid(unsafe_code)]` optional (`services-backups`, default-on) `BackupsServiceExt` satellite: library backup/restore/export, Ludusavi save backups, save snapshots, prefix backup/restore, and cross-device Library Sync |
+| `crates/services-mods` | `irori-services-mods` | `#![forbid(unsafe_code)]` optional (`services-mods`, default-on; `loot` feature) `ModsServiceExt` satellite: per-game mod deployment, FOMOD, Thunderstore/Nexus/GameBanana mod store, and Steam Workshop |
+| `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
+| `crates/services-emulation` | `irori-services-emulation` | `#![forbid(unsafe_code)]` `EmulationServiceExt` satellite: per-game emulation cheats, 60 FPS/widescreen patches, and HD texture packs |
+| `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
+| `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
+| `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
+| `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
+| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, categories, and per-game editing |
+| `crates/feature-import-dialogs` | `irori-import-dialogs` | Sideload/emulator add-game dialog, Lutris script installer, Playnite-style metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import |
+| `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
-| `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
-| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Split Studio MangoHud (`hud/panel.rs`), OptiScaler/ReShade, Controller Hub (`controller_map.rs`), Storage, Logs |
-| `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), `gilrs` controller thread (`gamepad/reader.rs`), and in-game layer-shell/popup overlay (`overlay/`) |
-| `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
+| `crates/feature-manage` | `irori-manage` | Stores & Accounts hub (`stores.rs`), connected accounts, sign-in helper flows, third-party Windows launchers, Steam client library, and Xbox offline play |
+| `crates/feature-downloads` | `irori-downloads` | Unified Downloads queue (`downloads/`), header indicator pill/panel/badge, add-download dialog, and post-download power actions |
+| `crates/feature-onboarding` | `irori-onboarding` | First-run welcome flow (`onboarding/`), Getting started checklist modal/badge, and empty-library found sources |
+| `crates/feature-mods` | `irori-feature-mods` | Optional (`feature-mods`, default-on, enables `services-mods` + `irori-services-mods/loot`): PC Mod Store browse/detail/installs (`mod_store/`), FOMOD installer dialog (`fomod_dialog.rs`), and Nexus Mods companion window |
+| `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
+| `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
+| `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
+| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
+| `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
+| `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
+| `crates/feature-controller` | `irori-controller` | Optional (`feature-controller`, default-on): Controller Hub (`controller_map.rs`, `controllers.rs`), live calibration tester, and Instant Replay settings (`replay.rs`) |
+| `crates/feature-bp-overlay` | `irori-bp-overlay` | Mandatory Big Picture overlay satellite: window-level controller input routing (`gamepad/`), in-game layer-shell/popup overlay (`overlay/`, owns overlay OS FFI `unsafe` blocks), and Quick Access sidebar (`quick_access/`) |
+| `crates/feature-bp-tuning` | `irori-bp-tuning` | `#![forbid(unsafe_code)]` optional (`feature-bp-tuning`, default-on) Big Picture tuning satellite: Performance Studio (`perf_studio/`), System Hub (`system_hub/`), and modal picker (`picker/`) |
+| `crates/feature-bp-store` | `irori-bp-store` | `#![forbid(unsafe_code)]` optional (`feature-bp-store`, default-on; optional `feature-mods`) Big Picture content satellite: Mod Store (`mod_store/`, `mod_store_detail.rs`), Media & Activity (`media_activity/`), and Transfer sheet (`transfer_sheet/`) |
+| `crates/feature-bigpicture` | `irori-bigpicture` | `#![forbid(unsafe_code)]` 10-foot Big Picture shell core (`view/`, intro, home shelves, game page, power menu, and re-entrancy-safe `BpBridge` coordinating mounted satellites) |
+| `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), `store_ports/` wiring, optional `store-*` Cargo features (`store-sideload` always on), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
+| `crates/ext-host` | `irori-ext-host` | Standalone `#![forbid(unsafe_code)]` QuickJS extension worker binary (length-prefixed JSON-RPC 2.0 over stdio, zero GPUI, lazily spawned on demand) |
 | `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
 
 ### Excluded Vendored Crates and Fuzz Workspace
@@ -92,6 +123,8 @@ flowchart TD
     subgraph Foundation["1. Foundation and transfer"]
         Secrets["irori-secrets (crates/secrets)"]
         Core["irori-core (crates/core)"]
+        HelperIpc["irori-helper-ipc (crates/helper-ipc)"]
+        RichText["irori-rich-text (crates/rich-text)"]
         Depot["irori-depot (crates/depot)"]
     end
 
@@ -115,18 +148,25 @@ flowchart TD
 
     subgraph Domain["3. Runtime and domain engines"]
         Runtime["irori-runtime (crates/runtime)"]
+        Framegen["irori-framegen (crates/framegen)"]
         Engines["irori-engines (crates/engines)"]
+        Extensions["irori-extensions (crates/extensions)"]
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
         AppUpdate["irori-app-update (crates/app-update)"]
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
+        MediaHls["irori-media-hls (crates/media-hls)"]
         Sunshine["irori-sunshine (crates/sunshine)"]
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
         FileAchievements["irori-file-achievements (crates/file-achievements)"]
         Sync["irori-sync (crates/sync)"]
         Extras["irori-extras (crates/extras)"]
+        Gamepad["irori-gamepad (crates/gamepad)"]
         Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
+        Rtss["irori-rtss (crates/rtss)"]
+        WinSandbox["irori-windows-sandbox (crates/windows-sandbox)"]
+        Platform["irori-platform (crates/platform)"]
     end
 
     subgraph StoreAdapters["4a. Store adapters"]
@@ -145,24 +185,59 @@ flowchart TD
         StoreSideload["irori-sideload (crates/store-sideload)"]
     end
 
-    subgraph BackendFacade["4b. Backend facade"]
+    subgraph BackendFacade["4b. Backend facade and service satellites"]
         Services["irori-services (crates/services)"]
+        SvcBackups["irori-services-backups (crates/services-backups)"]
+        SvcMods["irori-services-mods (crates/services-mods)"]
+        SvcDiscover["irori-services-discover (crates/services-discover)"]
+        SvcEmulation["irori-services-emulation (crates/services-emulation)"]
+        SvcMediaTuning["irori-services-media-tuning (crates/services-media-tuning)"]
     end
 
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
+        UiBp["irori-ui-bigpicture (crates/ui-bigpicture)"]
+        FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
         FeatLib["irori-library (crates/feature-library)"]
+        FeatImportDialogs["irori-import-dialogs (crates/feature-import-dialogs)"]
+        FeatStats["irori-stats (crates/feature-stats)"]
         FeatGame["irori-game (crates/feature-game)"]
         FeatManage["irori-manage (crates/feature-manage)"]
+        FeatDownloads["irori-downloads (crates/feature-downloads)"]
+        FeatOnboarding["irori-onboarding (crates/feature-onboarding)"]
+        FeatMods["irori-feature-mods (crates/feature-mods)"]
+        FeatDiscover["irori-discover (crates/feature-discover)"]
+        FeatEmulators["irori-emulators (crates/feature-emulators)"]
+        FeatWine["irori-wine (crates/feature-wine)"]
+        FeatBpOverlay["irori-bp-overlay (crates/feature-bp-overlay)"]
+        FeatBpTuning["irori-bp-tuning (crates/feature-bp-tuning)"]
+        FeatBpStore["irori-bp-store (crates/feature-bp-store)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
+        FeatHud["irori-hud (crates/feature-hud)"]
+        FeatGfxTuning["irori-graphics-tuning (crates/feature-graphics-tuning)"]
+        FeatController["irori-controller (crates/feature-controller)"]
         AppBin["irori (crates/irori)"]
         SignInBin["irori-sign-in (crates/sign-in)"]
+        ExtHostBin["irori-ext-host (crates/ext-host)"]
         SessionBin["irori-session (crates/session)"]
     end
 
     Core --> Depot
+    HelperIpc --> GogGalaxy
+    HelperIpc --> Extensions
+    HelperIpc --> ExtHostBin
+    GogGalaxy --> AppBin
+    Extensions --> AppBin
+    Ui --> FeatImportDialogs
+    Core --> FeatImportDialogs
+    Services --> FeatImportDialogs
+    Runtime --> FeatImportDialogs
+    Engines --> FeatImportDialogs
+    Extras --> FeatImportDialogs
+    Scripts --> FeatImportDialogs
+    FeatImportDialogs --> AppBin
     Secrets --> GogApi
     Depot --> EpicApi
     Depot --> GogApi
@@ -170,6 +245,8 @@ flowchart TD
 
     Core --> Domain
     Depot --> Runtime
+    Depot --> Framegen
+    Framegen --> Runtime
     Depot --> Engines
     Depot --> Scripts
     Depot --> Mods
@@ -177,6 +254,8 @@ flowchart TD
     Depot --> AppUpdate
     Depot --> Ludusavi
     Depot --> WebDownloads
+    Depot --> Rtss
+    Secrets --> WinSandbox
     Runtime --> Engines
     Runtime --> Scripts
     Runtime --> Reshade
@@ -184,6 +263,8 @@ flowchart TD
     Runtime --> Ludusavi
     Runtime --> Sunshine
     Runtime --> WebDownloads
+    Runtime --> Rtss
+    Runtime --> Platform
     SteamApi --> FileAchievements
     Extras --> Troubleshoot
 
@@ -200,40 +281,132 @@ flowchart TD
     Domain --> BackendFacade
     StoreAdapters -. "DynStore / MultiAccountStore via stores.rs" .-> BackendFacade
 
+    Services --> SvcBackups
+    Services --> SvcMods
+    Services --> SvcDiscover
+    Services --> SvcEmulation
+    Services --> SvcMediaTuning
     UiKit --> Ui
+    RichText --> Ui
+    Ui --> UiBp
     Services --> Ui
+    Services --> UiBp
+    SvcMediaTuning --> Ui
+    SvcMediaTuning --> UiBp
+    SvcEmulation --> UiBp
     Core --> Ui
+    Core --> UiBp
     Runtime --> Ui
     Engines --> Ui
+    Engines --> UiBp
     Extras --> Ui
+    Gamepad --> Ui
+    Platform --> Ui
+    Reshade --> UiBp
 
+    UiBp --> FeatBpOverlay
+    UiBp --> FeatBpTuning
+    UiBp --> FeatBpStore
+    UiBp --> FeatBp
+    Ui -- "models + focus_zones + hooks" --> FeatBpOverlay
+    Ui -- "models + focus_zones + hooks" --> FeatBpTuning
+    Ui -- "models + focus_zones + hooks" --> FeatBpStore
+    Core --> FeatBpOverlay
+    Core --> FeatBpTuning
+    Core --> FeatBpStore
+    Services --> FeatBpOverlay
+    Services --> FeatBpTuning
+    Services --> FeatBpStore
+    SvcMediaTuning --> FeatBpOverlay
+    SvcMediaTuning --> FeatBpTuning
+    SvcMods --> FeatBpStore
+    SvcMods --> FeatBp
+    SvcBackups --> FeatBpStore
+
+    Ui -- "models + focus_zones + hooks" --> FeatBackupsUi
+    Core --> FeatBackupsUi
+    SvcBackups --> FeatBackupsUi
+    Runtime --> FeatBackupsUi
+    SvcBackups --> FeatBp
+    SvcBackups --> FeatGame
+    SvcBackups --> FeatOnboarding
+    SvcBackups --> FeatSettings
+    SvcDiscover --> FeatBp
+    SvcDiscover --> FeatDiscover
+    SvcDiscover --> FeatGame
+    SvcEmulation --> FeatEmulators
+    SvcEmulation --> FeatSettings
+    SvcEmulation --> FeatBp
+    SvcMediaTuning --> FeatController
+    SvcMediaTuning --> FeatGfxTuning
+    SvcMediaTuning --> FeatHud
+    SvcMediaTuning --> FeatSettings
+    SvcMods --> FeatMods
+    SvcMods --> FeatGame
+    SvcMods --> FeatGfxTuning
+    SvcMods --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatLib
+    Ui -- "models + focus_zones + hooks" --> FeatStats
     Ui -- "models + focus_zones + hooks" --> FeatGame
     Ui -- "models + focus_zones + hooks" --> FeatManage
+    Ui -- "models + focus_zones + hooks" --> FeatDownloads
+    Ui -- "models + focus_zones + hooks" --> FeatOnboarding
+    Ui -- "models + focus_zones + hooks" --> FeatMods
+    Ui -- "models + focus_zones + hooks" --> FeatDiscover
+    Ui -- "models + focus_zones + hooks" --> FeatEmulators
+    Ui -- "models + focus_zones + hooks" --> FeatWine
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
-    FeatBp -- "gamepad + overlay::support" --> FeatSettings
+    Ui -- "models + focus_zones + hooks" --> FeatHud
+    Ui -- "models + focus_zones + hooks" --> FeatGfxTuning
+    Ui -- "models + focus_zones + hooks" --> FeatController
     Core --> FeatLib
+    Core --> FeatStats
     Core --> FeatGame
     Core --> FeatManage
+    Core --> FeatDownloads
+    Core --> FeatOnboarding
+    Core --> FeatMods
+    Core --> FeatDiscover
+    Core --> FeatEmulators
+    Core --> FeatWine
     Core --> FeatBp
     Core --> FeatSettings
+    Core --> FeatHud
+    Core --> FeatGfxTuning
+    Core --> FeatController
     Services --> FeatLib
+    Services --> FeatStats
     Services --> FeatGame
     Services --> FeatManage
+    Services --> FeatDownloads
+    Services --> FeatOnboarding
+    Services --> FeatMods
+    Services --> FeatDiscover
+    Services --> FeatEmulators
+    Services --> FeatWine
     Services --> FeatBp
     Services --> FeatSettings
-    RecompApi --> FeatGame
-    RecompApi --> FeatManage
+    Services --> FeatHud
+    Services --> FeatGfxTuning
+    Services --> FeatController
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage
+    Mods --> FeatMods
+    Extras --> FeatOnboarding
+    Extras --> FeatDiscover
+    Engines --> FeatEmulators
+    Extras --> FeatEmulators
+    Runtime --> FeatEmulators
+    Runtime --> FeatWine
     Domain --> FeatSettings
+    Runtime --> FeatHud
+    Runtime --> FeatGfxTuning
+    Reshade --> FeatGfxTuning
+    Runtime --> FeatController
+    Engines --> FeatStats
     Engines --> FeatBp
-    StoreAdapters --> FeatLib
-    StoreAdapters --> FeatGame
-    StoreAdapters --> FeatManage
-    StoreAdapters --> FeatSettings
 
     Core --> AppBin
     Secrets --> AppBin
@@ -241,11 +414,25 @@ flowchart TD
     Engines --> AppBin
     Extras --> AppBin
     Ui --> AppBin
+    FeatBackupsUi --> AppBin
     FeatLib --> AppBin
+    FeatStats --> AppBin
     FeatGame --> AppBin
     FeatManage --> AppBin
+    FeatDownloads --> AppBin
+    FeatOnboarding --> AppBin
+    FeatMods --> AppBin
+    FeatDiscover --> AppBin
+    FeatEmulators --> AppBin
+    FeatWine --> AppBin
+    FeatBpOverlay --> AppBin
+    FeatBpTuning --> AppBin
+    FeatBpStore --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
+    FeatHud --> AppBin
+    FeatGfxTuning --> AppBin
+    FeatController --> AppBin
     StoreAdapters --> AppBin
     BackendFacade --> AppBin
     SignInBin -- "linked on macOS/Windows; separate process on Linux" --> AppBin

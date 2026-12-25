@@ -62,14 +62,21 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
 
 fn advanced_subtab(path: &str) -> Option<&'static str> {
     match path {
-        "steamGridDbApiKey"
+        "iroriAutoFillArtwork"
+        | "panel.artwork-backlog"
+        | "steamGridDbApiKey"
         | "iroriIgdb"
         | "panel.igdb"
         | "iroriSteamTitleMatch"
         | "iroriSteamTagLimit"
+        | "iroriGameDb"
+        | "iroriLutris"
+        | "iroriWikipedia"
         | "iroriVndb"
         | "iroriLaunchBox"
         | "panel.launchbox"
+        | "iroriPhysicalMediaLogos"
+        | "panel.screenscraper"
         | "iroriUi.programIconArt" => Some("artwork"),
         "githubApiToken"
         | "defaultSteamPath"
@@ -126,6 +133,7 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriLudusaviInterval"
             | "iroriBigPicture.sounds"
             | "iroriBigPicture.idleScreen"
+            | "iroriSessionTrackMode"
     )
 }
 
@@ -143,6 +151,12 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.middleClickScroll"
         | "iroriUi.quickLaunchShortcut"
         | "panel.quick_launch"
+        | "iroriUi.bigPictureLayout"
+        | "iroriBigPicture.coverShape"
+        | "iroriUi.bigPictureTheme"
+        | "iroriUi.bigPictureAccent"
+        | "iroriBigPicture.expandFocusedCover"
+        | "iroriBigPicture.customSoundPack"
         | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
         | "iroriUi.bigPictureInGameMode"
@@ -151,7 +165,16 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriBigPicture.sounds"
         | "iroriBigPicture.soundVolume"
         | "iroriBigPicture.idleMinutes"
-        | "iroriBigPicture.idleScreen" => Some("app"),
+        | "iroriBigPicture.idleScreen"
+        | "iroriAmbientMedia.scope"
+        | "iroriAmbientMedia.gamePreviews"
+        | "iroriAmbientMedia.previewDelayMs"
+        | "iroriAmbientMedia.storeTrailerFallback"
+        | "iroriAmbientMedia.previewSound"
+        | "iroriAmbientMedia.previewVolume"
+        | "iroriAmbientMedia.collectionMusic"
+        | "iroriAmbientMedia.themeMusic"
+        | "iroriAmbientMedia.musicVolume" => Some("app"),
         "panel.libraryFolders"
         | "iroriInstallPerStore"
         | "addDesktopShortcuts"
@@ -225,6 +248,12 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         }
         "panel.quick_launch" => !bool_at(snapshot, "iroriUi.quickLaunchShortcut"),
         "panel.sunshine" => !bool_at(snapshot, "iroriSunshine.enabled"),
+        "iroriSessionTrackProcess" => {
+            get_path(snapshot, "iroriSessionTrackMode").and_then(Value::as_str) != Some("process")
+        }
+        "iroriSessionTrackFolder" => {
+            get_path(snapshot, "iroriSessionTrackMode").and_then(Value::as_str) != Some("folder")
+        }
         "panel.igdb" => !bool_at(snapshot, "iroriIgdb"),
         "iroriBigPicture.soundVolume" => {
             get_path(snapshot, "iroriBigPicture.sounds").and_then(Value::as_str) == Some("off")

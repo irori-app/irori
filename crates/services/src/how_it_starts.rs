@@ -109,6 +109,43 @@ pub(crate) fn assemble(
     }
 }
 
+fn ms_store_preview(aumid: &str) -> HowItStarts {
+    HowItStarts {
+        command: vec![
+            "rundll32.exe".into(),
+            "shell32.dll,ShellExec_RunDLL".into(),
+            format!("shell:AppsFolder\\{aumid}"),
+        ],
+        without_wine: true,
+        handed_over: true,
+        ..Default::default()
+    }
+}
+
+fn flatpak_preview_command(
+    flatpak_id: &str,
+    working_dir: &str,
+    args: Vec<String>,
+    in_flatpak: bool,
+) -> (PathBuf, Vec<String>) {
+    let mut fp_args = Vec::with_capacity(args.len() + 3);
+    fp_args.push("run".to_string());
+    if let Some(dir) = irori_core::flatpak::resolve_cwd(flatpak_id, working_dir) {
+        fp_args.push(format!("--cwd={}", dir.display()));
+    }
+    fp_args.push(flatpak_id.to_string());
+    fp_args.extend(args);
+    if in_flatpak {
+        let mut host_args = Vec::with_capacity(fp_args.len() + 2);
+        host_args.push("--host".to_string());
+        host_args.push("flatpak".to_string());
+        host_args.extend(fp_args);
+        (PathBuf::from("flatpak-spawn"), host_args)
+    } else {
+        (PathBuf::from("flatpak"), fp_args)
+    }
+}
+
 impl Backend {
     /// How `id`'s next launch starts (see the module notes).
     pub async fn how_it_starts(&self, id: &GameId) -> Result<HowItStarts> {
@@ -132,10 +169,17 @@ impl Backend {
                 ..Default::default()
             });
         }
+        if let Some(aumid) = game.ms_store_aumid.as_deref() {
+            return Ok(ms_store_preview(aumid));
+        }
         let platform = game
             .installed_platform()
             .unwrap_or(InstallPlatform::Windows);
-        settings.sandbox = self.sandbox_of(id);
+        settings.sandbox = if game.flatpak_app_id.is_some() {
+            irori_core::SandboxSettings::default()
+        } else {
+            self.sandbox_of(id)
+        };
         let target = Target {
             id,
             game: &game,
@@ -145,8 +189,9 @@ impl Backend {
         // What the launch adds for ReShade, mods, and controller remaps, read the same way.
         let mut env: std::collections::BTreeMap<String, String> = preview.env.into_iter().collect();
         if !preview.runner.is_empty() {
-            self.reshade_launch_env(id, &mut env).await;
-            self.mods_launch_env(id, &game, &mut env).await;
+            for hook in self.extensions.launch_hooks() {
+                hook.apply_wine_env(self, id, &game, &mut env).await;
+            }
         }
         if let Some(sdl_cfg) = app
             .controller
@@ -157,6 +202,19 @@ impl Backend {
         preview.env = env.into_iter().collect();
         let windows = platform == InstallPlatform::Windows && !preview.without_wine;
         let mut args = split_program_args(windows, &settings.launcher_args);
+        if let Some(flatpak_id) = game.flatpak_app_id.as_deref() {
+            let (program, fp_args) = flatpak_preview_command(
+                flatpak_id,
+                &settings.working_dir,
+                args,
+                irori_core::host::is_flatpak(),
+            );
+            preview
+                .wrappers
+                .retain(|w| !irori_core::flatpak::is_mangohud_wrapper(w));
+            preview.sandboxed = false;
+            return Ok(assemble(preview, Some(program), None, fp_args));
+        }
         let mut program = irori_runtime::without_wine::launch_program(&settings, &game);
         // An Intel Mac program goes through Rosetta, as the launch does.
         let mut rosetta = false;
@@ -238,5 +296,60 @@ mod tests {
         let how = assemble(LaunchPreview::default(), None, Some("/games/x"), Vec::new());
         assert!(how.program_from_store);
         assert_eq!(how.command, ["/games/x"]);
+    }
+
+    #[test]
+    fn flatpak_preview_command_places_cwd_before_app_id_and_args_after() {
+        let (prog, args) = flatpak_preview_command(
+            "org.prismlauncher.PrismLauncher",
+            "/tmp/prism-cwd",
+            vec!["--launch".into(), "Survival".into()],
+            false,
+        );
+        assert_eq!(prog, PathBuf::from("flatpak"));
+        assert_eq!(
+            args,
+            vec![
+                "run",
+                "--cwd=/tmp/prism-cwd",
+                "org.prismlauncher.PrismLauncher",
+                "--launch",
+                "Survival",
+            ]
+        );
+
+        let (host_prog, host_args) = flatpak_preview_command(
+            "org.flatpak.Builder",
+            "/tmp/builder-cwd",
+            vec!["--version".into()],
+            true,
+        );
+        assert_eq!(host_prog, PathBuf::from("flatpak-spawn"));
+        assert_eq!(
+            host_args,
+            vec![
+                "--host",
+                "flatpak",
+                "run",
+                "--cwd=/tmp/builder-cwd",
+                "org.flatpak.Builder",
+                "--version",
+            ]
+        );
+    }
+
+    #[test]
+    fn ms_store_preview_formats_shell_apps_folder_uri() {
+        let how = ms_store_preview("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App");
+        assert!(how.without_wine);
+        assert!(how.handed_over);
+        assert_eq!(
+            how.command,
+            vec![
+                "rundll32.exe",
+                "shell32.dll,ShellExec_RunDLL",
+                r"shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!App",
+            ]
+        );
     }
 }

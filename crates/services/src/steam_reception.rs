@@ -1,6 +1,6 @@
 //! How a game is received on Steam, for its page: the store's review summary
 //! and how many people play it now, for any game with a Steam app (its own,
-//! or the app it is linked to, [`crate::steam_link`]). Asked only when a
+//! or the app it is linked to, `crate::steam_link`). Asked only when a
 //! game's page shows it, and kept in memory for [`FRESH_FOR`], so a page
 //! opened again reads no network and nothing runs in the background.
 
@@ -42,7 +42,7 @@ static KNOWN: Lazy<Mutex<HashMap<u32, (Instant, SteamReception)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Drop cached Steam review/player-count responses and reclaim map capacity.
-pub fn clear_cache() {
+pub(crate) fn clear_cache() {
     let mut map = KNOWN.lock();
     map.clear();
     map.shrink_to_fit();

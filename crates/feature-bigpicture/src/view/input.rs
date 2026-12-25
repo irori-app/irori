@@ -1,13 +1,14 @@
 //! Gamepad, keyboard and scroll-wheel input routing for Big Picture.
 
-use gpui_kit::{Context, ScrollWheelEvent, Window};
+use gpui_kit::{App, Context, ScrollWheelEvent, Window};
+use irori_ui::gamepad::{self, GamepadInput};
 use irori_ui::models;
+use irori_ui_bigpicture::hooks::SystemSheet;
 
 use super::{
     BigPictureView, HomeFocus, LibraryFocus, NavKey, NavSnap, Overlay, PageNavKey, PageView, Tab,
     resolve_nav_cue, uses_shelf_rail,
 };
-use crate::gamepad::{self, GamepadInput};
 use crate::layout::home::{Dir, grid_move, wall_step};
 use crate::layout::wheel::WheelView;
 use crate::layout::{GridStep, HomeLayout, grid_step};
@@ -16,10 +17,10 @@ use crate::model::{Chip, StatusFilter, cycle};
 impl BigPictureView {
     /// What a navigation sound follows: where the focus is and what is
     /// open.
-    pub(super) fn nav_key(&self) -> NavKey {
+    pub(super) fn nav_key(&self, cx: &App) -> NavKey {
         NavKey {
             tab: self.tab,
-            quick_tab: self.quick_tab,
+            quick_tab: self.quick_tab(cx),
             page: self.page.as_ref().map(|p| PageNavKey {
                 id: p.id.clone(),
                 view: p.view,
@@ -41,7 +42,9 @@ impl BigPictureView {
                 self.active_osk().is_some(),
             ),
             overlay: self.overlay.clone(),
-            picker_ix: self.picker.as_ref().map(|p| p.ix),
+            picker_ix: self.tuning.as_ref().and_then(|t| t.picker_ix(cx)),
+            file_picker_ix: self.file_picker.as_ref().map(|p| p.ix),
+            transfer_sheet_ix: self.store.as_ref().and_then(|s| s.transfer_sheet_ix(cx)),
             welcome: self.welcome,
             empty_ix: self.empty_ix,
             grid: self.grid.clone(),
@@ -62,7 +65,7 @@ impl BigPictureView {
         }
     }
 
-    fn nav_snap(&self) -> NavSnap {
+    fn nav_snap(&self, cx: &App) -> NavSnap {
         let overlay_is_modal =
             self.overlay.is_some() && !matches!(self.overlay, Some(Overlay::Menu { .. }));
         NavSnap {
@@ -72,7 +75,7 @@ impl BigPictureView {
                 || self.log_filter.editing,
             has_overlay: self.overlay.is_some(),
             overlay_is_modal,
-            perf_tab: self.perf_studio.as_ref().map(|p| p.tab),
+            perf_tab: self.tuning.as_ref().and_then(|t| t.perf_tab(cx)),
         }
     }
 
@@ -91,27 +94,38 @@ impl BigPictureView {
             }
             return;
         }
-        // An input that wakes Big Picture from the idle screen does nothing
-        // else.
+        // The launch splash covers everything: B skips it, the rest would
+        // act on screens the user can't see.
+        if self.launch_splash.is_some() {
+            if input == GamepadInput::Back {
+                self.skip_launch_splash(cx);
+            }
+            return;
+        }
+        // Interactive screensaver: Slideshow supports browsing slides and
+        // opening the shown game; any other input wakes without leaking.
+        if self.handle_idle_input(input, cx) {
+            return;
+        }
         if self.note_input(cx) {
             return;
         }
-        self.last_input_source = gamepad::last_input_source();
-        let before = self.nav_key();
-        let snap_before = self.nav_snap();
+        self.last_input_source = irori_ui_bigpicture::gamepad_ext::last_input_source();
+        let before = self.nav_key(cx);
+        let snap_before = self.nav_snap(cx);
         let editing = self.look.editor.is_some() || self.active_osk().is_some();
         self.in_gamepad_input = true;
         self.explicit_cue = None;
         self.route_input(input, window, cx);
         self.in_gamepad_input = false;
         let explicit = self.explicit_cue.take();
-        let snap_after = self.nav_snap();
+        let snap_after = self.nav_snap(cx);
         let cue = explicit.or_else(|| {
             resolve_nav_cue(
                 input,
                 &snap_before,
                 &snap_after,
-                before != self.nav_key(),
+                before != self.nav_key(cx),
                 editing,
             )
         });
@@ -128,10 +142,14 @@ impl BigPictureView {
     ) {
         if input == GamepadInput::Guide {
             if self.overlay.is_some() {
-                self.overlay = None;
-                cx.notify();
+                self.dismiss_transient_overlays(cx);
             } else if self.welcome.is_some() {
-                crate::exit_big_picture(cx);
+                if irori_core::platform::in_standalone_session() {
+                    self.finish_welcome(cx);
+                    self.open_menu(cx);
+                } else {
+                    crate::exit_big_picture(cx);
+                }
             } else {
                 self.open_menu(cx);
             }
@@ -177,7 +195,7 @@ impl BigPictureView {
 
     /// Open the unified left Irori sidebar on its Menu tab.
     pub(super) fn open_menu(&mut self, cx: &mut Context<Self>) {
-        self.open_quick_access(crate::quick_access::QuickTab::Menu, cx);
+        self.open_quick_access(irori_ui_bigpicture::quick_types::QuickTab::Menu, cx);
     }
 
     pub(crate) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -246,7 +264,29 @@ impl BigPictureView {
                     }
                     return;
                 }
-                HomeFocus::Games => match input {
+                HomeFocus::DockBar(ix) => {
+                    let count = super::dock::DockAction::ALL.len();
+                    match input {
+                        GamepadInput::Left => {
+                            self.home_focus = HomeFocus::DockBar(ix.saturating_sub(1));
+                            cx.notify();
+                        }
+                        GamepadInput::Right => {
+                            self.home_focus = HomeFocus::DockBar((ix + 1).min(count - 1));
+                            cx.notify();
+                        }
+                        GamepadInput::Up | GamepadInput::Back => {
+                            self.home_focus = HomeFocus::Games;
+                            cx.notify();
+                        }
+                        GamepadInput::Confirm | GamepadInput::Alt => {
+                            self.activate_dock_action(ix, window, cx);
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                HomeFocus::Games if layout != HomeLayout::Tiles => match input {
                     GamepadInput::Up => {
                         if self.rows.len() > 1 {
                             self.home_focus = HomeFocus::ShelfBar;
@@ -254,9 +294,16 @@ impl BigPictureView {
                         }
                         return;
                     }
-                    GamepadInput::Down => return,
+                    GamepadInput::Down => {
+                        if layout == HomeLayout::Dock {
+                            self.home_focus = HomeFocus::DockBar(0);
+                            cx.notify();
+                        }
+                        return;
+                    }
                     _ => {}
                 },
+                HomeFocus::Games => {}
             }
         }
 
@@ -278,8 +325,6 @@ impl BigPictureView {
             GamepadInput::Back => {
                 if !self.home_search.query.is_empty() || self.home_search.row_id.is_some() {
                     self.clear_home_search(window, cx);
-                } else {
-                    crate::exit_big_picture(cx);
                 }
                 return;
             }
@@ -297,6 +342,32 @@ impl BigPictureView {
                 Some((row, col)) => {
                     self.grid.set(row, col, &lens);
                     true
+                }
+                None => false,
+            }
+        } else if layout == HomeLayout::Tiles {
+            let cols = Self::tiles_cols(self.metrics(window));
+            let step = match dir {
+                Dir::Up => GridStep::Up,
+                Dir::Down => GridStep::Down,
+                Dir::Left => GridStep::Left,
+                Dir::Right => GridStep::Right,
+            };
+            match self.grid.focused(&lens) {
+                Some((row, col)) => {
+                    let len = lens.get(row).copied().unwrap_or(0);
+                    match grid_step(col, len, cols, step) {
+                        Some(next) => {
+                            self.grid.set(row, next, &lens);
+                            true
+                        }
+                        None if dir == Dir::Up && self.rows.len() > 1 => {
+                            self.home_focus = HomeFocus::ShelfBar;
+                            cx.notify();
+                            false
+                        }
+                        None => false,
+                    }
                 }
                 None => false,
             }
@@ -440,6 +511,10 @@ impl BigPictureView {
             return;
         }
         self.library.searching = false;
+        let q = self.library.filter.query.clone();
+        if !q.is_empty() {
+            self.record_recent_search(&q, cx);
+        }
         self.focus.focus(window, cx);
         self.library.focus = if self.library.games.is_empty() {
             LibraryFocus::Chips(Chip::ALL.len() - 1)
@@ -500,6 +575,34 @@ impl BigPictureView {
     ) {
         match overlay {
             Overlay::PowerMenu { ix } => self.power_menu_input(ix, input, window, cx),
+            Overlay::DisplaySheet => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::Display, input, w, cx);
+                    }
+                });
+            }
+            Overlay::WifiSheet => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::Wifi, input, w, cx);
+                    }
+                });
+            }
+            Overlay::BluetoothSheet => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::Bluetooth, input, w, cx);
+                    }
+                });
+            }
+            Overlay::GameOsk => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::GameOsk, input, w, cx);
+                    }
+                });
+            }
             Overlay::Power { action, choice } => match two_choice_step(input, choice) {
                 Some(TwoChoice::Toggle(c)) => {
                     self.overlay = Some(Overlay::Power { action, choice: c })
@@ -549,49 +652,59 @@ impl BigPictureView {
             Overlay::FilePicker => {
                 self.file_picker_input(input, window, cx);
             }
+            Overlay::TransferSheet => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(s), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
+                        s.transfer_sheet_input(input, w, cx);
+                    }
+                });
+            }
             Overlay::ModStore => {
-                self.mod_store_input(input, window, cx);
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(s), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
+                        s.mod_store_input(input, w, cx);
+                    }
+                });
             }
             Overlay::MediaActivity => {
-                self.media_activity_input(input, window, cx);
+                let compact = self.metrics(window).compact;
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(s), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
+                        s.media_activity_input(input, compact, w, cx);
+                    }
+                });
             }
             Overlay::PerfStudio => {
-                self.perf_studio_input(input, window, cx);
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.perf_studio_input(input, w, cx);
+                    }
+                });
             }
             Overlay::HudCustomizer => {
-                self.hud_customizer_input(input, cx);
+                self.with_bridge(Some(window), cx, |this, _, cx| {
+                    if let Some(t) = this.tuning.as_ref() {
+                        t.hud_customizer_input(input, cx);
+                    }
+                });
             }
             Overlay::Picker => {
-                self.picker_input(input, window, cx);
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.picker_input(input, w, cx);
+                    }
+                });
             }
             Overlay::Menu { ix } => {
-                let rows = self.quick_rows(cx);
-                let last = rows.len().saturating_sub(1);
-                match input {
-                    GamepadInput::PrevPage | GamepadInput::NextPage => {
-                        let step = if input == GamepadInput::NextPage {
-                            1
-                        } else {
-                            -1
-                        };
-                        self.quick_tab = self.quick_tab.step(step);
-                        self.overlay = Some(Overlay::Menu { ix: 0 });
-                    }
-                    GamepadInput::Up | GamepadInput::Down => {
-                        let next = if input == GamepadInput::Up {
-                            ix.saturating_sub(1)
-                        } else {
-                            (ix + 1).min(last)
-                        };
-                        self.overlay = Some(Overlay::Menu { ix: next });
-                    }
-                    GamepadInput::Confirm | GamepadInput::Alt => {
-                        if let Some(row) = rows.get(ix).cloned() {
-                            self.activate_quick_row(row, window, cx);
+                if self.quick_access.is_some() {
+                    self.with_bridge(Some(window), cx, |this, w, cx| {
+                        if let (Some(qa), Some(w)) = (this.quick_access.as_ref(), w.as_deref_mut())
+                        {
+                            qa.handle_input(ix, input, w, cx);
                         }
-                    }
-                    GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                    _ => {}
+                    });
+                } else if matches!(input, GamepadInput::Back | GamepadInput::Menu) {
+                    self.overlay = None;
                 }
             }
         }

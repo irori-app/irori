@@ -21,7 +21,6 @@
 //! it, takes the overrides away. The system's high-contrast theme, an
 //! accessibility choice, is never overridden.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -36,6 +35,13 @@ use crate::wallpaper;
 
 /// The file's name in Irori's configuration folder.
 pub const FILE_NAME: &str = "appearance.json";
+
+/// Format `color` as lowercase `#rrggbb`.
+pub fn hex(color: gpui_kit::Hsla) -> String {
+    let rgb = color.to_rgb();
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(rgb.r), byte(rgb.g), byte(rgb.b))
+}
 
 /// How long the file has to stay still before Irori reads it: editors save
 /// in several steps (truncate, write, rename).
@@ -119,21 +125,16 @@ pub(crate) enum Read {
 
 /// Read and check the file at `path`.
 pub(crate) fn read(path: &Path) -> Read {
-    match std::fs::metadata(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Read::Missing,
-        Err(e) => return Read::Invalid(e.to_string()),
-        Ok(meta) if meta.len() > MAX_BYTES => {
-            return Read::Invalid(format!("the file is larger than {} KiB", MAX_BYTES / 1024));
+    match irori_platform::desktop_theme::read_appearance_file(path, MAX_BYTES) {
+        irori_platform::desktop_theme::BoundedRead::NotFound => Read::Missing,
+        irori_platform::desktop_theme::BoundedRead::TooLarge => {
+            Read::Invalid(format!("the file is larger than {} KiB", MAX_BYTES / 1024))
         }
-        Ok(_) => {}
-    }
-    match std::fs::read_to_string(path) {
-        Ok(text) => match parse(&text) {
+        irori_platform::desktop_theme::BoundedRead::Err(e) => Read::Invalid(e.to_string()),
+        irori_platform::desktop_theme::BoundedRead::Ok(text) => match parse(&text) {
             Ok(appearance) => Read::Found(appearance),
             Err(e) => Read::Invalid(e),
         },
-        Err(e) if e.kind() == ErrorKind::NotFound => Read::Missing,
-        Err(e) => Read::Invalid(e.to_string()),
     }
 }
 

@@ -26,7 +26,7 @@ pub struct StatusRegistry {
 }
 
 impl StatusRegistry {
-    pub fn new(bus: EventBus) -> Self {
+    pub(crate) fn new(bus: EventBus) -> Self {
         Self {
             inner: Arc::default(),
             launches: Arc::default(),
@@ -140,7 +140,7 @@ impl StatusRegistry {
 
     /// Enter [`StatusKind::Redist`] with a cancellation token shared with
     /// [`Self::cancel_launch`].
-    pub fn redist_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
+    pub(crate) fn redist_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
         self.cancellable_guard(id, StatusKind::Redist)
     }
 

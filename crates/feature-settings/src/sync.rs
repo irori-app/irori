@@ -2,9 +2,12 @@
 //! (Irori backups, Ludusavi saves, screenshots), unified device list, and
 //! conflict log.
 
+use copies::{counted, kind_label, os_name, section_header};
+
 mod connection;
 mod copies;
 mod devices;
+mod sideloads;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,20 +18,23 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
+    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::{CopyMode, GameId, Runner, SyncMode};
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::ConflictField;
-use irori_services::sync::copies::{CopyKind, CopySize};
-use irori_services::{RcloneInfo, SyncConflict, SyncDevice, SyncStatus, WebDavLogin};
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::ConflictField;
+use irori_services_backups::sync::copies::{CopyKind, CopySize};
+use irori_services_backups::{
+    BackupsServiceExt as _, RcloneInfo, RemoteSideload, SyncConflict, SyncDevice, SyncStatus,
+    WebDavLogin,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::save_backups::LudusaviPanel;
+use irori_ui::save_backups::LudusaviPanelHandle;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::{ConfirmDialogSpec, info_tip_icon, open_confirm_dialog};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 /// Events emitted from [`SyncPanel`] to its parent [`crate::backup::BackupPanel`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +55,7 @@ pub(crate) struct SyncSummary {
 
 /// The Sync tab's state.
 pub struct SyncPanel {
-    pub(super) ludusavi: Entity<LudusaviPanel>,
+    pub(super) ludusavi: LudusaviPanelHandle,
     ludusavi_sub: Subscription,
     pub(super) url: Entity<InputState>,
     pub(super) username: Entity<InputState>,
@@ -74,6 +80,12 @@ pub struct SyncPanel {
     /// How much each kind of cloud copy holds, once measured.
     pub(super) sizes: Option<Vec<CopySize>>,
     pub(super) measuring: bool,
+    /// Remote sideload currently being added to this computer.
+    pub(super) adding_sideload: Option<String>,
+    /// Batch-adding every remote sideload.
+    pub(super) adding_all_sideloads: bool,
+    /// Sideloads added during this visit, shown with an `Open` action.
+    pub(super) added_sideloads: Vec<(RemoteSideload, GameId)>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -83,69 +95,67 @@ impl EventEmitter<SyncPanelEvent> for SyncPanel {}
 impl SyncPanel {
     /// Whether any cloud sync, scan, restore, or size-measurement task is running.
     pub(crate) fn has_active_work(&self) -> bool {
-        self.busy || self.sending || self.finding || self.bringing.is_some() || self.measuring
+        self.busy
+            || self.sending
+            || self.finding
+            || self.bringing.is_some()
+            || self.measuring
+            || self.adding_sideload.is_some()
+            || self.adding_all_sideloads
     }
 
-    pub fn new(
-        ludusavi: Entity<LudusaviPanel>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(ludusavi: LudusaviPanelHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let prefs = backend(cx).settings.app().sync.clone();
-        let url = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("settings.sync.webdav_url_placeholder"))
-                .default_value(prefs.webdav_url.clone())
-        });
-        let username =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("settings.sync.username")));
+        let mut input = |ph: SharedString, val: &str, cx: &mut Context<Self>| {
+            let val = val.to_string();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(ph)
+                    .default_value(val)
+            })
+        };
+        let url = input(
+            t("settings.sync.webdav_url_placeholder"),
+            &prefs.webdav_url,
+            cx,
+        );
+        let username = input(t("settings.sync.username"), "", cx);
+        let device = input(
+            irori_services_backups::sync::default_device_name().into(),
+            &prefs.device_name,
+            cx,
+        );
+        let remote = input(
+            t("settings.sync.rclone_remote_placeholder"),
+            &prefs.rclone_remote,
+            cx,
+        );
         let password = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("settings.sync.password"))
                 .masked(true)
         });
-        let device = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(irori_services::sync::default_device_name())
-                .default_value(prefs.device_name.clone())
-        });
-        let remote = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("settings.sync.rclone_remote_placeholder"))
-                .default_value(prefs.rclone_remote.clone())
-        });
-        let ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        let ludusavi_sub = ludusavi.notify_on_change(cx);
         let settings = models(cx).settings.clone();
+        let on_commit = |input: &Entity<InputState>,
+                         cb: fn(&mut Self, &mut Window, &mut Context<Self>),
+                         cx: &mut Context<Self>| {
+            cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    cb(this, w, cx);
+                }
+            })
+        };
         let subscriptions = vec![
             cx.observe(&settings, |this, _, cx| this.refresh(cx)),
-            cx.subscribe_in(
-                &remote,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.commit_remote(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(&url, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.commit_texts(cx);
+            on_commit(&remote, Self::commit_remote, cx),
+            on_commit(&url, |this, _, cx| this.commit_texts(cx), cx),
+            on_commit(&device, |this, _, cx| this.commit_texts(cx), cx),
+            cx.subscribe_in(&password, window, |this, _, ev: &InputEvent, w, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.save_login(w, cx);
                 }
             }),
-            cx.subscribe_in(&device, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.commit_texts(cx);
-                }
-            }),
-            cx.subscribe_in(
-                &password,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save_login(window, cx);
-                    }
-                },
-            ),
         ];
         let mut this = Self {
             ludusavi,
@@ -166,6 +176,9 @@ impl SyncPanel {
             bringing: None,
             sizes: None,
             measuring: false,
+            adding_sideload: None,
+            adding_all_sideloads: false,
+            added_sideloads: Vec::new(),
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
@@ -182,8 +195,8 @@ impl SyncPanel {
 
     /// Keep `SyncPanel` pointing at the refreshed Ludusavi detector owned by
     /// `BackupPanel`.
-    pub(crate) fn set_ludusavi(&mut self, ludusavi: Entity<LudusaviPanel>, cx: &mut Context<Self>) {
-        self.ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+    pub(crate) fn set_ludusavi(&mut self, ludusavi: LudusaviPanelHandle, cx: &mut Context<Self>) {
+        self.ludusavi_sub = ludusavi.notify_on_change(cx);
         self.ludusavi = ludusavi;
         cx.notify();
     }
@@ -230,7 +243,7 @@ impl SyncPanel {
     }
 
     #[cfg(test)]
-    pub(crate) fn ludusavi_for_test(&self) -> Entity<LudusaviPanel> {
+    pub(crate) fn ludusavi_for_test(&self) -> LudusaviPanelHandle {
         self.ludusavi.clone()
     }
 
@@ -347,8 +360,18 @@ impl SyncPanel {
             .iter()
             .filter_map(|c| {
                 let (runner, app) = c.subject.split_once(':')?;
-                let id = GameId::new(Runner::from_id(runner)?, app);
-                Some((c.subject.clone(), b.game(&id)?.title.clone()))
+                let runner = Runner::from_id(runner)?;
+                let id = GameId::new(runner, app);
+                let title = b.game(&id).map(|g| g.title.clone()).or_else(|| {
+                    (runner == Runner::Sideload).then(|| {
+                        self.status
+                            .remote_sideloads
+                            .iter()
+                            .find(|r| r.app_name == app)
+                            .map(|r| r.title.clone())
+                    })?
+                })?;
+                Some((c.subject.clone(), title))
             })
             .collect();
         cx.notify();
@@ -663,6 +686,7 @@ impl SyncPanel {
             ConflictField::Goal => "settings.sync.conflict.goal",
             ConflictField::Playtime => "settings.sync.conflict.playtime",
             ConflictField::Journal => "settings.sync.conflict.journal",
+            ConflictField::GameSetting => "settings.sync.conflict.game_setting",
         };
         t_args(
             key,
@@ -675,55 +699,6 @@ impl SyncPanel {
             ],
         )
     }
-}
-
-pub(super) fn section_header(
-    title: SharedString,
-    tip_id: &'static str,
-    tip: SharedString,
-    action: AnyElement,
-    cx: &App,
-) -> gpui_kit::Div {
-    h_flex()
-        .w_full()
-        .pt_4()
-        .pb_1()
-        .gap_2()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .child(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(irori_ui::style::caption(title, cx))
-                .child(info_tip_icon(tip_id, tip, cx)),
-        )
-        .child(action)
-}
-
-/// An operating system's name, as its maker writes it.
-pub(super) fn os_name(os: &str) -> &str {
-    match os {
-        "linux" => "Linux",
-        "windows" => "Windows",
-        "macos" => "macOS",
-        other => other,
-    }
-}
-
-/// "3 changes from other computers" and the like.
-pub(super) fn counted(one: &str, other: &str, count: usize) -> SharedString {
-    let n = count.to_string();
-    t_args(if count == 1 { one } else { other }, &[("count", &n)])
-}
-
-pub(super) fn kind_label(kind: CopyKind) -> SharedString {
-    t(match kind {
-        CopyKind::Backups => "settings.sync.copies.backups",
-        CopyKind::Saves => "settings.sync.copies.saves",
-        CopyKind::Screenshots => "settings.sync.copies.screenshots",
-    })
 }
 
 impl Render for SyncPanel {
@@ -748,7 +723,7 @@ impl Render for SyncPanel {
                     .gap_1()
                     .items_center()
                     .child(irori_ui::style::caption(t("settings.sync.title"), cx))
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "sync-overview-desc",
                         t("settings.sync.description"),
                         cx,
@@ -756,11 +731,14 @@ impl Render for SyncPanel {
             )
             .child(self.render_connection_card(&prefs, busy, cx))
             .when(mode != SyncMode::Off, |col| {
-                col.child(self.render_copies_section(cx))
-                    .child(self.render_devices_section(cx))
-                    .when(has_conflicts, |col| {
-                        col.child(self.render_conflicts_section(cx))
-                    })
+                col.when_some(self.render_sideloads_section(cx), |col, section| {
+                    col.child(section)
+                })
+                .child(self.render_copies_section(cx))
+                .child(self.render_devices_section(cx))
+                .when(has_conflicts, |col| {
+                    col.child(self.render_conflicts_section(cx))
+                })
             })
     }
 }

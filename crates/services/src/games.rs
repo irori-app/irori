@@ -13,6 +13,7 @@ use crate::Backend;
 
 mod executables;
 mod launch;
+mod launch_hooks;
 mod lifecycle;
 mod log;
 mod move_install;
@@ -20,19 +21,21 @@ mod prefix_tools;
 mod prepare;
 mod sandbox_spawn;
 mod saves;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod watch_start;
-mod windows_elevate;
+#[cfg(any(windows, test))]
+pub(crate) use irori_platform::windows_elevate;
 
-pub use executables::{
-    ExeStartDirInput, GameExecutableCandidate, resolve_exe_start_dir, resolve_game_exe_path,
-    scan_game_executables,
-};
+pub use executables::{ExeStartDirInput, GameExecutableCandidate, resolve_game_exe_path};
 use lifecycle::titles_in_prefix;
-pub(crate) use log::{append_log, write_log_header};
-pub(crate) use move_install::free_space;
+pub use log::append_log;
+pub(crate) use log::write_log_header;
+pub use move_install::free_space;
+pub use prefix_tools::TrackedToolHost;
 pub use prepare::FirstLaunchOffer;
+pub use stream::StreamClient;
 #[cfg(windows)]
 pub(crate) use windows_elevate::run_windows_command_spec;
 
@@ -54,7 +57,7 @@ pub struct LaunchParams {
     /// Verbose Wine/Proton logging for this session only.
     pub verbose: bool,
     /// The streaming client the session is for (Sunshine's Moonlight).
-    pub stream: Option<crate::sunshine::StreamClient>,
+    pub stream: Option<StreamClient>,
     /// What Steam set when it started the game through its non-Steam
     /// shortcut, for its overlay (`iroriSteamOverlay`).
     pub steam: Option<crate::steam_overlay::SteamLaunch>,
@@ -107,6 +110,9 @@ pub struct RunningGame {
     /// Safe background minimization state (audio mute, temporary FPS cap,
     /// paused playtime accounting).
     pub(crate) background: crate::background_game::BackgroundState,
+    /// Rollback token when launching automatically promoted an unstarted game
+    /// to [`crate::PlayStatus::Playing`], reverted on startup crash.
+    pub(crate) auto_play_revert: Option<crate::userdata::AutoPlayRevert>,
 }
 
 impl RunningGame {
@@ -178,6 +184,30 @@ pub(crate) fn launch_sandbox(
         one_off_sandbox.or(store_sandbox).unwrap_or(global_sandbox)
     } else {
         irori_core::SandboxSettings::default()
+    }
+}
+
+impl Backend {
+    pub(super) fn effective_launch_sandbox(
+        &self,
+        id: &GameId,
+        game: &irori_core::GameInfo,
+        settings: &irori_core::GameSettings,
+        app: &irori_core::AppSettings,
+        sandbox_override: Option<irori_core::SandboxSettings>,
+    ) -> irori_core::SandboxSettings {
+        if game.flatpak_app_id.is_some() || game.ms_store_aumid.is_some() {
+            return irori_core::SandboxSettings::default();
+        }
+        launch_sandbox(
+            id.runner,
+            Self::target_platform(game),
+            self.settings.overrides(id).is_overridden("iroriSandbox"),
+            settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            sandbox_override,
+        )
     }
 }
 
@@ -253,26 +283,7 @@ pub(crate) fn propagate_env_remove(
 /// Sessions shorter than this that end in an error count as failed starts.
 const FAILED_START_SECONDS: u64 = 10;
 
-/// The user cancelled a launch while it was being prepared
-/// ([`Backend::cancel_launch`]). Found anywhere in an `anyhow` chain; it is
-/// the user's own doing, so screens show no error for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LaunchCancelled;
-
-impl LaunchCancelled {
-    /// Whether `error` is a cancelled launch.
-    pub fn of(error: &anyhow::Error) -> bool {
-        error.chain().any(|e| e.is::<LaunchCancelled>())
-    }
-}
-
-impl std::fmt::Display for LaunchCancelled {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("The launch was cancelled")
-    }
-}
-
-impl std::error::Error for LaunchCancelled {}
+pub use irori_platform::LaunchCancelled;
 
 /// How long a launch step that misses the cancel (a request with no
 /// timeout, a store that never checks the token) may go on before it is
@@ -321,7 +332,9 @@ impl Backend {
         mods: bool,
     ) -> anyhow::Error {
         if mods {
-            self.restore_mods(id, title).await;
+            for hook in self.extensions.launch_hooks() {
+                hook.restore_after_launch(self, id, title).await;
+            }
         }
         if let Err(e) = store.after_exit(&id.app_name, 0).await {
             tracing::warn!("after a cancelled launch of {id}: {e:#}");
@@ -351,7 +364,8 @@ impl Backend {
 
     /// The process (and process group) Irori started for a running game.
     /// For a game another program owns, the command that handed it over.
-    pub fn running_pid(&self, id: &GameId) -> Option<u32> {
+    #[cfg(all(test, unix))]
+    pub(crate) fn running_pid(&self, id: &GameId) -> Option<u32> {
         self.running.lock().get(id).map(|r| r.pid)
     }
 
@@ -411,8 +425,22 @@ impl Backend {
     /// twice. Writes the library file; call off the UI thread.
     pub fn set_playtime(&self, id: &GameId, seconds: Option<u64>) {
         // Sync sees the edit whole, as it sees a session.
-        let _playtime = self.sync.playtime_guard();
+        let _playtime = self.lock_playtime_guards();
         self.userdata.set_playtime(id, seconds);
+    }
+
+    /// Give `to` everything the user kept about `from`, its session history
+    /// included, for one game that now has another library entry (a ROM
+    /// played as a PC game, an added game merged into another). Without
+    /// the sessions, Activity and Stats would still count the old entry's
+    /// play under `from`, apart from the playtime that moved to `to`.
+    /// Writes the library and session files; call off the UI thread.
+    pub fn carry_over_game(&self, from: &GameId, to: &GameId) -> Result<()> {
+        // Sync sees the sessions and the playtime move together.
+        let _playtime = self.lock_playtime_guards();
+        crate::sessions::move_game(&from.key(), &to.key())?;
+        self.userdata.carry_over(from, to);
+        Ok(())
     }
 
     /// The folder holding most of the screenshots and clips of `id`'s
@@ -498,7 +526,7 @@ impl Backend {
         store.install_in_bottle(&id.app_name).await
     }
 
-    pub(crate) fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
+    pub fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;
@@ -535,6 +563,17 @@ impl Backend {
     /// the titles of the games using it. Only prefixes that exist are
     /// listed. Reads folders; call off the UI thread.
     pub fn prefix_choices(&self, id: &GameId) -> Vec<PrefixChoice> {
+        self.prefix_choices_excluding(Some(id))
+    }
+
+    /// All existing Wine prefixes on disk (in the prefixes folder or used by
+    /// installed games), for Game defaults and Add game pickers where no
+    /// specific `GameId` is being excluded. Reads folders; call off the UI thread.
+    pub fn all_prefix_choices(&self) -> Vec<PrefixChoice> {
+        self.prefix_choices_excluding(None)
+    }
+
+    fn prefix_choices_excluding(&self, exclude: Option<&GameId>) -> Vec<PrefixChoice> {
         let app = self.settings.app();
         let mut choices: Vec<PrefixChoice> =
             irori_runtime::prefixes_in(&irori_runtime::prefixes_root(&app))
@@ -548,7 +587,7 @@ impl Backend {
         for game in library.all_games() {
             if game.is_dlc
                 || !game.is_installed
-                || game.id() == *id
+                || exclude.is_some_and(|ex| game.id() == *ex)
                 || !game.runner().manages_installs()
                 || !Self::target_platform(game).needs_wine()
             {
@@ -653,4 +692,24 @@ impl Backend {
         });
         Some(plan)
     }
+}
+
+pub(super) fn start_virtual_xbox_pad(
+    isolated: bool,
+    controller: &irori_core::controller_prefs::ControllerPrefs,
+    settings: &irori_core::GameSettings,
+) -> Option<irori_gamepad::VirtualXboxPadSession> {
+    if isolated || !controller.effective_virtual_xbox_pad(settings.virtual_xbox_pad) {
+        return None;
+    }
+    let remaps = controller.remaps_for_game_override(Some(settings.controller_profile.as_str()));
+    irori_gamepad::VirtualXboxPadSession::start_from_global_router(&remaps)
+}
+
+pub(super) async fn restore_controllers(
+    sc_controller: Option<crate::sc_controller::ScControllerSession>,
+    virtual_xbox_pad: Option<irori_gamepad::VirtualXboxPadSession>,
+) {
+    drop(virtual_xbox_pad);
+    crate::sc_controller::ScControllerSession::restore_opt(sc_controller).await;
 }

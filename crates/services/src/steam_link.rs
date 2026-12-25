@@ -158,7 +158,7 @@ impl SteamLinksGuard<'_> {
 }
 
 impl SteamLinkService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self {
             links: RwLock::new(json_store::read_or_default(&file())),
             busy: AtomicBool::new(false),
@@ -185,7 +185,7 @@ impl SteamLinkService {
     }
 
     /// The game's Steam app, from what is known.
-    pub fn linked(&self, game: &GameInfo) -> SteamLink {
+    pub(crate) fn linked(&self, game: &GameInfo) -> SteamLink {
         if game.runner() == Runner::Steam {
             return game
                 .app_name
@@ -198,7 +198,7 @@ impl SteamLinkService {
 
     /// What was found for a game of another store, whatever the user chose:
     /// the wikis' app, else the app of its exact title.
-    pub fn found(&self, game: &GameInfo) -> SteamLink {
+    pub(crate) fn found(&self, game: &GameInfo) -> SteamLink {
         let key = game.id().key();
         self.read().found_with_key(&key, game)
     }
@@ -216,7 +216,7 @@ impl SteamLinkService {
 
     /// Copy the user's choice for `key` (empty for none). Returns whether
     /// it changed.
-    pub fn note_choice(&self, key: &str, choice: &str) -> bool {
+    pub(crate) fn note_choice(&self, key: &str, choice: &str) -> bool {
         let choice = choice.trim();
         self.change(|l| {
             if choice.is_empty() {
@@ -230,13 +230,13 @@ impl SteamLinkService {
         })
     }
 
-    pub fn seeded(&self) -> bool {
+    fn seeded(&self) -> bool {
         self.links.read().seeded
     }
 
     /// Copy every game's choice at once (`choices`: key and choice).
     /// Returns whether a choice was new.
-    pub fn seed(&self, choices: Vec<(String, String)>) -> bool {
+    pub(crate) fn seed(&self, choices: Vec<(String, String)>) -> bool {
         let mut added = false;
         self.change(|l| {
             for (key, choice) in choices {
@@ -252,7 +252,7 @@ impl SteamLinkService {
     }
 
     /// Remember the app the wikis name for `key`. Returns whether it changed.
-    pub fn note_wiki(&self, key: &str, app: Option<u32>) -> bool {
+    pub(crate) fn note_wiki(&self, key: &str, app: Option<u32>) -> bool {
         self.change(|l| match app {
             Some(id) => l.wiki.insert(key.to_owned(), id) != Some(id),
             None => l.wiki.remove(key).is_some(),
@@ -275,6 +275,19 @@ impl SteamLinkService {
                 },
             );
             before != Some(app)
+        })
+    }
+
+    fn has_fresh_title_lookup(&self, key: &str, title: &str, now: u64) -> bool {
+        let folded = fold_title(title).join(" ");
+        let links = self.links.read();
+        links.titles.get(key).is_some_and(|t| {
+            let fresh = if t.app.is_some() {
+                TITLE_FRESH_FOR
+            } else {
+                TITLE_MISS_FRESH_FOR
+            };
+            t.title == folded && now.saturating_sub(t.fetched) < fresh.as_secs()
         })
     }
 
@@ -546,7 +559,7 @@ impl Backend {
     }
 
     /// Games that may be other copies of `id`'s entry: linked to the same
-    /// Steam app as one of its copies, yet left apart ([`crate::copies::possible`]).
+    /// Steam app as one of its copies, yet left apart (`crate::copies::possible`).
     /// Reads memory only.
     pub fn possible_copies(&self, id: &GameId) -> Vec<Arc<GameInfo>> {
         let library = self.library();
@@ -578,6 +591,51 @@ impl Backend {
                 .cloned()
                 .unwrap_or_else(|| copy.clone())
         })
+    }
+
+    /// Synchronously resolve a game's Steam app ID from its own runner,
+    /// existing SteamLink, or a sibling copy in the library.
+    pub fn resolved_steam_app_id(&self, game: &GameInfo) -> Option<(u32, bool)> {
+        if game.runner() == Runner::Emulation {
+            return None;
+        }
+        let link = self.steam_link(game);
+        if let Some(id) = link.app_id() {
+            return Some((id, game.runner() != Runner::Steam));
+        }
+        if matches!(link, SteamLink::NoneChosen) {
+            return None;
+        }
+        let lib = self.library();
+        for copy_id in lib.copies_of(&game.id()) {
+            let Some(copy) = lib.get(copy_id) else {
+                continue;
+            };
+            if let Some(id) = self.steam_link(copy).app_id() {
+                return Some((id, game.runner() != Runner::Steam));
+            }
+        }
+        None
+    }
+
+    /// Map every owned library game's resolved Steam app ID to its [`GameId`].
+    /// Intended for background threads (`spawn_blocking`) so views never read
+    /// per-game settings or scan the whole library on the UI thread.
+    pub fn owned_steam_app_ids(&self) -> HashMap<u32, GameId> {
+        let lib = self.library();
+        let mut map = HashMap::with_capacity(lib.games.len());
+        for game in &lib.games {
+            if game.runner() == Runner::Steam {
+                if let Ok(app_id) = game.app_name.parse::<u32>()
+                    && app_id > 0
+                {
+                    map.entry(app_id).or_insert_with(|| game.id());
+                }
+            } else if let Some((app_id, _)) = self.resolved_steam_app_id(game) {
+                map.entry(app_id).or_insert_with(|| game.id());
+            }
+        }
+        map
     }
 
     /// Follow a change of `id`'s settings (the settings form edits the
@@ -799,6 +857,48 @@ impl Backend {
         report
     }
 
+    /// Resolve a non-Steam game's Steam App ID on demand for focused Big Screen
+    /// previews. Uses any existing link immediately, respects explicit
+    /// `NoneChosen` and cached misses (7 days), skips emulation ROMs, and
+    /// caches new exact-title matches in `steam-links.json` (30 days).
+    async fn resolve_steam_app_on_demand(&self, game: &GameInfo) -> Option<u32> {
+        match self.steam_link(game) {
+            SteamLink::Own(id)
+            | SteamLink::Chosen(id)
+            | SteamLink::Wiki(id)
+            | SteamLink::Title(id) => return Some(id),
+            SteamLink::NoneChosen => return None,
+            SteamLink::Unknown => {}
+        }
+        if matches!(game.runner(), Runner::Steam | Runner::Emulation)
+            || game.title.trim().is_empty()
+        {
+            return None;
+        }
+        let key = game.id().key();
+        let now = util::unix_now();
+        if self
+            .steam_links
+            .has_fresh_title_lookup(&key, &game.title, now)
+        {
+            return None;
+        }
+        let client = self.steam_links.client().ok()?;
+        let year = release_year(&self.library(), game);
+        let app = match Self::find_by_title(&client, &game.title, year).await {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::debug!("on-demand Steam title match for {key}: {e:#}");
+                return None;
+            }
+        };
+        let changed = self.steam_links.note_title(&key, &game.title, app, now);
+        if changed && app.is_some() {
+            self.rebuild_library();
+        }
+        app
+    }
+
     /// Fill a store page's gaps from the store page of the game's Steam
     /// app (a game of another store linked to one). Steam being out of
     /// reach never fails the store's page.
@@ -821,6 +921,55 @@ impl Backend {
             Ok(None) => {}
             Err(e) => tracing::debug!("Steam details for {}: {e:#}", id.key()),
         }
+    }
+
+    /// Fast-path direct HTTPS store trailer URL for the focused Big Screen game.
+    ///
+    /// Returns `None` immediately when offline. Uses the 7-day cached Steam
+    /// store page (`steam_page`) for Steam games and Steam-linked games, and
+    /// performs a single cached on-demand Steam title lookup for unlinked
+    /// non-Steam store games (Epic, GOG, Battle.net, Amazon, Xbox, sideload).
+    pub async fn preview_trailer_url(&self, id: &GameId) -> Option<String> {
+        self.preview_trailer_url_with_lookup(id, true).await
+    }
+
+    /// Variant of [`Self::preview_trailer_url`] for unfocused neighbor prefetch
+    /// that only uses already-known Steam links (never sends title searches).
+    pub async fn preview_trailer_url_cached(&self, id: &GameId) -> Option<String> {
+        self.preview_trailer_url_with_lookup(id, false).await
+    }
+
+    async fn preview_trailer_url_with_lookup(
+        &self,
+        id: &GameId,
+        allow_title_lookup: bool,
+    ) -> Option<String> {
+        if self.working_offline() {
+            return None;
+        }
+        let app = if id.runner == Runner::Steam {
+            id.app_name.parse::<u32>().ok()?
+        } else {
+            let game = self.library().get(id).cloned()?;
+            if allow_title_lookup {
+                self.resolve_steam_app_on_demand(&game).await?
+            } else {
+                self.steam_link(&game).app_id()?
+            }
+        };
+        let language =
+            irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
+        let page = match self.steam_page(app, language).await {
+            Ok(Some(page)) => page,
+            Ok(None) => return None,
+            Err(e) => {
+                tracing::debug!("preview trailer lookup for {}: {e:#}", id.key());
+                return None;
+            }
+        };
+        page.videos.into_iter().map(|v| v.url).find(|u| {
+            u.starts_with("https://") && !u.contains("youtube.com") && !u.contains("youtu.be")
+        })
     }
 
     /// Forget the store page kept for `game`'s Steam app, so it is read

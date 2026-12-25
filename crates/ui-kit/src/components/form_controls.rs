@@ -10,14 +10,14 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, rems, transparent_black,
+    AnyElement, App, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Rems, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, rems, transparent_black,
 };
 
 use super::setting_row::{SettingRow, capsule_input_shell};
 use crate::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use crate::surface::{hairline_strong, hover_wash};
+use crate::surface::{hairline_color, hairline_strong, hover_wash};
 use crate::tooltip::plain as plain_tooltip;
 
 /// Toggle callback for [`switch_row`].
@@ -200,6 +200,96 @@ pub fn segmented_rail(
                 .child(div().min_w_0().truncate().child(item.label.clone()))
         }))
         .into_any_element()
+}
+
+fn pill_surface(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    idle_bg: Hsla,
+    idle_border: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = cx.theme();
+    let (bg, secondary, fg, muted) = (t.background, t.secondary, t.foreground, t.muted_foreground);
+    let active_fg = legible(tone, &[bg, secondary], TEXT_CONTRAST, cx);
+    let hover = hover_wash(cx);
+    h_flex()
+        .id(id)
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(active, |el| {
+            el.bg(tone.opacity(0.16))
+                .border_color(tone.opacity(0.55))
+                .font_semibold()
+                .text_color(active_fg)
+        })
+        .when(!active, |el| {
+            el.bg(idle_bg)
+                .border_color(idle_border)
+                .font_medium()
+                .text_color(muted)
+                .hover(move |s| s.bg(hover).text_color(fg))
+        })
+}
+
+/// Interactive standalone capsule pill using translucent tonal active fills
+/// (`tone.opacity(0.16)` fill, `tone.opacity(0.55)` border, legible ink)
+/// instead of solid inverted blocks.
+pub fn tonal_pill_surface(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    pill_surface(
+        id,
+        active,
+        tone,
+        cx.theme().secondary.opacity(0.45),
+        hairline_color(cx),
+        cx,
+    )
+}
+
+/// Hairline-bordered capsule track for grouped segmented controls.
+pub fn segmented_track(cx: &App) -> Div {
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .p(rems(0.16))
+        .gap(rems(0.14))
+        .rounded_full()
+        .bg(cx.theme().secondary.opacity(0.55))
+        .border_1()
+        .border_color(hairline_color(cx))
+}
+
+/// Interactive capsule item inside a [`segmented_track`] using translucent
+/// tonal active fills (`tone.opacity(0.16)` fill, `tone.opacity(0.55)` border,
+/// legible ink) and transparent idle chrome.
+pub fn segmented_pill(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    pill_surface(
+        id,
+        active,
+        tone,
+        transparent_black(),
+        transparent_black(),
+        cx,
+    )
 }
 
 #[cfg(test)]

@@ -10,11 +10,15 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-services.workspace = true
+irori-services-media-tuning.workspace = true
 irori-engines.workspace = true
+irori-gamepad.workspace = true
+irori-platform.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
 dirs.workspace = true
 irori-ui-kit.workspace = true
+irori-rich-text.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -22,19 +26,17 @@ tokio.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 once_cell.workspace = true
-regex.workspace = true
-lazy-regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 image = { workspace = true, features = ["ico"] }
-hex.workspace = true
 open.workspace = true
 notify.workspace = true
 ron = { version = "0.12", default-features = false }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 # The system locale's region, for the age-rating board to show.
 sys-locale = "0.3.2"
+which.workspace = true
 zstd.workspace = true
 
 [build-dependencies]
@@ -44,12 +46,15 @@ zstd.workspace = true
 # gpui-kit/test-support pulls the GPUI Fast crates, which conflict with gpui-pre in the
 # lockfile; GPUI's own test support exposes the test harness through `gpui_kit::*`.
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+regex.workspace = true
 tempfile = "3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 sysinfo.workspace = true
 # The accent, high contrast and transparency effects, at the version GPUI builds.
 windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+# Navigation sound playback (PlaySoundW); already in the lockfile.
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The accent, highlight colour and display options, at the versions GPUI builds.

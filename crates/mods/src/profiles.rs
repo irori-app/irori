@@ -23,9 +23,9 @@ pub fn ensure_default_profile(list: &mut ModList) {
     }
 }
 
-/// Sync the live `ModList` state (`enabled`, `order`, `disabled_files`) back
-/// into the currently active profile entry so switching profiles never loses
-/// recent edits.
+/// Sync the live `ModList` state (`enabled`, `order`, `disabled_files`,
+/// `plugin_order`) back into the currently active profile entry so switching
+/// profiles never loses recent edits.
 pub fn sync_active_profile(list: &mut ModList) {
     let Some(active_id) = list.active_profile.clone() else {
         return;
@@ -35,6 +35,7 @@ pub fn sync_active_profile(list: &mut ModList) {
         existing.enabled = snap.enabled;
         existing.order = snap.order;
         existing.disabled_files = snap.disabled_files;
+        existing.plugin_order = snap.plugin_order;
     }
 }
 
@@ -50,6 +51,7 @@ fn snapshot_current(list: &ModList, id: String, name: String) -> ModProfile {
             .collect(),
         order: list.mods.iter().map(|m| m.id.clone()).collect(),
         disabled_files: list.disabled_files.clone(),
+        plugin_order: list.plugin_order.clone(),
     }
 }
 
@@ -68,8 +70,31 @@ pub fn create_profile(list: &mut ModList, name: &str) -> Result<ModProfile> {
     Ok(profile)
 }
 
+/// Create a clean named profile with zero enabled mods and an empty plugin
+/// order, then switch to it while preserving the outgoing profile's state
+/// untouched. Used when isolating a Nexus Mods collection from existing mods.
+pub fn create_clean_profile(list: &mut ModList, name: &str) -> Result<ModProfile> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        bail!("Profile name cannot be empty");
+    }
+    ensure_default_profile(list);
+    sync_active_profile(list);
+    let profile = ModProfile {
+        id: new_id(trimmed),
+        name: trimmed.to_string(),
+        enabled: Vec::new(),
+        order: list.mods.iter().map(|m| m.id.clone()).collect(),
+        disabled_files: BTreeMap::new(),
+        plugin_order: Vec::new(),
+    };
+    list.profiles.push(profile.clone());
+    switch_profile(list, &profile.id)?;
+    Ok(profile)
+}
+
 /// Switch `list` to `profile_id`, persisting the outgoing profile first and
-/// re-applying enabled states, load order, and per-file exclusions.
+/// re-applying enabled states, load order, plugin order, and per-file exclusions.
 pub fn switch_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
     ensure_default_profile(list);
     if list.active_profile.as_deref() == Some(profile_id) {
@@ -89,6 +114,7 @@ pub fn switch_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
         m.enabled = enabled_set.contains(m.id.as_str());
     }
     list.disabled_files = target.disabled_files;
+    list.plugin_order = target.plugin_order;
     list.active_profile = Some(target.id);
     Ok(())
 }
@@ -248,10 +274,12 @@ pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile>
     let mut order = Vec::new();
     let mut enabled = Vec::new();
     for item in &doc.mods {
-        let matched = list.mods.iter().find(|m| {
-            m.id == item.id
-                || (item.source_key.is_some() && m.source.key() == item.source_key)
-                || m.name.eq_ignore_ascii_case(&item.name)
+        // The id first: a mod and its additional files share a source key.
+        let matched = list.mods.iter().find(|m| m.id == item.id).or_else(|| {
+            list.mods.iter().find(|m| {
+                (item.source_key.is_some() && m.source.key() == item.source_key)
+                    || m.name.eq_ignore_ascii_case(&item.name)
+            })
         });
         if let Some(m) = matched {
             order.push(m.id.clone());
@@ -271,6 +299,7 @@ pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile>
         enabled,
         order,
         disabled_files: doc.disabled_files,
+        plugin_order: Vec::new(),
     };
     list.profiles.push(profile.clone());
     switch_profile(list, &id)?;
@@ -294,11 +323,14 @@ mod tests {
                 namespace: "Author".into(),
                 name: name.into(),
             },
+            addon: false,
             enabled,
             installed_at: String::new(),
             size: 0,
             files: 1,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         }
     }
 
@@ -353,5 +385,27 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(dependent_enabled_mods(&list, "bep-1"), vec!["BetterUI"]);
+    }
+
+    #[test]
+    fn clean_profile_isolates_enabled_mods_and_plugin_order() {
+        let mut list = ModList {
+            mods: vec![entry("a-1", "Alpha", true)],
+            plugin_order: vec!["Alpha.esp".into()],
+            ..Default::default()
+        };
+        let col = create_clean_profile(&mut list, "Collection: Pack").unwrap();
+        assert!(!list.get("a-1").unwrap().enabled);
+        assert!(list.plugin_order.is_empty());
+        list.plugin_order = vec!["Pack.esp".into()];
+        sync_active_profile(&mut list);
+
+        switch_profile(&mut list, DEFAULT_PROFILE_ID).unwrap();
+        assert!(list.get("a-1").unwrap().enabled);
+        assert_eq!(list.plugin_order, vec!["Alpha.esp"]);
+
+        switch_profile(&mut list, &col.id).unwrap();
+        assert!(!list.get("a-1").unwrap().enabled);
+        assert_eq!(list.plugin_order, vec!["Pack.esp"]);
     }
 }

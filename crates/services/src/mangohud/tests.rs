@@ -93,6 +93,7 @@ async fn sync_live_mangohud_updates_matching_running_sessions_in_place() {
                     handoff: None,
                     wine_prefix: None,
                     background: Default::default(),
+                    auto_play_revert: None,
                 },
             );
         }
@@ -258,6 +259,7 @@ async fn scheduled_live_mangohud_sync_coalesces_burst_and_preserves_updates() {
             handoff: None,
             wine_prefix: None,
             background: Default::default(),
+            auto_play_revert: None,
         },
     );
 

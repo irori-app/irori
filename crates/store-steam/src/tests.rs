@@ -602,6 +602,105 @@ async fn disabling_steam_silent_launch_restores_rungameid_link() {
     assert_eq!(last, "steam://rungameid/620");
 }
 
+#[tokio::test]
+async fn steam_client_args_flow_into_launch_relaunch_and_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest(&steam, "620", "Portal 2");
+    let s = store(
+        &steam,
+        AppSettings {
+            steam_silent_launch: true,
+            steam_china: true,
+            steam_client_args: "-nochatui".into(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        s.steam_client_args(),
+        vec!["-steamchina".to_string(), "-nochatui".to_string()]
+    );
+    s.init().await.unwrap();
+    let request = LaunchRequest {
+        settings: Default::default(),
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: dir.path().join("log"),
+    };
+    let has_steam = client::steam_program(&steam).await.is_some();
+
+    s.launch("620", &request, OpContext::detached())
+        .await
+        .unwrap();
+    s.relaunch_steam_silent().await.unwrap();
+    s.client_action("620", ClientAction::Verify).await.unwrap();
+    s.open_friend_link(FriendLink::FriendsList).await.unwrap();
+    s.open_client_url("steam://open/main").await.unwrap();
+    assert!(s.open_client_url("https://example.com").await.is_err());
+
+    let opened: Vec<Vec<String>> = s
+        .opener
+        .opened()
+        .into_iter()
+        .map(|cmd| {
+            cmd.args
+                .into_iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        })
+        .collect();
+    if has_steam {
+        assert_eq!(opened.len(), 5);
+        assert!(
+            opened[0].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "-silent".into(),
+                "-applaunch".into(),
+                "620".into(),
+            ]),
+            "{opened:?}"
+        );
+        assert!(
+            opened[1].ends_with(&["-steamchina".into(), "-nochatui".into(), "-silent".into()]),
+            "{opened:?}"
+        );
+        assert!(
+            opened[2].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://validate/620".into(),
+            ]),
+            "{opened:?}"
+        );
+        assert!(
+            opened[3].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://open/friends".into(),
+            ]),
+            "{opened:?}"
+        );
+        assert!(
+            opened[4].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://open/main".into(),
+            ]),
+            "{opened:?}"
+        );
+    } else {
+        assert_eq!(opened.len(), 4);
+        assert_eq!(opened[0].last().unwrap(), "steam://rungameid/620");
+        assert_eq!(opened[1].last().unwrap(), "steam://validate/620");
+        assert_eq!(opened[2].last().unwrap(), "steam://open/friends");
+        assert_eq!(opened[3].last().unwrap(), "steam://open/main");
+    }
+}
+
 #[test]
 fn remote_cover_url_prefers_store_cover_then_header_then_legacy_cdn() {
     let both = account::RemoteArt {

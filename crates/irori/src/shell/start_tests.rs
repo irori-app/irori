@@ -110,3 +110,43 @@ fn big_picture_activates_on_exit() {
         &Route::BigPicture
     ));
 }
+
+#[test]
+fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
+    use irori_core::{HostPlatform, InstallPlatform};
+
+    for runner in [Runner::Legendary, Runner::Gog, Runner::Nile] {
+        assert!(offers_installed_prepare_shortcut(
+            runner,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Windows,
+        ));
+        assert!(offers_installed_prepare_shortcut(
+            runner,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Linux,
+        ));
+    }
+    for runner in [Runner::Itch, Runner::GameJolt, Runner::Zoom, Runner::Recomp] {
+        assert!(!offers_installed_prepare_shortcut(
+            runner,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Windows,
+        ));
+        assert!(offers_installed_prepare_shortcut(
+            runner,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Linux,
+        ));
+    }
+    assert!(!offers_installed_prepare_shortcut(
+        Runner::Gog,
+        Some(InstallPlatform::Linux),
+        HostPlatform::Linux,
+    ));
+    assert!(!offers_installed_prepare_shortcut(
+        Runner::Emulation,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux,
+    ));
+}

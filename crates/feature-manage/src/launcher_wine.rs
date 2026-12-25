@@ -1,7 +1,7 @@
 //! A set-up launcher's own Wine settings (Linux and macOS): the Wine build
 //! it runs with, which can change after setup, and environment variables
 //! for it and every game started through it. They are kept with the
-//! launcher's setup (`irori_launchers::LaunchersStore::set_wine_settings`)
+//! launcher's setup (`irori_ui::store_ports::launchers::LaunchersStore::set_wine_settings`)
 //! and laid over the game defaults, as a game's own settings are.
 
 use gpui_kit::assets::IconName;
@@ -14,9 +14,9 @@ use gpui_kit::{
     Window, div,
 };
 use irori_core::{EnvVar, WineInstallation};
-use irori_launchers::LauncherKind as Launcher;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::LauncherKind as Launcher;
 use irori_ui::theme::UiColors;
 
 use crate::common::{capsule_input, info_tip, notify_error, notify_success};

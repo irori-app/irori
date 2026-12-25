@@ -7,7 +7,13 @@
 //! here, and the user's own game modes (`GameOverrides::game_modes`) win
 //! over everything learned.
 
+mod gap_fill;
 mod review_scores;
+pub use gap_fill::FetchedApply;
+pub(crate) use gap_fill::{
+    LearnedArtSnapshot, is_speculative_libretro_cover, needs_fallback_metadata,
+    needs_lutris_metadata,
+};
 pub use review_scores::{ScoreFetchProgress, ScoreFetchReport};
 
 use std::collections::{HashMap, HashSet};
@@ -24,6 +30,10 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
 use crate::{Backend, HltbTimes};
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
 
 /// What is known of one game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +79,45 @@ pub struct Learned {
         deserialize_with = "irori_core::controller_support::lenient"
     )]
     pub wiki_controller: Option<ControllerSupport>,
+    /// Learned artwork gap-fill URLs (never overwrite store art or `GameOverrides`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_square: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_wide: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_icon: Option<String>,
+    /// Unix timestamp (seconds) of the last automatic/bulk artwork lookup that
+    /// checked this game, used so restarts do not repeat negative searches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_auto_checked_at: Option<u64>,
+    /// Learned metadata gap-fill fields (applied strictly before `FieldRules` and `GameOverrides`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screenshots: Vec<String>,
+    /// True when the user explicitly applied metadata via `Download metadata`
+    /// or `Fix match`; prevents unpinned auto-fallbacks from clobbering those
+    /// fields until an explicit `Refresh details`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub user_applied: bool,
 }
 
 pub struct StoreFactsService {
@@ -147,6 +196,12 @@ impl StoreFactsGuard<'_> {
         if game.controller_support.is_none() && overlay.controller_support.is_none() {
             overlay.controller_support = learned.controller.or(learned.wiki_controller);
         }
+        if game.release_date.is_none()
+            && overlay.release_date.is_none()
+            && let Some(ref date) = learned.release_date
+        {
+            overlay.release_date = Some(Arc::from(date.as_str()));
+        }
         if game.game_modes.is_empty() && overlay.game_modes.is_none() {
             let modes = if learned.game_modes.is_empty() {
                 &learned.wiki_modes
@@ -161,7 +216,7 @@ impl StoreFactsGuard<'_> {
 }
 
 impl StoreFactsService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         let known = load_known();
         let hltb = HltbTimes {
             revision: 0,
@@ -179,7 +234,7 @@ impl StoreFactsService {
     }
 
     /// The HowLongToBeat main-story times known so far.
-    pub fn hltb_times(&self) -> HltbTimes {
+    pub(crate) fn hltb_times(&self) -> HltbTimes {
         self.hltb.read().clone()
     }
 
@@ -191,7 +246,7 @@ impl StoreFactsService {
     /// Add what was learned to a library entry: ratings of boards its own
     /// data doesn't name, game modes when its data has none (the store
     /// page's, else the wiki's), and a critics' score when it has none.
-    pub fn complete(&self, game: &mut GameInfo) {
+    pub(crate) fn complete(&self, game: &mut GameInfo) {
         let known = self.known.read();
         let Some(learned) = known.get(&game.id().key()) else {
             return;
@@ -203,6 +258,12 @@ impl StoreFactsService {
         game.scores.fill_missing(learned.scores);
         if game.controller_support.is_none() {
             game.controller_support = learned.controller.or(learned.wiki_controller);
+        }
+        learned.apply_gaps(game, None);
+        if game.release_date.is_none()
+            && let Some(ref date) = learned.release_date
+        {
+            game.release_date = Some(date.clone());
         }
         if game.game_modes.is_empty() {
             game.game_modes = if learned.game_modes.is_empty() {
@@ -251,14 +312,6 @@ impl StoreFactsService {
             scores.set_source(&critic.source, critic.score);
         }
         let controller = info.controller_support;
-        if ratings.is_empty()
-            && modes.is_empty()
-            && score.is_none()
-            && scores.is_empty()
-            && controller.is_none()
-        {
-            return false;
-        }
         self.learn(key, |l| {
             if !ratings.is_empty() {
                 l.age_ratings = ratings.to_vec();
@@ -273,6 +326,7 @@ impl StoreFactsService {
             if controller.is_some() {
                 l.controller = controller;
             }
+            l.update_gaps_from_extra(info);
         })
     }
 
@@ -360,22 +414,66 @@ pub struct DetailsReport {
 }
 
 impl Backend {
-    /// A game's store-page details. Age ratings and game modes in them are
-    /// kept, so the library knows them from then on. What the page lacks
-    /// comes from the Steam app the game is linked to (`steam_link`), then
-    /// from IGDB.
+    /// A game's store-page details enriched by ordered fallback sources:
+    /// store page -> Steam link -> IGDB -> LizardByte GameDB -> local LaunchBox
+    /// PC/DOS -> Lutris -> VNDB -> Wikipedia (description-only last resort) ->
+    /// personal-key SteamGridDB (missing artwork slots only).
     pub async fn extra_info(&self, id: &GameId) -> Result<irori_core::ExtraInfo> {
+        self.extra_info_inner(id, true).await
+    }
+
+    async fn extra_info_inner(
+        &self,
+        id: &GameId,
+        seed_learned: bool,
+    ) -> Result<irori_core::ExtraInfo> {
         let store = self
             .store(id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
         let mut info = store.extra_info(&id.app_name).await?;
         self.fill_from_steam(id, &mut info).await;
-        self.fill_from_igdb(id, &mut info).await;
+        if seed_learned {
+            self.store_facts
+                .fill_user_applied_gaps(&id.key(), &mut info);
+        }
+        // Explicitly pinned fallback sources run before unpinned auto-matches.
+        self.fill_from_igdb_mode(id, &mut info, true).await;
+        self.fill_from_gamedb_mode(id, &mut info, true).await;
+        self.fill_from_launchbox_pc_mode(id, &mut info, true).await;
+        self.fill_from_lutris_mode(id, &mut info, true).await;
+        // Unpinned automatic cascade fills remaining gaps.
+        self.fill_from_igdb_mode(id, &mut info, false).await;
+        self.fill_from_gamedb_mode(id, &mut info, false).await;
+        self.fill_from_launchbox_pc_mode(id, &mut info, false).await;
+        self.fill_from_lutris_mode(id, &mut info, false).await;
         self.fill_from_vndb(id, &mut info).await;
+        self.fill_from_screenscraper(id, &mut info);
+        if seed_learned {
+            self.store_facts.fill_extra_gaps(&id.key(), &mut info);
+        }
+        self.fill_from_wikipedia(id, &mut info).await;
+        self.fill_missing_art_from_steamgrid(id, &mut info).await;
         if self.store_facts.learn_store_page(id.key(), &info) {
             self.rebuild_library();
         }
         Ok(info)
+    }
+
+    /// Forget cached fallback metadata/media for one game across all sources.
+    pub(crate) async fn forget_metadata_caches(&self, game: &GameInfo) {
+        let id = game.id();
+        if self.settings.app().igdb {
+            irori_extras::igdb::forget(&irori_extras::igdb::cache_dir(), &self.igdb_lookup(game))
+                .await;
+        }
+        self.forget_steam_page(game).await;
+        self.forget_gamedb(game).await;
+        self.forget_lutris(game).await;
+        self.forget_wikipedia(game).await;
+        self.forget_steamgrid_auto(game).await;
+        if let Some(store) = self.store(id.runner) {
+            store.forget_extra_cache(&id.app_name).await;
+        }
     }
 
     /// Cached ProtonDB and Steam Deck compatibility for `game` from disk only
@@ -463,15 +561,9 @@ impl Backend {
             }
             let wiki_ids = self.wiki_ids(&game);
             wiki::forget(&wiki_ids).await;
-            if igdb {
-                irori_extras::igdb::forget(
-                    &irori_extras::igdb::cache_dir(),
-                    &self.igdb_lookup(&game),
-                )
-                .await;
-            }
-            self.forget_steam_page(&game).await;
-            let store = self.extra_info(id).await;
+            self.store_facts.clear_user_applied(&id.key());
+            self.forget_metadata_caches(&game).await;
+            let store = self.extra_info_inner(id, false).await;
             // ROMs are console games: the PC wikis would name another.
             let wiki = (id.runner != irori_core::Runner::Emulation)
                 .then_some(self.wiki_info(&game).await.map(|_| ()));
@@ -542,216 +634,4 @@ impl Backend {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::{RatingSystem, Runner};
-
-    fn service() -> StoreFactsService {
-        // Learning writes the facts file.
-        crate::tests::isolate_paths();
-        StoreFactsService {
-            known: RwLock::new(HashMap::new()),
-            hltb: RwLock::new(HltbTimes::default()),
-            harvested: RwLock::new(HashSet::new()),
-        }
-    }
-
-    #[test]
-    fn main_story_times_are_kept_apart_and_counted_by_revision() {
-        let service = service();
-        let key = "gog:7".to_string();
-        assert!(!service.learn_hltb(key.clone(), None, false));
-        assert!(!service.learn_hltb(key.clone(), Some(0), false));
-        assert!(service.learn_hltb(key.clone(), Some(12), false));
-        let times = service.hltb_times();
-        assert_eq!(times.revision, 1);
-        assert_eq!(times.hours.get(&key), Some(&12));
-        // Out of reach keeps the time; the same time again changes nothing.
-        assert!(!service.learn_hltb(key.clone(), None, false));
-        assert!(!service.learn_hltb(key.clone(), Some(12), false));
-        assert_eq!(service.hltb_times().revision, 1);
-        // Other facts leave the times' revision alone.
-        assert!(service.learn_wiki(
-            key.clone(),
-            &[GameMode::Single],
-            None,
-            ReviewScores::default()
-        ));
-        assert_eq!(service.hltb_times().revision, 1);
-        // Choosing no match forgets the time.
-        assert!(service.learn_hltb(key.clone(), None, true));
-        let times = service.hltb_times();
-        assert_eq!(times.revision, 2);
-        assert!(times.hours.is_empty());
-    }
-
-    fn page(ratings: &[AgeRating], modes: &[GameMode]) -> irori_core::ExtraInfo {
-        irori_core::ExtraInfo {
-            age_ratings: ratings.to_vec(),
-            game_modes: modes.to_vec(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn controller_support_comes_from_the_store_then_the_wiki() {
-        let service = service();
-        let key = "gog:7".to_string();
-        let game = || GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: "7".into(),
-            ..Default::default()
-        };
-        assert!(service.learn_wiki(
-            key.clone(),
-            &[],
-            Some(ControllerSupport::Partial),
-            ReviewScores::default()
-        ));
-        let mut g = game();
-        service.complete(&mut g);
-        assert_eq!(g.controller_support, Some(ControllerSupport::Partial));
-        let page = irori_core::ExtraInfo {
-            controller_support: Some(ControllerSupport::Full),
-            ..Default::default()
-        };
-        assert!(service.learn_store_page(key.clone(), &page));
-        let mut g = game();
-        service.complete(&mut g);
-        assert_eq!(g.controller_support, Some(ControllerSupport::Full));
-        // A page that doesn't say keeps what was known.
-        assert!(!service.learn_store_page(key.clone(), &irori_core::ExtraInfo::default()));
-    }
-
-    #[test]
-    fn a_critics_score_fills_games_without_one() {
-        let service = service();
-        let key = "sideload:x".to_string();
-        let scored = irori_core::ExtraInfo {
-            score: irori_core::CriticScore::new("Metacritic", 87.0),
-            ..Default::default()
-        };
-        assert!(service.learn_store_page(key.clone(), &scored));
-        // A page without a score keeps the one known.
-        assert!(!service.learn_store_page(key.clone(), &page(&[], &[])));
-        let game = || GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: "x".into(),
-            ..Default::default()
-        };
-        let mut g = game();
-        service.complete(&mut g);
-        assert_eq!(g.rating, Some(87));
-        // GamesDB's (or the store's own) score wins.
-        let mut g = GameInfo {
-            rating: Some(70),
-            ..game()
-        };
-        service.complete(&mut g);
-        assert_eq!(g.rating, Some(70));
-    }
-
-    #[test]
-    fn learned_ratings_fill_in_boards_the_store_data_lacks() {
-        let service = service();
-        let pegi = AgeRating::new(RatingSystem::Pegi, "16", Vec::new(), None).unwrap();
-        let esrb = AgeRating::new(RatingSystem::Esrb, "t", Vec::new(), None).unwrap();
-        let key = "steam:220".to_string();
-        assert!(!service.learn_store_page(key.clone(), &page(&[], &[])));
-        service.known.write().insert(
-            key.clone(),
-            Learned {
-                age_ratings: vec![pegi.clone(), esrb.clone()],
-                ..Default::default()
-            },
-        );
-        assert!(!service.learn_store_page(key.clone(), &page(&[pegi.clone(), esrb.clone()], &[])));
-
-        let mut game = GameInfo {
-            runner: Some(Runner::Steam),
-            app_name: "220".into(),
-            age_ratings: vec![AgeRating::new(RatingSystem::Pegi, "18", Vec::new(), None).unwrap()],
-            ..Default::default()
-        };
-        service.complete(&mut game);
-        let titles: Vec<String> = game.age_ratings.iter().map(AgeRating::title).collect();
-        assert_eq!(titles, ["PEGI 18", "ESRB T"]);
-
-        let mut other = GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: "1".into(),
-            ..Default::default()
-        };
-        service.complete(&mut other);
-        assert!(other.age_ratings.is_empty());
-    }
-
-    #[test]
-    fn store_page_modes_come_before_the_wiki_s() {
-        let service = service();
-        let key = "gog:1".to_string();
-        let game = || GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: "1".into(),
-            ..Default::default()
-        };
-        assert!(service.learn_wiki(
-            key.clone(),
-            &[GameMode::Online, GameMode::Single],
-            None,
-            ReviewScores::default()
-        ));
-        assert!(!service.learn_wiki(
-            key.clone(),
-            &[GameMode::Single, GameMode::Online],
-            None,
-            ReviewScores::default()
-        ));
-        let mut g = game();
-        service.complete(&mut g);
-        assert_eq!(g.game_modes, [GameMode::Single, GameMode::Online]);
-
-        // The store page's modes win, and an unreadable page keeps them.
-        assert!(service.learn_store_page(key.clone(), &page(&[], &[GameMode::Coop])));
-        assert!(!service.learn_store_page(key.clone(), &page(&[], &[])));
-        let mut g = game();
-        service.complete(&mut g);
-        assert_eq!(g.game_modes, [GameMode::Coop]);
-
-        // The store's own data wins over anything learned.
-        let mut g = GameInfo {
-            game_modes: vec![GameMode::Mmo],
-            ..game()
-        };
-        service.complete(&mut g);
-        assert_eq!(g.game_modes, [GameMode::Mmo]);
-
-        // The file keeps both and reads back.
-        let json = serde_json::to_string(&*service.known.read()).unwrap();
-        let back: HashMap<String, Learned> = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, *service.known.read());
-    }
-
-    #[tokio::test]
-    async fn cached_compat_reads_disk_only_without_network() {
-        let tmp = tempfile::tempdir().unwrap();
-        irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
-        let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
-        let game = GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: "12345-compat-backend-test".into(),
-            title: "Hades".into(),
-            ..Default::default()
-        };
-        wiki::forget(&backend.wiki_ids(&game)).await;
-        assert_eq!(backend.cached_compat(&game).await, None);
-
-        // Explicit "none" steam link resolves locally and caches a negative hit.
-        backend.set_steam_link(&game.id(), Some(wiki::STEAM_NONE.into()));
-        wiki::forget(&backend.wiki_ids(&game)).await;
-        assert_eq!(backend.cached_compat(&game).await, None);
-        assert_eq!(backend.fetch_compat(&game).await, None);
-        assert_eq!(backend.cached_compat(&game).await, Some(None));
-        wiki::forget(&backend.wiki_ids(&game)).await;
-    }
-}
+mod tests;

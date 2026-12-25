@@ -78,5 +78,16 @@
       "advanced": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "themes",
+      "extras"
+    ],
+    "preserveFiles": [
+      "scummvm.ini"
+    ]
+  },
   "exitHotkey": "Ctrl+Q"
 }

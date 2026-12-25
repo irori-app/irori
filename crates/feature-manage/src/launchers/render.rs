@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::component::switch::Switch;
 use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
@@ -192,13 +193,12 @@ impl LaunchersSection {
             .map(|s| s.prefix.clone())
             .filter(|p| !p.as_os_str().is_empty());
         let is_running = self.running.contains_key(&kind);
-        let c = UiColors::of(cx);
-        let group_box = cx.theme().group_box;
         let prefix_card =
             (!cfg!(windows)).then(|| self.render_prefix_card(kind, prefix, is_running, window, cx));
         let wine_bar = (!cfg!(windows)).then(|| {
             card(cx)
                 .id("launcher-wine-default-card")
+                .debug_selector(|| "launcher-wine-default-card".into())
                 .p_4()
                 .gap_3()
                 .child(
@@ -217,13 +217,30 @@ impl LaunchersSection {
                 .into_any_element()
         });
 
-        let brand_logo = irori_ui::components::StoreLogo::of_launcher(kind.id());
-        let accent_icon = legible(c.primary, &[group_box, c.secondary], ICON_CONTRAST, cx);
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(self.render_card(&status, cx))
+            .children(
+                prefix_card
+                    .zip(wine_bar)
+                    .map(|(prefix, wine)| crate::accounts::source_columns(prefix, wine)),
+            )
+            .into_any_element()
+    }
+
+    fn render_focused_xbox_detail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(status) = self.xbox else {
+            return div().into_any_element();
+        };
+        let enabled = models(cx).settings.read(cx).app.third_party_launchers;
+        let c = UiColors::of(cx);
+        let group_box = cx.theme().group_box;
+        let accent = c.success;
+        let accent_icon = legible(accent, &[group_box, c.secondary], ICON_CONTRAST, cx);
         let hero = div()
-            .id(ElementId::Name(
-                format!("launcher-detail-hero-{}", kind.id()).into(),
-            ))
-            .debug_selector(move || format!("launcher-detail-{}", kind.id()))
+            .id("launcher-detail-hero-xbox")
+            .debug_selector(|| "launcher-detail-xbox".into())
             .relative()
             .overflow_hidden()
             .rounded(rems(1.0))
@@ -231,16 +248,14 @@ impl LaunchersSection {
             .border_color(c.hairline)
             .bg(group_box)
             .p_5()
-            .when_some(brand_logo, |el, logo| {
-                el.child(
-                    div()
-                        .absolute()
-                        .right(rems(-1.0))
-                        .top(rems(-1.5))
-                        .text_color(c.primary.opacity(0.06))
-                        .child(logo.icon().size(rems(8.5))),
-                )
-            })
+            .child(
+                div()
+                    .absolute()
+                    .right(rems(-1.0))
+                    .top(rems(-1.5))
+                    .text_color(accent.opacity(0.06))
+                    .child(crate::accounts::store_icon(Runner::Xbox).size(rems(8.5))),
+            )
             .child(
                 h_flex()
                     .relative()
@@ -250,20 +265,16 @@ impl LaunchersSection {
                         h_flex()
                             .size(rems(3.25))
                             .rounded_full()
-                            .bg(c.primary.opacity(0.16))
+                            .bg(accent.opacity(0.16))
                             .border_1()
-                            .border_color(c.primary.opacity(0.45))
+                            .border_color(accent.opacity(0.45))
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
                             .child(
-                                brand_logo
-                                    .map(|l| l.icon().size(rems(1.65)).text_color(accent_icon))
-                                    .unwrap_or_else(|| {
-                                        Icon::new(IconName::Rocket)
-                                            .size(rems(1.45))
-                                            .text_color(accent_icon)
-                                    }),
+                                crate::accounts::store_icon(Runner::Xbox)
+                                    .size(rems(1.65))
+                                    .text_color(accent_icon),
                             ),
                     )
                     .child(
@@ -276,38 +287,89 @@ impl LaunchersSection {
                                     .text_xl()
                                     .font_bold()
                                     .truncate()
-                                    .child(kind.display_name()),
+                                    .child(irori_ui::store_ports::launchers::XBOX_APP),
                             )
-                            .child(muted_sm(about_launcher(kind), cx)),
+                            .child(muted_sm(t("manage.launchers.about.xbox"), cx)),
                     ),
             );
+
+        let visibility_card = status.supported.then(|| {
+            let subtitle = if !enabled && status.games > 0 {
+                match status.games {
+                    1 => t("manage.launchers.xbox.detected_hidden_one"),
+                    n => t_args(
+                        "manage.launchers.xbox.detected_hidden_other",
+                        &[("count", &n.to_string())],
+                    ),
+                }
+            } else {
+                t("manage.launchers.xbox.show_in_library_help")
+            };
+            card(cx)
+                .id("launcher-xbox-visibility-card")
+                .debug_selector(|| "launcher-xbox-visibility-card".into())
+                .p_4()
+                .child(
+                    row_between()
+                        .gap_4()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_medium()
+                                        .child(t("manage.launchers.xbox.show_in_library")),
+                                )
+                                .child(muted_xs(subtitle, cx)),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "launcher-xbox-show-in-library".into())
+                                .child(
+                                    Switch::new("launcher-xbox-show-in-library")
+                                        .checked(enabled)
+                                        .on_click(|checked, _, cx| {
+                                            set_third_party_launchers_enabled(*checked, cx);
+                                        }),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        });
 
         v_flex()
             .w_full()
             .gap_4()
             .child(hero)
-            .child(self.render_card(&status, cx))
-            .children(prefix_card)
-            .children(wine_bar)
+            .children(visibility_card)
+            .child(self.render_xbox_card(status, cx))
             .into_any_element()
     }
 }
 
 impl Render for LaunchersSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(kind) = self.focused {
-            return self.render_focused_detail(kind, window, cx);
+        match self.focused {
+            Some(LauncherFocus::Launcher(kind)) => {
+                return self.render_focused_detail(kind, window, cx);
+            }
+            Some(LauncherFocus::XboxApp) => {
+                return self.render_focused_xbox_detail(cx);
+            }
+            None => {}
         }
-        let cards: Vec<AnyElement> = self
+        let mut cards: Vec<AnyElement> = self
             .statuses
             .clone()
             .iter()
             .map(|s| self.render_card(s, cx))
             .collect();
-        #[cfg(not(target_os = "linux"))]
-        let mut cards = cards;
-        #[cfg(not(target_os = "linux"))]
-        cards.extend(self.xbox.map(|x| self.render_xbox_card(x, cx)));
+        if !cfg!(target_os = "linux") {
+            cards.extend(self.xbox.map(|x| self.render_xbox_card(x, cx)));
+        }
         let max_cols = if cfg!(target_os = "linux") { 4 } else { 5 };
         v_flex()
             .gap_4()

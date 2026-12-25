@@ -41,6 +41,7 @@ DOCS_ONLY_EXACT = frozenset({
     ".github/workflows/website.yml",
     ".github/workflows/check-aria2-release.yml",
     ".github/workflows/deals-feed.yml",
+    ".github/workflows/discord-i18n.yml",
     ".github/workflows/engine-catalog.yml",
     "scripts/build_deals_feed.py",
     "scripts/test_build_deals_feed.py",
@@ -58,6 +59,7 @@ DOCS_ONLY_PREFIXES = (
 
 PACKAGING_EXACT = frozenset({
     ".github/workflows/ci.yml",
+    "crates/ext-host/Cargo.toml",
     "crates/irori/Cargo.toml",
     "crates/sign-in/Cargo.toml",
 })
@@ -225,10 +227,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
 
+    from check_feature_matrix import needs_feature_matrix_check
     from ci_affected import compute_cargo_scope, has_library_targets
 
     cargo_scope_args = "--workspace"
     has_lib_targets = True
+    feature_matrix_changed = True
     if (
         args.event not in ("pull_request", "push")
         or not args.base_sha
@@ -240,6 +244,7 @@ def main(argv: list[str]) -> int:
         nix_changed = True
         nix_macos_changed = True
         nix_lint_changed = True
+        feature_matrix_changed = True
     else:
         try:
             paths = git_changed_paths(args.base_sha, args.head_sha, event=args.event)
@@ -248,6 +253,7 @@ def main(argv: list[str]) -> int:
             nix_changed = needs_nix_ci(paths)
             nix_macos_changed = needs_nix_macos_ci(paths)
             nix_lint_changed = needs_nix_lint(paths)
+            feature_matrix_changed = needs_feature_matrix_check(paths)
             if changed:
                 cargo_scope_args, affected = compute_cargo_scope(
                     args.root.resolve(),
@@ -269,6 +275,7 @@ def main(argv: list[str]) -> int:
             nix_changed = True
             nix_macos_changed = True
             nix_lint_changed = True
+            feature_matrix_changed = True
             cargo_scope_args = "--workspace"
             has_lib_targets = True
 
@@ -278,6 +285,7 @@ def main(argv: list[str]) -> int:
     nix_val = "true" if nix_changed else "false"
     nix_macos_val = "true" if nix_macos_changed else "false"
     nix_lint_val = "true" if nix_lint_changed else "false"
+    feat_val = "true" if feature_matrix_changed else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
     print(f"cargo_scope_args={cargo_scope_args}")
@@ -285,6 +293,7 @@ def main(argv: list[str]) -> int:
     print(f"nix_changed={nix_val}")
     print(f"nix_macos_changed={nix_macos_val}")
     print(f"nix_lint_changed={nix_lint_val}")
+    print(f"feature_matrix_changed={feat_val}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
@@ -295,6 +304,7 @@ def main(argv: list[str]) -> int:
             fh.write(f"nix_changed={nix_val}\n")
             fh.write(f"nix_macos_changed={nix_macos_val}\n")
             fh.write(f"nix_lint_changed={nix_lint_val}\n")
+            fh.write(f"feature_matrix_changed={feat_val}\n")
     return 0
 
 

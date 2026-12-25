@@ -10,7 +10,7 @@
 //!
 //! Measuring walks folders, so it runs on a blocking thread, and each folder's
 //! size is cached in `<cache>/storage.json` with the folder's modified time. A
-//! folder measured within [`SIZE_MAX_AGE`] whose modified time is unchanged is
+//! folder measured within `SIZE_MAX_AGE` whose modified time is unchanged is
 //! not walked again unless the user asks for a rescan.
 //!
 //! A cleanup deletes only items the report offers at that moment (the report
@@ -51,7 +51,7 @@ const SHORTCUT_APP_IDS: u32 = 1 << 31;
 /// Whether a file is a shader cache a translation layer writes beside the
 /// game (DXVK's state cache, VKD3D-Proton's pipeline cache). They are made
 /// again as the game plays.
-pub fn is_shader_cache(name: &str) -> bool {
+fn is_shader_cache(name: &str) -> bool {
     name.ends_with(".dxvk-cache")
         || name == "vkd3d-proton.cache"
         || name == "vkd3d-proton.cache.write"
@@ -308,7 +308,7 @@ pub struct Located {
 /// starts with). Something inside another measured folder (a launcher's game
 /// in the launcher's prefix) counts for itself and is taken out of the
 /// folder around it. Disks with nothing on them are left out.
-pub fn aggregate(located: &[Located], drives: &[Drive]) -> Vec<DiskUsage> {
+fn aggregate(located: &[Located], drives: &[Drive]) -> Vec<DiskUsage> {
     let mut sizes: Vec<u64> = located.iter().map(|l| l.bytes).collect();
     for (inner, item) in located.iter().enumerate() {
         // A folder reached twice is taken out of the one around it once.
@@ -381,7 +381,7 @@ pub fn aggregate(located: &[Located], drives: &[Drive]) -> Vec<DiskUsage> {
 
 /// The prefixes among `candidates` nothing uses: not equal to a used path,
 /// and not holding one (a launcher's prefix holds its games' folders).
-pub fn orphan_prefixes<'a>(candidates: &'a [PathBuf], used: &[PathBuf]) -> Vec<&'a PathBuf> {
+fn orphan_prefixes<'a>(candidates: &'a [PathBuf], used: &[PathBuf]) -> Vec<&'a PathBuf> {
     candidates
         .iter()
         .filter(|prefix| !used.iter().any(|u| u.starts_with(prefix)))
@@ -391,7 +391,7 @@ pub fn orphan_prefixes<'a>(candidates: &'a [PathBuf], used: &[PathBuf]) -> Vec<&
 /// Installed `releases` nothing uses (no `used` program is inside them) that a
 /// newer installed release of the same kind replaces. The newest of each kind
 /// stays, so a cleanup never leaves a kind without a build.
-pub fn unused_builds<'a>(releases: &'a [Release], used: &[PathBuf]) -> Vec<&'a Release> {
+fn unused_builds<'a>(releases: &'a [Release], used: &[PathBuf]) -> Vec<&'a Release> {
     let dir = |r: &Release| r.install_dir.as_deref().map(PathBuf::from);
     let mut newest: HashMap<&str, &Release> = HashMap::new();
     for release in releases {
@@ -422,7 +422,7 @@ pub struct SteamLeftover {
 /// app no library has a manifest for. Non-Steam shortcuts (ids from
 /// [`SHORTCUT_APP_IDS`] up) and Steam's own `0` are never offered: they have
 /// no manifest by design.
-pub fn steam_leftovers(libraries: &[PathBuf]) -> Vec<SteamLeftover> {
+fn steam_leftovers(libraries: &[PathBuf]) -> Vec<SteamLeftover> {
     let app_id = |name: &str| {
         name.parse::<u32>()
             .ok()
@@ -466,7 +466,7 @@ pub fn steam_leftovers(libraries: &[PathBuf]) -> Vec<SteamLeftover> {
 
 /// The `candidates` (folders in the games folder) nothing uses: none of the
 /// `used` paths is inside one or holds one, and hidden folders are left out.
-pub fn stray_folders<'a>(candidates: &'a [PathBuf], used: &[PathBuf]) -> Vec<&'a PathBuf> {
+fn stray_folders<'a>(candidates: &'a [PathBuf], used: &[PathBuf]) -> Vec<&'a PathBuf> {
     candidates
         .iter()
         .filter(|dir| {
@@ -617,7 +617,7 @@ impl Measurer {
 
 /// Where `path` really is, following links (a games folder linked to another
 /// disk counts for that disk).
-pub(crate) fn resolve(path: &Path) -> PathBuf {
+pub fn resolve(path: &Path) -> PathBuf {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     // Windows canonical paths are verbatim (`\\?\C:\…`); drives mount at `C:\`.
     if cfg!(windows)
@@ -630,8 +630,9 @@ pub(crate) fn resolve(path: &Path) -> PathBuf {
 
 fn read_drives() -> Vec<Drive> {
     sysinfo::Disks::new_with_refreshed_list()
-        .list()
-        .iter()
+        .inspect_err(|e| tracing::warn!("listing storage drives: {e}"))
+        .into_iter()
+        .flat_map(Vec::from)
         .map(|d| Drive {
             name: d.name().to_string_lossy().into_owned(),
             mount: d.mount_point().to_path_buf(),

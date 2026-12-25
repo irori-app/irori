@@ -38,7 +38,7 @@ impl Render for AddFolderDialog {
                 t("library.folder.add_single"),
                 |_, w, cx| {
                     w.close_dialog(cx);
-                    crate::dialogs::sideload::open_add_game_dialog(w, cx);
+                    irori_ui::import_dialogs::open_add_game_dialog(w, cx);
                 },
             )
             .with_icon(IconName::Plus)
@@ -111,7 +111,7 @@ impl Render for AddFolderDialog {
                         ),
                 )
                 .child(list)
-                .when(self.has_picked_pc(), |d| {
+                .when(picked > 0, |d| {
                     d.child(
                         Checkbox::new("folder-find-art")
                             .label(t("library.folder.find_art"))
@@ -133,6 +133,24 @@ impl Render for AddFolderDialog {
                                 this.watch_roms = *on;
                                 cx.notify();
                             })),
+                    )
+                })
+                .when(self.offer_launchbox, |d| {
+                    d.child(
+                        h_flex().child(
+                            div()
+                                .debug_selector(|| "folder-download-launchbox".into())
+                                .child(
+                                    Checkbox::new("folder-download-launchbox")
+                                        .label(t("library.folder.download_launchbox"))
+                                        .checked(self.download_launchbox)
+                                        .disabled(self.adding)
+                                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                            this.download_launchbox = *on;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
                     )
                 })
                 .child(

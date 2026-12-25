@@ -1,5 +1,6 @@
 //! Option item activation and Ludusavi backup/install actions for `PageView::Options`.
 
+use irori_services_backups::BackupsServiceExt as _;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -13,9 +14,8 @@ use irori_ui::i18n::{t, t_args};
 use super::OptionItem;
 use crate::model::{GameAction, default_platform};
 use crate::view::file_picker::FilePickerTarget;
-use crate::view::perf_studio::PerfRow;
-use crate::view::picker::PickerKind;
 use crate::view::{BigPictureView, GamePage, PageView};
+use irori_ui_bigpicture::types::{PerfRow, PickerKind};
 
 impl BigPictureView {
     fn toggle_option_game_setting(
@@ -26,6 +26,88 @@ impl BigPictureView {
     ) {
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         self.mutate_page_game_settings(id, f, cx);
+    }
+
+    fn refresh_page_details(
+        &mut self,
+        id: GameId,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page.as_ref().is_some_and(|p| p.refreshing_details) {
+            return;
+        }
+        if let Some(page) = self.page.as_mut() {
+            page.refreshing_details = true;
+        }
+        let b = irori_ui::backend(cx);
+        let refresh_id = id.clone();
+        let reload_id = id;
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.refresh_details(std::slice::from_ref(&refresh_id)).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(report) = task.await else {
+                this.update(cx, |this, _| {
+                    if let Some(page) = this.page.as_mut() {
+                        page.refreshing_details = false;
+                    }
+                })
+                .ok();
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                if let Some(page) = this.page.as_mut() {
+                    page.refreshing_details = false;
+                    if page.id == reload_id {
+                        let (fresh_game, related) = {
+                            let lib = irori_ui::models(cx).library.read(cx);
+                            let g = lib.snapshot.enriched(&reload_id);
+                            let rel = g
+                                .as_ref()
+                                .map(|g| {
+                                    let extra_genres: &[String] = if lib
+                                        .snapshot
+                                        .store_tags(g)
+                                        .is_empty()
+                                    {
+                                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
+                                    } else {
+                                        &[]
+                                    };
+                                    irori_services::related::related_games(
+                                        g,
+                                        extra_genres,
+                                        &lib.snapshot,
+                                        &lib.user,
+                                        6,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            (g, rel)
+                        };
+                        page._load_task = Some(Self::load_page_extras(
+                            reload_id.clone(),
+                            fresh_game,
+                            related,
+                            cx,
+                        ));
+                    }
+                }
+                let notice = if report.refreshed > 0 {
+                    Notification::success(t("bigpicture.options.details_updated")).title(title)
+                } else if let Some(err) = report.error {
+                    Notification::error(err).title(title)
+                } else {
+                    Notification::info(t("bigpicture.options.details_updated")).title(title)
+                };
+                window.push_notification(notice, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn default_install_dir(runner: irori_core::Runner, cx: &Context<Self>) -> std::path::PathBuf {
@@ -100,6 +182,14 @@ impl BigPictureView {
                 };
                 self.open_file_picker(t(title_key), initial, target, cx);
             }
+            OptionItem::RefreshDetails => {
+                self.refresh_page_details(id, game.title.clone(), window, cx);
+            }
+            OptionItem::ExportSettings => self.open_bp_export_settings(id, window, cx),
+            OptionItem::ImportSettings => self.open_bp_import_settings(id, window, cx),
+            OptionItem::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
+            OptionItem::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
+            OptionItem::RestorePrefix => self.open_bp_restore_prefix_picker(id, window, cx),
             OptionItem::Diagnostics => irori_ui::hooks::open_diagnostics(id, window, cx),
             OptionItem::HideFromLibrary => {
                 self.set_hidden(id, !state.hidden, cx);
@@ -109,6 +199,16 @@ impl BigPictureView {
             OptionItem::CompatTool => self.open_picker(PickerKind::CompatTool { id }, cx),
             OptionItem::Sync => self.open_picker(PickerKind::SyncMethod { id }, cx),
             OptionItem::BackupWhilePlaying => self.open_picker(PickerKind::SaveInterval { id }, cx),
+            OptionItem::ControllerProfile => {
+                self.open_picker(PickerKind::GameControllerProfile { id }, cx)
+            }
+            OptionItem::ControllerCreatePreset => {
+                self.open_picker(PickerKind::ControllerPreset { id }, cx)
+            }
+            OptionItem::VirtualXboxPad => self.open_picker(PickerKind::VirtualXboxPad { id }, cx),
+            OptionItem::ScControllerProfile => {
+                self.open_picker(PickerKind::ScControllerProfile { id }, cx)
+            }
             OptionItem::Nvapi
             | OptionItem::WineD3d
             | OptionItem::WaylandDriver
@@ -152,39 +252,30 @@ impl BigPictureView {
                     );
                 }
             }
-            OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
-            OptionItem::Perf(PerfRow::OptiInstall) => {
-                let st = self.perf_studio.as_ref();
-                if st.is_some_and(|s| s.optiscaler_installed == Some(true)) {
-                    self.open_picker(PickerKind::OptiscalerAction, cx);
-                } else if let Some(kind) = st.and_then(|s| s.optiscaler_unmanaged) {
-                    let proxy = self.perf_snapshot(cx).optiscaler.proxy_dll;
-                    let file = if proxy.trim().is_empty() {
-                        "dxgi.dll".to_string()
-                    } else {
-                        proxy
-                    };
-                    self.open_picker(PickerKind::OptiscalerOverwrite { file, kind }, cx);
-                } else {
-                    self.install_perf_optiscaler(false, cx);
-                }
+            OptionItem::CheatFilter
+            | OptionItem::CheatUpdateOfficial
+            | OptionItem::CheatToggle(_) => {
+                self.activate_cheat_item(&item, id, window, cx);
             }
+            OptionItem::TextureCancel
+            | OptionItem::TextureRefresh
+            | OptionItem::TextureInstallLocal
+            | OptionItem::TextureRemove
+            | OptionItem::TextureInstallRemote(_) => {
+                self.activate_texture_item(&item, id, window, cx);
+            }
+            OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
             OptionItem::Perf(PerfRow::FpsLimit) => {
                 self.open_picker(PickerKind::FpsLimit { id }, cx)
             }
             OptionItem::Perf(PerfRow::Vsync) => self.open_picker(PickerKind::Vsync { id }, cx),
-            OptionItem::Perf(PerfRow::ShaderPack(pack)) => {
-                let installed = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.vkbasalt_status.installed_packs.contains(&pack));
-                if installed {
-                    self.open_picker(PickerKind::ShaderPackAction { pack }, cx);
-                } else {
-                    self.install_perf_shader_pack(pack, cx);
-                }
+            OptionItem::Perf(row) => {
+                self.with_bridge(Some(window), cx, |this, _, cx| {
+                    if let Some(t) = this.tuning.as_ref() {
+                        t.activate_perf_row(row, cx);
+                    }
+                });
             }
-            OptionItem::Perf(row) => self.activate_perf_studio_row(row, cx),
         }
     }
 

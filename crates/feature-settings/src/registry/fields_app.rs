@@ -318,6 +318,30 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
 pub(super) const ADVANCED: &[FieldSpec] = &[
     // ---- Advanced -> Artwork & metadata ----
     adv(
+        "iroriAutoFillArtwork",
+        "settings.field.auto_fill_artwork.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.auto_fill_artwork.tip")
+    .keywords(&[
+        "artwork",
+        "cover",
+        "banner",
+        "logo",
+        "icon",
+        "missing",
+        "automatic",
+        "fill",
+    ]),
+    adv(
+        "panel.artwork-backlog",
+        "settings.field.panel_artwork_backlog.label",
+        G_ART,
+        Panel(PanelKind::ArtworkBacklog),
+    )
+    .keywords(&["artwork", "missing", "find", "backlog", "covers", "bulk"]),
+    adv(
         "steamGridDbApiKey",
         "settings.field.steam_grid_db_api_key.label",
         G_ART,
@@ -364,6 +388,29 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .tooltip("settings.field.steam_tag_limit.tip")
     .keywords(&["steam", "tags", "limit", "metadata"]),
+    adv("iroriGameDb", "settings.field.gamedb.label", G_ART, Toggle)
+        .tooltip("settings.field.gamedb.tip")
+        .keywords(&[
+            "gamedb",
+            "lizardbyte",
+            "metadata",
+            "description",
+            "genres",
+            "artwork",
+            "cover",
+            "screenshots",
+        ]),
+    adv("iroriLutris", "settings.field.lutris.label", G_ART, Toggle)
+        .tooltip("settings.field.lutris.tip")
+        .keywords(&["lutris", "metadata", "description", "cover", "artwork"]),
+    adv(
+        "iroriWikipedia",
+        "settings.field.wikipedia.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.wikipedia.tip")
+    .keywords(&["wikipedia", "metadata", "description", "summary"]),
     adv("iroriVndb", "settings.field.vndb.label", G_ART, Toggle)
         .tooltip("settings.field.vndb.tip")
         .keywords(&[
@@ -398,6 +445,40 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         Panel(PanelKind::LaunchBox),
     )
     .keywords(&["launchbox", "game list", "remove", "disk", "space"]),
+    adv(
+        "iroriPhysicalMediaLogos",
+        "settings.field.physical_media_logos.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.physical_media_logos.tip")
+    .keywords(&[
+        "cartridge",
+        "disc",
+        "cd",
+        "dvd",
+        "logo",
+        "physical",
+        "launchbox",
+        "emulation",
+        "big screen",
+        "big picture",
+    ]),
+    adv(
+        "panel.screenscraper",
+        "settings.field.panel_screenscraper.label",
+        G_ART,
+        Panel(PanelKind::ScreenScraper),
+    )
+    .tooltip("settings.field.panel_screenscraper.tip")
+    .keywords(&[
+        "screenscraper",
+        "video",
+        "preview",
+        "rom",
+        "scrape",
+        "media",
+    ]),
     adv(
         "iroriUi.programIconArt",
         "settings.field.ui_program_icon_art.label",

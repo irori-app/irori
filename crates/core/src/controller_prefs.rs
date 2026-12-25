@@ -13,8 +13,91 @@ pub const DEFAULT_GAME_PROFILE_ID: &str = "default";
 /// `SDL_GAMECONTROLLERCONFIG` injection for that specific game.
 pub const GAME_PROFILE_OFF: &str = "off";
 
+/// Built-in game remap presets offered when creating a new remap profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameRemapPreset {
+    /// Standard identity layout (no button swaps).
+    Standard,
+    /// Swap South/East and West/North (Nintendo face button layout).
+    NintendoSwap,
+    /// Swap East (dodge/sprint) with Left Shoulder for Souls-like camera control.
+    Souls,
+    /// Swap South (jump) with Left Shoulder for FPS Bumper Jumper ergonomics.
+    BumperJumper,
+}
+
+impl GameRemapPreset {
+    /// All built-in presets in display order.
+    pub const ALL: [Self; 4] = [
+        Self::Standard,
+        Self::NintendoSwap,
+        Self::Souls,
+        Self::BumperJumper,
+    ];
+
+    /// Stable machine identifier for this preset.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::NintendoSwap => "nintendo-swap",
+            Self::Souls => "souls",
+            Self::BumperJumper => "bumper-jumper",
+        }
+    }
+
+    /// Default English profile name when creating a profile from this preset.
+    pub const fn default_name(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::NintendoSwap => "Nintendo A/B",
+            Self::Souls => "Souls",
+            Self::BumperJumper => "Bumper Jumper",
+        }
+    }
+
+    /// Physical-to-logical button remap map for this preset.
+    pub fn remaps(self) -> BTreeMap<String, String> {
+        let mut map = BTreeMap::new();
+        match self {
+            Self::Standard => {}
+            Self::NintendoSwap => {
+                map.insert("south".to_owned(), "east".to_owned());
+                map.insert("east".to_owned(), "south".to_owned());
+                map.insert("west".to_owned(), "north".to_owned());
+                map.insert("north".to_owned(), "west".to_owned());
+            }
+            Self::Souls => {
+                map.insert("east".to_owned(), "left_shoulder".to_owned());
+                map.insert("left_shoulder".to_owned(), "east".to_owned());
+            }
+            Self::BumperJumper => {
+                map.insert("south".to_owned(), "left_shoulder".to_owned());
+                map.insert("left_shoulder".to_owned(), "south".to_owned());
+            }
+        }
+        map
+    }
+}
+
+/// Default loopback UDP port for the built-in Cemuhook DSU motion server.
+pub const DEFAULT_DSU_PORT: u16 = 26760;
+/// Minimum allowed unprivileged port for the DSU motion server.
+pub const MIN_DSU_PORT: u16 = 1024;
+
+/// Validate a configured DSU UDP port (`1024..=65535`), falling back to [`DEFAULT_DSU_PORT`].
+pub const fn clamp_dsu_port(port: u16) -> u16 {
+    if port < MIN_DSU_PORT {
+        DEFAULT_DSU_PORT
+    } else {
+        port
+    }
+}
+
 fn default_true() -> bool {
     true
+}
+fn default_dsu_port() -> u16 {
+    DEFAULT_DSU_PORT
 }
 
 /// A named in-game button remapping profile (e.g., "Nintendo A/B", "Souls",
@@ -64,29 +147,30 @@ pub struct ControllerPrefs {
     /// `prev_page`, `next_page`, or `none`). Buttons not listed keep their own
     /// job; entries a newer Irori writes stay here unread.
     pub buttons: BTreeMap<String, String>,
-    /// Per-controller physical-to-logical button remaps (`calibrations`): maps
-    /// a controller profile key (`"vvvv:pppp"` or `"name:<lowercase>"`) to a
-    /// map from physical button id to logical button id. Applied inside Irori
-    /// and exported to games via `SDL_GAMECONTROLLERCONFIG` as the built-in
-    /// Default profile.
+    /// Per-controller physical-to-logical button remaps (`calibrations`), keyed by profile key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub calibrations: BTreeMap<String, BTreeMap<String, String>>,
-    /// Saved SDL GUID and base mapping per controller profile key so
-    /// `SDL_GAMECONTROLLERCONFIG` can be built deterministically on launch.
+    /// Saved SDL GUID and base mapping per controller profile key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sdl_profiles: BTreeMap<String, SdlControllerProfile>,
-    /// Whether in-game button remapping (`SDL_GAMECONTROLLERCONFIG`) is active
-    /// globally for launched games. Turning this off pauses injection without
-    /// deleting saved remaps or profiles.
+    /// Whether in-game button remapping (`SDL_GAMECONTROLLERCONFIG`) is active globally.
     #[serde(default = "default_true")]
     pub game_remap_enabled: bool,
-    /// Active global game remap profile id (`None` or `"default"` uses the
-    /// built-in Default profile; otherwise matches a [`GameRemapProfile::id`]).
+    /// Active global game remap profile id (`None` or `"default"` uses built-in Default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_game_profile: Option<String>,
     /// User-created named in-game remap profiles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_profiles: Vec<GameRemapProfile>,
+    /// Expose a Linux `/dev/uinput` virtual Xbox 360 controller while games run (opt-in).
+    #[serde(default)]
+    pub virtual_xbox_pad: bool,
+    /// Enable the loopback-only Cemuhook DSU UDP motion server (`127.0.0.1:<dsuPort>`, opt-in).
+    #[serde(default)]
+    pub dsu_server_enabled: bool,
+    /// Loopback UDP port for the DSU motion server (`1024..=65535`, default `26760`).
+    #[serde(default = "default_dsu_port")]
+    pub dsu_port: u16,
 }
 
 impl Default for ControllerPrefs {
@@ -101,6 +185,9 @@ impl Default for ControllerPrefs {
             game_remap_enabled: true,
             active_game_profile: None,
             game_profiles: Vec::new(),
+            virtual_xbox_pad: false,
+            dsu_server_enabled: false,
+            dsu_port: DEFAULT_DSU_PORT,
         }
     }
 }
@@ -319,6 +406,51 @@ impl ControllerPrefs {
             .is_some_and(|m| m.iter().any(|(phys, logical)| phys != logical))
     }
 
+    /// Number of non-identity remapped buttons in `profile_id` for
+    /// `controller_key` (or across all controllers when `controller_key` is `None`).
+    pub fn remap_count_for_profile(&self, profile_id: &str, controller_key: Option<&str>) -> usize {
+        let Some(table) = self.remaps_for_profile(profile_id) else {
+            return 0;
+        };
+        match controller_key {
+            Some(key) => table
+                .get(key)
+                .map_or(0, |m| m.iter().filter(|(p, l)| p != l).count()),
+            None => table
+                .values()
+                .map(|m| m.iter().filter(|(p, l)| p != l).count())
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// Create a new named game remap profile seeded with `preset` for each
+    /// controller key in `controller_keys` (falling back to all known
+    /// `sdl_profiles` keys when `controller_keys` is empty), select it as
+    /// active, and return its generated id.
+    pub fn create_game_profile_with_preset(
+        &mut self,
+        name: &str,
+        controller_keys: &[String],
+        preset: GameRemapPreset,
+    ) -> String {
+        let id = self.create_game_profile(name, None);
+        let preset_map = preset.remaps();
+        if !preset_map.is_empty() {
+            let targets: Vec<String> = if controller_keys.is_empty() {
+                self.sdl_profiles.keys().cloned().collect()
+            } else {
+                controller_keys.to_vec()
+            };
+            if let Some(table) = self.remaps_for_profile_mut(&id) {
+                for key in targets {
+                    table.insert(key, preset_map.clone());
+                }
+            }
+        }
+        id
+    }
+
     /// Create a new named game remap profile (optionally cloning remaps from
     /// `clone_from_id`), select it as active, and return its generated id.
     pub fn create_game_profile(&mut self, name: &str, clone_from_id: Option<&str>) -> String {
@@ -464,6 +596,29 @@ impl ControllerPrefs {
     /// Copy-ready Steam Launch Options snippet for the currently active profile.
     pub fn steam_launch_options(&self, preferred_profile_key: Option<&str>) -> Option<String> {
         self.steam_launch_options_for_profile(self.active_game_profile_id(), preferred_profile_key)
+    }
+
+    /// Effective Linux virtual Xbox 360 controller setting for a game launch,
+    /// honouring an optional per-game override over the global preference.
+    pub fn effective_virtual_xbox_pad(&self, game_override: Option<bool>) -> bool {
+        game_override.unwrap_or(self.virtual_xbox_pad)
+    }
+
+    /// Validated loopback UDP port (`1024..=65535`) for the DSU motion server.
+    pub fn effective_dsu_port(&self) -> u16 {
+        clamp_dsu_port(self.dsu_port)
+    }
+
+    /// Resolve the active physical-to-logical button remap table (keyed by
+    /// controller profile key) for a game launch with optional `game_override`.
+    pub fn remaps_for_game_override(
+        &self,
+        game_override: Option<&str>,
+    ) -> BTreeMap<String, BTreeMap<String, String>> {
+        self.resolved_profile_id_for_override(game_override)
+            .and_then(|id| self.remaps_for_profile(id))
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Resolve which profile id should apply for a game with optional per-game

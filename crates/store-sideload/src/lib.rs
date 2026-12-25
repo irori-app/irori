@@ -22,9 +22,12 @@
 
 mod app;
 mod files;
+mod flatpak;
 mod heroic;
 mod launch;
+mod ms_store;
 pub mod scan;
+mod watch;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -41,7 +44,10 @@ use irori_core::{
 use parking_lot::{Mutex, RwLock};
 
 use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
-pub use app::{SideloadApp, SideloadPlatform, reconcile_install_folder};
+pub use app::{SessionTrack, SideloadApp, SideloadPlatform, reconcile_install_folder};
+pub use irori_launchers_data::xbox::{
+    StoreApp as MsStoreApp, scan_store_apps_windows as list_ms_store_apps,
+};
 
 /// How long availability checks wait for a slow or unresponsive filesystem
 /// (e.g. a disconnected network share) before reporting the app unavailable.
@@ -103,8 +109,8 @@ impl State {
             .collect()
     }
 
-    /// `(app_name, presence_path)` for every non-browser app without cloning
-    /// full [`StoredApp`] descriptions or artwork strings.
+    /// `(app_name, presence_path)` for every path-checked non-browser app
+    /// without cloning full [`StoredApp`] descriptions or artwork strings.
     fn presence_entries(&self) -> Vec<(String, Option<PathBuf>)> {
         self.games
             .iter()
@@ -113,7 +119,10 @@ impl State {
                 let platform = install
                     .map(|i| i.platform)
                     .or_else(|| g.platforms.first().copied());
-                if platform == Some(InstallPlatform::Browser) {
+                if platform == Some(InstallPlatform::Browser)
+                    || g.flatpak_app_id.is_some()
+                    || g.ms_store_aumid.is_some()
+                {
                     return None;
                 }
                 let extras = self.extras.get(&g.app_name);
@@ -136,11 +145,27 @@ impl State {
                 let path = if extras.is_some_and(|e| e.launch_link.is_some()) {
                     install_folder
                 } else if extras.is_some_and(|e| e.command.is_some()) {
-                    exe.or(install_folder)
+                    // A command with neither executable nor install folder has
+                    // no single file on disk to check, so keep it installed.
+                    return exe
+                        .or(install_folder)
+                        .map(|p| (g.app_name.clone(), Some(p)));
                 } else {
                     exe
                 };
                 Some((g.app_name.clone(), path))
+            })
+            .collect()
+    }
+
+    /// `(app_name, flatpak_id)` for every sideloaded Flatpak entry.
+    fn flatpak_entries(&self) -> Vec<(String, String)> {
+        self.games
+            .iter()
+            .filter_map(|g| {
+                g.flatpak_app_id
+                    .as_ref()
+                    .map(|id| (g.app_name.clone(), id.clone()))
             })
             .collect()
     }
@@ -192,10 +217,61 @@ impl SideloadStore {
         self.stored(app_name).map(|s| s.app)
     }
 
+    /// All sideloaded apps with their library ids, for Library Sync publishing.
+    pub fn all_apps(&self) -> Vec<(String, SideloadApp)> {
+        self.state
+            .read()
+            .all_stored()
+            .into_iter()
+            .map(|s| (s.app_name, s.app))
+            .collect()
+    }
+
+    /// Add an app synced from another computer, preserving its `app_name` id.
+    /// Non-browser entries are stored without a local executable so they stay
+    /// marked as not installed until the user locates the local program.
+    pub async fn add_synced_app(&self, app_name: String, app: SideloadApp) -> Result<GameId> {
+        if !app::is_valid_synced_id(&app_name) {
+            bail!("Invalid synced game id");
+        }
+        let app = app.normalized_synced()?;
+        let _write = self.write_lock.lock().await;
+        let mut apps = self.state.read().all_stored();
+        if apps.iter().any(|a| a.app_name == app_name) {
+            return Ok(GameId::new(Runner::Sideload, app_name));
+        }
+        apps.push(StoredApp {
+            app_name: app_name.clone(),
+            prefix_name: None,
+            app,
+        });
+        self.commit(apps).await?;
+        Ok(GameId::new(Runner::Sideload, app_name))
+    }
+
+    /// Update metadata/artwork of an unlinked synced app without requiring a
+    /// local executable yet.
+    pub async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
+        let app = app.normalized_synced()?;
+        let _write = self.write_lock.lock().await;
+        let mut apps = self.state.read().all_stored();
+        let entry = apps
+            .iter_mut()
+            .find(|a| a.app_name == app_name)
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        if entry.app.platform != SideloadPlatform::Browser && entry.app.presence_path().is_some() {
+            bail!("This app already has a local program");
+        }
+        entry.app = app;
+        self.commit(apps).await
+    }
+
     /// Add an app and return its new library id (a short random id).
     pub async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         let app = app.normalized()?;
-        if let Some(exe) = &app.executable {
+        if app.ms_store_aumid.is_none()
+            && let Some(exe) = &app.executable
+        {
             ensure_file(exe).await?;
         }
         let _write = self.write_lock.lock().await;
@@ -224,7 +300,8 @@ impl SideloadStore {
             .iter_mut()
             .find(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
-        if let Some(exe) = &app.executable
+        if app.ms_store_aumid.is_none()
+            && let Some(exe) = &app.executable
             && !app::paths_equal_opt(entry.app.executable.as_deref(), Some(exe.as_path()))
         {
             ensure_file(exe).await?;
@@ -243,7 +320,7 @@ impl SideloadStore {
                 entry.app.executable.as_deref(),
                 app.executable.as_deref(),
                 entry.app.install_folder.as_deref(),
-                app.launch_link.is_some(),
+                app.launch_link.is_some() || app.ms_store_aumid.is_some(),
             );
         }
         if entry.prefix_name.is_none()
@@ -270,7 +347,7 @@ impl SideloadStore {
                 let prefix_check = old_prefix.clone();
                 irori_core::task::spawn_blocking(move || {
                     if root_check.is_dir() {
-                        has_wine_prefix(&prefix_check)
+                        files::has_wine_prefix(&prefix_check)
                     } else {
                         // Prefixes root is not mounted/accessible alongside the game:
                         // preserve the old prefix name instead of risking a split.
@@ -302,7 +379,12 @@ impl SideloadStore {
             .position(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
         let to_delete = match apps[index].app.install_dir() {
-            Some(dir) if delete_files && apps[index].app.launch_link.is_none() => {
+            Some(dir)
+                if delete_files
+                    && apps[index].app.launch_link.is_none()
+                    && apps[index].app.flatpak_id.is_none()
+                    && apps[index].app.ms_store_aumid.is_none() =>
+            {
                 self.deletable_dir(&dir, &apps, app_name).await?
             }
             _ => None,
@@ -432,15 +514,23 @@ impl SideloadStore {
     /// Look for every program again; republish and announce when one came
     /// or went.
     async fn recheck(&self) {
-        let entries = self.state.read().presence_entries();
-        let missing = missing_paths(entries).await;
+        let (entries, flatpaks) = {
+            let state = self.state.read();
+            (state.presence_entries(), state.flatpak_entries())
+        };
+        let mut missing = missing_paths(entries).await;
+        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         if missing == self.state.read().missing {
             return;
         }
         let _write = self.write_lock.lock().await;
         // The list may have changed while looking; look at the current one.
-        let entries = self.state.read().presence_entries();
-        let missing = missing_paths(entries).await;
+        let (entries, flatpaks) = {
+            let state = self.state.read();
+            (state.presence_entries(), state.flatpak_entries())
+        };
+        let mut missing = missing_paths(entries).await;
+        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         {
             let mut state = self.state.write();
             let updated: Vec<Arc<GameInfo>> = state
@@ -473,7 +563,7 @@ impl SideloadStore {
     /// settle. Re-armed when the folders change.
     fn watch(&self) {
         use irori_core::fs_watch::{self, RecursiveMode};
-        let folders: BTreeSet<PathBuf> = self
+        let mut folders: BTreeSet<PathBuf> = self
             .state
             .read()
             .presence_entries()
@@ -481,6 +571,13 @@ impl SideloadStore {
             .filter_map(|(_, p)| p?.parent().map(nearest_existing))
             .flatten()
             .collect();
+        if !irori_core::host::is_flatpak() && !self.state.read().flatpak_entries().is_empty() {
+            for root in irori_core::flatpak::flatpak_app_roots() {
+                if let Some(existing) = nearest_existing(&root) {
+                    folders.insert(existing);
+                }
+            }
+        }
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -588,17 +685,28 @@ impl SideloadStore {
 /// Apps (other than web apps) whose program is not there, or did not answer
 /// in time. Checked side by side, so one hung drive costs one timeout.
 async fn missing_programs(apps: &[StoredApp]) -> HashSet<String> {
-    let entries: Vec<(String, Option<PathBuf>)> = apps
-        .iter()
-        .filter(|s| s.app.platform != SideloadPlatform::Browser)
-        .map(|s| {
-            (
-                s.app_name.clone(),
-                s.app.presence_path().map(Path::to_path_buf),
-            )
-        })
-        .collect();
-    missing_paths(entries).await
+    let mut entries: Vec<(String, Option<PathBuf>)> = Vec::new();
+    let mut flatpaks: Vec<(String, String)> = Vec::new();
+    for s in apps {
+        if s.app.platform == SideloadPlatform::Browser {
+            continue;
+        }
+        if let Some(flatpak_id) = &s.app.flatpak_id {
+            flatpaks.push((s.app_name.clone(), flatpak_id.clone()));
+            continue;
+        }
+        if s.app.ms_store_aumid.is_some() {
+            continue;
+        }
+        let path = s.app.presence_path().map(Path::to_path_buf);
+        if s.app.command.is_some() && path.is_none() {
+            continue;
+        }
+        entries.push((s.app_name.clone(), path));
+    }
+    let mut missing = missing_paths(entries).await;
+    missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+    missing
 }
 
 async fn missing_paths(entries: Vec<(String, Option<PathBuf>)>) -> HashSet<String> {
@@ -892,7 +1000,11 @@ impl Store for SideloadStore {
         let stored = self
             .stored(app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
-        if stored.app.platform == SideloadPlatform::Browser || stored.app.launch_link.is_some() {
+        if stored.app.platform == SideloadPlatform::Browser
+            || stored.app.launch_link.is_some()
+            || stored.app.flatpak_id.is_some()
+            || stored.app.ms_store_aumid.is_some()
+        {
             return Ok(Vec::new());
         }
         let Some(dir) = stored.app.install_dir() else {
@@ -1002,11 +1114,25 @@ impl Store for SideloadStore {
         let Some(stored) = self.stored(app_name) else {
             return false;
         };
+        if let Some(flatpak_id) = &stored.app.flatpak_id {
+            if irori_core::host::is_flatpak() && !irori_core::host::can_spawn_host().await {
+                // Let `launch` surface the actionable Flatpak override message
+                // instead of a generic "game files missing" error.
+                return true;
+            }
+            return flatpak::is_flatpak_available(flatpak_id)
+                .await
+                .unwrap_or(false);
+        }
+        if stored.app.ms_store_aumid.is_some() {
+            return true;
+        }
         match (
             stored.app.platform,
             stored.app.presence_path().map(Path::to_path_buf),
         ) {
             (SideloadPlatform::Browser, _) => stored.app.browser_url.is_some(),
+            (_, None) if stored.app.command.is_some() => true,
             (_, Some(exe)) => matches!(
                 tokio::time::timeout(AVAILABILITY_TIMEOUT, tokio::fs::try_exists(&exe)).await,
                 Ok(Ok(true))
@@ -1028,6 +1154,9 @@ impl Store for SideloadStore {
         if app.platform == SideloadPlatform::Browser {
             return self.browser_plan(app).await;
         }
+        if let Some(aumid) = &app.ms_store_aumid {
+            return ms_store::launch_app(aumid, app, &request.settings).await;
+        }
         if let Some(link) = &app.launch_link {
             let folder = app
                 .install_folder
@@ -1035,53 +1164,79 @@ impl Store for SideloadStore {
                 .context("This game has no install folder; edit it and choose one")?;
             return launch::link_plan(link, folder);
         }
+        if let Some(flatpak_id) = &app.flatpak_id {
+            anyhow::ensure!(
+                irori_core::HostPlatform::current() == irori_core::HostPlatform::Linux,
+                "Flatpak apps are supported on Linux only"
+            );
+            let in_flatpak = irori_core::host::is_flatpak();
+            if in_flatpak && !irori_core::host::can_spawn_host().await {
+                bail!(
+                    "Irori's Flatpak needs permission to launch host Flatpaks. Run `{}` and restart Irori.",
+                    irori_core::flatpak::FLATPAK_HOST_OVERRIDE_CMD
+                );
+            }
+            let args = launch::launch_args(app, request);
+            let cwd = irori_core::flatpak::resolve_cwd(flatpak_id, &request.settings.working_dir);
+            let track = launch::effective_track(&app.track, &request.settings);
+            let watch = launch::watch_for_track(&track);
+            return Ok(flatpak::flatpak_plan(
+                flatpak_id,
+                args,
+                cwd.as_deref(),
+                &request.environment,
+                watch,
+                in_flatpak,
+            ));
+        }
         anyhow::ensure!(
             irori_core::HostPlatform::current().supports(app.platform.install_platform()),
             "This app was built for a different operating system"
         );
+        let track = launch::effective_track(&app.track, &request.settings);
+        let watch = launch::watch_for_track(&track);
         // The alternative executable setting wins over the command, as it
         // wins over the app's own program.
         if request.settings.target_exe.trim().is_empty()
             && let Some((program, command_args)) = app.command_line()
         {
-            let dir = app.install_dir();
-            if let Some(dir) = &dir {
-                anyhow::ensure!(
-                    tokio::fs::try_exists(dir).await.unwrap_or(false),
-                    "{} was not found",
-                    dir.display()
-                );
-            }
+            let dir = match app.install_dir() {
+                Some(dir) => {
+                    anyhow::ensure!(
+                        tokio::fs::try_exists(&dir).await.unwrap_or(false),
+                        "{} was not found",
+                        dir.display()
+                    );
+                    Some(dir)
+                }
+                None => dirs::home_dir(),
+            };
             let args = launch::launch_args(app, request);
-            return Ok(launch::command_plan(
+            let mut plan = launch::command_plan(
                 &program,
                 command_args,
                 args,
                 dir.as_deref(),
                 &request.environment,
-            ));
+            );
+            plan.watch = watch;
+            return Ok(plan);
         }
         let exe = launch::resolve_executable(app, &request.settings.target_exe)
             .context("This app has no executable; edit it and choose one")?;
         ensure_file(&exe).await?;
         let args = launch::launch_args(app, request);
-        match app.platform {
+        let mut plan = match app.platform {
             // A native replacement program set for the app runs directly.
             p if !p.install_platform().needs_wine() || request.environment.without_wine => {
                 ensure_executable(&exe).await;
-                Ok(launch::native_plan(&exe, args, &request.environment))
+                launch::native_plan(&exe, args, &request.environment)
             }
-            _ => launch::wine_plan(&exe, args, &request.environment),
-        }
+            _ => launch::wine_plan(&exe, args, &request.environment)?,
+        };
+        plan.watch = watch;
+        Ok(plan)
     }
-}
-
-/// Whether `path` holds an initialized Wine or Proton prefix.
-fn has_wine_prefix(path: &Path) -> bool {
-    path.join("system.reg").is_file()
-        || path.join("pfx/system.reg").is_file()
-        || path.join("drive_c").is_dir()
-        || path.join("pfx/drive_c").is_dir()
 }
 
 #[cfg(test)]

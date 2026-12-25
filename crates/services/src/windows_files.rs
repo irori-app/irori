@@ -25,7 +25,7 @@ use crate::storage::resolve;
 /// Steam's own Proton prefixes and a third-party launcher's in the
 /// launcher's, so neither is offered. Reads no files, so screens may ask
 /// while they draw.
-pub fn opens_windows_files(game: &GameInfo) -> bool {
+fn opens_windows_files(game: &GameInfo) -> bool {
     opens_windows_files_on(HostPlatform::current(), game)
 }
 
@@ -51,7 +51,7 @@ impl Backend {
     /// Open a Windows file in the game's Wine prefix, from the file's own
     /// folder: run a program, installer or batch file, or import a registry
     /// file. Returns once it has started.
-    pub async fn open_windows_file(&self, id: &GameId, file: &Path) -> Result<()> {
+    pub(crate) async fn open_windows_file(&self, id: &GameId, file: &Path) -> Result<()> {
         let argv = irori_runtime::windows_file::command(file)
             .context("Irori opens only .exe, .msi, .bat, .cmd and .reg files")?;
         ensure!(
@@ -73,7 +73,7 @@ impl Backend {
     /// it. Links Irori opens itself, web pages and files are refused
     /// ([`irori_runtime::windows_uri::is_forwarded_uri`]). Returns once it
     /// has started.
-    pub async fn open_windows_uri(&self, id: &GameId, uri: &str) -> Result<()> {
+    async fn open_windows_uri(&self, id: &GameId, uri: &str) -> Result<()> {
         ensure!(
             irori_runtime::windows_uri::is_forwarded_uri(uri),
             "Irori doesn't open this kind of link in a Wine prefix"
@@ -92,10 +92,10 @@ impl Backend {
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        let prepared =
-            irori_runtime::prepare_uri_in_prefix(&app, &settings, target, uri, ctx).await?;
-        self.spawn_in_prefix_tracked(id, &game, &settings, prepared)
-            .map(|_| ())
+        use crate::games::TrackedToolHost as _;
+        let p = irori_runtime::prepare_uri_in_prefix(&app, &settings, target, uri, ctx).await?;
+        self.spawn_tracked_tool(id, p.command, Some((p.wine, p.prefix)), None)?;
+        Ok(())
     }
 
     /// Every Wine prefix a Windows file or forwarded URI can open in: the same
@@ -154,7 +154,7 @@ impl Backend {
     }
 
     /// Open a Windows file in `prefix`. When an installed Windows game managed
-    /// by Irori uses `prefix`, delegates to [`Backend::open_windows_file`] so
+    /// by Irori uses `prefix`, delegates to `Backend::open_windows_file` so
     /// the run uses that game's settings, logs and running-state tracking.
     /// Otherwise runs with the third-party launcher's or former game's Wine
     /// build, falling back to the global default Wine build.
@@ -184,7 +184,7 @@ impl Backend {
     }
 
     /// Open a forwarded link (`ddnet:…`) in `prefix`. Delegates to
-    /// [`Backend::open_windows_uri`] when an installed game managed by Irori
+    /// `Backend::open_windows_uri` when an installed game managed by Irori
     /// uses `prefix`, otherwise runs with the launcher's, former game's, or
     /// default Wine build.
     pub async fn open_windows_uri_in_prefix(&self, prefix: &Path, uri: &str) -> Result<()> {

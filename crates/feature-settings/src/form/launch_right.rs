@@ -181,21 +181,23 @@ impl SettingsForm {
             .gap_2p5()
             .items_center()
             .justify_between()
+            .when(has_changed, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_l_2()
+                    .border_color(c.warning)
+            })
             .child(
                 h_flex()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .when(has_changed && !has_overridden, |r| {
-                        r.child(div().w_1p5().h_1p5().rounded_full().bg(c.warning))
-                    })
                     .child(label_with_tooltip(
                         group.label,
                         Some((group.id.into(), group.tooltip)),
                         cx,
                     ))
                     .when_some(group.tag, |r, t_str| r.child(neutral_pill_tag(t_str, cx)))
-                    .when(has_overridden, |r| {
+                    .when(has_overridden && !has_changed, |r| {
                         r.child(semantic_pill_tag(
                             t("settings.field.overridden"),
                             c.primary,

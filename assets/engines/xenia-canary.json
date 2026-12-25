@@ -49,6 +49,23 @@
       "default": true
     }
   ],
+  "portableMarker": {
+    "windows": "portable.txt"
+  },
+  "portableLayout": {
+    "kind": "markerAndLink",
+    "marker": "portable.txt",
+    "linkDirs": [
+      "content",
+      "patches",
+      "cache",
+      "cache0",
+      "cache1"
+    ],
+    "preserveFiles": [
+      "xenia-canary.config.toml"
+    ]
+  },
   "exitHotkey": "Esc",
   "experimental": true
 }

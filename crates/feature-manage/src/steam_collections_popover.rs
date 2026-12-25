@@ -15,17 +15,19 @@ use gpui_kit::{
     Anchor, AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_steam::SteamCollectionsInfo;
 use irori_ui::deals_steam_hooks::{
     SteamCollectionsRemoveSummary, SteamCollectionsSelection, SteamCollectionsSyncSnapshot,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::SteamCollectionsInfo;
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 
 use crate::common::{notify_error, notify_success};
-use crate::steam_library::{fav_col_counts, import_result_text, steam_library_ops};
+use crate::steam_library::{
+    SteamLibraryOps, collection_counts, import_result_text, steam_library_ops,
+};
 
 /// Ensure the imported/excluded sync snapshot is loaded once off the UI thread.
 pub(crate) fn ensure_sync_snapshot(cx: &mut App) {
@@ -76,12 +78,12 @@ fn remove_result_text(s: &SteamCollectionsRemoveSummary) -> (bool, SharedString)
     if s.favourites_removed == 0 && cols == 0 {
         return (false, t("manage.steam_collections.remove_none"));
     }
-    let (fav, col) = fav_col_counts(s.favourites_removed, cols);
+    let counts = collection_counts(s.favourites_removed, cols);
     (
         true,
         t_args(
             "manage.steam_collections.remove_done",
-            &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
+            &[("items", counts.as_ref())],
         ),
     )
 }
@@ -99,11 +101,7 @@ fn run_selected_op(
     cx: &mut App,
 ) {
     let ops = steam_library_ops(cx);
-    let busy = match mode {
-        PickerMode::Import => ops.read(cx).importing_collections,
-        PickerMode::Remove => ops.read(cx).removing_collections,
-    };
-    if busy {
+    if ops.read(cx).importing_collections || ops.read(cx).removing_collections {
         return;
     }
     ops.update(cx, |o, cx| {
@@ -209,7 +207,86 @@ struct PickerChrome {
     confirm_label: SharedString,
     confirm_variant: ButtonVariant,
     fav_first: bool,
-    select_all_includes_favs: bool,
+}
+
+fn picker_header(
+    chrome: &PickerChrome,
+    mode: PickerMode,
+    ops: gpui_kit::Entity<SteamLibraryOps>,
+    names: BTreeSet<String>,
+    favourites: usize,
+) -> AnyElement {
+    let all_id = chrome.all_id;
+    let none_id = chrome.none_id;
+    let include_favs = matches!(mode, PickerMode::Import);
+    let select_ops = ops.clone();
+    let all = Button::new(all_id)
+        .debug_selector(move || all_id.into())
+        .small()
+        .outline()
+        .rounded_full()
+        .label(match mode {
+            PickerMode::Import => t("manage.steam_collections.select_all"),
+            PickerMode::Remove => t("manage.steam_collections.select_collections"),
+        })
+        .disabled(names.is_empty() && !(include_favs && favourites > 0))
+        .on_click(move |_, _, cx| {
+            select_ops.update(cx, |o, cx| {
+                match mode {
+                    PickerMode::Import => {
+                        o.import_favs = favourites > 0;
+                        o.import_cols.clone_from(&names);
+                    }
+                    // Removing favourites always requires a separate, explicit click.
+                    PickerMode::Remove => o.remove_cols.clone_from(&names),
+                }
+                cx.notify();
+            });
+        });
+    let none = Button::new(none_id)
+        .debug_selector(move || none_id.into())
+        .small()
+        .ghost()
+        .rounded_full()
+        .label(t("manage.steam_collections.select_none"))
+        .on_click(move |_, _, cx| {
+            ops.update(cx, |o, cx| {
+                match mode {
+                    PickerMode::Import => {
+                        o.import_favs = false;
+                        o.import_cols.clear();
+                    }
+                    PickerMode::Remove => {
+                        o.remove_favs = false;
+                        o.remove_cols.clear();
+                    }
+                }
+                cx.notify();
+            });
+        });
+    h_flex()
+        .w_full()
+        .items_center()
+        .flex_wrap()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w(rems(10.))
+                .text_sm()
+                .font_semibold()
+                .child(chrome.title.clone()),
+        )
+        .child(
+            h_flex()
+                .max_w_full()
+                .flex_wrap()
+                .gap_1()
+                .child(all)
+                .child(none),
+        )
+        .into_any_element()
 }
 
 fn render_picker_popover(
@@ -243,11 +320,8 @@ fn render_picker_popover(
             let all_names: BTreeSet<String> = rows.iter().map(|(n, _)| n.clone()).collect();
             let c = UiColors::of(cx);
 
-            let ops_all = ops.clone();
-            let ops_none = ops.clone();
             let ops_confirm = ops.clone();
             let ops_fav = ops.clone();
-            let include_favs = chrome.select_all_includes_favs;
 
             let fav_row = (fav_count > 0).then(|| {
                 checklist_row(
@@ -300,64 +374,15 @@ fn render_picker_popover(
                 .collect();
 
             v_flex()
-                .w(rems(18.5))
+                .w(rems(21.))
                 .gap_2p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(div().text_xs().font_semibold().child(chrome.title.clone()))
-                        .child(
-                            h_flex()
-                                .gap_1()
-                                .child(
-                                    Button::new(chrome.all_id)
-                                        .ghost()
-                                        .xsmall()
-                                        .label(t("manage.steam_collections.select_all"))
-                                        .on_click(move |_, _, cx| {
-                                            let names = all_names.clone();
-                                            ops_all.update(cx, |o, cx| {
-                                                match mode {
-                                                    PickerMode::Import => {
-                                                        if include_favs {
-                                                            o.import_favs = fav_count > 0;
-                                                        }
-                                                        o.import_cols = names;
-                                                    }
-                                                    PickerMode::Remove => {
-                                                        o.remove_cols = names;
-                                                    }
-                                                }
-                                                cx.notify();
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    Button::new(chrome.none_id)
-                                        .ghost()
-                                        .xsmall()
-                                        .label(t("manage.steam_collections.select_none"))
-                                        .on_click(move |_, _, cx| {
-                                            ops_none.update(cx, |o, cx| {
-                                                match mode {
-                                                    PickerMode::Import => {
-                                                        o.import_favs = false;
-                                                        o.import_cols.clear();
-                                                    }
-                                                    PickerMode::Remove => {
-                                                        o.remove_favs = false;
-                                                        o.remove_cols.clear();
-                                                    }
-                                                }
-                                                cx.notify();
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
+                .child(picker_header(
+                    &chrome,
+                    mode,
+                    ops.clone(),
+                    all_names,
+                    fav_count,
+                ))
                 .when_some(chrome.hint.clone(), |col, hint| {
                     col.child(div().text_xs().text_color(c.muted).child(hint))
                 })
@@ -382,6 +407,7 @@ fn render_picker_popover(
                     h_flex()
                         .w_full()
                         .pt_2()
+                        .flex_wrap()
                         .border_t_1()
                         .border_color(c.hairline)
                         .items_center()
@@ -393,8 +419,16 @@ fn render_picker_popover(
                         )))
                         .child(
                             Button::new(chrome.confirm_id)
+                                .debug_selector({
+                                    let id = chrome.confirm_id;
+                                    move || id.into()
+                                })
                                 .with_variant(chrome.confirm_variant)
-                                .xsmall()
+                                .small()
+                                .icon(match mode {
+                                    PickerMode::Import => IconName::Download,
+                                    PickerMode::Remove => IconName::Trash,
+                                })
                                 .rounded_full()
                                 .label(chrome.confirm_label.clone())
                                 .disabled(selected_count == 0)
@@ -429,10 +463,11 @@ pub(crate) fn render_import_popover(
     ensure_sync_snapshot(cx);
     sync_import_defaults(info, cx);
     let can_pick = info.known && (info.favourites > 0 || !info.collection_items.is_empty());
-    let disabled = importing || !info.steam_found;
+    let disabled =
+        importing || steam_library_ops(cx).read(cx).removing_collections || !info.steam_found;
     let trigger = Button::new("steam-collections-import")
         .debug_selector(|| "steam-collections-import".into())
-        .xsmall()
+        .small()
         .outline()
         .rounded_full()
         .icon(IconName::Download)
@@ -469,7 +504,6 @@ pub(crate) fn render_import_popover(
             confirm_label: t("manage.steam_collections.import_selected"),
             confirm_variant: ButtonVariant::Primary,
             fav_first: true,
-            select_all_includes_favs: true,
         },
         Some((info.favourites, items)),
         cx,
@@ -487,13 +521,14 @@ pub(crate) fn render_remove_popover(cx: &mut App) -> Option<AnyElement> {
     }
     let trigger = Button::new("steam-collections-remove")
         .debug_selector(|| "steam-collections-remove".into())
-        .xsmall()
+        .small()
         .ghost()
         .rounded_full()
         .icon(IconName::Trash)
         .label(t("manage.steam_collections.remove_imported"))
         .loading(removing)
-        .disabled(removing);
+        .dropdown_caret(true)
+        .disabled(removing || ops.read(cx).importing_collections);
     Some(render_picker_popover(
         PickerMode::Remove,
         trigger,
@@ -510,7 +545,6 @@ pub(crate) fn render_remove_popover(cx: &mut App) -> Option<AnyElement> {
             confirm_label: t("manage.steam_collections.remove_selected"),
             confirm_variant: ButtonVariant::Danger,
             fav_first: false,
-            select_all_includes_favs: false,
         },
         None,
         cx,

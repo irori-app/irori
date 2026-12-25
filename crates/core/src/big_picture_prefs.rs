@@ -28,6 +28,37 @@ pub struct BigPicturePrefs {
     pub pause_playtime_when_minimized: bool,
     /// Startup splash and boot jingle when entering Big Picture (`startupIntro`).
     pub startup_intro: StartupIntroMode,
+    /// The full-screen splash while a game launches from Play (`launchSplash`).
+    pub launch_splash: LaunchSplashLayout,
+    /// Preferred monitor/output identifier for Big Picture and `irori-session`
+    /// (`preferredDisplay`: connector name like `"DP-1"` on Linux, display UUID
+    /// or device name on Windows/macOS; `None` = follow primary/auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_display: Option<String>,
+    /// Opt-in: pause offline single-player games with `SIGSTOP` when Linux
+    /// suspends and resume with `SIGCONT` on wake (`pauseGameOnSleep`, default
+    /// `false`; never freezes online or anti-cheat games).
+    #[serde(default)]
+    pub pause_game_on_sleep: bool,
+    /// Optional Big Picture cover shape override (`"auto"`, `"portrait"`,
+    /// `"square"`, `"landscape"`), saved directly without cloning theme files.
+    #[serde(default)]
+    pub cover_shape: Option<String>,
+    /// Last 5 non-empty Big Picture search queries, most recent first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_searches: Vec<String>,
+    /// Derive Big Picture's accent color dynamically from the focused game's
+    /// artwork (`autoAccent`, contrast-clamped for dark and light themes).
+    #[serde(default)]
+    pub auto_accent: bool,
+    /// Expand the focused cover toward a 16:9 banner on Home's Shelves layout
+    /// when the game has wide cover or hero artwork (`expandFocusedCover`).
+    #[serde(default)]
+    pub expand_focused_cover: bool,
+    /// Optional local folder containing custom UI navigation WAV cues
+    /// (supports both Irori cue names and Steam Deck AudioLoader packs).
+    #[serde(default)]
+    pub custom_sound_pack: Option<String>,
 }
 
 impl Default for BigPicturePrefs {
@@ -41,11 +72,22 @@ impl Default for BigPicturePrefs {
             background_fps_cap: 10,
             pause_playtime_when_minimized: true,
             startup_intro: StartupIntroMode::VoiceAndChime,
+            launch_splash: LaunchSplashLayout::Centred,
+            preferred_display: None,
+            pause_game_on_sleep: false,
+            cover_shape: None,
+            recent_searches: Vec::new(),
+            auto_accent: false,
+            expand_focused_cover: false,
+            custom_sound_pack: None,
         }
     }
 }
 
 impl BigPicturePrefs {
+    /// Maximum number of recent Big Picture search queries remembered.
+    pub const MAX_RECENT_SEARCHES: usize = 5;
+
     /// [`Self::sound_volume`] as a factor, kept to 1–100 %.
     pub fn sound_gain(&self) -> f32 {
         self.sound_volume.clamp(1, 100) as f32 / 100.0
@@ -56,6 +98,28 @@ impl BigPicturePrefs {
     pub fn idle_after(&self) -> Option<std::time::Duration> {
         (self.idle_minutes > 0)
             .then(|| std::time::Duration::from_secs(u64::from(self.idle_minutes.min(1440)) * 60))
+    }
+
+    /// Remember `query` at the front of [`Self::recent_searches`], skipping
+    /// single-character queries, deduplicating case-insensitively, and capping
+    /// at [`Self::MAX_RECENT_SEARCHES`]. Returns whether the list changed.
+    pub fn record_recent_search(&mut self, query: &str) -> bool {
+        let trimmed = query.trim();
+        if trimmed.chars().count() < 2 {
+            return false;
+        }
+        if self
+            .recent_searches
+            .first()
+            .is_some_and(|first| first == trimmed)
+        {
+            return false;
+        }
+        self.recent_searches
+            .retain(|existing| !existing.eq_ignore_ascii_case(trimmed));
+        self.recent_searches.insert(0, trimmed.to_owned());
+        self.recent_searches.truncate(Self::MAX_RECENT_SEARCHES);
+        true
     }
 }
 
@@ -131,51 +195,30 @@ impl<'de> Deserialize<'de> for StartupIntroMode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Where the launch splash puts the game's logo and the launch status
+/// (`launchSplash`). Values a newer Irori writes read as
+/// [`LaunchSplashLayout::Centred`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchSplashLayout {
+    /// Logo in the middle, the status under it.
+    #[default]
+    Centred,
+    /// Logo and status in the bottom-left corner, over a cinematic veil.
+    Cinema,
+    /// No splash: Big Picture stays as it is while the game starts.
+    Off,
+}
 
-    #[test]
-    fn reads_leniently_and_keeps_the_volume_in_range() {
-        let prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
-        assert_eq!(prefs, BigPicturePrefs::default());
-        let prefs: BigPicturePrefs =
-            serde_json::from_str(r#"{"sounds":"classic","soundVolume":400}"#).unwrap();
-        assert_eq!(prefs.sounds, NavSounds::Classic);
-        assert_eq!(prefs.sound_gain(), 1.0);
-        let prefs: BigPicturePrefs = serde_json::from_str(r#"{"sounds":"chiptune"}"#).unwrap();
-        assert_eq!(prefs.sounds, NavSounds::Off);
-        assert_eq!(serde_json::to_value(NavSounds::Soft).unwrap(), "soft");
-        assert_eq!(prefs.idle_after(), None, "off unless chosen");
-        let prefs: BigPicturePrefs =
-            serde_json::from_str(r#"{"idleMinutes":5,"idleScreen":"dim"}"#).unwrap();
-        assert_eq!(
-            prefs.idle_after(),
-            Some(std::time::Duration::from_secs(300))
-        );
-        assert_eq!(prefs.idle_screen, IdleScreen::Dim);
-        let prefs: BigPicturePrefs = serde_json::from_str(r#"{"idleScreen":"aquarium"}"#).unwrap();
-        assert_eq!(prefs.idle_screen, IdleScreen::Slideshow);
-        assert!(prefs.mute_background_game);
-        assert_eq!(prefs.background_fps_cap, 10);
-        assert!(prefs.pause_playtime_when_minimized);
-
-        let custom: BigPicturePrefs = serde_json::from_str(
-            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only"}"#,
-        )
-        .unwrap();
-        assert!(!custom.mute_background_game);
-        assert_eq!(custom.background_fps_cap, 15);
-        assert!(!custom.pause_playtime_when_minimized);
-        assert_eq!(custom.startup_intro, StartupIntroMode::ChimeOnly);
-
-        let fallback: BigPicturePrefs =
-            serde_json::from_str(r#"{"startupIntro":"future_mode"}"#).unwrap();
-        assert_eq!(fallback.startup_intro, StartupIntroMode::VoiceAndChime);
-        assert_eq!(
-            serde_json::to_value(StartupIntroMode::VisualOnly).unwrap(),
-            "visual_only"
-        );
-        assert_eq!(serde_json::to_value(StartupIntroMode::Off).unwrap(), "off");
+impl<'de> Deserialize<'de> for LaunchSplashLayout {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "cinema" => LaunchSplashLayout::Cinema,
+            "off" => LaunchSplashLayout::Off,
+            _ => LaunchSplashLayout::Centred,
+        })
     }
 }
+
+#[cfg(test)]
+mod tests;

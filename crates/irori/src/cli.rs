@@ -31,6 +31,10 @@ pub struct Cli {
     pub quick_launch: bool,
     pub open_launcher: Option<String>,
     pub stores_tab: Option<String>,
+    /// Start in safe mode: builtin theme/layout only, `irori-ext-host` suppressed.
+    pub safe_mode: bool,
+    /// Addon pack or extension reference from an `irori://addon/...` deep link.
+    pub addon: Option<String>,
     pub version: bool,
     pub help: bool,
 }
@@ -42,7 +46,7 @@ impl Cli {
         while let Some(arg) = it.next() {
             match arg.as_str() {
                 "--launch" | "-l" => cli.launch = it.next().as_deref().and_then(parse_game_ref),
-                "--big-picture" | "--console" => cli.big_picture = true,
+                "--big-screen" | "--big-picture" | "--console" => cli.big_picture = true,
                 "--session" => {
                     cli.session = true;
                     cli.big_picture = true;
@@ -55,6 +59,7 @@ impl Cli {
                 "--screenshot" => cli.screenshot = true,
                 "--quick-launch" => cli.quick_launch = true,
                 "--open-launcher" => cli.open_launcher = it.next().filter(|id| is_slug(id)),
+                "--safe-mode" => cli.safe_mode = true,
                 "--version" | "-V" => cli.version = true,
                 "--help" | "-h" => cli.help = true,
                 s if s.starts_with("nxm://") => cli.nxm = Some(s.to_string()),
@@ -122,7 +127,7 @@ impl Cli {
                 self.launch_from_link = true;
             }
             "game" | "open" => self.open = game,
-            "bigpicture" | "console" => self.big_picture = true,
+            "bigscreen" | "bigpicture" | "console" => self.big_picture = true,
             "quick-launch" => self.quick_launch = true,
             "launcher" => self.open_launcher = first_slug(),
             "library" => self.route = Some(Route::Library),
@@ -150,6 +155,18 @@ impl Cli {
             "wine" => self.route = Some(Route::WineManager),
             "emulators" => self.route = Some(Route::Emulators),
             "lutris" => self.lutris = first_slug(),
+            "addon" => {
+                let addon_ref = url
+                    .path_segments()
+                    .map(|s| {
+                        s.filter(|p| !p.is_empty())
+                            .map(decode)
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .filter(|s| !s.is_empty() && !s.contains(".."));
+                self.addon = addon_ref;
+            }
             "settings" => {
                 let section = url
                     .path_segments()
@@ -186,6 +203,7 @@ impl Cli {
             || self.big_picture
             || self.quick_launch
             || self.open_launcher.is_some()
+            || self.addon.is_some()
             || self.capture()
     }
 
@@ -314,10 +332,10 @@ Usage: irori [options] [url | file | link]
 
 Options:
   -l, --launch <runner>/<app>   Launch a game (runners: legendary, gog, nile, zoom, sideload)
-      --big-picture             Start in Big Picture mode
-      --session                 Run as a standalone fullscreen Big Picture session (Linux DM)
-      --wait                    With --launch or --big-picture: stay until the game
-                                (or Big Picture) ends, and end it when stopped (Sunshine)
+      --big-screen              Start in Big Screen mode (alias: --big-picture)
+      --session                 Run as a standalone fullscreen Big Screen session (Linux DM)
+      --wait                    With --launch or --big-screen: stay until the game
+                                (or Big Screen) ends, and end it when stopped (Sunshine)
       --minimized               Start in the tray; with --launch, play without
                                 opening the window
       --save-clip               Ask the running Irori to save a clip of the replay buffer
@@ -327,6 +345,7 @@ Options:
                                 of its own), or close it; bind it to a key
       --open-launcher <id>      Open a third-party launcher set up in Irori
                                 (battlenet, ea, ubisoft, rockstar)
+      --safe-mode               Use builtin theme/layout and disable extensions for this session
   -V, --version                 Print the version
   -h, --help                    Print this help
 
@@ -446,7 +465,10 @@ mod tests {
             parse(&["irori://game/sideload/x1"]).open,
             Some(GameId::new(Runner::Sideload, "x1"))
         );
+        assert!(parse(&["--big-screen"]).big_picture);
         assert!(parse(&["--big-picture"]).big_picture);
+        assert!(parse(&["irori://bigscreen"]).big_picture);
+        assert!(parse(&["irori://bigpicture"]).big_picture);
         assert_eq!(parse(&["irori://library"]).route, Some(Route::Library));
         assert_eq!(parse(&["irori://downloads"]).route, Some(Route::Downloads));
         assert_eq!(parse(&["irori://updates"]).route, Some(Route::Downloads));
@@ -588,5 +610,14 @@ mod tests {
         assert_eq!(slug(&["irori://lutris/..%2Fetc"]), None);
         assert_eq!(slug(&["lutris:"]), None);
         assert_eq!(slug(&["irori://lutris"]), None);
+    }
+
+    #[test]
+    fn safe_mode_and_addon_deep_link_parse_cleanly() {
+        assert!(parse(&["--safe-mode"]).safe_mode);
+        let addon = parse(&["irori://addon/community.midnight-shelf"]);
+        assert_eq!(addon.addon.as_deref(), Some("community.midnight-shelf"));
+        assert!(addon.has_request());
+        assert_eq!(parse(&["irori://addon/..%2Fescape"]).addon, None);
     }
 }

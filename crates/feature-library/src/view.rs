@@ -1,7 +1,8 @@
 //! The library screen view.
 
 mod actions;
-mod bulk;
+pub(crate) mod art_fetch;
+pub(crate) mod bulk;
 mod continue_card;
 pub(crate) mod details;
 mod empty;
@@ -11,6 +12,7 @@ pub(crate) mod look;
 mod menu_header;
 mod menus;
 mod panel;
+mod preview;
 pub(crate) mod quick;
 pub(crate) mod remove;
 mod render_focus_list;
@@ -19,7 +21,7 @@ mod render_list;
 mod score_fetch;
 mod search_help;
 pub(crate) mod sort;
-mod tabs_manager;
+pub(crate) mod tabs_manager;
 mod tile_overlays;
 mod toolbar;
 mod toolbar_actions;
@@ -71,11 +73,9 @@ use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 
 /// Decoded images kept by the library's image cache until the first layout
 /// sizes it to the viewport (see [`grid::cached_images`]).
-const IMAGE_CACHE_CAPACITY: usize = 48;
+const IMAGE_CACHE_CAPACITY: usize = 64;
 
-/// The library screen. Create one per window with [`LibraryView::new`] and
-/// render it for `Route::Library`. Emits [`LibraryEvent`]s for actions owned
-/// by the game feature.
+/// The library screen view (one per window for `Route::Library`).
 pub struct LibraryView {
     focus_handle: FocusHandle,
     grid_focus: FocusHandle,
@@ -91,19 +91,17 @@ pub struct LibraryView {
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
+    ambient: preview::DesktopAmbient,
     scroll: VirtualListScrollHandle,
     images: Entity<LruImageCache>,
     games: FilteredGames,
     top: TopCache,
     /// What the empty library shows (see `empty.rs`), made once.
     found_sources: Option<gpui_kit::AnyView>,
-    /// Active top-strip tab whose per-tab visualization settings are live, or
-    /// `None` while custom Filters-popover criteria are active.
+    /// Active top-strip tab whose per-tab prefs are live, or `None` for custom filters.
     pub(super) active_tab: Option<crate::views::TabKey>,
     layout: LibraryLayout,
-    /// The view the user chose (`libraryLayout` or the active tab's saved
-    /// layout); `layout` differs from it while `libraryAutoLayout` switched
-    /// with the window's width.
+    /// Layout chosen by the user (`libraryLayout` or saved tab); `layout` may differ under auto-layout.
     chosen_layout: LibraryLayout,
     /// Whether the window was wide enough for Focus at the last frame,
     /// while `libraryAutoLayout` is on.
@@ -175,16 +173,16 @@ pub struct LibraryView {
     compat_was_offline: bool,
     /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
     score_fetch: Option<score_fetch::ScoreFetchGuard>,
-    /// Games already attempted for a provider in this session so missing scores
-    /// do not re-prompt immediately after a fetch completes.
+    /// Games already attempted for a provider in this session.
     score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
     /// In-flight disk-only local score cache harvest task.
     score_harvest_task: Option<gpui_kit::Task<()>>,
-    /// Whether a game has desktop/app-menu shortcuts, with when it was
-    /// checked. Checked when a game is hovered or focused, so its menu can
-    /// offer the one shortcut command that applies.
+    /// Highest `ArtworkFillSummary::revision` already toasted by this view.
+    last_artwork_fill_toast_rev: u64,
+    /// Cached shortcut presence checks (populated on hover/focus).
     shortcuts: HashMap<GameId, (bool, Instant)>,
     shortcut_checks: HashSet<GameId>,
+    prefetch: render_list::OverscanPrefetch,
     language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -273,6 +271,7 @@ impl LibraryView {
             // A reordered queue moves the places queued covers show.
             cx.observe(&m.downloads, |_, _, cx| cx.notify()),
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+            cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe(&filters, |this, filters, cx| {
                 this.sync_tab_from_filter(filters, cx);
@@ -280,71 +279,7 @@ impl LibraryView {
             }),
             cx.observe(&saved_views, |_, _, cx| cx.notify()),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
-                let ui = settings.read(cx).app.ui.clone();
-                let prev = this.ui_prefs.clone();
-                let tab_prefs = this
-                    .active_tab
-                    .as_ref()
-                    .and_then(|k| {
-                        crate::views::saved_views(cx)
-                            .read(cx)
-                            .views()
-                            .prefs_for(k)
-                            .cloned()
-                    })
-                    .unwrap_or_default();
-                if prev.library_layout != ui.library_layout && tab_prefs.layout.is_none() {
-                    // Switched from elsewhere (Settings → Appearance).
-                    this.chosen_layout = ui.library_layout;
-                    this.layout = ui.library_layout;
-                    this.scroll_to_focused();
-                }
-                if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
-                    this.cover_shape = ui.cover_shape;
-                }
-                if prev.library_list_row_size != ui.library_list_row_size
-                    && tab_prefs.list_row_size.is_none()
-                {
-                    this.list_row_size = ui.library_list_row_size;
-                }
-                if prev.library_focus_cover_size != ui.library_focus_cover_size
-                    && tab_prefs.focus_cover_size.is_none()
-                {
-                    this.focus_cover_size = ui.library_focus_cover_size;
-                }
-                if prev.library_focus_sidebar_mode != ui.library_focus_sidebar_mode
-                    && tab_prefs.focus_sidebar_mode.is_none()
-                {
-                    this.focus_sidebar_mode = ui.library_focus_sidebar_mode;
-                }
-                if (prev.library_focus_list_width - ui.library_focus_list_width).abs()
-                    > f32::EPSILON
-                {
-                    this.focus_list_rem = ui.library_focus_list_width;
-                }
-                if !ui.library_auto_layout {
-                    this.auto_wide = None;
-                }
-                this.density = ui.density;
-                this.ui_prefs = ui.clone();
-                if prev.library_list_columns.score != ui.library_list_columns.score
-                    || prev.library_layout != ui.library_layout
-                {
-                    this.on_score_sort_changed(cx);
-                }
-                if !this.compat_active() {
-                    this.cancel_compat();
-                }
-                let size = ui.tile_size.clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM);
-                if (prev.tile_size - ui.tile_size).abs() > f32::EPSILON
-                    && tab_prefs.tile_size.is_none()
-                    && (size - this.tile_rem).abs() > f32::EPSILON
-                {
-                    this.tile_rem = size;
-                    this.tile_slider
-                        .update(cx, |s, cx| s.set_value(size, window, cx));
-                }
-                cx.notify();
+                this.on_settings_changed(&settings, window, cx);
             }),
             cx.subscribe_in(
                 &search,
@@ -385,13 +320,13 @@ impl LibraryView {
             ),
         ];
 
-        let search_open = !filters.read(cx).filter().query.is_empty();
+        let ambient = Self::init_ambient(window, cx);
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
             search,
-            search_open,
+            search_open: !filters.read(cx).filter().query.is_empty(),
             search_help_open: false,
             filters,
             filters_panel,
@@ -401,6 +336,7 @@ impl LibraryView {
             tabs_scroll: ScrollHandle::new(),
             tabs_overflow: (false, false),
             tile_slider,
+            ambient,
             scroll: VirtualListScrollHandle::new(),
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
@@ -447,8 +383,10 @@ impl LibraryView {
             score_fetch: None,
             score_fetch_attempted: HashSet::new(),
             score_harvest_task: None,
+            last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
+            prefetch: Default::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
@@ -760,7 +698,7 @@ impl LibraryView {
         if path.is_dir() && !bundle {
             crate::dialogs::folder::open_add_dropped_folder_dialog(path, window, cx);
         } else {
-            crate::dialogs::sideload::open_add_dropped_file_dialog(path, window, cx);
+            irori_ui::import_dialogs::open_add_dropped_file_dialog(path, window, cx);
         }
     }
 
@@ -1154,8 +1092,7 @@ impl LibraryView {
             .into_any_element()
     }
 
-    /// Drop decoded cover textures and kept side-panel game pages when the
-    /// shell switches away from `Route::Library` (scroll and filters stay).
+    /// Drop cached textures and side-panel views when leaving `Route::Library`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
@@ -1171,8 +1108,9 @@ impl Render for LibraryView {
         self.prepare_frame(window, cx);
         self.ensure_grid_selection(window, cx);
         self.sync_panel(window, cx);
+        self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
-        let bulk_bar = self.render_bulk_bar(cx);
+        let bulk_bar = self.render_bulk_bar(window, cx);
         let focus_backdrop = self.render_focus_backdrop(cx);
         let backdrop_url = (self.layout != LibraryLayout::Focus)
             .then(|| self.backdrop_url(cx))
@@ -1218,6 +1156,9 @@ impl Render for LibraryView {
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleModeGroups, _, cx| this.toggle_mode_groups(cx)))
+            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
+                irori_ui::ambient_media::toggle_mute(cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleHiddenGames, window, cx| {
                 crate::toggle_hidden_mode(this.filters.clone(), window, cx)
             }))

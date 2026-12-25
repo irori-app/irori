@@ -307,11 +307,20 @@ fn managed_flatpak_is_one_click_and_track_only_stays_external() {
         checksum_url: None,
         extras: Vec::new(),
     };
-    let tracked_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel.clone(), true);
+    let tracked_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel.clone(), true, false);
     assert!(tracked_engine.external);
     assert_eq!(tracked_engine.target, Target::External);
 
-    let managed_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel, false);
+    let managed_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel.clone(), false, false);
     assert!(!managed_engine.external);
+    assert!(!managed_engine.in_place);
     assert!(matches!(managed_engine.target, Target::Engine(ref id, _) if id == "emu"));
+
+    let external_portable = engine_update_entry("emu", "Emu", "1.0".into(), rel, false, true);
+    assert!(!external_portable.external);
+    assert!(external_portable.in_place);
+    assert!(matches!(
+        external_portable.target,
+        Target::ExternalPortableEngine(ref id, _) if id == "emu"
+    ));
 }

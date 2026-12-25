@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::component::select::{SelectItem, SelectState};
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::{
     AnyView, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
@@ -41,12 +41,12 @@ use irori_core::settings::{GameSettings, WineInstallation};
 use irori_core::{GameId, Runner};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
+use irori_ui::hooks::{ControllerTestHandle, OptiscalerHandle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 use serde_json::Value;
 
 use crate::i18n::LanguageStamp;
-use crate::optiscaler::OptiscalerPanel;
 use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
 use crate::widgets::muted;
 
@@ -77,32 +77,7 @@ enum FormFilter {
 }
 
 /// Select item: a stable key and a label.
-#[derive(Debug, Clone)]
-pub(crate) struct ChoiceItem {
-    key: SharedString,
-    label: SharedString,
-}
-
-impl ChoiceItem {
-    pub(crate) fn new(key: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-        }
-    }
-}
-
-impl SelectItem for ChoiceItem {
-    type Value = SharedString;
-
-    fn title(&self) -> SharedString {
-        self.label.clone()
-    }
-
-    fn value(&self) -> &SharedString {
-        &self.key
-    }
-}
+pub(crate) use irori_ui::settings_widgets::ChoiceItem;
 
 type ChoiceState = Entity<SelectState<Vec<ChoiceItem>>>;
 
@@ -200,6 +175,8 @@ pub struct SettingsForm {
     gamescope_version: Option<Option<String>>,
     /// Probed `gamemoderun` availability on Linux: `None` before probe.
     gamemode_available: Option<bool>,
+    /// Probed Linux SC Controller daemon availability and profiles (game target only).
+    sc_controller: irori_services::sc_controller::ScControllerStatus,
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
@@ -226,15 +203,17 @@ pub struct SettingsForm {
     panels: HashMap<&'static str, AnyView>,
     /// Whether the LaunchBox storage panel has active or stored content to show.
     launchbox_visible: bool,
+    /// Whether the artwork backlog row has missing games or active fill state to show.
+    artwork_backlog_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
-    optiscaler_panel: Option<Entity<OptiscalerPanel>>,
+    optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
     steam_launch_panel: Option<Entity<crate::steam_launch::SteamLaunchPanel>>,
     /// Dedicated live controller tester panel on `Controller -> Test`, so 60Hz
     /// telemetry and raw button capture run only while that sub-tab is visible.
-    controller_test_panel: Option<Entity<crate::controller_map::ButtonMapPanel>>,
+    controller_test_panel: Option<ControllerTestHandle>,
     /// Per-game Ludusavi backups panel when built for `FormTarget::Game`.
-    save_backups_panel: Option<Entity<irori_ui::save_backups::SaveBackupsPanel>>,
+    save_backups_panel: Option<irori_ui::save_backups::SaveBackupsPanelHandle>,
     /// Game target: the game is installed as this system's own build.
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
@@ -253,6 +232,9 @@ pub struct SettingsForm {
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
     gamescope_advanced_expanded: bool,
+    /// Remembered shared prefix path within this Settings session so toggling
+    /// `Shared -> Per game -> Shared` restores it instead of resetting to `Default`.
+    last_shared_prefix: Option<String>,
     /// Language of the retained placeholders and select items.
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -273,6 +255,19 @@ impl EventEmitter<JumpToField> for SettingsForm {}
 impl SettingsForm {
     /// Create a form for `target`, showing every section that applies to it.
     pub fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let target_game = match &target {
+            FormTarget::Game(id) => backend(cx).game(id),
+            _ => None,
+        };
+        let is_flatpak_game = target_game
+            .as_ref()
+            .is_some_and(|g| g.flatpak_app_id.is_some());
+        let is_ms_store_game = target_game
+            .as_ref()
+            .is_some_and(|g| g.ms_store_aumid.is_some());
+        let is_packaged_sideload = is_flatpak_game || is_ms_store_game;
+        let is_trackable_sideload = matches!(&target, FormTarget::Game(id) if id.runner == Runner::Sideload)
+            && target_game.as_ref().is_none_or(|g| g.browser_url.is_none());
         let fields: Vec<&'static FieldSpec> = registry::FIELDS
             .iter()
             .filter(|f| f.supported_on_host())
@@ -283,7 +278,17 @@ impl SettingsForm {
                     f.applies_to_game(true)
                         && ((!f.path.starts_with("iroriSandbox.")
                             && f.path != "panel.windows-sandbox")
-                            || irori_runtime::sandbox::applies_to(id.runner))
+                            || (!is_packaged_sideload
+                                && irori_runtime::sandbox::applies_to(id.runner)))
+                        && (!is_packaged_sideload || f.path != "targetExe")
+                        && (!is_ms_store_game || f.path != "launcherArgs")
+                        && (f.path != "iroriWorkingDir" || is_flatpak_game)
+                        && (!matches!(
+                            f.path,
+                            "iroriSessionTrackMode"
+                                | "iroriSessionTrackProcess"
+                                | "iroriSessionTrackFolder"
+                        ) || is_trackable_sideload)
                         && (f.path != irori_services::file_achievements::APP_ID_KEY
                             || irori_services::file_achievements::applies_to(id.runner))
                         && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
@@ -316,6 +321,7 @@ impl SettingsForm {
             displays: None,
             gamescope_version: None,
             gamemode_available: None,
+            sc_controller: irori_services::sc_controller::ScControllerStatus::default(),
             prefix_choices: None,
             exe_candidates: None,
             exe_scan_install_path: None,
@@ -331,6 +337,7 @@ impl SettingsForm {
             busy: HashSet::new(),
             panels: HashMap::new(),
             launchbox_visible: false,
+            artwork_backlog_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,
@@ -344,6 +351,7 @@ impl SettingsForm {
             scripts_expanded: false,
             wine_advanced_expanded: false,
             gamescope_advanced_expanded: false,
+            last_shared_prefix: None,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
         };
@@ -367,6 +375,14 @@ impl SettingsForm {
         if this.fields.iter().any(|f| f.path == "iroriHideGpu") {
             this.load_hideable_gpus(window, cx);
         }
+        if cfg!(target_os = "linux")
+            && this
+                .fields
+                .iter()
+                .any(|f| f.path == "iroriScControllerProfile")
+        {
+            this.load_sc_controller(window, cx);
+        }
         let settings_model = models(cx).settings.clone();
         this._subscriptions.push(
             cx.observe_in(&settings_model, window, |this, _, window, cx| {
@@ -386,7 +402,7 @@ impl SettingsForm {
                     let native = is_native(game.as_deref());
                     let supports_optiscaler = game
                         .as_deref()
-                        .is_some_and(irori_services::supports_reshade);
+                        .is_some_and(irori_services_media_tuning::supports_reshade);
                     let install_path = game.as_deref().and_then(|g| g.install_path());
                     if this.fields.iter().any(|f| f.path == "targetExe")
                         && install_path != this.exe_scan_install_path
@@ -410,7 +426,7 @@ impl SettingsForm {
         self.visible_fields().next()
     }
 
-    pub(crate) fn optiscaler_panel(&self) -> Option<Entity<OptiscalerPanel>> {
+    pub(crate) fn optiscaler_panel(&self) -> Option<OptiscalerHandle> {
         self.optiscaler_panel.clone()
     }
 
@@ -435,7 +451,7 @@ impl SettingsForm {
             &self.filter,
             FormFilter::Sections(sections) if sections.contains(&FieldSection::Controller)
         ) && self.subtab == Some("test");
-        panel.update(cx, |p, cx| p.set_telemetry_active(visible, cx));
+        (panel.set_telemetry_active)(visible, cx);
     }
 
     /// Show only these sections (in this order).

@@ -157,8 +157,71 @@ fn positions_honoured(cx: &App) -> bool {
     cx.compositor_name() != "Wayland"
 }
 
-/// The bounds and display to open the main window with.
-pub fn open_bounds(prefs: &UiPrefs, cx: &App) -> (WindowBounds, Option<DisplayId>) {
+/// Compute the GPUI v5 UUID used for Linux Wayland outputs (`wl_output` name).
+fn wayland_connector_uuid(connector: &str) -> String {
+    uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, connector.as_bytes()).to_string()
+}
+
+/// Compute the GPUI v5 UUID used for Windows displays (`MONITORINFOEXW::szDevice`,
+/// 32 UTF-16 code units NUL-padded and serialized big-endian).
+fn windows_device_uuid(device: &str) -> String {
+    let mut wide = [0u16; 32];
+    for (dst, unit) in wide.iter_mut().zip(device.encode_utf16()) {
+        *dst = unit;
+    }
+    let mut bytes = [0u8; 64];
+    for (i, unit) in wide.iter().enumerate() {
+        let [hi, lo] = unit.to_be_bytes();
+        bytes[i * 2] = hi;
+        bytes[i * 2 + 1] = lo;
+    }
+    uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, &bytes).to_string()
+}
+
+/// Resolve an explicit preferred display selector (`uuid`, Linux Wayland
+/// connector name like `"DP-1"`, Windows GDI device like `"\\\\.\\DISPLAY2"`,
+/// or `"index:<n>"`) into a screen index in `screens`.
+pub fn match_preferred_screen(preferred: &str, screens: &[Screen]) -> Option<usize> {
+    let trimmed = preferred.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(ix) = screens
+        .iter()
+        .position(|s| !s.uuid.is_empty() && s.uuid.eq_ignore_ascii_case(trimmed))
+    {
+        return Some(ix);
+    }
+    let wl_uuid = wayland_connector_uuid(trimmed);
+    if let Some(ix) = screens
+        .iter()
+        .position(|s| !s.uuid.is_empty() && s.uuid.eq_ignore_ascii_case(&wl_uuid))
+    {
+        return Some(ix);
+    }
+    let win_uuid = windows_device_uuid(trimmed);
+    if let Some(ix) = screens
+        .iter()
+        .position(|s| !s.uuid.is_empty() && s.uuid.eq_ignore_ascii_case(&win_uuid))
+    {
+        return Some(ix);
+    }
+    if let Some(rest) = trimmed.strip_prefix("index:")
+        && let Ok(ix) = rest.parse::<usize>()
+        && ix < screens.len()
+    {
+        return Some(ix);
+    }
+    None
+}
+
+/// The bounds and display to open the main window with, honoring an optional
+/// Big Picture preferred display override (`BigPicturePrefs::preferred_display`).
+pub fn open_bounds_with_preferred(
+    prefs: &UiPrefs,
+    preferred_display: Option<&str>,
+    cx: &App,
+) -> (WindowBounds, Option<DisplayId>) {
     let displays = cx.displays();
     let primary_id = cx.primary_display().map(|d| d.id());
     let screens: Vec<Screen> = displays
@@ -170,6 +233,13 @@ pub fn open_bounds(prefs: &UiPrefs, cx: &App) -> (WindowBounds, Option<DisplayId
         .collect();
     let primary = displays.iter().position(|d| Some(d.id()) == primary_id);
     let mut saved = Saved::from_prefs(prefs);
+    if let Some(pref) = preferred_display
+        && let Some(idx) = match_preferred_screen(pref, &screens)
+        && let Some(screen) = screens.get(idx)
+    {
+        saved.display = screen.uuid.clone();
+        saved.origin = None;
+    }
     saved.maximized |= prefs.start_maximized;
     let placement = place(&saved, &screens, primary, positions_honoured(cx));
     let display = placement
@@ -415,5 +485,23 @@ mod tests {
         user_saved.display = "dp1".into();
         let p_saved = place(&user_saved, &ultrawide, None, false);
         assert_eq!((p_saved.rect.w, p_saved.rect.h), DEFAULT_SIZE);
+    }
+
+    #[test]
+    fn matches_preferred_display_by_uuid_connector_gdi_device_or_index() {
+        let wl_dp2 = wayland_connector_uuid("DP-2");
+        let win_disp2 = windows_device_uuid(r"\\.\DISPLAY2");
+        let screens = [
+            screen("1111-aaaa", 0.0, 1920.0, 1080.0),
+            screen(&wl_dp2, 1920.0, 2560.0, 1440.0),
+            screen(&win_disp2, 4480.0, 3840.0, 2160.0),
+        ];
+        assert_eq!(match_preferred_screen("1111-AAAA", &screens), Some(0));
+        assert_eq!(match_preferred_screen("DP-2", &screens), Some(1));
+        assert_eq!(match_preferred_screen(r"\\.\DISPLAY2", &screens), Some(2));
+        assert_eq!(match_preferred_screen("index:0", &screens), Some(0));
+        assert_eq!(match_preferred_screen("index:2", &screens), Some(2));
+        assert_eq!(match_preferred_screen("index:9", &screens), None);
+        assert_eq!(match_preferred_screen("", &screens), None);
     }
 }

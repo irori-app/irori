@@ -19,6 +19,9 @@ pub enum BackupSchedule {
     Weekly,
 }
 
+/// Maximum automatic snapshots retained per Wine/Proton prefix.
+pub const MAX_PREFIX_SNAPSHOTS: u32 = 10;
+
 /// Scheduled backups: when, where, how many and what goes in. Store
 /// sign-ins never do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +42,12 @@ pub struct BackupPrefs {
     pub installs: bool,
     /// Copy the downloaded game art too (large; it can be downloaded again).
     pub art: bool,
+    /// Automatically snapshot a Wine/Proton prefix before Winetricks or Protontricks runs.
+    pub prefix_snapshots_before_tools: bool,
+    /// Automatically snapshot a Wine/Proton prefix when switching a game's Wine/Proton version.
+    pub prefix_snapshots_before_wine_change: bool,
+    /// How many automatic snapshots to keep per prefix (`1..=MAX_PREFIX_SNAPSHOTS`).
+    pub prefix_snapshots_keep: u32,
 }
 
 impl Default for BackupPrefs {
@@ -54,6 +63,9 @@ impl Default for BackupPrefs {
             playtime: true,
             installs: true,
             art: false,
+            prefix_snapshots_before_tools: false,
+            prefix_snapshots_before_wine_change: false,
+            prefix_snapshots_keep: 3,
         }
     }
 }
@@ -73,8 +85,34 @@ pub enum SyncMode {
     Rclone,
 }
 
+/// How custom and added-game artwork travels over Library Sync
+/// (`iroriSync.artwork`). Values a newer Irori writes read as
+/// [`SyncArtworkMode::LinksOnly`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncArtworkMode {
+    /// Never send or apply synced artwork.
+    Off,
+    /// Sync public `http(s)://` artwork URLs only; local files stay on this computer.
+    #[default]
+    LinksOnly,
+    /// Sync `http(s)://` URLs and copy local image files to sync storage.
+    LinksAndFiles,
+}
+
+impl<'de> Deserialize<'de> for SyncArtworkMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str().unwrap_or_default() {
+            "off" => SyncArtworkMode::Off,
+            "links_and_files" => SyncArtworkMode::LinksAndFiles,
+            _ => SyncArtworkMode::LinksOnly,
+        })
+    }
+}
+
 /// Library sync between computers.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SyncPrefs {
     pub mode: SyncMode,
@@ -93,6 +131,30 @@ pub struct SyncPrefs {
     /// Exchange only playtime and sessions: this computer's favourites,
     /// categories and statuses stay here, and the others' don't change it.
     pub playtime_only: bool,
+    /// Whether custom and added-game artwork syncs: off, web links only, or
+    /// links plus local image files copied into sync storage.
+    pub artwork: SyncArtworkMode,
+    /// Sync portable per-game settings (launch options, catalog matches,
+    /// emulation options, runtime tweaks) while keeping local paths, scripts,
+    /// Wine builds, and GPU choices on each computer.
+    pub game_settings: bool,
+}
+
+impl Default for SyncPrefs {
+    fn default() -> Self {
+        Self {
+            mode: SyncMode::Off,
+            folder: String::new(),
+            webdav_url: String::new(),
+            device_name: String::new(),
+            rclone_remote: String::new(),
+            rclone_path: String::new(),
+            copies: CopyPrefs::default(),
+            playtime_only: false,
+            artwork: SyncArtworkMode::LinksOnly,
+            game_settings: true,
+        }
+    }
 }
 
 /// When a kind of cloud copy is sent.
@@ -170,10 +232,11 @@ pub enum OverlayChordAction {
     Screenshot,
     Clip,
     Moment,
+    Osk,
 }
 
 impl OverlayChordAction {
-    pub const ALL: [Self; 3] = [Self::Screenshot, Self::Clip, Self::Moment];
+    pub const ALL: [Self; 4] = [Self::Screenshot, Self::Clip, Self::Moment, Self::Osk];
 
     /// Stable key in [`OverlayPrefs::chords`].
     pub const fn key(self) -> &'static str {
@@ -181,6 +244,7 @@ impl OverlayChordAction {
             Self::Screenshot => "screenshot",
             Self::Clip => "clip",
             Self::Moment => "moment",
+            Self::Osk => "osk",
         }
     }
 
@@ -190,6 +254,7 @@ impl OverlayChordAction {
             Self::Screenshot => "right_shoulder",
             Self::Clip => "west",
             Self::Moment => "north",
+            Self::Osk => "left_shoulder",
         }
     }
 }
@@ -228,6 +293,17 @@ impl VolumeChordMode {
 /// Sentinel stored in [`OverlayPrefs::chords`] when a chord is turned off.
 pub const CHORD_NONE: &str = "none";
 
+/// Controller shortcut that opens and closes the in-game overlay while a game runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayToggleTrigger {
+    /// Short tap on Guide / Home / Xbox / PS (falls back to `SelectStart` in Steam Game Mode).
+    #[default]
+    Guide,
+    /// `Select + Start` (`Back + Start` / `View + Menu`) chord.
+    SelectStart,
+}
+
 /// The in-game overlay (`iroriOverlay`): Guide over a game Irori started
 /// opens it instead of Big Picture. Off by default while it is in beta.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +312,8 @@ pub struct OverlayPrefs {
     pub enabled: bool,
     /// Where the panel sits on the screen.
     pub side: OverlaySide,
+    /// Controller trigger that opens and closes the in-game overlay (`toggleTrigger`).
+    pub toggle_trigger: OverlayToggleTrigger,
     /// Guide + RB (R1) takes a screenshot (or custom button in `chords`).
     pub screenshot_chord: bool,
     /// Windows and macOS: Ctrl+Shift+S (⌃⇧S) takes a screenshot while a game
@@ -267,6 +345,7 @@ impl Default for OverlayPrefs {
         Self {
             enabled: false,
             side: OverlaySide::Right,
+            toggle_trigger: OverlayToggleTrigger::Guide,
             screenshot_chord: true,
             screenshot_key: true,
             volume_chords: true,
@@ -280,6 +359,16 @@ impl Default for OverlayPrefs {
 }
 
 impl OverlayPrefs {
+    /// Effective in-game overlay trigger, forcing [`OverlayToggleTrigger::SelectStart`]
+    /// inside Steam Game Mode / Big Picture where SteamOS consumes the Guide button.
+    pub fn effective_toggle_trigger(&self, in_steam_gamepad_ui: bool) -> OverlayToggleTrigger {
+        if in_steam_gamepad_ui {
+            OverlayToggleTrigger::SelectStart
+        } else {
+            self.toggle_trigger
+        }
+    }
+
     /// [`Self::volume_step`] within the offered range, 1 to 25 percent.
     pub fn volume_step(&self) -> i32 {
         self.volume_step.clamp(1, 25) as i32
@@ -290,7 +379,7 @@ impl OverlayPrefs {
         let enabled = match action {
             OverlayChordAction::Screenshot => self.screenshot_chord,
             OverlayChordAction::Moment => self.moment_chord,
-            OverlayChordAction::Clip => true,
+            OverlayChordAction::Clip | OverlayChordAction::Osk => true,
         };
         if !enabled {
             return None;
@@ -311,7 +400,7 @@ impl OverlayPrefs {
             None => match action {
                 OverlayChordAction::Screenshot => self.screenshot_chord = false,
                 OverlayChordAction::Moment => self.moment_chord = false,
-                OverlayChordAction::Clip => {
+                OverlayChordAction::Clip | OverlayChordAction::Osk => {
                     self.chords
                         .insert(action.key().to_owned(), CHORD_NONE.to_owned());
                 }
@@ -341,7 +430,7 @@ impl OverlayPrefs {
         match action {
             OverlayChordAction::Screenshot => self.screenshot_chord = true,
             OverlayChordAction::Moment => self.moment_chord = true,
-            OverlayChordAction::Clip => {}
+            OverlayChordAction::Clip | OverlayChordAction::Osk => {}
         }
         if btn == action.default_button() {
             self.chords.remove(action.key());
@@ -642,70 +731,5 @@ impl MacSteamBottleConfig {
     }
 }
 
-/// Custom data folders for external game launchers (`iroriLauncherPaths`),
-/// used when a launcher is portable, installed on another drive, or uses a
-/// non-standard config path. Empty strings fall back to automatic discovery.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LauncherPaths {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub heroic: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub lutris: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub bottles: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub faugus: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub playnite: String,
-}
-
-impl LauncherPaths {
-    fn non_empty(raw: &str) -> Option<std::path::PathBuf> {
-        let trimmed = raw.trim();
-        (!trimmed.is_empty()).then(|| crate::paths::expand_home(trimmed))
-    }
-
-    pub fn heroic_path(&self) -> Option<std::path::PathBuf> {
-        Self::non_empty(&self.heroic)
-    }
-
-    pub fn lutris_path(&self) -> Option<std::path::PathBuf> {
-        Self::non_empty(&self.lutris)
-    }
-
-    pub fn bottles_path(&self) -> Option<std::path::PathBuf> {
-        Self::non_empty(&self.bottles)
-    }
-
-    pub fn faugus_path(&self) -> Option<std::path::PathBuf> {
-        Self::non_empty(&self.faugus)
-    }
-
-    pub fn playnite_path(&self) -> Option<std::path::PathBuf> {
-        Self::non_empty(&self.playnite)
-    }
-
-    pub fn for_id(&self, id: &str) -> Option<std::path::PathBuf> {
-        match id {
-            "heroic" => self.heroic_path(),
-            "lutris" => self.lutris_path(),
-            "bottles" => self.bottles_path(),
-            "faugus" => self.faugus_path(),
-            "playnite" => self.playnite_path(),
-            _ => None,
-        }
-    }
-
-    pub fn set_for_id(&mut self, id: &str, value: Option<String>) {
-        let next = value.unwrap_or_default();
-        match id {
-            "heroic" => self.heroic = next,
-            "lutris" => self.lutris = next,
-            "bottles" => self.bottles = next,
-            "faugus" => self.faugus = next,
-            "playnite" => self.playnite = next,
-            _ => {}
-        }
-    }
-}
+mod launcher_paths;
+pub use launcher_paths::LauncherPaths;

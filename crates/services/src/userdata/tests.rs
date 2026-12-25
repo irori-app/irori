@@ -101,6 +101,118 @@ fn recent_keys_respects_dismissed_even_when_recent_falls_back_to_playtime() {
 }
 
 #[test]
+fn recent_keys_merges_newer_synced_playtime_ahead_of_older_launches() {
+    let played = |when: &str| PlaytimeRecord {
+        total_minutes: 30,
+        last_played: Some(when.into()),
+        ..Default::default()
+    };
+    let mut d = UserData {
+        // Launched via Irori earlier.
+        recent: vec!["epic:old".into(), "gog:older".into()],
+        ..Default::default()
+    };
+    d.playtime
+        .insert("epic:old".into(), played("2026-10-10T10:00:00Z"));
+    d.playtime
+        .insert("gog:older".into(), played("2026-10-05T10:00:00Z"));
+    // Played more recently on Steam (different UTC offset representing 11:00Z)
+    // and another game played between the two Irori launches.
+    d.playtime
+        .insert("steam:620".into(), played("2026-10-10T08:00:00-03:00"));
+    d.playtime
+        .insert("steam:400".into(), played("2026-10-08T10:00:00+00:00"));
+
+    assert_eq!(
+        d.recent_keys(),
+        vec!["steam:620", "epic:old", "steam:400", "gog:older"]
+    );
+}
+
+#[test]
+fn recent_keys_preserves_launch_order_when_timestamps_are_absent_or_tied() {
+    let mut d = UserData {
+        recent: vec!["gog:c".into(), "gog:b".into(), "gog:a".into()],
+        ..Default::default()
+    };
+    assert_eq!(d.recent_keys(), vec!["gog:c", "gog:b", "gog:a"]);
+
+    let same = PlaytimeRecord {
+        last_played: Some("2026-10-10T10:00:00Z".into()),
+        ..Default::default()
+    };
+    d.playtime.insert("gog:b".into(), same.clone());
+    d.playtime.insert("gog:c".into(), same);
+    // Timed entries come first, breaking ties by `recent` launch order; untimed stays after.
+    assert_eq!(d.recent_keys(), vec!["gog:c", "gog:b", "gog:a"]);
+}
+
+#[test]
+fn pinned_games_follow_carry_over_and_deduplicate() {
+    let mut d = UserData {
+        pinned_games: vec!["gog:1".into(), "emulation:rom".into(), "sideload:pc".into()],
+        ..Default::default()
+    };
+    d.carry_over("emulation:rom", "sideload:pc");
+    assert_eq!(
+        d.pinned_games,
+        vec!["gog:1".to_string(), "sideload:pc".to_string()]
+    );
+}
+
+#[test]
+fn move_pinned_game_reorders_and_preserves_interleaved_entries() {
+    let mut d = UserData {
+        pinned_games: vec![
+            "gog:a".into(),
+            "gog:hidden".into(),
+            "gog:b".into(),
+            "gog:c".into(),
+        ],
+        ..Default::default()
+    };
+    assert!(d.move_pinned_game(&["gog:a".into()], &["gog:c".into()]));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:b".to_string(),
+            "gog:c".to_string(),
+            "gog:a".to_string(),
+        ]
+    );
+    assert!(d.move_pinned_game(&["gog:a".into()], &["gog:b".into()]));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:a".to_string(),
+            "gog:b".to_string(),
+            "gog:c".to_string(),
+        ]
+    );
+    // Moving onto self, overlapping store copies, or an unpinned game is a no-op.
+    assert!(!d.move_pinned_game(&["gog:a".into()], &["gog:a".into()]));
+    assert!(!d.move_pinned_game(
+        &["gog:a".into(), "steam:10".into()],
+        &["steam:10".into(), "gog:b".into()],
+    ));
+    assert!(!d.move_pinned_game(&["gog:missing".into()], &["gog:b".into()]));
+    assert!(!d.move_pinned_game(&["gog:a".into()], &["gog:missing".into()]));
+    // Reorder matches store copies when the pinned entry uses a secondary copy key.
+    assert!(d.move_pinned_game(&["steam:99".into(), "gog:c".into()], &["gog:a".into()],));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:c".to_string(),
+            "gog:a".to_string(),
+            "gog:b".to_string(),
+        ]
+    );
+}
+
+#[test]
 fn restoring_a_capture_undoes_bulk_edits_exactly() {
     let a = GameId::new(Runner::Gog, "a");
     let b = GameId::new(Runner::Gog, "b");

@@ -1,4 +1,3 @@
-use super::chrome::{CompatBadgeTone, protondb_tone};
 use super::*;
 
 /// Epic games the EA app or Ubisoft Connect installs have no sizes; the
@@ -131,18 +130,6 @@ fn more_options_auto_expands_for_modify_or_missing_wine() {
 }
 
 #[test]
-fn protondb_tone_is_case_insensitive() {
-    assert_eq!(protondb_tone("Platinum"), CompatBadgeTone::Success);
-    assert_eq!(protondb_tone("native"), CompatBadgeTone::Success);
-    assert_eq!(protondb_tone("Gold"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("gold"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Silver"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Bronze"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Borked"), CompatBadgeTone::Danger);
-    assert_eq!(protondb_tone("Unknown"), CompatBadgeTone::Neutral);
-}
-
-#[test]
 fn romm_install_targets_use_effective_folder_and_dedup_rom_folders() {
     let mut app = irori_core::AppSettings {
         romm_download_folder: "/mnt/roms/romm".into(),
@@ -270,11 +257,120 @@ mod offline_tests {
         }
     }
 
+    fn test_sideload_port() -> Arc<dyn irori_ui::store_ports::sideload::SideloadPort> {
+        use irori_ui::store_ports::sideload::{
+            DetectionOutcome, FoundGame, InstalledCandidate, PrefixSnapshot, SideloadApp,
+            SideloadPort,
+        };
+
+        struct Port;
+
+        fn from_cand(c: irori_sideload::scan::InstalledCandidate) -> InstalledCandidate {
+            InstalledCandidate {
+                executable: c.executable,
+                args: c.args,
+                install_folder: c.install_folder,
+                label: c.label,
+                from_shortcut: c.from_shortcut,
+            }
+        }
+
+        #[irori_core::async_trait]
+        impl SideloadPort for Port {
+            fn app(&self, _: &str) -> Option<SideloadApp> {
+                None
+            }
+            fn game(&self, _: &str) -> Option<Arc<irori_core::GameInfo>> {
+                None
+            }
+            fn games(&self) -> Vec<Arc<irori_core::GameInfo>> {
+                Vec::new()
+            }
+            fn validate_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn validate_synced_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn add_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
+                anyhow::bail!("unused in offline_detect tests")
+            }
+            async fn edit_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn edit_synced_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove_app(&self, _: &str, _: bool) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn reconcile_install_folder(
+                &self,
+                _: Option<&Path>,
+                _: Option<&Path>,
+                _: Option<&Path>,
+                _: bool,
+            ) -> Option<PathBuf> {
+                None
+            }
+            fn scan_folder(&self, _: &Path) -> Vec<FoundGame> {
+                Vec::new()
+            }
+            fn scan_extracted_game(&self, _: &Path) -> Option<FoundGame> {
+                None
+            }
+            fn game_of_file(&self, _: &Path) -> Option<FoundGame> {
+                None
+            }
+            fn capture_prefix_snapshot(
+                &self,
+                prefix: &Path,
+                extra_dir: Option<&Path>,
+            ) -> PrefixSnapshot {
+                let snap = irori_sideload::scan::PrefixSnapshot::capture(prefix, extra_dir);
+                let (shortcuts, executables, reg_dirs) = snap.parts();
+                PrefixSnapshot {
+                    shortcuts: shortcuts.clone(),
+                    executables: executables.clone(),
+                    reg_dirs: reg_dirs.clone(),
+                }
+            }
+            fn detect_installed_executables(
+                &self,
+                prefix: &Path,
+                title: &str,
+                installer: &Path,
+                extra_dir: Option<&Path>,
+                before: &PrefixSnapshot,
+            ) -> DetectionOutcome {
+                let snap = irori_sideload::scan::PrefixSnapshot::from_parts(
+                    before.shortcuts.clone(),
+                    before.executables.clone(),
+                    before.reg_dirs.clone(),
+                );
+                match irori_sideload::scan::detect_installed_executables(
+                    prefix, title, installer, extra_dir, &snap,
+                ) {
+                    irori_sideload::scan::DetectionOutcome::None => DetectionOutcome::None,
+                    irori_sideload::scan::DetectionOutcome::Picked(c) => {
+                        DetectionOutcome::Picked(from_cand(c))
+                    }
+                    irori_sideload::scan::DetectionOutcome::Ambiguous(list) => {
+                        DetectionOutcome::Ambiguous(list.into_iter().map(from_cand).collect())
+                    }
+                }
+            }
+        }
+
+        Arc::new(Port)
+    }
+
     #[test]
     fn detects_gog_game_in_prefix_and_collapses_multiple_exes_to_one_folder() {
+        let port = test_sideload_port();
         let tmp = tempfile::tempdir().unwrap();
         let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "setup_bioforge.exe");
-        let before = OfflineSnapshot::capture(&prefix, None);
+        let before = OfflineSnapshot::capture(Some(&port), &prefix, None);
 
         let game_dir = drive_c.join("GOG Games/Bioforge");
         write_file(&game_dir.join("goggame-1207658962.info"), b"{}");
@@ -282,8 +378,12 @@ mod offline_tests {
         write_file(&game_dir.join("BioforgeConfig.exe"), &[0; 32]);
 
         let run = make_run(prefix, None, installer, before);
-        let found =
-            detect_installed_folders(&run, &GameId::new(Runner::Gog, "1207658962"), "Bioforge");
+        let found = detect_installed_folders(
+            Some(&port),
+            &run,
+            &GameId::new(Runner::Gog, "1207658962"),
+            "Bioforge",
+        );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].folder, game_dir);
         assert!(found[0].executable.is_some());
@@ -291,21 +391,26 @@ mod offline_tests {
 
     #[test]
     fn detects_newly_created_folder_in_library_container_ignoring_existing_games() {
+        let port = test_sideload_port();
         let tmp = tempfile::tempdir().unwrap();
         let prefix = tmp.path().join("prefix");
         let container = tmp.path().join("irori");
         write_file(&container.join("AlreadyHere/old.exe"), &[0; 16]);
         let installer = tmp.path().join("zoom_setup.exe");
         write_file(&installer, &[0; 16]);
-        let before = OfflineSnapshot::capture(&prefix, Some(&container));
+        let before = OfflineSnapshot::capture(Some(&port), &prefix, Some(container.as_path()));
 
         let installed = container.join("Duke Nukem");
         let exe = installed.join("duke3d.exe");
         write_file(&exe, &[0; 32]);
 
         let run = make_run(prefix, Some(container), installer, before);
-        let found =
-            detect_installed_folders(&run, &GameId::new(Runner::Zoom, "duke"), "Duke Nukem");
+        let found = detect_installed_folders(
+            Some(&port),
+            &run,
+            &GameId::new(Runner::Zoom, "duke"),
+            "Duke Nukem",
+        );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].folder, installed);
         assert_eq!(found[0].executable.as_deref(), Some(exe.as_path()));
@@ -313,9 +418,10 @@ mod offline_tests {
 
     #[test]
     fn gog_product_info_match_wins_over_unrelated_new_folders() {
+        let port = test_sideload_port();
         let tmp = tempfile::tempdir().unwrap();
         let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "setup_bioforge.exe");
-        let before = OfflineSnapshot::capture(&prefix, None);
+        let before = OfflineSnapshot::capture(Some(&port), &prefix, None);
 
         write_file(&drive_c.join("Program Files/OtherTool/tool.exe"), &[0; 32]);
         let gog_dir = drive_c.join("GOG Games/Bioforge");
@@ -323,25 +429,34 @@ mod offline_tests {
         write_file(&gog_dir.join("DOSBOX/DOSBox.exe"), &[0; 32]);
 
         let run = make_run(prefix, None, installer, before);
-        let found =
-            detect_installed_folders(&run, &GameId::new(Runner::Gog, "1207658962"), "Bioforge");
+        let found = detect_installed_folders(
+            Some(&port),
+            &run,
+            &GameId::new(Runner::Gog, "1207658962"),
+            "Bioforge",
+        );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].folder, gog_dir);
     }
 
     #[test]
     fn promotes_dosbox_subfolder_to_enclosing_game_folder() {
+        let port = test_sideload_port();
         let tmp = tempfile::tempdir().unwrap();
         let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "zoom_duke.exe");
-        let before = OfflineSnapshot::capture(&prefix, None);
+        let before = OfflineSnapshot::capture(Some(&port), &prefix, None);
 
         let game_dir = drive_c.join("Games/Duke Nukem");
         write_file(&game_dir.join("dosbox_duke.conf"), b"[autoexec]");
         write_file(&game_dir.join("DOSBOX/DOSBox.exe"), &[0; 32]);
 
         let run = make_run(prefix, None, installer, before);
-        let found =
-            detect_installed_folders(&run, &GameId::new(Runner::Zoom, "duke"), "Duke Nukem");
+        let found = detect_installed_folders(
+            Some(&port),
+            &run,
+            &GameId::new(Runner::Zoom, "duke"),
+            "Duke Nukem",
+        );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].folder, game_dir);
     }

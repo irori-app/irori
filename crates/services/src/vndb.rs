@@ -60,7 +60,7 @@ impl Backend {
 
     /// VNDB's novel of `game`, while the setting is on: `Ok(None)` when
     /// it's off or VNDB has no such novel.
-    pub async fn vndb_novel(&self, game: &GameInfo) -> Result<Option<VndbNovel>> {
+    async fn vndb_novel(&self, game: &GameInfo) -> Result<Option<VndbNovel>> {
         let Some(client) = self.vndb_client() else {
             return Ok(None);
         };
@@ -78,7 +78,8 @@ impl Backend {
 
     /// Use VNDB novel `vndb_id` (`v17`) for `id`; `Some("none")` for none,
     /// `None` to find it by title again.
-    pub fn set_vndb_match(&self, id: &GameId, vndb_id: Option<String>) {
+    #[cfg(test)]
+    pub(crate) fn set_vndb_match(&self, id: &GameId, vndb_id: Option<String>) {
         self.settings
             .set_game_value(id, "iroriVndbId", vndb_id.map(serde_json::Value::String));
     }

@@ -24,9 +24,10 @@ use gpui_kit::{
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_core::settings::AppSettings;
-use irori_steam::aurelia::{AureliaSessionState, AureliaSource, LocatedAurelia};
+use irori_runtime::aurelia::{AureliaSource, LocatedAurelia};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::AureliaSessionState;
 use irori_ui::surface::{hairline, icon_halo};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -34,7 +35,7 @@ use irori_ui::{backend, models};
 use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
 
 use super::super::model::shorten_home_path;
-use super::super::widgets::{inner_box, tip_wrap};
+use super::super::widgets::{card_title, inner_box, tip_wrap};
 use super::AccountsView;
 pub(crate) use super::aurelia_session::refresh_discovery;
 use super::aurelia_session::{
@@ -144,7 +145,7 @@ fn download_and_enable(window: &mut Window, cx: &mut App) {
     let b = backend(cx);
 
     let task = irori_ui::run(cx, async move {
-        let path = irori_steam::aurelia::download::install(&progress, &cancel).await?;
+        let path = irori_runtime::aurelia::install(&progress, &cancel).await?;
         let located = LocatedAurelia {
             path,
             source: AureliaSource::Managed,
@@ -317,6 +318,124 @@ fn source_label(source: AureliaSource) -> SharedString {
 }
 
 impl AccountsView {
+    fn aurelia_actions(
+        enabled: bool,
+        downloading: bool,
+        has_custom_path: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .flex_wrap()
+            .child(tip_wrap(
+                "steam-aurelia-browse-tip".into(),
+                t("manage.steam.aurelia.browse_prompt"),
+                CapsuleBtn {
+                    icon: Some(IconName::FolderOpen),
+                    disabled: downloading,
+                    on_click: Some(Box::new(|_, window, cx| browse_binary(window, cx))),
+                    ..CapsuleBtn::outline("steam-aurelia-browse", t("manage.steam.aurelia.browse"))
+                }
+                .into_any_element(),
+            ))
+            .when(!enabled && !downloading, |row| {
+                row.child(CapsuleBtn {
+                    icon: Some(IconName::ChevronUp),
+                    debug_id: Some("steam-aurelia-collapse".into()),
+                    a11y_label: Some(t("manage.steam.aurelia.collapse")),
+                    tooltip: Some(t("manage.steam.aurelia.collapse")),
+                    on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                        this.aurelia_open = false;
+                        cx.notify();
+                    }))),
+                    ..CapsuleBtn::new(
+                        "steam-aurelia-collapse".into(),
+                        irori_ui::components::CapsuleBtnVariant::Ghost,
+                    )
+                })
+            })
+            .when(has_custom_path, |row| {
+                row.child(CapsuleBtn {
+                    icon: Some(IconName::RotateCcw),
+                    disabled: downloading,
+                    on_click: Some(Box::new(|_, _, cx| clear_custom_path(cx))),
+                    ..CapsuleBtn::ghost(
+                        "steam-aurelia-reset-path",
+                        t("manage.steam.aurelia.reset_path"),
+                    )
+                })
+            })
+            .into_any_element()
+    }
+
+    fn aurelia_header(badge: AureliaBadgeState, actions: AnyElement, cx: &App) -> gpui_kit::Div {
+        let c = UiColors::of(cx);
+        let accent = match badge {
+            AureliaBadgeState::Active => c.success,
+            AureliaBadgeState::LoginNeeded => c.warning,
+            _ => c.primary,
+        };
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(rems(14.))
+                    .items_center()
+                    .gap_3()
+                    .child(icon_halo(IconName::SquareTerminal, accent, rems(2.0), cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(card_title(t("manage.steam.aurelia.title"), None, cx))
+                                    .child(render_status_badge(badge, cx)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .child(t("manage.steam.aurelia.subtitle")),
+                            ),
+                    ),
+            )
+            .child(actions)
+    }
+
+    fn aurelia_collapsed(cx: &mut Context<Self>) -> AnyElement {
+        let configure = CapsuleBtn {
+            icon: Some(IconName::ChevronDown),
+            debug_id: Some("steam-aurelia-expand".into()),
+            on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                this.aurelia_open = true;
+                cx.notify();
+            }))),
+            ..CapsuleBtn::primary("steam-aurelia-expand", t("manage.steam.aurelia.configure"))
+        };
+        card(cx)
+            .id("steam-aurelia-section")
+            .debug_selector(|| "steam-aurelia-section".into())
+            .border_color(UiColors::of(cx).primary.opacity(0.4))
+            .p_4()
+            .child(Self::aurelia_header(
+                AureliaBadgeState::Optional,
+                configure.into_any_element(),
+                cx,
+            ))
+            .into_any_element()
+    }
+
     pub(super) fn render_aurelia_card(
         &self,
         app: &AppSettings,
@@ -324,6 +443,9 @@ impl AccountsView {
     ) -> AnyElement {
         let ops_state = self.aurelia_ops.read(cx);
         let downloading = ops_state.downloading;
+        if !self.aurelia_open && !app.steam_use_aurelia && !downloading {
+            return Self::aurelia_collapsed(cx);
+        }
         let progress_pct = ops_state.progress_pct;
         let located = ops_state.located.clone();
         let session = ops_state.session.clone();
@@ -333,18 +455,11 @@ impl AccountsView {
         let enabled = app.steam_use_aurelia;
         let launch_enabled = app.steam_aurelia_launch;
         let has_custom_path = app.aurelia_path.is_some();
-        let offered = irori_steam::aurelia::download::offered();
+        let offered = irori_runtime::aurelia::offered();
 
         let c = UiColors::of(cx);
         let radius = cx.theme().radius;
         let badge = badge_state(enabled, located.is_some(), checking_session, &session);
-        let accent_tone = match badge {
-            AureliaBadgeState::Active => c.success,
-            AureliaBadgeState::LoginNeeded => c.warning,
-            _ => c.primary,
-        };
-        let status_badge = render_status_badge(badge, cx);
-
         let github_link = validated_github_url().map(|url| {
             Link::new("steam-aurelia-github").href(url).text_xs().child(
                 h_flex()
@@ -641,84 +756,11 @@ impl AccountsView {
             .debug_selector(|| "steam-aurelia-section".into())
             .p_4()
             .gap_3p5()
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(rems(16.))
-                            .items_center()
-                            .gap_3()
-                            .child(icon_halo(
-                                IconName::SquareTerminal,
-                                accent_tone,
-                                rems(2.0),
-                                cx,
-                            ))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .font_semibold()
-                                                    .text_color(c.fg)
-                                                    .child(t("manage.steam.aurelia.title")),
-                                            )
-                                            .child(status_badge),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(c.muted)
-                                            .child(t("manage.steam.aurelia.subtitle")),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .flex_shrink_0()
-                            .child(tip_wrap(
-                                "steam-aurelia-browse-tip".into(),
-                                t("manage.steam.aurelia.browse_prompt"),
-                                CapsuleBtn {
-                                    icon: Some(IconName::FolderOpen),
-                                    disabled: downloading,
-                                    on_click: Some(Box::new(|_, window, cx| {
-                                        browse_binary(window, cx)
-                                    })),
-                                    ..CapsuleBtn::outline(
-                                        "steam-aurelia-browse",
-                                        t("manage.steam.aurelia.browse"),
-                                    )
-                                }
-                                .into_any_element(),
-                            ))
-                            .when(has_custom_path, |row| {
-                                row.child(CapsuleBtn {
-                                    disabled: downloading,
-                                    on_click: Some(Box::new(|_, _, cx| clear_custom_path(cx))),
-                                    ..CapsuleBtn::ghost(
-                                        "steam-aurelia-reset-path",
-                                        t("manage.steam.aurelia.reset_path"),
-                                    )
-                                })
-                            }),
-                    ),
-            )
+            .child(Self::aurelia_header(
+                badge,
+                Self::aurelia_actions(enabled, downloading, has_custom_path, cx),
+                cx,
+            ))
             // Responsive 2-column Bento body: risk disclaimer beside controls.
             .child(
                 h_flex()

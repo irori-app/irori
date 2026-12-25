@@ -5,9 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Decorations, Hsla, InteractiveElement, IntoElement, MouseButton,
-    NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, rems,
+    AnimationExt as _, AnyElement, App, Context, Decorations, Hsla, InteractiveElement,
+    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
+    SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    rems,
 };
 use irori_ui::glass;
 use irori_ui::i18n::t;
@@ -166,6 +167,8 @@ impl AppShell {
 
     fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let section = navigator(cx).read(cx).current().section();
+        let pinned_library_active =
+            section == "library" && irori_library::any_sidebar_pin_active(cx);
         let downloads = {
             let d = models(cx).downloads.read(cx);
             d.queue.active.len() + d.web.active.len()
@@ -174,18 +177,29 @@ impl AppShell {
             + models(cx).components.read(cx).report.pending().count()
             + usize::from(models(cx).app_update.read(cx).status.has_update());
         let collapsed = self.sidebar_collapsed_now(window, cx);
+        let has_pinned_views = !self.saved_views.read(cx).is_empty();
+        self.saved_views
+            .update(cx, |v, _| v.set_collapsed(collapsed));
+        self.recent
+            .update(cx, |r, _| r.set_layout(collapsed, has_pinned_views));
         self.getting_started_badge
             .update(cx, |b, _| b.set_collapsed(collapsed));
+        let target_width_px = f32::from(window.rem_size())
+            * if collapsed {
+                sidebar::COLLAPSED_REM
+            } else {
+                sidebar::WIDTH_REM
+            };
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
         let theme = cx.theme();
-        let item = |id, label, icon, key: &str, route, suffix, cx: &App| {
+        let item = |id, label, icon, active, route, suffix, cx: &App| {
             sidebar::nav_item(
                 sidebar::NavItem {
                     id,
                     label,
                     icon,
                     route,
-                    active: section == key,
+                    active,
                     suffix,
                 },
                 collapsed,
@@ -209,7 +223,7 @@ impl AppShell {
                 "nav-library",
                 t("shell.nav.library"),
                 IconName::LibraryBig,
-                "library",
+                section == "library" && !pinned_library_active,
                 Route::Library,
                 None,
             ),
@@ -217,7 +231,7 @@ impl AppShell {
                 "nav-downloads",
                 t("shell.nav.downloads"),
                 IconName::Download,
-                "downloads",
+                section == "downloads",
                 Route::Downloads,
                 download_count,
             ),
@@ -225,15 +239,16 @@ impl AppShell {
                 "nav-stores",
                 t("shell.nav.stores"),
                 IconName::Store,
-                "stores",
+                section == "stores",
                 Route::Stores,
                 stores_dot,
             ),
+            #[cfg(feature = "feature-stats")]
             (
                 "nav-stats",
                 t("shell.nav.stats"),
                 IconName::ChartColumn,
-                "stats",
+                section == "stats",
                 Route::Stats,
                 None,
             ),
@@ -242,55 +257,75 @@ impl AppShell {
         v_flex()
             .id("main-sidebar")
             .debug_selector(|| "main-sidebar".into())
+            .group("main-sidebar")
             .track_focus(&self.sidebar_focus)
             .relative()
             .h_full()
-            .w(rems(if collapsed {
-                sidebar::COLLAPSED_REM
-            } else {
-                sidebar::WIDTH_REM
-            }))
+            .overflow_hidden()
             .flex_shrink_0()
             .px_2p5()
             .py_3()
             .gap_1()
             .bg(glass::chrome(theme.sidebar, cx))
+            .can_drop(sidebar::can_drop_to_pin)
+            .on_drop(sidebar::on_drop_tab_to_pin)
+            .on_drop(sidebar::on_drop_game_to_pin)
             .children(
                 top_items
                     .into_iter()
-                    .map(|(id, label, icon, key, route, suffix)| {
-                        item(id, label, icon, key, route, suffix, cx)
+                    .map(|(id, label, icon, active, route, suffix)| {
+                        item(id, label, icon, active, route, suffix, cx)
                     }),
             )
-            .when(!collapsed, |d| {
-                d.child(
-                    v_flex()
-                        .id("sidebar-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(self.saved_views.clone())
-                        .child(self.recent.clone()),
-                )
-            })
-            .when(collapsed, |d| d.child(div().flex_1()))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        v_flex()
+                            .id("sidebar-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .child(self.saved_views.clone())
+                            .child(
+                                v_flex()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h(rems(3.5))
+                                    .child(self.recent.clone())
+                                    .child(sidebar::drop_game_overlay(collapsed, cx)),
+                            ),
+                    )
+                    .child(sidebar::drop_tab_overlay(collapsed, cx)),
+            )
             .child(self.getting_started_badge.clone())
             .child(item(
                 "nav-settings",
                 t("shell.nav.settings"),
                 IconName::Settings,
-                "settings",
+                section == "settings",
                 Route::Settings("general".into()),
                 None,
                 cx,
             ))
             .child(sidebar::footer(collapsed, cx))
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+            .with_spring(
+                "sidebar-width-spring",
+                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_width_px),
+                |el, w| el.w(px(w)),
+            )
     }
 }
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.library_filters.is_none()
+            && let Some(filters) = irori_library::active_filters(cx)
+        {
+            self.library_filters = Some(cx.observe(&filters, |_, _, cx| cx.notify()));
+        }
         if !Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = false;
         }
@@ -355,14 +390,25 @@ impl Render for AppShell {
                     this.palette.open(window, cx);
                 }
             }))
-            .map(|el| on_nav_action::<GoLibrary>(el, Route::Library, cx))
-            .map(|el| on_nav_action::<GoDownloads>(el, Route::Downloads, cx))
-            .map(|el| on_nav_action::<GoStores>(el, Route::Stores, cx))
-            .map(|el| on_nav_action::<GoStats>(el, Route::Stats, cx))
-            .map(|el| on_nav_action::<GoWine>(el, Route::WineManager, cx))
-            .map(|el| on_nav_action::<GoEmulators>(el, Route::Emulators, cx))
-            .map(|el| on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx))
-            .map(|el| on_nav_action::<EnterBigPicture>(el, Route::BigPicture, cx))
+            .map(|mut el| {
+                el = on_nav_action::<GoLibrary>(el, Route::Library, cx);
+                el = on_nav_action::<GoDownloads>(el, Route::Downloads, cx);
+                el = on_nav_action::<GoStores>(el, Route::Stores, cx);
+                #[cfg(feature = "feature-stats")]
+                {
+                    el = on_nav_action::<GoStats>(el, Route::Stats, cx);
+                }
+                #[cfg(feature = "feature-wine")]
+                {
+                    el = on_nav_action::<GoWine>(el, Route::WineManager, cx);
+                }
+                #[cfg(feature = "feature-emulators")]
+                {
+                    el = on_nav_action::<GoEmulators>(el, Route::Emulators, cx);
+                }
+                el = on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx);
+                on_nav_action::<EnterBigPicture>(el, Route::BigPicture, cx)
+            })
             .on_action(cx.listener(|_, _: &GoAccounts, _, cx| {
                 when_not_onboarding(cx, |cx| {
                     irori_manage::request_stores_tab("stores", cx);

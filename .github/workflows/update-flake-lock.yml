@@ -20,31 +20,47 @@ jobs:
     steps:
       - name: Create GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.FLAKE_LOCK_APP_ID }}
           private-key: ${{ secrets.FLAKE_LOCK_APP_PRIVATE_KEY }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Update flake inputs
+        run: |
+          if ! update_log=$(nix flake update 2>&1); then
+            printf '%s\n' "$update_log" >&2
+            exit 1
+          fi
+          printf '%s\n' "$update_log"
+          {
+            cat <<'EOF'
+          ## Plain-language summary
+
+          This updates the pinned flake inputs (nixpkgs and rust-overlay) that the Nix flake uses to build Irori.
+
+          ## Technical details
+
+          Automated `nix flake update` from `.github/workflows/update-flake-lock.yml`. The `nix` job in CI builds the flake with the new lock.
+
+          ```
+          EOF
+            printf '%s\n' "$update_log"
+            printf '```\n'
+          } > "$RUNNER_TEMP/flake-update-body.md"
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # Mint an installation token from the GitHub App so opened PRs trigger CI.
           token: ${{ steps.app-token.outputs.token }}
           branch: build/update-flake-lock
-          commit-msg: 'build(nix): update flake.lock'
-          pr-title: 'build(nix): update flake.lock'
-          pr-labels: dependencies
-          pr-body: |
-            ## Plain-language summary
-
-            This updates the pinned flake inputs (nixpkgs and rust-overlay) that the Nix flake uses to build Irori.
-
-            ## Technical details
-
-            Automated `nix flake update` from `.github/workflows/update-flake-lock.yml`. The `nix` job in CI builds the flake with the new lock.
-
-            ```
-            {{ env.GIT_COMMIT_MESSAGE }}
-            ```
+          delete-branch: true
+          add-paths: flake.lock
+          commit-message: 'build(nix): update flake.lock'
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          title: 'build(nix): update flake.lock'
+          labels: dependencies
+          body-path: ${{ runner.temp }}/flake-update-body.md

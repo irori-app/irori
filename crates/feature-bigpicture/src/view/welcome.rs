@@ -23,8 +23,8 @@ use super::overlay::step_index;
 use super::row_helpers::{bp_muted, bp_v_box};
 use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+use irori_ui::gamepad::GamepadInput;
 
 fn marker_file() -> PathBuf {
     Paths::get().state_dir().join("bigpicture-welcome-done")
@@ -205,7 +205,7 @@ impl BigPictureView {
         .detach();
     }
 
-    fn finish_welcome(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn finish_welcome(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = mark_welcome_done() {
             tracing::warn!("saving Big Picture welcome state: {e:#}");
         }
@@ -403,7 +403,11 @@ impl BigPictureView {
         } else if matches!(input, GamepadInput::Confirm | GamepadInput::Alt) {
             self.run_welcome_action(actions[self.empty_ix], false, window, cx);
         } else if input == GamepadInput::Back {
-            crate::exit_big_picture(cx);
+            if irori_core::platform::in_standalone_session() {
+                self.open_menu(cx);
+            } else {
+                crate::exit_big_picture(cx);
+            }
         }
     }
 

@@ -37,11 +37,12 @@ use irori_core::{
     InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner,
     SettingsFn, Store, UpdateRequest, UserInfo, json_store,
 };
-use irori_recomp_api::{Catalog, CatalogEntry, Os};
+use irori_recomp_api::Os;
 use parking_lot::RwLock;
 
 pub use byod::{RecompFilesMissing, RomCandidate};
 pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
+pub use irori_recomp_api::{Catalog, CatalogEntry, FileMode, GroupedEntry};
 pub use launch::RecompExecutableMissing;
 pub use records::{ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
 

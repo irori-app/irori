@@ -27,11 +27,7 @@ pub(crate) fn carry_over_playtime(new: &mut PlaytimeRecord, old: PlaytimeRecord)
 }
 
 /// Merge a backup's playtime fields into `c` at `seconds` (widest first/last span and max play count).
-pub(crate) fn merge_backup_playtime_record(
-    c: &mut PlaytimeRecord,
-    b: &PlaytimeRecord,
-    seconds: u64,
-) {
+pub fn merge_backup_playtime_record(c: &mut PlaytimeRecord, b: &PlaytimeRecord, seconds: u64) {
     c.total_minutes = seconds / 60;
     c.extra_seconds = seconds % 60;
     c.last_played = c.last_played.clone().max(b.last_played.clone());
@@ -82,7 +78,7 @@ impl UserDataService {
     /// Take a store's play counts (launches reported by the store, by app name)
     /// into account, keeping the larger count per game and ignoring DLC.
     /// Writes only when at least one count grew; returns how many did.
-    pub fn merge_store_play_count(
+    fn merge_store_play_count(
         &self,
         runner: Runner,
         games: &[Arc<GameInfo>],
@@ -111,7 +107,7 @@ pub struct PlaytimeSyncReport {
 
 impl PlaytimeSyncReport {
     /// Whether any playtime field changed for any game.
-    pub fn changed(self) -> bool {
+    pub(crate) fn changed(self) -> bool {
         self.playtime_games > 0 || self.last_played_games > 0 || self.play_count_games > 0
     }
 
@@ -543,5 +539,80 @@ mod tests {
             b.userdata.snapshot().playtime[&steam_key].total_minutes,
             150
         );
+    }
+
+    #[test]
+    fn steam_playtime_sync_surfaces_newer_game_in_recent_and_undismisses_on_new_play() {
+        crate::tests::isolate_paths();
+        let steam = FakePlaytimeStore::new(Runner::Steam, true);
+        steam
+            .games
+            .lock()
+            .push(steam_game("620991", "Portal 2 Sync Test"));
+        let gog = FakePlaytimeStore::new(Runner::Gog, true);
+        gog.games.lock().push(Arc::new(GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "900991".into(),
+            title: "Witcher Sync Test".into(),
+            is_installed: true,
+            ..Default::default()
+        }));
+
+        let s = steam.clone();
+        let g = gog.clone();
+        let b = Backend::start_for_tests(move |_, _| vec![s as DynStore, g as DynStore]).unwrap();
+        let rt = b.runtime();
+        rt.block_on(b.refresh_all(false));
+
+        let gog_id = GameId::new(Runner::Gog, "900991");
+        let steam_id = GameId::new(Runner::Steam, "620991");
+
+        // User launched Witcher in Irori earlier.
+        b.userdata.update(Some(&gog_id), |d| {
+            d.recent = vec![gog_id.key()];
+            d.playtime.insert(
+                gog_id.key(),
+                PlaytimeRecord {
+                    total_minutes: 60,
+                    last_played: Some("2026-02-01T10:00:00Z".into()),
+                    ..Default::default()
+                },
+            );
+        });
+
+        // User plays Portal 2 on Steam more recently, then syncs playtime.
+        steam
+            .last_played
+            .lock()
+            .insert("620991".into(), "2026-02-01T15:00:00Z".into());
+        let report = rt
+            .block_on(b.sync_store_playtime_for(Runner::Steam))
+            .unwrap();
+        assert_eq!(report.last_played_games, 1);
+
+        let recent_ids: Vec<GameId> = b.recent_games(false).into_iter().map(|g| g.id()).collect();
+        assert_eq!(recent_ids, vec![steam_id.clone(), gog_id.clone()]);
+
+        // Dismissing Portal 2 keeps it out across re-syncs with the same timestamp.
+        b.userdata.remove_recent(&steam_id);
+        let again = rt
+            .block_on(b.sync_store_playtime_for(Runner::Steam))
+            .unwrap();
+        assert_eq!(again.last_played_games, 0);
+        let after_dismiss: Vec<GameId> =
+            b.recent_games(false).into_iter().map(|g| g.id()).collect();
+        assert_eq!(after_dismiss, vec![gog_id.clone()]);
+
+        // Playing Portal 2 again on Steam (strictly newer timestamp) brings it back to Recent.
+        steam
+            .last_played
+            .lock()
+            .insert("620991".into(), "2026-02-02T12:00:00Z".into());
+        let newer = rt
+            .block_on(b.sync_store_playtime_for(Runner::Steam))
+            .unwrap();
+        assert_eq!(newer.last_played_games, 1);
+        let after_replay: Vec<GameId> = b.recent_games(false).into_iter().map(|g| g.id()).collect();
+        assert_eq!(after_replay, vec![steam_id, gog_id]);
     }
 }

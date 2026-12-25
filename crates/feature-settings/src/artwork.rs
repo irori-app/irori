@@ -10,8 +10,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, Context, IntoElement, PathPromptOptions, Render, Subscription, Window};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, PathPromptOptions, Render, Subscription,
+    Window,
+};
 use irori_core::{GameId, GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
 use irori_ui::i18n::{t, t_args};
@@ -20,19 +24,24 @@ use irori_ui::{backend, models};
 use crate::i18n::LanguageStamp;
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
+mod ambient_media;
+mod media;
+mod media_io;
 mod render;
 mod slots;
 mod tray;
 
 #[cfg(test)]
 use slots::{
-    Source, accepts_screenshot, clear_all_art, custom_count, is_exe, is_icon_file, is_image,
-    is_local_runner, override_of, source, source_with_exe, store_art, with_art,
+    Source, accepts_screenshot, clear_all_art, clear_auto_slot, custom_count,
+    effective_physical_media, is_exe, is_icon_file, is_image, is_local_runner,
+    is_physical_media_file, override_of, physical_media_label, show_physical_media_row, source,
+    source_with_exe, store_art, with_art,
 };
 #[cfg(not(test))]
 use slots::{
-    clear_all_art, is_exe, is_icon_file, is_image, is_local_runner, override_of, store_art,
-    with_art,
+    clear_all_art, clear_auto_slot, is_exe, is_icon_file, is_image, is_local_runner,
+    is_physical_media_file, override_of, store_art, with_art,
 };
 
 /// Screenshots offered at once, newest first. Older ones are rarely the
@@ -55,7 +64,11 @@ pub(crate) struct ArtworkPanel {
     pub(super) exe_icon: Option<String>,
     /// Whether the Background preview shows a live composite of the Logo on top.
     pub(super) preview_logo: bool,
+    pub(super) media_url_open: bool,
+    pub(super) media_url_input: Option<Entity<InputState>>,
+    pub(super) validating_media: bool,
     pub(super) refetching: bool,
+    media: media_io::MediaState,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -65,21 +78,33 @@ impl ArtworkPanel {
         let library = models(cx).library.clone();
         let settings = models(cx).settings.clone();
         let art = irori_ui::art::art_store(cx);
+        let ambient = irori_ui::ambient_media::controller(cx);
         let game_for_exe = backend(cx).game(&id);
-        let this = Self {
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
+        let mut this = Self {
             id,
             shots: Shots::NotLoaded,
             choosing: None,
             exe_icon: None,
             preview_logo: false,
+            media_url_open: false,
+            media_url_input: None,
+            validating_media: false,
             refetching: false,
+            media: media_io::MediaState::default(),
             language: LanguageStamp::new(),
             _subscriptions: vec![
-                cx.observe(&library, |_, _, cx| cx.notify()),
+                cx.observe(&library, |this, _, cx| {
+                    this.refresh_media_probes(cx);
+                    cx.notify();
+                }),
                 cx.observe(&settings, |_, _, cx| cx.notify()),
                 cx.observe(&art, |_, _, cx| cx.notify()),
+                cx.observe(&ambient, |_, _, cx| cx.notify()),
             ],
         };
+        this.init_media(window, cx);
         if let Some(game) = game_for_exe
             && irori_extras::shortcuts::icon::windows_program(&game).is_some()
         {
@@ -134,6 +159,128 @@ impl ArtworkPanel {
         irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
             .detach();
         self.choosing = None;
+        cx.notify();
+    }
+
+    pub(super) fn clear_slot(&mut self, slot: ArtSlot, cx: &mut Context<Self>) {
+        let next = clear_auto_slot(&self.overrides(cx), slot);
+        let b = backend(cx);
+        let id = self.id.clone();
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
+            .detach();
+        self.choosing = None;
+        cx.notify();
+    }
+
+    pub(super) fn set_art_media(&mut self, value: Option<String>, cx: &mut Context<Self>) {
+        let mut next = self.overrides(cx);
+        next.art_media = value;
+        let b = backend(cx);
+        let id = self.id.clone();
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
+            .detach();
+        self.media_url_open = false;
+        cx.notify();
+    }
+
+    pub(super) fn validate_and_set_art_media(
+        &mut self,
+        source: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let trimmed = source.trim().to_owned();
+        if trimmed.is_empty() || self.validating_media {
+            return;
+        }
+        self.validating_media = true;
+        cx.notify();
+        let check = trimmed.clone();
+        let task = irori_ui::run(cx, async move {
+            irori_ui::art::validate_manual_physical_source(&check).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.validating_media = false;
+                match result {
+                    Ok(()) => this.set_art_media(Some(trimmed), cx),
+                    Err(_) => {
+                        window.push_notification(
+                            Notification::error(t("settings.art.media_needs_alpha"))
+                                .title(t("settings.art.choose_failed")),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn choose_physical_media_file(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("settings.art.choose_file_prompt")),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = match rx.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Err(e)) => {
+                    this.update_in(cx, |_, window, cx| {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.error.file_picker")),
+                            cx,
+                        )
+                    })
+                    .ok();
+                    None
+                }
+                _ => None,
+            };
+            let Some(path) = picked else { return };
+            this.update_in(cx, |this, window, cx| {
+                if is_physical_media_file(&path) {
+                    this.validate_and_set_art_media(
+                        path.to_string_lossy().into_owned(),
+                        window,
+                        cx,
+                    );
+                } else {
+                    window.push_notification(
+                        Notification::error(t("settings.art.media_not_cutout"))
+                            .title(t("settings.art.choose_failed")),
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn toggle_media_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.media_url_open {
+            self.media_url_open = false;
+            cx.notify();
+            return;
+        }
+        if self.media_url_input.is_none() {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("https://example.com/cartridge.png")
+            });
+            self.media_url_input = Some(input);
+        }
+        self.media_url_open = true;
         cx.notify();
     }
 
@@ -368,6 +515,7 @@ impl ArtworkPanel {
                 .flatten()
                 .cloned(),
             );
+            urls.extend(game.art_media.iter().cloned());
         }
         let b = backend(cx);
         let runner = self.id.runner;

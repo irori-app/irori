@@ -132,5 +132,17 @@
       }
     }
   },
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "Firmware",
+      "Saves",
+      "Screenshots",
+      "Shaders"
+    ],
+    "preserveFiles": [
+      "settings.bml"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }

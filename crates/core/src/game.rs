@@ -5,7 +5,7 @@
 //! onto DLC records). Runtime-derived fields (`sort_title`, `program_icon`) are
 //! skipped on serialization and recomputed by services on each library rebuild.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -41,6 +41,10 @@ pub struct GameInfo {
     /// Wide/landscape cover (banner tiles, Steam headers, wide ROM boxes).
     pub art_wide: Option<String>,
     pub art_logo: Option<String>,
+    /// Ordered candidate URLs or paths for transparent physical-media cutouts
+    /// (cartridge or disc) shown behind `art_logo` for emulated games.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub art_media: Vec<String>,
     pub art_background: Option<String>,
     pub art_icon: Option<String>,
     /// True when `art_icon` came from the user's explicit override rather than
@@ -80,6 +84,13 @@ pub struct GameInfo {
     pub browser_url: Option<String>,
     pub custom_user_agent: Option<String>,
     pub launch_full_screen: bool,
+    /// Flatpak application ID for sideloaded Flatpak apps (Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak_app_id: Option<String>,
+    /// Windows Application User Model ID (`<PackageFamilyName>!<AppId>`) for
+    /// sideloaded Microsoft Store / UWP / MSIX apps (Windows only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms_store_aumid: Option<String>,
     /// Latest store version, compared with the installed version for updates.
     pub version: Option<String>,
     pub dlcs: Vec<DlcInfo>,
@@ -366,6 +377,10 @@ pub struct InstalledInfo {
     /// Configured ScummVM target or game id for ScummVM entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scummvm_target: Option<String>,
+    /// Path or command reported by another computer over Library Sync, shown
+    /// as a hint until a local program is chosen. Never executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path_hint: Option<String>,
 }
 
 /// A DLC entry of a base game.
@@ -478,9 +493,31 @@ pub struct ExtraInfo {
     )]
     pub game_modes: Vec<crate::GameMode>,
     /// Developers named by a source that filled the store page's gaps
-    /// (VNDB), for games whose library entry names none.
+    /// (VNDB, IGDB, GameDB, LaunchBox), for games whose library entry names none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub developers: Vec<String>,
+    /// Publishers named by a fallback metadata source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub publishers: Vec<String>,
+    /// Franchise or series name from IGDB, GameDB, or LaunchBox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    /// Thematic tags from IGDB or GameDB, separate from genres.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+    /// Discovered fallback artwork URLs for empty library slots (never overwrite store art).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_square: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_wide: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_icon: Option<String>,
     /// Whether the game has Steam Workshop support (Steam category 30).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_workshop: bool,
@@ -615,6 +652,30 @@ pub struct UserInfo {
     pub display_name: String,
 }
 
+/// Canonical artwork slot identifier for explicit per-slot tombstones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtSlotKind {
+    Cover,
+    Square,
+    Wide,
+    Background,
+    Logo,
+    Icon,
+}
+
+impl ArtSlotKind {
+    /// All six artwork slots in canonical display order.
+    pub const ALL: [Self; 6] = [
+        Self::Cover,
+        Self::Square,
+        Self::Wide,
+        Self::Background,
+        Self::Logo,
+        Self::Icon,
+    ];
+}
+
 /// Per-game metadata kept by the launcher itself (not the store).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -626,8 +687,17 @@ pub struct GameOverrides {
     pub art_wide: Option<String>,
     pub art_background: Option<String>,
     pub art_logo: Option<String>,
+    /// Optional physical-media cutout override for emulated games:
+    /// `Some("")` hides automatic cartridge/disc art, `Some(url_or_path)` replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_media: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art_icon: Option<String>,
+    /// Slots the user explicitly cleared, preventing automatic or bulk artwork
+    /// fill (and learned `StoreFacts` gaps) from repopulating them until the
+    /// user chooses new art or resets artwork overrides.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub cleared_art: BTreeSet<ArtSlotKind>,
     /// The game's modes as the user set them, replacing what stores and
     /// wikis say (an empty list says the game has none of them).
     #[serde(
@@ -659,6 +729,16 @@ pub struct GameOverrides {
     /// store page's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genres: Option<Vec<String>>,
+    /// Local preview video chosen by the user (never synced across devices).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_video: Option<String>,
+    /// Local theme music chosen by the user (never synced across devices).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_audio: Option<String>,
+    /// When true, leave the game off Big Picture's Home shelves while keeping
+    /// it visible and searchable in Library.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_from_home: bool,
 }
 
 /// A change of several games' details at once ("Edit details…"): each part
@@ -705,6 +785,12 @@ impl MetadataEdit {
 }
 
 impl GameOverrides {
+    /// Whether the user explicitly cleared `slot` so automatic or bulk artwork
+    /// fill will not repopulate it.
+    pub fn is_art_cleared(&self, slot: ArtSlotKind) -> bool {
+        self.cleared_art.contains(&slot)
+    }
+
     /// Whether display fields (title or art overrides) would change `game`.
     pub fn would_change_display(&self, game: &GameInfo) -> bool {
         self.title.as_deref().is_some_and(|t| t != game.title)
@@ -732,6 +818,15 @@ impl GameOverrides {
                 .art_icon
                 .as_deref()
                 .is_some_and(|i| game.art_icon.as_deref() != Some(i) || !game.custom_art_icon)
+            || self.art_media.as_deref().is_some_and(|m| {
+                let trimmed = m.trim();
+                if trimmed.is_empty() {
+                    !game.art_media.is_empty()
+                } else {
+                    game.art_media.len() != 1
+                        || game.art_media.first().map(String::as_str) != Some(trimmed)
+                }
+            })
     }
 
     /// Whether [`Self::apply_metadata`] would modify `game`.

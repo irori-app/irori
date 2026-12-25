@@ -241,3 +241,311 @@ fn custom_count_counts_only_file_and_web_overrides() {
     let two = with_art(&one, Some(&g), ArtSlot::Background, Some("/bg.png".into()));
     assert_eq!(custom_count(&two, Some(&g), true, true), 2);
 }
+
+#[test]
+fn auto_artwork_badge_and_cleared_tombstones_behave_cleanly() {
+    use super::slots::source_with_auto;
+
+    let g = store();
+    let empty = GameOverrides::default();
+    // Missing store slot with learned auto art shows Source::Auto.
+    assert_eq!(
+        source_with_auto(&empty, Some(&g), ArtSlot::Background, false, false, true),
+        Source::Auto
+    );
+    // Clearing an auto slot writes a cleared_art tombstone and hides Source::Auto.
+    let cleared = clear_auto_slot(&empty, ArtSlot::Background);
+    assert!(cleared.is_art_cleared(irori_core::ArtSlotKind::Background));
+    assert_eq!(
+        source_with_auto(&cleared, Some(&g), ArtSlot::Background, false, false, true),
+        Source::None
+    );
+    // Explicitly setting artwork removes the tombstone.
+    let restored = with_art(
+        &cleared,
+        Some(&g),
+        ArtSlot::Background,
+        Some("https://cdn/custom-bg.jpg".into()),
+    );
+    assert!(!restored.is_art_cleared(irori_core::ArtSlotKind::Background));
+    assert_eq!(
+        source_with_auto(&restored, Some(&g), ArtSlot::Background, false, false, true),
+        Source::Web
+    );
+    // Reset all removes all tombstones as well.
+    let reset = clear_all_art(&cleared);
+    assert!(reset.cleared_art.is_empty());
+}
+
+#[test]
+fn physical_media_row_is_emulation_only_and_resets_cleanly() {
+    assert!(show_physical_media_row(Runner::Emulation, true));
+    assert!(!show_physical_media_row(Runner::Emulation, false));
+    assert!(!show_physical_media_row(Runner::Steam, true));
+    assert!(!show_physical_media_row(Runner::Sideload, true));
+
+    assert!(is_physical_media_file(Path::new("cart.png")));
+    assert!(is_physical_media_file(Path::new("disc.WEBP")));
+    assert!(!is_physical_media_file(Path::new("scan.jpg")));
+
+    let rom = GameInfo {
+        runner: Some(Runner::Emulation),
+        system: Some("snes".into()),
+        art_media: vec!["https://images.launchbox-app.com/snes-cart.png".into()],
+        ..Default::default()
+    };
+    let empty = GameOverrides::default();
+    assert_eq!(
+        effective_physical_media(&empty, Some(&rom)),
+        ["https://images.launchbox-app.com/snes-cart.png"]
+    );
+    let custom = GameOverrides {
+        art_media: Some("/custom/cart.png".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_physical_media(&custom, Some(&rom)),
+        ["/custom/cart.png"]
+    );
+    assert_eq!(custom_count(&custom, Some(&rom), false, false), 1);
+
+    let hidden = GameOverrides {
+        art_media: Some(String::new()),
+        ..Default::default()
+    };
+    assert!(effective_physical_media(&hidden, Some(&rom)).is_empty());
+    assert_eq!(custom_count(&hidden, Some(&rom), false, false), 1);
+
+    let cleared = clear_all_art(&custom);
+    assert_eq!(cleared.art_media, None);
+    assert_eq!(custom_count(&cleared, Some(&rom), false, false), 0);
+
+    // Console-aware labels resolve non-empty distinct strings for cartridge vs disc.
+    assert_ne!(
+        physical_media_label(Some("snes")),
+        physical_media_label(Some("ps2"))
+    );
+    assert_ne!(
+        physical_media_label(Some("ps2")),
+        physical_media_label(None)
+    );
+}
+
+#[gpui_kit::test]
+fn physical_media_variant_strip_renders_and_switches_override_on_click(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use anyhow::{Result, bail};
+    use gpui_kit::{AppContext as _, Bounds, Modifiers, WindowBounds, WindowOptions, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameId, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths,
+        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use irori_services::Backend;
+
+    struct SingleEmuStore(Arc<GameInfo>);
+
+    #[async_trait]
+    impl Store for SingleEmuStore {
+        fn runner(&self) -> Runner {
+            Runner::Emulation
+        }
+        async fn init(&self) -> Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> Result<UserInfo> {
+            bail!("unsupported")
+        }
+        async fn logout(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            vec![self.0.clone()]
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            (self.0.app_name == app_name).then(|| self.0.clone())
+        }
+        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> Result<InstallInfo> {
+            bail!("unsupported")
+        }
+        async fn updatable_games(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+            bail!("unsupported")
+        }
+        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+            bail!("unsupported")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+            bail!("unsupported")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+            bail!("unsupported")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+            bail!("unsupported")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+            bail!("unsupported")
+        }
+        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+            bail!("unsupported")
+        }
+    }
+
+    fn write_cutout_png(path: &Path, rgba: [u8; 4]) {
+        let mut img = image::RgbaImage::from_pixel(32, 32, image::Rgba([0, 0, 0, 0]));
+        for y in 6..26 {
+            for x in 4..28 {
+                img.put_pixel(x, y, image::Rgba(rgba));
+            }
+        }
+        img.save(path).expect("save cutout png");
+    }
+
+    cx.executor().allow_parking();
+    let root = tempfile::tempdir().expect("tempdir").keep();
+    let _ = Paths::init(Paths::under(&root));
+    let dir = Paths::get().cache.join("ui-media-variant-strip");
+    std::fs::create_dir_all(&dir).unwrap();
+    let cart_a = dir.join("cart-usa.png");
+    let cart_b = dir.join("cart-fanart.png");
+    write_cutout_png(&cart_a, [210, 40, 40, 255]);
+    write_cutout_png(&cart_b, [40, 110, 220, 255]);
+    let cart_a_str = cart_a.to_string_lossy().into_owned();
+    let cart_b_str = cart_b.to_string_lossy().into_owned();
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "snes/chrono".into(),
+            title: "Chrono Trigger".into(),
+            system: Some("snes".into()),
+            is_installed: true,
+            art_media: vec![cart_a_str, cart_b_str.clone()],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let id = GameId::new(Runner::Emulation, "snes/chrono");
+    let backend =
+        Backend::start_for_tests(move |_, _| vec![Arc::new(SingleEmuStore(game)) as DynStore])
+            .expect("backend");
+    backend
+        .settings
+        .update_app(|s| s.physical_media_logos = true);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.game(&id).is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(backend.game(&id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let panel_id = id.clone();
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1280.), px(960.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            move |window, cx| cx.new(|cx| ArtworkPanel::new(panel_id, window, cx)),
+        )
+        .expect("open artwork panel window")
+    });
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let wait_until = Instant::now() + Duration::from_secs(10);
+    let (b0, b1) = loop {
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        if let (Some(b0), Some(b1)) = (
+            vcx.debug_bounds("art-media-variant-0"),
+            vcx.debug_bounds("art-media-variant-1"),
+        ) {
+            break (b0, b1);
+        }
+        assert!(
+            Instant::now() < wait_until,
+            "physical media variant thumbnails never decoded/rendered"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    // Clicking variant 1 sets overrides.art_media to the second candidate.
+    vcx.simulate_click(b1.center(), Modifiers::default());
+    vcx.run_until_parked();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let current = backend
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .and_then(|o| o.art_media.clone());
+        if current.as_deref() == Some(cart_b_str.as_str()) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "clicking variant 1 did not persist art_media override (got {current:?})"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // Clicking variant 0 clears the override back to the default LaunchBox pick.
+    vcx.simulate_click(b0.center(), Modifiers::default());
+    vcx.run_until_parked();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let current = backend
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .and_then(|o| o.art_media.clone());
+        if current.is_none() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "clicking variant 0 did not reset art_media override (got {current:?})"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

@@ -14,9 +14,11 @@ Checks performed:
    ``crates/irori`` must never link ``webkit2gtk`` or ``gtk`` directly.
 3. Orphan ``en.json`` localization key detection across the 7 UI crates (with
    explicit allowlist for verified dynamic ``format!`` prefixes).
-4. Sync IO / subprocess / HTTP ratchet (``std::fs`` paths and imports,
-   ``Command::new``, ``reqwest::``) on production code in ``crates/ui/src/`` and
-   ``crates/feature-*/src/`` backed by ``.github/scripts/view_io_baseline.json``.
+4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
+   and imports, ``Command::new``, ``reqwest::``) in production code under
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
+   and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
+   removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
    backed by ``.github/scripts/lint_suppressions_baseline.json``.
@@ -29,11 +31,14 @@ Checks performed:
 9. ``libmimalloc-sys`` ABI audit check ensuring ``Cargo.lock`` matches the
    audited version in ``crates/irori/src/allocator.rs`` while hardcoded
    ``MI_OPTION_*`` indices remain present.
+10. Crate-root ``#![forbid(unsafe_code)]`` enforcement for the crates
+    contracted in ``SECURITY.md`` and ``AGENTS.md``.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -47,9 +52,35 @@ FEATURE_STORE_DEPS_BASELINE_REL = ".github/scripts/feature_store_deps_baseline.j
 LARGE_FN_BASELINE_REL = ".github/scripts/large_fn_baseline.json"
 LARGE_FN_CEILING = 200
 SILENT_DISCARD_BASELINE_REL = ".github/scripts/silent_discard_baseline.json"
+CRATE_LOC_BASELINE_REL = ".github/scripts/crate_loc_baseline.json"
+CRATE_LOC_CEILING = 25_000
+SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
+CODEOWNERS_REL = ".github/CODEOWNERS"
+STRICT_RATIO_SLACK = 0.05
+UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
-LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
+FORBID_UNSAFE_CRATES = frozenset({
+    "crates/ext-host",
+    "crates/extensions",
+    "crates/feature-bigpicture",
+    "crates/feature-bp-store",
+    "crates/feature-bp-tuning",
+    "crates/framegen",
+    "crates/helper-ipc",
+    "crates/media-hls",
+    "crates/rich-text",
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-emulation",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+    "crates/ui-bigpicture",
+})
+FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
+
+LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -71,31 +102,51 @@ LAYER_2_PROTOCOL = frozenset({
 LAYER_3_DOMAIN = frozenset({
     "crates/app-update",
     "crates/engines",
+    "crates/extensions",
     "crates/extras",
     "crates/file-achievements",
+    "crates/framegen",
+    "crates/gamepad",
     "crates/ludusavi",
+    "crates/media-hls",
     "crates/mods",
+    "crates/platform",
     "crates/reshade",
+    "crates/rtss",
     "crates/runtime",
     "crates/scripts",
     "crates/sunshine",
     "crates/sync",
     "crates/troubleshoot",
     "crates/web-downloads",
+    "crates/windows-sandbox",
 })
-LAYER_4_SERVICES = frozenset({"crates/services"})
+LAYER_4_SERVICES = frozenset({
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-emulation",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+})
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})
-LAYER_5_STANDALONE = frozenset({"crates/session", "crates/sign-in"})
+LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
+ALLOWED_UI_BP_CONSUMERS = frozenset({
+    "crates/feature-bigpicture",
+    "crates/feature-bp-overlay",
+    "crates/feature-bp-tuning",
+    "crates/feature-bp-store",
+    "crates/irori",
+})
+LAYER_5_STANDALONE = frozenset({"crates/ext-host", "crates/session", "crates/sign-in"})
+ALLOWED_STANDALONE_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
+    "crates/ext-host": frozenset({"irori-helper-ipc"}),
+}
 LAYER_5_SHELL = frozenset({"crates/irori"})
 
 # Pure UI primitives crate may only depend on `gpui-kit` at runtime/build time.
 ALLOWED_UI_KIT_DEPS = frozenset({"gpui-kit"})
-
-# Tracked cross-feature exception scheduled for removal in Phase 2.
-ALLOWED_CROSS_FEATURE_DEPS: dict[str, frozenset[str]] = {
-    "crates/feature-settings": frozenset({"irori-bigpicture"}),
-}
 
 DBUS_ASYNC_IO_CRATES = frozenset({"zbus", "ashpd", "ksni"})
 FORBIDDEN_IRORI_LINUX_DEPS = frozenset({"webkit2gtk", "webkit2gtk-sys", "gtk", "gtk-sys"})
@@ -121,6 +172,11 @@ DISALLOWED_VIEW_IO_PATTERNS = (
     re.compile(r"\bstd::fs\b"),
     # `use std::{fs, io};`
     re.compile(r"\buse\s+std::\{[^}]*\bfs\b"),
+    # Prevent generic sync-FS wrapper modules or blanket platform re-exports from
+    # acting as an escape hatch for UI/feature crates.
+    re.compile(r"\bfs_util::"),
+    re.compile(r"\buse\s+[^;]*\bfs_util\b"),
+    re.compile(r"\bpub\s+use\s+irori_platform\b"),
     re.compile(r"\bCommand::new\b"),
     re.compile(r"\breqwest::"),
 )
@@ -196,10 +252,21 @@ def check_five_layer_dag(
     feature_rels = {r for r in pkgs if r.startswith("crates/feature-")}
     store_pkgs = {pkgs[r] for r in store_rels}
     domain_pkgs = {pkgs[r] for r in pkgs if r in LAYER_3_DOMAIN}
+    services_pkgs = {pkgs[r] for r in pkgs if r in LAYER_4_SERVICES}
+    ui_bp_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_UI_BP}
+    standalone_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_STANDALONE}
+    shell_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_SHELL}
+    feature_pkgs = {pkgs[r] for r in feature_rels}
     ui_pkgs = {
         pkgs[r]
         for r in pkgs
-        if r in LAYER_5_UI_KIT | LAYER_5_UI | feature_rels | LAYER_5_STANDALONE | LAYER_5_SHELL
+        if r
+        in LAYER_5_UI_KIT
+        | LAYER_5_UI
+        | LAYER_5_UI_BP
+        | feature_rels
+        | LAYER_5_STANDALONE
+        | LAYER_5_SHELL
     }
     known_fixed = (
         LAYER_1_ZERO
@@ -209,6 +276,7 @@ def check_five_layer_dag(
         | LAYER_4_SERVICES
         | LAYER_5_UI_KIT
         | LAYER_5_UI
+        | LAYER_5_UI_BP
         | LAYER_5_STANDALONE
         | LAYER_5_SHELL
     )
@@ -231,13 +299,13 @@ def check_five_layer_dag(
                     f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core", "irori-services"} | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_3_DOMAIN:
-            bad = wd & ({"irori-services"} | store_pkgs | ui_pkgs)
+            bad = wd & (services_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: domain crate must not depend on store/services/UI (found: {', '.join(sorted(bad))})"
@@ -248,19 +316,36 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: services facade must not depend on store-* or UI crates (found: {', '.join(sorted(bad))})"
                 )
-        elif rel == "crates/feature-bigpicture":
-            bad = wd & store_pkgs
-            if bad:
-                problems.append(
-                    f"{rel}/Cargo.toml: irori-bigpicture must stay decoupled from store-* crates (found: {', '.join(sorted(bad))})"
-                )
         elif rel in feature_rels:
+            if rel == "crates/feature-bigpicture":
+                bad_stores = wd & store_pkgs
+                if bad_stores:
+                    problems.append(
+                        f"{rel}/Cargo.toml: irori-bigpicture must stay decoupled from store-* crates (found: {', '.join(sorted(bad_stores))})"
+                    )
             other_features = {pkgs[r] for r in feature_rels if r != rel}
-            other_features -= ALLOWED_CROSS_FEATURE_DEPS.get(rel, frozenset())
             bad = wd & other_features
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: feature crates must stay independent (found: {', '.join(sorted(bad))})"
+                )
+            if rel not in ALLOWED_UI_BP_CONSUMERS:
+                bad_bp = wd & ui_bp_pkgs
+                if bad_bp:
+                    problems.append(
+                        f"{rel}/Cargo.toml: only Big Picture crates and irori shell may depend on {', '.join(sorted(bad_bp))}"
+                    )
+        elif rel in LAYER_5_UI_BP:
+            bad = wd & (store_pkgs | feature_pkgs | standalone_pkgs | shell_pkgs)
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: Big Picture UI foundation must not depend on store-*/feature-*/standalone/shell crates (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_5_UI:
+            bad = wd & (store_pkgs | feature_pkgs | ui_bp_pkgs | standalone_pkgs | shell_pkgs)
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: shared UI bridge must not depend on store-*/feature-*/ui-bigpicture/standalone/shell crates (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_5_UI_KIT:
             if wd:
@@ -272,10 +357,18 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: pure UI kit crate may only depend on {', '.join(sorted(ALLOWED_UI_KIT_DEPS))} (found: {', '.join(sorted(bad_ext))})"
                 )
-        elif rel in LAYER_5_STANDALONE and wd:
-            problems.append(
-                f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
-            )
+        elif rel in LAYER_5_STANDALONE:
+            allowed_ws = ALLOWED_STANDALONE_WORKSPACE_DEPS.get(rel, frozenset())
+            bad = wd - allowed_ws
+            if bad:
+                if not allowed_ws:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(bad))})"
+                    )
+                else:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate may only depend on {', '.join(sorted(allowed_ws))} (found: {', '.join(sorted(bad))})"
+                    )
 
 
 def _iter_dep_specs(manifest: dict):
@@ -442,7 +535,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -458,44 +551,21 @@ def _collect_view_io(root: Path) -> dict[str, int]:
 
 
 def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
-    """Block new ``std::fs::``, ``Command::new``, or ``reqwest::`` in ``crates/ui`` and ``crates/feature-*``."""
+    """Forbid ``std::fs::``, ``Command::new``, or ``reqwest::`` in UI and feature crates."""
     baseline_path = root / VIEW_IO_BASELINE_REL
-    baseline: dict[str, int] = {}
-    if baseline_path.is_file():
-        try:
-            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            problems.append(f"{VIEW_IO_BASELINE_REL}: failed to parse JSON ({exc})")
-            return
-        if isinstance(raw, dict):
-            baseline = {str(k): int(v) for k, v in raw.items()}
+    if baseline_path.exists():
+        problems.append(
+            f"{VIEW_IO_BASELINE_REL}: view IO baseline was retired at 0; remove this file instead of grandfathering UI/feature IO"
+        )
 
     if not (root / "crates").is_dir():
         return
 
     observed = _collect_view_io(root)
-
     for rel, hits in sorted(observed.items()):
-        limit = baseline.get(rel, 0)
-        if hits > limit:
-            if limit == 0:
-                problems.append(
-                    f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; dispatch IO off the GPUI thread via irori_ui::run"
-                )
-            else:
-                problems.append(
-                    f"{rel}: {hits} direct std::fs/Command/reqwest call(s) exceeds baseline {limit} in {VIEW_IO_BASELINE_REL}"
-                )
-
-    for rel, limit in sorted(baseline.items()):
-        if not (root / rel).is_file():
-            problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
-            )
-        elif observed.get(rel, 0) == 0:
-            problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` now has 0 direct IO calls (baseline {limit}); remove it from the baseline"
-            )
+        problems.append(
+            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
+        )
 
 
 CFG_TEST_ATTR_RE = re.compile(
@@ -742,18 +812,24 @@ def check_lint_suppression_ratchet(
                 )
 
     for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
         if not (root / rel).is_file():
             problems.append(
-                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` now has 0 production #[allow]/#[expect] attributes (baseline {limit}); remove it from the baseline"
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` now has 0 production #[allow]/#[expect] attributes (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` dropped to {obs} production #[allow]/#[expect] attribute(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
 FN_DECL_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 SILENT_DISCARD_RE = re.compile(r"\blet\s+_\s*=")
+SERVICES_PUB_FN_RE = re.compile(r"^\s*pub\s+(?:async\s+)?fn\s+", re.M)
 MIMALLOC_VERSION_RE = re.compile(r"`libmimalloc-sys`\s+([0-9]+\.[0-9]+\.[0-9]+)")
 
 
@@ -910,39 +986,25 @@ def check_feature_store_deps_ratchet(
     root: Path,
     problems: list[str],
 ) -> None:
-    """Block new ``crates/feature-*`` dependencies on ``crates/store-*`` or protocol crates."""
+    """Enforce zero ``crates/feature-*`` dependencies on ``crates/store-*`` or protocol crates."""
     baseline_path = root / FEATURE_STORE_DEPS_BASELINE_REL
-    baseline: dict[str, list[str]] = {}
     if baseline_path.is_file():
         try:
             raw = json.loads(baseline_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{FEATURE_STORE_DEPS_BASELINE_REL}: failed to parse JSON ({exc})")
             return
-        if isinstance(raw, dict):
-            baseline = {str(k): sorted(str(v) for v in vs) for k, vs in raw.items() if isinstance(vs, list)}
+        if isinstance(raw, dict) and raw:
+            for rel in sorted(raw):
+                problems.append(
+                    f"{FEATURE_STORE_DEPS_BASELINE_REL}: feature-to-store/protocol baseline must stay empty ({{}}); remove `{rel}`"
+                )
 
     observed = _collect_feature_store_deps(pkgs, deps_map)
     for rel, deps in sorted(observed.items()):
-        allowed = set(baseline.get(rel, []))
-        extra = [d for d in deps if d not in allowed]
-        if extra:
-            problems.append(
-                f"{rel}/Cargo.toml: introduces feature-to-store/protocol dependency ({', '.join(extra)}); route through irori-services or irori-core instead"
-            )
-
-    for rel, allowed_list in sorted(baseline.items()):
-        if rel not in pkgs:
-            problems.append(
-                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
-            )
-            continue
-        obs_set = set(observed.get(rel, []))
-        stale = [d for d in allowed_list if d not in obs_set]
-        if stale:
-            problems.append(
-                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer depends on {', '.join(stale)}; remove from the baseline"
-            )
+        problems.append(
+            f"{rel}/Cargo.toml: introduces feature-to-store/protocol dependency ({', '.join(deps)}); route through irori_ui::store_ports or irori-services instead"
+        )
 
 
 def _collect_large_fns(root: Path, excluded: set[str], ceiling: int = LARGE_FN_CEILING) -> dict[str, int]:
@@ -1060,13 +1122,141 @@ def check_silent_discard_ratchet(
                 )
 
     for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
         if not (root / rel).is_file():
             problems.append(
-                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` now has 0 production `let _ =` discards (baseline {limit}); remove it from the baseline"
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` now has 0 production `let _ =` discards (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` dropped to {obs} production `let _ =` discard(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+
+
+def _collect_crate_loc(
+    root: Path, excluded: set[str], ceiling: int = CRATE_LOC_CEILING
+) -> dict[str, int]:
+    """Return ``rel_crate -> prod_loc`` for active crates exceeding ``ceiling``."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        total = 0
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            try:
+                total += len(rs_file.read_text(encoding="utf-8", errors="replace").splitlines())
+            except OSError:
+                continue
+        if total > ceiling:
+            observed[rel_crate] = total
+    return observed
+
+
+def check_crate_loc_ratchet(
+    root: Path, excluded: set[str], problems: list[str]
+) -> None:
+    """Block new crates over ``CRATE_LOC_CEILING`` production lines and growth of grandfathered ones."""
+    baseline_path = root / CRATE_LOC_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{CRATE_LOC_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_crate_loc(root, excluded)
+    for rel_crate, lines in sorted(observed.items()):
+        limit = baseline.get(rel_crate)
+        if limit is None:
+            problems.append(
+                f"{rel_crate}: production crate is {lines} lines (limit {CRATE_LOC_CEILING}); split into smaller crates"
+            )
+        elif lines > limit:
+            problems.append(
+                f"{rel_crate}: production crate grew to {lines} lines (baseline {limit} in {CRATE_LOC_BASELINE_REL})"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate)
+        if not (root / rel_crate / "src").is_dir():
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs is None:
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` is now <= {CRATE_LOC_CEILING} lines (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} lines (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+
+
+def _collect_services_api(root: Path) -> dict[str, int]:
+    """Count production ``pub (async )?fn`` items in ``crates/services/src/``."""
+    src_dir = root / "crates" / "services" / "src"
+    if not src_dir.is_dir():
+        return {}
+    total = 0
+    for rs_file in sorted(src_dir.rglob("*.rs")):
+        rel = rs_file.relative_to(root).as_posix()
+        if _is_test_path(rel):
+            continue
+        prod = _prod_source(rs_file)
+        total += len(SERVICES_PUB_FN_RE.findall(prod))
+    return {"crates/services": total} if total > 0 else {}
+
+
+def check_services_api_ratchet(root: Path, problems: list[str]) -> None:
+    """Ratchet the public function surface of ``crates/services/src/`` downward."""
+    baseline_path = root / SERVICES_API_BASELINE_REL
+    if not baseline_path.is_file():
+        return
+    try:
+        raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"{SERVICES_API_BASELINE_REL}: failed to parse JSON ({exc})")
+        return
+    if not isinstance(raw, dict):
+        return
+    baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_services_api(root)
+    for rel_crate, count in sorted(observed.items()):
+        limit = baseline.get(rel_crate, 0)
+        if count > limit:
+            problems.append(
+                f"{rel_crate}: {count} production `pub fn` items exceeds baseline {limit} in {SERVICES_API_BASELINE_REL}; extract or keep helpers crate-private"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate, 0)
+        if not (root / rel_crate / "src").is_dir():
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs == 0:
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` now has 0 production `pub fn` items (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} `pub fn` items (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -1116,6 +1306,91 @@ def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
         )
 
 
+def check_forbid_unsafe_crates(
+    root: Path, pkgs: dict[str, str], problems: list[str]
+) -> None:
+    """Verify crates contracted in SECURITY.md/AGENTS.md declare `#![forbid(unsafe_code)]`."""
+    for rel in sorted(FORBID_UNSAFE_CRATES):
+        if rel not in pkgs:
+            continue
+        entrypoints = [
+            p
+            for p in (root / rel / "src" / "lib.rs", root / rel / "src" / "main.rs")
+            if p.is_file()
+        ]
+        if not entrypoints:
+            problems.append(
+                f"{rel}: expected crate entrypoint (src/lib.rs or src/main.rs) declaring `#![forbid(unsafe_code)]`"
+            )
+            continue
+        for entry in entrypoints:
+            try:
+                src = entry.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                problems.append(f"{entry.relative_to(root).as_posix()}: failed to read ({exc})")
+                continue
+            top_level = _strip_comments_and_strings(src).split("{", 1)[0]
+            if not FORBID_UNSAFE_RE.search(top_level):
+                problems.append(
+                    f"{entry.relative_to(root).as_posix()}: must declare `#![forbid(unsafe_code)]` per SECURITY.md and AGENTS.md"
+                )
+
+
+def _codeowners_rule_matches_crate(pattern: str, rel_crate: str) -> bool:
+    """Return True when a non-fallback CODEOWNERS ``pattern`` matches ``rel_crate``."""
+    norm = pattern.strip().replace("\\", "/")
+    if not norm or norm in ("*", "/*", "**", "/**", "/crates", "/crates/", "/crates/*", "/crates/*/"):
+        return False
+    anchored = norm.startswith("/")
+    stripped = norm.lstrip("/")
+    dir_only = stripped.endswith("/")
+    clean = stripped.rstrip("/")
+    if not clean:
+        return False
+    # Check exact or glob match against `crates/<name>` (and subpath sample `crates/<name>/Cargo.toml`).
+    if anchored:
+        if fnmatch.fnmatchcase(rel_crate, clean):
+            return True
+        if dir_only and fnmatch.fnmatchcase(f"{rel_crate}/", f"{clean}/"):
+            return True
+        return False
+    if fnmatch.fnmatchcase(rel_crate, clean):
+        return True
+    if "/" not in clean and fnmatch.fnmatchcase(rel_crate.split("/", 1)[-1], clean):
+        return True
+    return False
+
+
+def check_codeowners_crate_coverage(
+    root: Path, pkgs: dict[str, str], problems: list[str]
+) -> None:
+    """Ensure every active crate directory under ``crates/`` matches a non-fallback CODEOWNERS rule."""
+    codeowners_path = root / CODEOWNERS_REL
+    if not codeowners_path.is_file() or not pkgs:
+        return
+    try:
+        lines = codeowners_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        problems.append(f"{CODEOWNERS_REL}: failed to read ({exc})")
+        return
+
+    patterns: list[str] = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        patterns.append(parts[0])
+
+    for rel_crate in sorted(pkgs):
+        if not any(_codeowners_rule_matches_crate(pat, rel_crate) for pat in patterns):
+            problems.append(
+                f"{CODEOWNERS_REL}: active crate `{rel_crate}/` has no ownership rule beyond the fallback `*`; add a crate or layer rule"
+            )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -1131,7 +1406,11 @@ def check_repo(root: Path) -> list[str]:
     check_feature_store_deps_ratchet(pkgs, deps_map, root, problems)
     check_large_fn_ratchet(root, excluded, problems)
     check_silent_discard_ratchet(root, excluded, problems)
+    check_crate_loc_ratchet(root, excluded, problems)
+    check_services_api_ratchet(root, problems)
     check_mimalloc_abi_version(root, problems)
+    check_forbid_unsafe_crates(root, pkgs, problems)
+    check_codeowners_crate_coverage(root, pkgs, problems)
     return problems
 
 
@@ -1167,10 +1446,10 @@ def _tighten_int_baseline(baseline_path: Path, observed: dict[str, int]) -> int:
 
 def _tighten_feature_store_baseline(
     baseline_path: Path,
-    pkgs: dict[str, str],
-    observed: dict[str, list[str]],
+    _pkgs: dict[str, str],
+    _observed: dict[str, list[str]],
 ) -> int:
-    """Drop removed crates or store dependencies without ever adding new entries."""
+    """Clear any leftover entries so ``feature_store_deps_baseline.json`` stays ``{}``."""
     if not baseline_path.is_file():
         return 0
     try:
@@ -1178,29 +1457,15 @@ def _tighten_feature_store_baseline(
         raw = json.loads(original_text)
     except (OSError, json.JSONDecodeError):
         return 0
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not raw:
         return 0
-    baseline = {
-        str(k): sorted(str(v) for v in vs)
-        for k, vs in raw.items()
-        if isinstance(vs, list)
-    }
-    updated: dict[str, list[str]] = {}
-    changes = 0
-    for rel, allowed_list in sorted(baseline.items()):
-        if rel not in pkgs:
-            changes += max(len(allowed_list), 1)
-            continue
-        obs_set = set(observed.get(rel, []))
-        kept = [d for d in allowed_list if d in obs_set]
-        removed = len(allowed_list) - len(kept)
-        changes += removed
-        if kept:
-            updated[rel] = kept
-    if changes > 0:
-        rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
-        if rendered != original_text:
-            baseline_path.write_text(rendered, encoding="utf-8")
+    changes = sum(
+        max(len(vs), 1) if isinstance(vs, list) else 1
+        for vs in raw.values()
+    )
+    rendered = "{}\n"
+    if rendered != original_text:
+        baseline_path.write_text(rendered, encoding="utf-8")
     return changes
 
 
@@ -1216,10 +1481,11 @@ def tighten_baselines(root: Path) -> dict[str, int]:
     }
     results: dict[str, int] = {}
     int_ratchets = (
-        (VIEW_IO_BASELINE_REL, _collect_view_io(root)),
         (LINT_SUPPRESSIONS_BASELINE_REL, _collect_lint_suppressions(root, excluded)),
         (LARGE_FN_BASELINE_REL, _collect_large_fns(root, excluded)),
         (SILENT_DISCARD_BASELINE_REL, _collect_silent_discards(root, excluded)),
+        (CRATE_LOC_BASELINE_REL, _collect_crate_loc(root, excluded)),
+        (SERVICES_API_BASELINE_REL, _collect_services_api(root)),
     )
     for rel, observed in int_ratchets:
         changed = _tighten_int_baseline(root / rel, observed)
@@ -1247,9 +1513,10 @@ def main(argv: list[str]) -> int:
         "--update-baselines",
         action="store_true",
         help=(
-            "Tighten the five check_architecture.py ratchet baselines downward "
-            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard; "
-            "never raises limits, never adds new keys, and does not touch large_rs_baseline.json)."
+            "Tighten the seven check_architecture.py ratchet baselines downward "
+            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard, "
+            "crate_loc, services_api; never raises limits, never adds new keys, and does not "
+            "touch large_rs_baseline.json)."
         ),
     )
     args = parser.parse_args(argv)

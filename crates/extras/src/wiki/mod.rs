@@ -616,6 +616,8 @@ pub struct SteamArtMatch {
     pub cover_url: String,
     pub hero_url: String,
     pub header_url: String,
+    pub logo_url: Option<String>,
+    pub icon_url: Option<String>,
 }
 
 /// Localized artwork URLs (and optional localized title) resolved for a Steam app.
@@ -625,6 +627,8 @@ pub struct ResolvedSteamArt {
     pub cover_url: String,
     pub hero_url: String,
     pub header_url: String,
+    pub logo_url: Option<String>,
+    pub icon_url: Option<String>,
 }
 
 impl SteamArtMatch {
@@ -636,6 +640,8 @@ impl SteamArtMatch {
             cover_url: format!("{STEAM_CDN}/{app_id}/library_600x900_2x.jpg"),
             hero_url: format!("{STEAM_CDN}/{app_id}/library_hero.jpg"),
             header_url: format!("{STEAM_CDN}/{app_id}/header.jpg"),
+            logo_url: Some(format!("{STEAM_CDN}/{app_id}/logo.png")),
+            icon_url: None,
         }
     }
 }
@@ -737,6 +743,8 @@ async fn resolve_steam_artwork_at(
         cover_url: m.cover_url,
         hero_url: m.hero_url,
         header_url: m.header_url,
+        logo_url: Some(format!("{STEAM_CDN}/{id}/logo.png")),
+        icon_url: None,
     }
 }
 
@@ -751,6 +759,17 @@ pub async fn steam_art_for_title(title: &str) -> Option<(String, String)> {
 /// Locale-aware variant of [`steam_art_for_title`] using `ui_language` for both
 /// Steam title search and localized store artwork resolution.
 pub async fn steam_art_for_title_in(title: &str, ui_language: &str) -> Option<(String, String)> {
+    let (_, art) = resolve_steam_artwork_for_title_in(title, ui_language).await?;
+    Some((art.cover_url, art.hero_url))
+}
+
+/// Resolve full Steam artwork (cover, hero, header, logo, icon) for a game
+/// known only by its title, using strict PCGamingWiki or Steam store search
+/// matching and `IStoreBrowseService/GetItems/v1/`.
+pub async fn resolve_steam_artwork_for_title_in(
+    title: &str,
+    ui_language: &str,
+) -> Option<(u32, ResolvedSteamArt)> {
     let game = GameInfo {
         title: title.to_string(),
         runner: Some(Runner::Sideload),
@@ -763,13 +782,9 @@ pub async fn steam_art_for_title_in(title: &str, ui_language: &str) -> Option<(S
             .ok()
             .flatten()?,
     };
-    if let Some(hashed) = steam_store_hashed_art_in(STEAM_API_BASE, &id, ui_language).await {
-        return Some((hashed.cover_url, hashed.hero_url));
-    }
-    Some((
-        format!("{STEAM_CDN}/{id}/library_600x900_2x.jpg"),
-        format!("{STEAM_CDN}/{id}/library_hero.jpg"),
-    ))
+    let app_id = id.parse::<u32>().ok()?;
+    let art = resolve_steam_artwork_in(u64::from(app_id), ui_language).await;
+    Some((app_id, art))
 }
 
 /// Clean a game title for Steam's `storesearch` endpoint: Windows folder
@@ -1040,6 +1055,17 @@ async fn steam_store_hashed_art_at(
     let hero_url = build("library_hero_2x", "library_hero")
         .or_else(|| build("header_2x", "header"))
         .unwrap_or_else(|| cover_url.clone());
+    let logo_url = build("library_logo_2x", "library_logo");
+    let icon_url = assets
+        .get("community_icon")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|h| !h.is_empty() && h.len() <= 64 && h.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(|hash| {
+            format!(
+                "https://shared.akamai.steamstatic.com/community_assets/images/apps/{id}/{hash}.jpg"
+            )
+        });
     let name = item
         .get("name")
         .and_then(|v| v.as_str())
@@ -1051,6 +1077,8 @@ async fn steam_store_hashed_art_at(
         cover_url,
         hero_url,
         header_url,
+        logo_url,
+        icon_url,
     })
 }
 

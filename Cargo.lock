@@ -9,7 +9,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3b7f7f85a7e5f68090000ed7622545829afd484d210358702ae4cb97dd0c320"
 dependencies = [
  "enumn",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -113,7 +113,7 @@ version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cipher 0.4.4",
  "cpufeatures 0.2.17",
 ]
@@ -169,7 +169,7 @@ version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "const-random",
  "once_cell",
  "version_check",
@@ -315,6 +315,15 @@ dependencies = [
  "keyring-core",
  "log",
  "security-framework",
+]
+
+[[package]]
+name = "ar_archive_writer"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec"
+dependencies = [
+ "object 0.39.1",
 ]
 
 [[package]]
@@ -478,7 +487,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc"
 dependencies = [
  "autocfg",
- "cfg-if",
+ "cfg-if 1.0.5",
  "concurrent-queue",
  "futures-io",
  "futures-lite",
@@ -523,7 +532,7 @@ dependencies = [
  "async-signal",
  "async-task",
  "blocking",
- "cfg-if",
+ "cfg-if 1.0.5",
  "event-listener",
  "futures-lite",
  "rustix 1.1.5",
@@ -549,7 +558,7 @@ dependencies = [
  "async-io",
  "async-lock",
  "atomic-waker",
- "cfg-if",
+ "cfg-if 1.0.5",
  "futures-core",
  "futures-io",
  "rustix 1.1.5",
@@ -727,10 +736,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bb531853791a215d7c62a30daf0dde835f381ab5de4589cfe7c649d2cbe92bd6"
 dependencies = [
  "addr2line",
- "cfg-if",
+ "cfg-if 1.0.5",
  "libc",
  "miniz_oxide 0.8.9",
- "object",
+ "object 0.37.3",
  "rustc-demangle",
  "windows-link 0.2.1",
 ]
@@ -773,11 +782,11 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bergshamra"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1417958cced16f8f8c81510778e3bd310e6ca1e6392583cc328bdd786576df9d"
+checksum = "a652deb02c937d22bde0fbcc8448a06af7cb568bd7b971e23b1c587dda9e8cd7"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bergshamra-c14n",
  "bergshamra-core",
  "bergshamra-crypto",
@@ -793,9 +802,9 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-c14n"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0edc3c5e55f4575118593209f9fb6848465a980ab474d938a8031a003bb07941"
+checksum = "4143f27997e7fd8154a49d88cfbd728ca645a6cb5ab43e971d8003661d44531c"
 dependencies = [
  "bergshamra-core",
  "bergshamra-xml",
@@ -805,18 +814,18 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-core"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0d3deb30c7451ff83128c5df7015bd8b2014ffdbba7a913fa7156565098f40e"
+checksum = "4ba25068568d9b5da19387a3ee0995291cb5b8fadb6a929e92c8f9ec7d62066e"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "bergshamra-crypto"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0467fc7bfd9af9b553ff53ee57836313bec45f61af18873f6e8debeb6bf9bfb0"
+checksum = "5e267776f2a20aebc3802c8f874d7801d58311a9c53e6467a57a6f8a3bdcc84e"
 dependencies = [
  "bergshamra-core",
  "kryptering",
@@ -824,11 +833,11 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-dsig"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "deb24fea172d5aedea102d5465224f2fc45ea5d29488491f6fc6d629207c19c5"
+checksum = "487bf2fdc0d50fe7a8c5f35339d4cfe3c98504ed3e2f44973740e86e3744b115"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bergshamra-c14n",
  "bergshamra-core",
  "bergshamra-crypto",
@@ -843,11 +852,11 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-enc"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e9ab732e309f43108a56bae815aa3af4f976c0308c1971060e7bb3d337748bd"
+checksum = "1d498640f8b93635b74559a14c907daa84627ddea73738bfcb683d346cd82ca0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bergshamra-c14n",
  "bergshamra-core",
  "bergshamra-crypto",
@@ -860,46 +869,46 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-keys"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "297e756d83b30f8de1a8ab03b9d0fb173faf0134a31657307cbb45a7cf7c467a"
+checksum = "eb1d52cf97c2faa5b443d06efd3d24a43a815a2195f616a44bb8ca4b0692be0d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bergshamra-core",
  "bergshamra-crypto",
  "bergshamra-pkcs12",
  "const-oid 0.10.2",
  "der 0.7.10",
- "dsa",
- "ecdsa",
- "ed25519-dalek",
+ "dsa 0.6.3",
+ "ecdsa 0.17.1",
+ "ed25519-dalek 2.2.0",
  "kryptering",
  "ml-dsa",
- "num-bigint-dig 0.8.6",
+ "num-bigint-dig 0.9.1",
  "num-traits",
- "p256",
+ "p256 0.14.0",
  "p384",
  "p521",
- "pem-rfc7468",
- "pkcs1",
+ "pem-rfc7468 1.0.0",
+ "pkcs1 0.7.5",
  "pkcs8 0.10.2",
  "pkcs8 0.11.0",
- "rsa",
+ "rsa 0.9.10",
  "signature 2.2.0",
  "slh-dsa",
  "spki 0.7.3",
  "tsp-ltv",
  "uppsala",
- "x25519-dalek",
+ "x25519-dalek 2.0.1",
  "x509-cert",
  "zeroize",
 ]
 
 [[package]]
 name = "bergshamra-pkcs12"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81e67239b85153de8127e67afdbe689f8fdaed954242c8596c1f5e3c16382a1d"
+checksum = "18ecfa36325071b0ad983ff012295bde57ffa5d25ea78fb577c224d39cbc05b8"
 dependencies = [
  "bergshamra-core",
  "cipher 0.5.2",
@@ -910,11 +919,11 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-transforms"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f64c8139f78a32c43645e32ca17b074636b3d51b12cc17b85f6a1499ed24230"
+checksum = "0212b448078048cfd7af7507b653ced6892c86022c30982dda548f0c584f46d2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bergshamra-c14n",
  "bergshamra-core",
  "bergshamra-crypto",
@@ -925,11 +934,12 @@ dependencies = [
 
 [[package]]
 name = "bergshamra-xml"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f823954086a407828da2465c70ba650c3215e009f6640aa08348701d557c13a7"
+checksum = "8f87e6e7a86ced495705f77786817b9ef6cbec9db55f162aa2731dd2253f33ce"
 dependencies = [
  "bergshamra-core",
+ "rustc-hash 2.1.3",
  "uppsala",
 ]
 
@@ -979,6 +989,9 @@ name = "bit-vec"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "bit-vec"
@@ -1042,6 +1055,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -1115,6 +1129,32 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "bp256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46f98c2d9e8e0796b24f84b7ae14159b91ae6ae4b85f74f7655a678a56ad5e1e"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
+]
+
+[[package]]
+name = "bp384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc61f3a96b44a33fbb971e9917b81f4207d6dae9a6b0715845c785a48e73d9c2"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -1329,6 +1369,12 @@ dependencies = [
 
 [[package]]
 name = "cfg-if"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4785bdd1c96b2a846b2bd7cc02e86b6b3dbf14e7e53446c4f54c92a361040822"
+
+[[package]]
+name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
@@ -1345,7 +1391,7 @@ version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
 ]
@@ -1627,7 +1673,7 @@ version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "wasm-bindgen",
 ]
 
@@ -1698,9 +1744,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
 dependencies = [
  "percent-encoding",
  "time",
@@ -1921,7 +1967,7 @@ version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
 ]
 
 [[package]]
@@ -2021,12 +2067,13 @@ dependencies = [
 
 [[package]]
 name = "crypto-bigint"
-version = "0.7.10"
+version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c035cb64cba03dad2fb921f3e218785e8cf9a41790da5eb3a1400f62fa2be11"
+checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
 dependencies = [
  "cpubits",
  "ctutils",
+ "getrandom 0.4.3",
  "hybrid-array",
  "num-traits",
  "rand_core 0.10.1",
@@ -2053,6 +2100,16 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "getrandom 0.4.3",
  "hybrid-array",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "crypto-primes"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
+dependencies = [
+ "crypto-bigint 0.7.12",
  "rand_core 0.10.1",
 ]
 
@@ -2104,9 +2161,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.7"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2376ffd6f96d8a9db59875b4b6b0237d6900b5baf64279714e05493ce64828a"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
  "subtle",
@@ -2124,11 +2181,28 @@ version = "4.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.2.17",
  "curve25519-dalek-derive",
  "digest 0.10.7",
- "fiat-crypto",
+ "fiat-crypto 0.2.9",
+ "rustc_version",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "curve25519-dalek"
+version = "5.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
+dependencies = [
+ "cfg-if 1.0.5",
+ "cpufeatures 0.3.1",
+ "curve25519-dalek-derive",
+ "digest 0.11.3",
+ "fiat-crypto 0.3.0",
+ "rand_core 0.10.1",
  "rustc_version",
  "subtle",
  "zeroize",
@@ -2166,7 +2240,7 @@ dependencies = [
  "const-oid 0.9.6",
  "der_derive",
  "flagset",
- "pem-rfc7468",
+ "pem-rfc7468 0.7.0",
  "zeroize",
 ]
 
@@ -2177,6 +2251,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
  "const-oid 0.10.2",
+ "pem-rfc7468 1.0.0",
  "zeroize",
 ]
 
@@ -2286,6 +2361,7 @@ dependencies = [
  "const-oid 0.10.2",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -2302,6 +2378,15 @@ name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e"
+dependencies = [
+ "dirs-sys 0.5.0",
+]
+
+[[package]]
+name = "dirs"
+version = "7.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
 dependencies = [
  "dirs-sys 0.5.0",
 ]
@@ -2407,6 +2492,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlv-list"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "442039f5147480ba31067cb00ada1adae6892028e40e45fc5de7b7df6dcc1b5f"
+dependencies = [
+ "const-random",
+]
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2443,9 +2537,27 @@ dependencies = [
  "num-bigint-dig 0.8.6",
  "num-traits",
  "pkcs8 0.10.2",
- "rfc6979",
+ "rfc6979 0.4.0",
  "sha2 0.10.9",
  "signature 2.2.0",
+ "zeroize",
+]
+
+[[package]]
+name = "dsa"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c8573b60d07b5b5cecadc1f978c9b71d5504151e703cbb0439ee4ad301338f3"
+dependencies = [
+ "crypto-bigint 0.7.12",
+ "crypto-common 0.2.2",
+ "crypto-primes",
+ "der 0.8.3",
+ "digest 0.11.3",
+ "pkcs8 0.11.0",
+ "rfc6979 0.6.0",
+ "sha2 0.11.1",
+ "signature 3.0.0",
  "zeroize",
 ]
 
@@ -2497,9 +2609,24 @@ dependencies = [
  "der 0.7.10",
  "digest 0.10.7",
  "elliptic-curve 0.13.8",
- "rfc6979",
+ "rfc6979 0.4.0",
  "signature 2.2.0",
  "spki 0.7.3",
+]
+
+[[package]]
+name = "ecdsa"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
+dependencies = [
+ "der 0.8.3",
+ "digest 0.11.3",
+ "elliptic-curve 0.14.3",
+ "rfc6979 0.6.0",
+ "signature 3.0.0",
+ "spki 0.8.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -2513,16 +2640,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "ed25519"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
+dependencies = [
+ "pkcs8 0.11.0",
+ "signature 3.0.0",
+]
+
+[[package]]
 name = "ed25519-dalek"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
- "curve25519-dalek",
- "ed25519",
+ "curve25519-dalek 4.1.3",
+ "ed25519 2.2.3",
  "rand_core 0.6.4",
  "serde",
  "sha2 0.10.9",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "ed25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
+dependencies = [
+ "curve25519-dalek 5.1.0",
+ "ed25519 3.0.0",
+ "rand_core 0.10.1",
+ "serde",
+ "sha2 0.11.1",
+ "signature 3.0.0",
  "subtle",
  "zeroize",
 ]
@@ -2574,8 +2727,7 @@ dependencies = [
  "ff 0.13.1",
  "generic-array 0.14.7",
  "group 0.13.0",
- "hkdf 0.12.4",
- "pem-rfc7468",
+ "pem-rfc7468 0.7.0",
  "pkcs8 0.10.2",
  "rand_core 0.6.4",
  "sec1 0.7.3",
@@ -2590,11 +2742,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
 dependencies = [
  "base16ct 1.0.0",
- "crypto-bigint 0.7.10",
+ "crypto-bigint 0.7.12",
  "crypto-common 0.2.2",
+ "digest 0.11.3",
  "ff 0.14.0",
  "group 0.14.0",
+ "hkdf",
  "hybrid-array",
+ "pem-rfc7468 1.0.0",
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sec1 0.8.1",
@@ -2611,9 +2766,18 @@ dependencies = [
  "cc",
  "memchr",
  "rustc_version",
- "toml 1.1.8+spec-1.1.0",
+ "toml 1.2.0+spec-1.1.0",
  "vswhom",
  "winreg",
+]
+
+[[package]]
+name = "encoding_rs"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98fd0f24d1fb71a4a6b9330c8ca04cbd4e7cc5d846b54ca74ff376bc7c9f798d"
+dependencies = [
+ "cfg-if 0.1.10",
 ]
 
 [[package]]
@@ -2622,7 +2786,7 @@ version = "0.8.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e985e0451871ad22fb8d2b6b076e2028a502a0d3950998c2c5c0a4f9b5d9679"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "core_detect",
  "multiversion_no_op",
  "rustversion",
@@ -2636,7 +2800,7 @@ version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fba3fe847045ecff794b9c138293a80db914678c453ad63fbf0c6a9eb6e00b22"
 dependencies = [
- "encoding_rs",
+ "encoding_rs 0.8.42",
 ]
 
 [[package]]
@@ -2731,6 +2895,18 @@ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "esplugin"
+version = "6.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea69d8e4b2b22ec62ac4a26ed8099be4eecd800e0e60b241c04a1ccaa181a287"
+dependencies = [
+ "encoding_rs 0.8.42",
+ "memchr",
+ "nom",
+ "unicase",
 ]
 
 [[package]]
@@ -2849,6 +3025,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
+name = "fiat-crypto"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
+
+[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2875,7 +3057,7 @@ version = "0.2.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "libc",
 ]
 
@@ -3360,7 +3542,7 @@ version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8fc3cb4d91f53b50155bdcfd23f6a4c39ae1969c2ae85982b135750cccaf5fce"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "libc",
  "wasi 0.9.0+wasi-snapshot-preview1",
 ]
@@ -3371,7 +3553,7 @@ version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "js-sys",
  "libc",
  "wasi 0.11.1+wasi-snapshot-preview1",
@@ -3384,7 +3566,7 @@ version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "js-sys",
  "libc",
  "r-efi 5.3.0",
@@ -3398,7 +3580,7 @@ version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "js-sys",
  "libc",
  "r-efi 6.0.0",
@@ -3442,7 +3624,7 @@ dependencies = [
  "fnv",
  "gilrs-core",
  "log",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "vec_map",
  "zstd",
 ]
@@ -3459,7 +3641,7 @@ dependencies = [
  "nix 0.31.4",
  "objc2-core-foundation",
  "objc2-io-kit",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "vec_map",
  "wasm-bindgen",
  "web-sys",
@@ -3633,7 +3815,7 @@ dependencies = [
  "bitflags 2.13.2",
  "crc",
  "simple-bytes",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -3754,7 +3936,7 @@ dependencies = [
  "tracing",
  "unicode-segmentation",
  "unicode-width",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "windows 0.58.0",
 ]
 
@@ -3860,7 +4042,7 @@ dependencies = [
  "ttf-parser",
  "url",
  "usvg 0.46.0",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "waker-fn",
  "web-time",
  "windows 0.62.2",
@@ -3979,7 +4161,7 @@ dependencies = [
  "smol",
  "strum",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "wayland-backend",
  "wayland-client",
  "wayland-cursor",
@@ -4029,7 +4211,7 @@ dependencies = [
  "semver",
  "smallvec",
  "strum",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -4077,7 +4259,7 @@ checksum = "05be23908e707966824f8c51a609904b7f30739e8d915e120a53c1b995ba964c"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "encoding_rs",
+ "encoding_rs 0.8.42",
  "futures-core",
  "futures-util",
  "h2",
@@ -4167,7 +4349,7 @@ checksum = "a04ec9abd7a87ac05a221f4629403831c44c17123bc33cb5d271a6303259b340"
 dependencies = [
  "anyhow",
  "log",
- "which 8.0.6",
+ "which 8.0.7",
 ]
 
 [[package]]
@@ -4192,7 +4374,7 @@ dependencies = [
  "unicode-properties",
  "unicode-script",
  "unicode-segmentation",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm_thread",
@@ -4246,7 +4428,7 @@ dependencies = [
  "rand 0.9.5",
  "raw-window-handle",
  "smallvec",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-numerics 0.3.1",
@@ -4378,7 +4560,7 @@ version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "crunchy",
  "num-traits",
  "zerocopy",
@@ -4447,6 +4629,11 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+dependencies = [
+ "allocator-api2",
+ "equivalent",
+ "foldhash 0.2.0",
+]
 
 [[package]]
 name = "hashlink"
@@ -4455,6 +4642,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "824e001ac4f3012dd16a264bec811403a67ca9deb6c102fc5049b32c4574b35f"
 dependencies = [
  "hashbrown 0.16.1",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -4496,15 +4692,6 @@ name = "hexf-parse"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df"
-
-[[package]]
-name = "hkdf"
-version = "0.12.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
-dependencies = [
- "hmac 0.12.1",
-]
 
 [[package]]
 name = "hkdf"
@@ -4693,7 +4880,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.57.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -4934,7 +5121,7 @@ version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "js-sys",
  "wasm-bindgen",
  "web-sys",
@@ -4968,7 +5155,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "irori"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -4978,29 +5165,51 @@ dependencies = [
  "gpui-pre-linux",
  "image",
  "irori-amazon",
+ "irori-backups-ui",
  "irori-bigpicture",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
+ "irori-controller",
  "irori-core",
+ "irori-discover",
+ "irori-downloads",
  "irori-emulation",
+ "irori-emulators",
  "irori-engines",
  "irori-epic",
+ "irori-extensions",
  "irori-extras",
+ "irori-feature-mods",
  "irori-game",
  "irori-gamejolt",
  "irori-gog",
+ "irori-gog-galaxy",
+ "irori-graphics-tuning",
+ "irori-helper-ipc",
+ "irori-hud",
+ "irori-import-dialogs",
  "irori-itch",
  "irori-launchers",
  "irori-library",
  "irori-manage",
+ "irori-onboarding",
  "irori-psn",
  "irori-recomp",
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-settings",
  "irori-sideload",
  "irori-sign-in",
+ "irori-stats",
  "irori-steam",
  "irori-ui",
+ "irori-wine",
  "irori-xbox",
  "irori-zoom",
  "ksni",
@@ -5019,7 +5228,7 @@ dependencies = [
  "tracing-subscriber",
  "tray-icon",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "windows-registry 0.6.1",
  "windows-sys 0.61.2",
  "winresource",
@@ -5029,7 +5238,7 @@ dependencies = [
 
 [[package]]
 name = "irori-amazon"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
@@ -5040,7 +5249,7 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-secrets",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "reqwest",
@@ -5054,7 +5263,7 @@ dependencies = [
 
 [[package]]
 name = "irori-amazon-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5066,18 +5275,18 @@ dependencies = [
  "prost",
  "regex",
  "reqwest",
- "rsa",
+ "rsa 0.9.10",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
 name = "irori-app-update"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5091,49 +5300,142 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tar",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.6",
+ "which 8.0.7",
  "zip",
 ]
 
 [[package]]
-name = "irori-bigpicture"
-version = "1.6.7"
+name = "irori-backups-ui"
+version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services-backups",
+ "irori-ui",
+ "open",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "irori-bigpicture"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
  "chrono",
  "futures",
- "gilrs",
  "gpui-kit",
  "gpui-pre",
- "image",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
  "irori-core",
  "irori-engines",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-emulation",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-ui",
- "libc",
- "once_cell",
+ "irori-ui-bigpicture",
+ "parking_lot",
+ "regex",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-bp-overlay"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
  "parking_lot",
  "raw-window-handle",
- "regex",
- "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "irori-bp-store"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-backups",
+ "irori-services-mods",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "irori-bp-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "raw-window-handle",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.6",
- "windows-sys 0.61.2",
- "zstd",
+]
+
+[[package]]
+name = "irori-controller"
+version = "1.6.8"
+dependencies = [
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
 name = "irori-core"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5159,13 +5461,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "which 8.0.6",
+ "which 8.0.7",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "irori-depot"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -5174,7 +5476,7 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
- "md-5",
+ "md-5 0.10.6",
  "parking_lot",
  "reqwest",
  "serde",
@@ -5195,8 +5497,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-discover"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-extras",
+ "irori-launchers",
+ "irori-runtime",
+ "irori-services",
+ "irori-services-discover",
+ "irori-steam",
+ "irori-steam-api",
+ "irori-ui",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-downloads"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-ui",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-emulation"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5225,8 +5565,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-emulators"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-engines",
+ "irori-extras",
+ "irori-recomp",
+ "irori-runtime",
+ "irori-services",
+ "irori-services-emulation",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "irori-engines"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -5239,7 +5601,7 @@ dependencies = [
  "irori-runtime",
  "junction",
  "lzma-rs",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "regex",
@@ -5252,15 +5614,15 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
- "which 8.0.6",
+ "uuid 1.29.3",
+ "which 8.0.7",
  "zip",
  "zstd",
 ]
 
 [[package]]
 name = "irori-epic"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5286,7 +5648,7 @@ dependencies = [
 
 [[package]]
 name = "irori-epic-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5310,21 +5672,54 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
+]
+
+[[package]]
+name = "irori-ext-host"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-helper-ipc",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winresource",
+]
+
+[[package]]
+name = "irori-extensions"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-core",
+ "irori-helper-ipc",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "zip",
 ]
 
 [[package]]
 name = "irori-extras"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
+ "crc32fast",
  "dirs 6.0.0",
  "futures",
  "image",
  "irori-core",
  "irori-depot",
  "lazy-regex",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "plist",
@@ -5335,7 +5730,9 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sysinfo 0.39.6",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.21",
  "time",
@@ -5347,8 +5744,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-feature-mods"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-mods",
+ "irori-services",
+ "irori-services-mods",
+ "irori-ui",
+ "open",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "irori-file-achievements"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -5361,8 +5779,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-framegen"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "irori-core",
+ "irori-depot",
+ "lazy-regex",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tracing",
+ "xz2",
+]
+
+[[package]]
 name = "irori-game"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5372,14 +5807,12 @@ dependencies = [
  "gpui-pre",
  "irori-core",
  "irori-engines",
- "irori-epic",
  "irori-extras",
- "irori-gog",
- "irori-mods",
- "irori-recomp",
- "irori-recomp-api",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-mods",
  "irori-sideload",
  "irori-ui",
  "nix 0.32.0",
@@ -5393,7 +5826,7 @@ dependencies = [
 
 [[package]]
 name = "irori-gamejolt"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5418,7 +5851,7 @@ dependencies = [
 
 [[package]]
 name = "irori-gamejolt-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "futures",
@@ -5434,8 +5867,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-gamepad"
+version = "1.6.8"
+dependencies = [
+ "futures",
+ "gilrs",
+ "irori-core",
+ "libc",
+ "once_cell",
+ "parking_lot",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "irori-gog"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5449,7 +5897,7 @@ dependencies = [
  "irori-gog-galaxy",
  "irori-secrets",
  "lazy-regex",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "regex",
@@ -5457,7 +5905,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tracing",
@@ -5467,7 +5915,7 @@ dependencies = [
 
 [[package]]
 name = "irori-gog-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "flate2",
@@ -5475,7 +5923,7 @@ dependencies = [
  "irori-depot",
  "irori-secrets",
  "lazy-regex",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "regex",
@@ -5491,19 +5939,94 @@ dependencies = [
 
 [[package]]
 name = "irori-gog-galaxy"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "comet",
+ "irori-helper-ipc",
  "reqwest",
+ "serde",
  "tokio",
  "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "irori-graphics-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-reshade",
+ "irori-runtime",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-services-mods",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-helper-ipc"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-hud"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-import-dialogs"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-emulation",
+ "irori-engines",
+ "irori-extras",
+ "irori-runtime",
+ "irori-scripts",
+ "irori-services",
+ "irori-sideload",
+ "irori-ui",
+ "parking_lot",
+ "serde_json",
+ "tokio",
  "tracing",
 ]
 
 [[package]]
 name = "irori-itch"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5529,7 +6052,7 @@ dependencies = [
 
 [[package]]
 name = "irori-itch-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "irori-depot",
@@ -5545,7 +6068,7 @@ dependencies = [
 
 [[package]]
 name = "irori-launchers"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5560,7 +6083,7 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tracing",
@@ -5568,7 +6091,7 @@ dependencies = [
 
 [[package]]
 name = "irori-launchers-data"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "prost",
@@ -5582,10 +6105,9 @@ dependencies = [
 
 [[package]]
 name = "irori-library"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "futures",
@@ -5595,14 +6117,10 @@ dependencies = [
  "irori-emulation",
  "irori-engines",
  "irori-extras",
- "irori-runtime",
- "irori-scripts",
  "irori-services",
- "irori-sideload",
  "irori-ui",
  "parking_lot",
  "regex",
- "resvg 0.46.0",
  "serde",
  "serde_json",
  "tracing",
@@ -5610,7 +6128,7 @@ dependencies = [
 
 [[package]]
 name = "irori-ludusavi"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -5627,13 +6145,13 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.6",
+ "which 8.0.7",
  "zip",
 ]
 
 [[package]]
 name = "irori-manage"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5643,15 +6161,11 @@ dependencies = [
  "image",
  "irori-amazon-api",
  "irori-core",
- "irori-emulation",
  "irori-engines",
- "irori-epic",
  "irori-epic-api",
  "irori-extras",
  "irori-gog-api",
  "irori-launchers",
- "irori-recomp",
- "irori-recomp-api",
  "irori-runtime",
  "irori-services",
  "irori-steam",
@@ -5659,38 +6173,56 @@ dependencies = [
  "irori-ui",
  "qrcode",
  "regex",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.6",
+]
+
+[[package]]
+name = "irori-media-hls"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "hex",
+ "irori-core",
+ "parking_lot",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "which 8.0.7",
 ]
 
 [[package]]
 name = "irori-mods"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "futures",
  "irori-core",
  "irori-depot",
+ "libloot",
  "reqwest",
- "roxmltree 0.21.1",
+ "roxmltree 0.21.3",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
- "which 8.0.6",
+ "uuid 1.29.3",
+ "which 8.0.7",
  "zip",
 ]
 
 [[package]]
 name = "irori-msixvc"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "aes 0.9.4",
  "bitflags 2.13.2",
@@ -5708,13 +6240,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "typenum",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "zerocopy",
 ]
 
 [[package]]
 name = "irori-msstore-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "aes 0.9.4",
  "aes-keywrap",
@@ -5732,12 +6264,12 @@ dependencies = [
  "num-bigint-dig 0.9.1",
  "num-integer",
  "num_enum",
- "p256",
+ "p256 0.13.2",
  "quick-xml 0.42.0",
- "rand 0.10.3",
+ "rand 0.10.5",
  "rand_core 0.6.4",
  "reqwest",
- "rsa",
+ "rsa 0.9.10",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -5746,13 +6278,61 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "zerocopy",
 ]
 
 [[package]]
+name = "irori-onboarding"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-extras",
+ "irori-services",
+ "irori-services-backups",
+ "irori-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "irori-platform"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "image",
+ "irori-core",
+ "irori-runtime",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.7",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
 name = "irori-psn"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5770,7 +6350,7 @@ dependencies = [
 
 [[package]]
 name = "irori-psn-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "base64 0.22.1",
  "once_cell",
@@ -5781,12 +6361,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
 name = "irori-recomp"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5812,7 +6392,7 @@ dependencies = [
 
 [[package]]
 name = "irori-recomp-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "irori-depot",
@@ -5825,7 +6405,7 @@ dependencies = [
 
 [[package]]
 name = "irori-reshade"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "hex",
@@ -5848,12 +6428,12 @@ dependencies = [
 
 [[package]]
 name = "irori-retroachievements-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "flate2",
  "irori-depot",
- "md-5",
+ "md-5 0.10.6",
  "reqwest",
  "serde",
  "serde_json",
@@ -5867,8 +6447,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-rich-text"
+version = "1.6.8"
+dependencies = [
+ "lazy-regex",
+ "once_cell",
+ "regex",
+]
+
+[[package]]
 name = "irori-romm-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "futures",
  "irori-depot",
@@ -5887,8 +6476,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-rtss"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "parking_lot",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows 0.62.2",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "irori-runtime"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5898,7 +6509,9 @@ dependencies = [
  "hex",
  "irori-core",
  "irori-depot",
+ "irori-framegen",
  "lazy-regex",
+ "nix 0.32.0",
  "once_cell",
  "open",
  "parking_lot",
@@ -5907,21 +6520,22 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "sha2 0.10.9",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tar",
  "tempfile",
  "tokio",
  "tracing",
  "url",
- "which 8.0.6",
+ "which 8.0.7",
  "xz2",
  "zstd",
 ]
 
 [[package]]
 name = "irori-scripts"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5931,7 +6545,7 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-runtime",
- "md-5",
+ "md-5 0.10.6",
  "reqwest",
  "serde",
  "serde_json",
@@ -5949,7 +6563,7 @@ dependencies = [
 
 [[package]]
 name = "irori-secrets"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5967,11 +6581,9 @@ dependencies = [
 
 [[package]]
 name = "irori-services"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
- "ashpd",
- "base64 0.22.1",
  "chrono",
  "criterion",
  "dirs 6.0.0",
@@ -5985,19 +6597,20 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-engines",
+ "irori-extensions",
  "irori-extras",
  "irori-file-achievements",
- "irori-ludusavi",
+ "irori-gamepad",
+ "irori-media-hls",
  "irori-mods",
- "irori-reshade",
+ "irori-platform",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",
  "irori-steam-api",
- "irori-sunshine",
- "irori-sync",
  "irori-troubleshoot",
  "irori-web-downloads",
+ "irori-windows-sandbox",
  "notify",
  "once_cell",
  "parking_lot",
@@ -6006,41 +6619,153 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
- "uuid 1.28.0",
- "which 8.0.6",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-registry 0.6.1",
- "windows-sys 0.61.2",
- "x11rb",
- "zbus",
+ "uuid 1.29.3",
+ "which 8.0.7",
  "zip",
 ]
 
 [[package]]
+name = "irori-services-backups"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-ludusavi",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sync",
+ "once_cell",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zip",
+]
+
+[[package]]
+name = "irori-services-discover"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-secrets",
+ "irori-services",
+ "irori-steam-api",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-services-emulation"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-core",
+ "irori-engines",
+ "irori-services",
+ "tokio",
+]
+
+[[package]]
+name = "irori-services-media-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-platform",
+ "irori-reshade",
+ "irori-rtss",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sunshine",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "which 8.0.7",
+]
+
+[[package]]
+name = "irori-services-mods"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "futures",
+ "irori-core",
+ "irori-extras",
+ "irori-mods",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "irori-session"
-version = "1.6.7"
+version = "1.6.8"
 
 [[package]]
 name = "irori-settings"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
  "image",
- "irori-bigpicture",
  "irori-core",
  "irori-emulation",
  "irori-extras",
- "irori-reshade",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-emulation",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
@@ -6056,43 +6781,63 @@ dependencies = [
 
 [[package]]
 name = "irori-sideload"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
  "dirs 6.0.0",
  "irori-core",
+ "irori-launchers-data",
  "parking_lot",
  "serde",
  "serde_json",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
- "which 8.0.6",
+ "uuid 1.29.3",
+ "which 8.0.7",
 ]
 
 [[package]]
 name = "irori-sign-in"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "gtk",
- "muda",
+ "muda 0.17.2",
  "regex",
  "serde_json",
  "tao",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "webkit2gtk",
  "winresource",
  "wry",
 ]
 
 [[package]]
+name = "irori-stats"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-engines",
+ "irori-services",
+ "irori-ui",
+ "parking_lot",
+ "resvg 0.46.0",
+ "tokio",
+]
+
+[[package]]
 name = "irori-steam"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6108,18 +6853,18 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
  "tracing",
  "url",
- "which 8.0.6",
+ "which 8.0.7",
 ]
 
 [[package]]
 name = "irori-steam-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6135,7 +6880,7 @@ dependencies = [
 
 [[package]]
 name = "irori-sunshine"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6150,12 +6895,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
- "which 8.0.6",
+ "which 8.0.7",
 ]
 
 [[package]]
 name = "irori-sync"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -6164,12 +6909,12 @@ dependencies = [
  "serde",
  "tempfile",
  "tokio",
- "which 8.0.6",
+ "which 8.0.7",
 ]
 
 [[package]]
 name = "irori-troubleshoot"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "irori-core",
  "irori-extras",
@@ -6180,7 +6925,7 @@ dependencies = [
 
 [[package]]
 name = "irori-ui"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -6190,15 +6935,17 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
- "hex",
  "image",
  "irori-core",
  "irori-engines",
  "irori-extras",
+ "irori-gamepad",
+ "irori-platform",
+ "irori-rich-text",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
  "irori-ui-kit",
- "lazy-regex",
  "notify",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -6211,21 +6958,51 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
- "sysinfo 0.39.6",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
- "toml 1.1.8+spec-1.1.0",
+ "toml 1.2.0+spec-1.1.0",
  "tracing",
  "wayland-client",
  "wayland-protocols",
+ "which 8.0.7",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
  "x11rb",
  "zstd",
 ]
 
 [[package]]
+name = "irori-ui-bigpicture"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-engines",
+ "irori-reshade",
+ "irori-services",
+ "irori-services-emulation",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.7",
+ "zstd",
+]
+
+[[package]]
 name = "irori-ui-kit"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "gpui-kit",
  "gpui-pre",
@@ -6233,7 +7010,7 @@ dependencies = [
 
 [[package]]
 name = "irori-web-downloads"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6254,14 +7031,48 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "url",
- "uuid 1.28.0",
- "which 8.0.6",
+ "uuid 1.29.3",
+ "which 8.0.7",
  "zip",
 ]
 
 [[package]]
+name = "irori-windows-sandbox"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "hex",
+ "irori-core",
+ "irori-secrets",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "irori-wine"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "irori-xbox"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6286,12 +7097,12 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
 name = "irori-xbox-api"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6306,12 +7117,12 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
 name = "irori-zoom"
-version = "1.6.7"
+version = "1.6.8"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -6324,7 +7135,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "lazy-regex",
- "md-5",
+ "md-5 0.10.6",
  "once_cell",
  "parking_lot",
  "regex",
@@ -6337,7 +7148,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "which 8.0.6",
+ "which 8.0.7",
  "zip",
 ]
 
@@ -6449,7 +7260,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97"
 dependencies = [
  "cesu8",
- "cfg-if",
+ "cfg-if 1.0.5",
  "combine",
  "jni-sys 0.3.1",
  "log",
@@ -6464,7 +7275,7 @@ version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "combine",
  "jni-macros",
  "jni-sys 0.4.1",
@@ -6532,7 +7343,7 @@ version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7883d941dae510fb2d978fc3fe018c71c9e2892fd38854de3e8b92c2e5ad9cc5"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "futures-util",
  "wasm-bindgen",
 ]
@@ -6545,6 +7356,20 @@ checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "k256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93f50113171a713f4a4231ef82eb26703607139b35dcb56241f0ceab2ae1f7d8"
+dependencies = [
+ "cpubits",
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
+ "wnaf",
 ]
 
 [[package]]
@@ -6562,7 +7387,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.3.1",
 ]
 
@@ -6588,12 +7413,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyboard-types"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fbe853b403ae61a04233030ae8a79d94975281ed9770a1f9e246732b534b28d"
+dependencies = [
+ "bitflags 2.13.2",
+ "serde",
+]
+
+[[package]]
 name = "keyring-core"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "281c851dbae0de36d405299dd463126df4826dc32665c1314e931696b8cdee77"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "keyvalues-parser"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eded51a3b2cdcdc173e23683fd49f72e8151160b279f80c0378f7661a2ae10b7"
+dependencies = [
+ "pest",
 ]
 
 [[package]]
@@ -6635,44 +7479,47 @@ dependencies = [
 
 [[package]]
 name = "kryptering"
-version = "0.5.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35eb0c42bd90483295061d56a4fbfaeb2dfe817e3e98b3244039cc13ed1fbd15"
+checksum = "db2e58c8139fb2f8bb08b842e89b8d952c88aeeecbd8d3030aa9fa0d91e89512"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
  "aes-kw",
+ "bp256",
+ "bp384",
  "cbc 0.2.1",
- "crypto-bigint 0.7.10",
+ "crypto-bigint 0.7.12",
+ "crypto-primes",
  "des 0.9.0",
- "digest 0.10.7",
- "dsa",
- "ecdsa",
- "ed25519-dalek",
+ "digest 0.11.3",
+ "dsa 0.7.0",
+ "ecdsa 0.17.1",
+ "ed25519-dalek 3.0.0",
  "ed448-goldilocks",
- "generic-array 0.14.7",
+ "elliptic-curve 0.14.3",
  "getrandom 0.4.3",
- "hkdf 0.12.4",
- "hmac 0.12.1",
- "md-5",
+ "hkdf",
+ "hmac 0.13.0",
+ "k256",
+ "md-5 0.11.0",
  "ml-dsa",
  "ml-kem",
- "p256",
+ "p256 0.14.0",
  "p384",
  "p521",
- "pbkdf2",
- "pkcs8 0.10.2",
+ "pbkdf2 0.13.0",
  "pkcs8 0.11.0",
- "rand 0.8.8",
  "ripemd",
- "rsa",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "sha3 0.10.9",
- "signature 2.2.0",
+ "rsa 0.10.0",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
+ "sha3 0.11.0",
+ "signature 3.0.0",
  "slh-dsa",
  "thiserror 2.0.21",
- "x25519-dalek",
+ "x25519-dalek 3.0.0",
+ "x448",
  "zeroize",
 ]
 
@@ -6821,7 +7668,7 @@ version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b67380fd3b2fbe7527a606e18729d21c6f3951633d0500574c4dc22d2d638b9f"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "winapi",
 ]
 
@@ -6831,8 +7678,45 @@ version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "libloadorder"
+version = "18.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f954bf837e054963beea549a85e2161ead8c45cb5535ac8057e68d967daa9458"
+dependencies = [
+ "dirs 6.0.0",
+ "encoding_rs 0.8.42",
+ "esplugin",
+ "keyvalues-parser",
+ "rayon",
+ "rust-ini",
+ "unicase",
+ "windows-result 0.4.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "libloot"
+version = "0.29.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19595e2c4530b17848718dfd1a23ed529f63fab575bcbdaf540641e6b2308625"
+dependencies = [
+ "crc32fast",
+ "esplugin",
+ "libloadorder",
+ "log",
+ "loot-condition-interpreter",
+ "petgraph",
+ "rayon",
+ "regress",
+ "rustc-hash 2.1.3",
+ "saphyr",
+ "unicase",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6879,25 +7763,6 @@ checksum = "3c8469b4a23b962c1396b9b451dda50ef5b283e8dd309d69033475fa9b334324"
 dependencies = [
  "libc",
  "pkg-config",
-]
-
-[[package]]
-name = "libxdo"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00333b8756a3d28e78def82067a377de7fa61b24909000aeaa2b446a948d14db"
-dependencies = [
- "libxdo-sys",
-]
-
-[[package]]
-name = "libxdo-sys"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db23b9e7e2b7831bbd8aac0bbeeeb7b68cbebc162b227e7052e8e55829a09212"
-dependencies = [
- "libc",
- "x11",
 ]
 
 [[package]]
@@ -6967,6 +7832,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fae87c125b03c1d2c0150c90365d7d6bcc53fb73a9acaef207d2d065860f062"
 dependencies = [
  "imgref",
+]
+
+[[package]]
+name = "loot-condition-interpreter"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "658c7e8070b5d723294fed720100537640ea9fc467a2b9e15a4b58a50a2cd960"
+dependencies = [
+ "crc32fast",
+ "esplugin",
+ "nom",
+ "regex",
+ "unicase",
 ]
 
 [[package]]
@@ -7084,7 +7962,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "time",
- "uuid 1.28.0",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -7184,7 +8062,7 @@ version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "rayon",
 ]
 
@@ -7194,8 +8072,18 @@ version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "digest 0.10.7",
+]
+
+[[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if 1.0.5",
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -7308,6 +8196,7 @@ dependencies = [
  "pkcs8 0.11.0",
  "shake",
  "signature 3.0.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -7357,9 +8246,7 @@ checksum = "7c9fec5a4e89860383d778d10563a605838f8f0b2f9303868937e5ff32e86177"
 dependencies = [
  "crossbeam-channel",
  "dpi",
- "gtk",
- "keyboard-types",
- "libxdo",
+ "keyboard-types 0.7.0",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -7368,6 +8255,26 @@ dependencies = [
  "png 0.17.16",
  "thiserror 2.0.21",
  "windows-sys 0.60.2",
+]
+
+[[package]]
+name = "muda"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4340e89c178916e62879c5c36b7f699019369be413e496178a6983ce91b8bc03"
+dependencies = [
+ "crossbeam-channel",
+ "dpi",
+ "gtk",
+ "keyboard-types 0.8.3",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "png 0.18.1",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7385,7 +8292,7 @@ dependencies = [
  "arrayvec",
  "bit-set 0.9.1",
  "bitflags 2.13.2",
- "cfg-if",
+ "cfg-if 1.0.5",
  "cfg_aliases",
  "codespan-reporting",
  "half",
@@ -7445,7 +8352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
 dependencies = [
  "bitflags 2.13.2",
- "cfg-if",
+ "cfg-if 1.0.5",
  "cfg_aliases",
  "libc",
 ]
@@ -7457,7 +8364,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
 dependencies = [
  "bitflags 2.13.2",
- "cfg-if",
+ "cfg-if 1.0.5",
  "cfg_aliases",
  "libc",
 ]
@@ -7745,7 +8652,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 1.3.1",
+ "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -8128,6 +9035,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8177,6 +9093,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ordered-multimap"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49203cdcae0030493bad186b28da2fa25645fa276a51b6fec8010d281e02ef79"
+dependencies = [
+ "dlv-list",
+ "hashbrown 0.14.5",
+]
+
+[[package]]
 name = "ordered-stream"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8192,36 +9118,51 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
 dependencies = [
- "ecdsa",
+ "ecdsa 0.16.9",
  "elliptic-curve 0.13.8",
- "primeorder",
+ "primeorder 0.13.6",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "p256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
 ]
 
 [[package]]
 name = "p384"
-version = "0.13.1"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe42f1670a52a47d448f14b6a5c61dd78fce51856e68edaa38f7ae3a46b8d6b6"
+checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
 dependencies = [
- "ecdsa",
- "elliptic-curve 0.13.8",
- "primeorder",
- "sha2 0.10.9",
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "fiat-crypto 0.3.0",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
 ]
 
 [[package]]
 name = "p521"
-version = "0.13.3"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fc9e2161f1f215afdfce23677034ae137bbd45016a880c2eb3ba8eb95f085b2"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
 dependencies = [
- "base16ct 0.2.0",
- "ecdsa",
- "elliptic-curve 0.13.8",
- "primeorder",
- "rand_core 0.6.4",
- "sha2 0.10.9",
+ "base16ct 1.0.0",
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -8271,7 +9212,7 @@ version = "0.9.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "libc",
  "redox_syscall",
  "smallvec",
@@ -8326,6 +9267,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pbkdf2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+dependencies = [
+ "digest 0.11.3",
+ "hmac 0.13.0",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8335,10 +9286,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "pem-rfc7468"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
+dependencies = [
+ "base64ct",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "pest"
+version = "2.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44cf434b793f79ab490e99ae3b2f9acce4ef02cdac3eee541a69de78c1aadd7c"
+dependencies = [
+ "memchr",
+ "pest_stack_guard",
+ "ucd-trie",
+]
+
+[[package]]
+name = "pest_stack_guard"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ac6154fd4418b8f0b82532c59c26f303f9ca59a64c883e8ce3971fd82733439"
+dependencies = [
+ "psm",
+ "stacker",
+]
+
+[[package]]
+name = "petgraph"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455"
+dependencies = [
+ "fixedbitset",
+ "hashbrown 0.15.5",
+ "indexmap",
+ "serde",
+]
 
 [[package]]
 name = "phf"
@@ -8531,9 +9524,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -8558,6 +9551,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkcs1"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6250dd7321adbe93d12b750aee0ced159fd13e77f625edcdf1cb6f83cd99f650"
+dependencies = [
+ "der 0.8.3",
+ "spki 0.8.1",
+]
+
+[[package]]
 name = "pkcs5"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8567,7 +9570,7 @@ dependencies = [
  "cbc 0.1.2",
  "der 0.7.10",
  "des 0.8.1",
- "pbkdf2",
+ "pbkdf2 0.12.2",
  "scrypt",
  "sha1 0.10.7",
  "sha2 0.10.9",
@@ -8647,7 +9650,7 @@ version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d0e4f59085d47d8241c88ead0f274e8a0cb551f3625263c05eb8dd897c34218"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "concurrent-queue",
  "hermit-abi",
  "pin-project-lite",
@@ -8754,12 +9757,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
+name = "primefield"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
+dependencies = [
+ "crypto-bigint 0.7.12",
+ "crypto-common 0.2.2",
+ "ff 0.14.0",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "primeorder"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
 dependencies = [
  "elliptic-curve 0.13.8",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
+dependencies = [
+ "elliptic-curve 0.14.3",
+ "once_cell",
+ "primefield",
+ "serdect",
+ "wnaf",
 ]
 
 [[package]]
@@ -8861,7 +9891,7 @@ dependencies = [
  "core_detect",
  "num-traits",
  "proptest-macro",
- "rand 0.10.3",
+ "rand 0.10.5",
  "rand_xorshift",
  "regex-syntax",
  "rusty-fork",
@@ -8898,7 +9928,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.11.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -9026,6 +10056,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
 
 [[package]]
+name = "psm"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622"
+dependencies = [
+ "ar_archive_writer",
+ "cc",
+]
+
+[[package]]
 name = "publicsuffix"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9042,7 +10082,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046aa45b989642ec2e4717c8e72d677b13edd831a4d3b6cf37d9a3e54912496a"
 dependencies = [
  "bytemuck",
- "cfg-if",
+ "cfg-if 1.0.5",
  "libm",
  "num-complex",
  "paste",
@@ -9075,9 +10115,9 @@ dependencies = [
 
 [[package]]
 name = "qrcode"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-error"
@@ -9139,7 +10179,7 @@ dependencies = [
  "bytes",
  "getrandom 0.4.3",
  "lru-slab",
- "rand 0.10.3",
+ "rand 0.10.5",
  "rand_pcg 0.10.2",
  "ring",
  "rustc-hash 2.1.3",
@@ -9224,9 +10264,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.3"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65c9fb96cbc91e3478eaae79a69fcd3f1ae4ad052e471fe6732fff548984b4af"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -9358,7 +10398,7 @@ dependencies = [
  "av1-grain",
  "bitstream-io",
  "built",
- "cfg-if",
+ "cfg-if 1.0.5",
  "interpolate_name",
  "itertools 0.14.0",
  "libc",
@@ -9549,6 +10589,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "regress"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32eef8b209c3c1c15dbad02c1f30f9539f00dc7253e0cbcdaae442a50a09d7c1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "relative-path"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efd67dfe9799ae99114bb9b722150079d2b907a178d66492f4402df6b84f4d68"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9648,6 +10706,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfc6979"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
+dependencies = [
+ "crypto-bigint 0.7.12",
+ "hmac 0.13.0",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9663,7 +10731,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 dependencies = [
  "cc",
- "cfg-if",
+ "cfg-if 1.0.5",
  "getrandom 0.2.17",
  "libc",
  "untrusted",
@@ -9672,11 +10740,11 @@ dependencies = [
 
 [[package]]
 name = "ripemd"
-version = "0.1.3"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd124222d17ad93a644ed9d011a40f4fb64aa54275c08cc216524a9ea82fb09f"
+checksum = "4dd4211456b4172d7e44261920c25acf07367c4f04bb5f5d54fc21b090d9b159"
 dependencies = [
- "digest 0.10.7",
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -9709,11 +10777,40 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "roxmltree"
-version = "0.21.1"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "rquickjs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb"
+dependencies = [
+ "rquickjs-core",
+]
+
+[[package]]
+name = "rquickjs-core"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e1d41096cc0f517c0549e590c4aeca7ddde905b5e8db4a30b184210378f5bc5"
+dependencies = [
+ "hashbrown 0.17.1",
+ "relative-path",
+ "rquickjs-sys",
+]
+
+[[package]]
+name = "rquickjs-sys"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -9727,7 +10824,7 @@ dependencies = [
  "num-bigint-dig 0.8.6",
  "num-integer",
  "num-traits",
- "pkcs1",
+ "pkcs1 0.7.5",
  "pkcs8 0.10.2",
  "rand_core 0.6.4",
  "serde",
@@ -9735,6 +10832,27 @@ dependencies = [
  "signature 2.2.0",
  "spki 0.7.3",
  "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "rsa"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
+dependencies = [
+ "const-oid 0.10.2",
+ "crypto-bigint 0.7.12",
+ "crypto-common 0.2.2",
+ "crypto-primes",
+ "digest 0.11.3",
+ "hmac 0.13.0",
+ "pkcs1 0.8.0",
+ "pkcs8 0.11.0",
+ "rand_core 0.10.1",
+ "sha2 0.11.1",
+ "signature 3.0.0",
+ "spki 0.8.1",
  "zeroize",
 ]
 
@@ -9757,7 +10875,7 @@ dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator",
  "fallible-streaming-iterator",
- "hashlink",
+ "hashlink 0.11.1",
  "libsqlite3-sys",
  "smallvec",
  "sqlite-wasm-rs",
@@ -9846,6 +10964,17 @@ dependencies = [
  "siphasher 1.0.4",
  "toml 0.8.23",
  "triomphe",
+]
+
+[[package]]
+name = "rust-ini"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "796e8d2b6696392a43bea58116b667fb4c29727dc5abd27d6acf338bb4f688c7"
+dependencies = [
+ "cfg-if 1.0.5",
+ "ordered-multimap",
+ "unicase",
 ]
 
 [[package]]
@@ -10045,6 +11174,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "saphyr"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0662b098655e5e779a80041b640702e341cf3ede4560ecc103cf0ef098c8e33e"
+dependencies = [
+ "encoding_rs 0.7.2",
+ "hashlink 0.12.3",
+ "ordered-float",
+ "saphyr-parser",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "saphyr-parser"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c6220586c3dacac54bfddec87af86ddb31862d29666e7e35cf4baf70a25d387"
+dependencies = [
+ "arraydeque",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10120,7 +11272,7 @@ version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0516a385866c09368f0b5bcd1caff3366aace790fcd46e2bb032697bb172fd1f"
 dependencies = [
- "pbkdf2",
+ "pbkdf2 0.12.2",
  "salsa20",
  "sha2 0.10.9",
 ]
@@ -10169,7 +11321,7 @@ dependencies = [
  "cbc 0.2.1",
  "futures-util",
  "getrandom 0.4.3",
- "hkdf 0.13.0",
+ "hkdf",
  "hybrid-array",
  "num",
  "once_cell",
@@ -10411,7 +11563,7 @@ version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
 ]
@@ -10422,7 +11574,7 @@ version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
 ]
@@ -10439,7 +11591,7 @@ version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
 ]
@@ -10450,7 +11602,7 @@ version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
 ]
@@ -10661,6 +11813,7 @@ dependencies = [
  "signature 3.0.0",
  "typenum",
  "zerocopy",
+ "zeroize",
 ]
 
 [[package]]
@@ -10792,6 +11945,9 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "sqlite-wasm-rs"
@@ -10824,7 +11980,7 @@ checksum = "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "cfg-if",
+ "cfg-if 1.0.5",
  "crc",
  "crossbeam-queue",
  "either",
@@ -10834,7 +11990,7 @@ dependencies = [
  "futures-io",
  "futures-util",
  "hashbrown 0.16.1",
- "hashlink",
+ "hashlink 0.11.1",
  "indexmap",
  "log",
  "memchr",
@@ -10868,7 +12024,7 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "dotenvy",
  "either",
  "heck 0.5.0",
@@ -10914,6 +12070,19 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stacker"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967"
+dependencies = [
+ "cc",
+ "cfg-if 1.0.5",
+ "libc",
+ "psm",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "static_assertions"
@@ -11122,9 +12291,9 @@ dependencies = [
 
 [[package]]
 name = "sysinfo"
-version = "0.39.6"
+version = "0.40.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2071df9448915b71c4fe6d25deaf1c22f12bd234f01540b77312bb8e41361e6"
+checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
 dependencies = [
  "libc",
  "memchr",
@@ -11224,7 +12393,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "271450eb289cb4d8d0720c6ce70c72c8c858c93dd61fc625881616752e6b98f6"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "core-foundation-sys",
  "libc",
  "objc",
@@ -11243,9 +12412,9 @@ dependencies = [
 
 [[package]]
 name = "tar"
-version = "0.4.46"
+version = "0.4.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
 dependencies = [
  "filetime",
  "libc",
@@ -11285,7 +12454,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.5",
  "windows-sys 0.61.2",
@@ -11357,7 +12526,7 @@ version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
 ]
 
 [[package]]
@@ -11422,7 +12591,7 @@ dependencies = [
  "arrayref",
  "arrayvec",
  "bytemuck",
- "cfg-if",
+ "cfg-if 1.0.5",
  "log",
  "png 0.17.16",
  "tiny-skia-path",
@@ -11591,9 +12760,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.1.8+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20489e00e4d8741d6be680764cc12e270655e375a20d1011e844a9c3379e678d"
+checksum = "c5ffcdf8f50436dbbfd675c1fe1b8e0854f42b7defea8584bdebe1aee900e561"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -11687,9 +12856,9 @@ checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "toml_writer"
-version = "1.1.3+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -11743,9 +12912,9 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "log",
  "pin-project-lite",
@@ -11755,13 +12924,13 @@ dependencies = [
 
 [[package]]
 name = "tracing-attributes"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -11787,9 +12956,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
@@ -11805,23 +12974,23 @@ dependencies = [
 
 [[package]]
 name = "tray-icon"
-version = "0.21.3"
+version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5e85aa143ceb072062fc4d6356c1b520a51d636e7bc8e77ec94be3608e5e80c"
+checksum = "4f5cc5858ecf9574ddd8f0032a2ff7ffd6f7724d2b81e48b9374984b3fd6ddc9"
 dependencies = [
  "crossbeam-channel",
- "dirs 6.0.0",
+ "dirs 7.0.0",
  "libappindicator",
- "muda",
+ "muda 0.21.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "once_cell",
- "png 0.17.16",
+ "png 0.18.1",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -11843,9 +13012,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tsp-ltv"
-version = "0.4.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce76d3fd38735dbbbf634c55708fdf0633acfc5c5d906998d25617115ff93bb2"
+checksum = "5cddb268f76339220f6f471e1e3cb890fdb27e375c95fa120a336ecc41766ae0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -11855,7 +13024,7 @@ dependencies = [
  "hex",
  "kryptering",
  "log",
- "pem-rfc7468",
+ "pem-rfc7468 0.7.0",
  "spki 0.7.3",
  "thiserror 2.0.21",
  "x509-cert",
@@ -11881,7 +13050,7 @@ dependencies = [
  "http",
  "httparse",
  "log",
- "rand 0.10.3",
+ "rand 0.10.5",
  "rustls",
  "rustls-pki-types",
  "sha1 0.11.0",
@@ -11905,6 +13074,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ucd-trie"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "uds_windows"
@@ -12019,9 +13194,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "uppsala"
-version = "0.9.0"
+version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b83b4950a552cd9812b6afd150ea10729617d28208bba122912eb196c2261d4d"
+checksum = "2417c725c7329d4de9e12797a547afe764880b775adce7e23c9abdab993b363f"
 
 [[package]]
 name = "url"
@@ -12076,7 +13251,7 @@ dependencies = [
  "kurbo 0.13.1",
  "log",
  "pico-args",
- "roxmltree 0.21.1",
+ "roxmltree 0.21.3",
  "rustybuzz",
  "simplecss",
  "siphasher 1.0.4",
@@ -12118,9 +13293,9 @@ dependencies = [
 
 [[package]]
 name = "uuid"
-version = "1.28.0"
+version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606"
+checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
@@ -12257,7 +13432,7 @@ version = "0.2.129"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9bb54f33acc68fd454578d9820b0bde1a1a3d17aa17bb7b6595806d02886d409"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "once_cell",
  "rustversion",
  "wasm-bindgen-macro",
@@ -12564,7 +13739,7 @@ dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
  "bytemuck",
- "cfg-if",
+ "cfg-if 1.0.5",
  "cfg_aliases",
  "document-features",
  "hashbrown 0.16.1",
@@ -12668,7 +13843,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "bytemuck",
- "cfg-if",
+ "cfg-if 1.0.5",
  "cfg_aliases",
  "glow",
  "glutin_wgl_sys",
@@ -12747,9 +13922,9 @@ dependencies = [
 
 [[package]]
 name = "which"
-version = "8.0.6"
+version = "8.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bae2f2b2b816647a1cab1acc91f5bd20812d53cb344382635ec2181940c8034f"
+checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
 dependencies = [
  "libc",
 ]
@@ -12782,7 +13957,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13509,7 +14684,7 @@ version = "0.56.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.5",
  "windows-sys 0.61.2",
 ]
 
@@ -13536,6 +14711,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wnaf"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
+dependencies = [
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hybrid-array",
+ "primefield",
+]
 
 [[package]]
 name = "writeable"
@@ -13635,9 +14822,30 @@ version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7e468321c81fb07fa7f4c636c3972b9100f0346e5b6a9f2bd0603a52f7ed277"
 dependencies = [
- "curve25519-dalek",
+ "curve25519-dalek 4.1.3",
  "rand_core 0.6.4",
  "serde",
+ "zeroize",
+]
+
+[[package]]
+name = "x25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
+dependencies = [
+ "curve25519-dalek 5.1.0",
+ "rand_core 0.10.1",
+ "zeroize",
+]
+
+[[package]]
+name = "x448"
+version = "0.14.0-pre.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c166d06b9fa4328c890d46bda797269fb6aeca96393aeaad0e74b4b11550e06"
+dependencies = [
+ "ed448-goldilocks",
  "zeroize",
 ]
 
@@ -13687,7 +14895,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ac61a7062c40f3c37b6e82eeeef835d5cc7824b632a72784a89b3963c33284c"
 dependencies = [
- "encoding_rs",
+ "encoding_rs 0.8.42",
 ]
 
 [[package]]
@@ -13757,9 +14965,13 @@ checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
 
 [[package]]
 name = "yasna"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd"
+checksum = "b5f6765e852b9b4dc8e2a76843e4d64d1cea8e79bcde0b6901aea8e7c7f08282"
+dependencies = [
+ "bit-vec 0.9.1",
+ "time",
+]
 
 [[package]]
 name = "yazi"
@@ -13828,7 +15040,7 @@ dependencies = [
  "serde_repr",
  "tracing",
  "uds_windows",
- "uuid 1.28.0",
+ "uuid 1.29.3",
  "windows-sys 0.61.2",
  "winnow 1.0.4",
  "zbus_macros",
@@ -14081,9 +15293,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.9.0"
+version = "9.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
@@ -14094,7 +15306,7 @@ dependencies = [
  "memchr",
  "nix 0.32.0",
  "typed-path",
- "windows-sys 0.60.2",
+ "windows-sys 0.101.0",
  "zeroize",
  "zopfli",
 ]

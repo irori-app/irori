@@ -4,7 +4,7 @@
 //! the other's folder, the same Wine prefix, the same title) and
 //! [`Backend::merge_duplicate`] keeps one with what the user kept about
 //! both: playtime, sessions, play status, journal, rating, categories and
-//! favourite ([`crate::userdata::UserData::carry_over`]). The other leaves
+//! favourite (`crate::userdata::UserData::carry_over`). The other leaves
 //! the library; its files stay. "Keep both" is remembered on this computer
 //! (`state/duplicates.json`).
 
@@ -199,20 +199,7 @@ impl Backend {
         let store = self
             .store(Runner::Sideload)
             .context("added games aren't available")?;
-        let (from, to) = (other.key(), keep.key());
-        {
-            let _playtime = self.sync.playtime_guard();
-            let mut list = crate::sessions::read_all();
-            let mut moved = false;
-            for s in list.iter_mut().filter(|s| s.game == from) {
-                s.game = to.clone();
-                moved = true;
-            }
-            if moved {
-                crate::sessions::replace_all(&list)?;
-            }
-            self.userdata.carry_over(other, keep);
-        }
+        self.carry_over_game(other, keep)?;
         store
             .uninstall(
                 &other.app_name,

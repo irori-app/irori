@@ -33,17 +33,35 @@ impl BigPictureView {
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let osk_h = self.home_osk_height(m);
         let tight = m.compact || osk_h > 0.0;
+        let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
+        let preview_card = (osk_h == 0.0)
+            .then(|| {
+                game.as_ref().and_then(|g| {
+                    self.hybrid_preview_card(
+                        &g.id(),
+                        (m.width * 0.44).max(12.0),
+                        (band_h - 1.5).max(6.0),
+                        c.radius_lg,
+                        c.foreground.opacity(0.16),
+                        cx,
+                    )
+                })
+            })
+            .flatten();
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
                 title: if tight { 2.0 } else { 3.25 },
                 logo: if tight { 0.0 } else { 6.4 },
                 lines: if tight { 0 } else { 2 },
                 centered: false,
-                max_w: m.width * 0.6,
+                max_w: if preview_card.is_some() {
+                    m.width * 0.46
+                } else {
+                    m.width * 0.6
+                },
             };
             self.game_info(game, style, c, window, cx)
         });
-        let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
         let band = div()
             .id("bp-cinema-band")
             .relative()
@@ -51,6 +69,18 @@ impl BigPictureView {
             .h(rems(band_h))
             .flex_shrink_0()
             .overflow_hidden()
+            .when_some(preview_card, |d, card| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(rems(0.75))
+                        .bottom(rems(0.75))
+                        .right(rems(m.gutter))
+                        .flex()
+                        .items_center()
+                        .child(card),
+                )
+            })
             .when_some(info, |d, info| {
                 d.child(
                     div()

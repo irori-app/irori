@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// A named mod setup profile (enabled set, load order, and per-file exclusions).
+/// A named mod setup profile (enabled set, load order, plugin order, and per-file exclusions).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModProfile {
@@ -16,6 +16,9 @@ pub struct ModProfile {
     pub order: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disabled_files: BTreeMap<String, Vec<String>>,
+    /// Bethesda plugin load order isolated to this profile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_order: Vec<String>,
 }
 
 /// A game's mods. Order is load order: a mod later in the list wins a file
@@ -46,6 +49,18 @@ pub struct ModList {
     /// Relative paths excluded from deployment per mod id (lowercase `/`-normalized).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disabled_files: BTreeMap<String, Vec<String>>,
+    /// Bethesda plugin load order set by LOOT. Empty: plugins load in the
+    /// mods' order. Which mod overwrites whose files is `mods` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_order: Vec<String>,
+    /// Linux opt-in: create sibling lowercase case-alias symlinks beside
+    /// deployed mod folders and remove them automatically on undeploy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub case_alias_symlinks: bool,
+    /// External modding tools configured to run in this game's prefix while
+    /// mods are deployed (e.g. Pandora, PGPatcher, DynDOLOD, xEdit, BodySlide).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ModTool>,
 }
 
 impl ModList {
@@ -57,12 +72,25 @@ impl ModList {
         self.mods.iter_mut().find(|m| m.id == id)
     }
 
-    /// The installed mod that came from the same place as `source`.
+    /// The installed mod that came from the same place as `source`: that very
+    /// file, else any version of the mod (not one of its additional files).
     pub fn find_source(&self, source: &ModSource) -> Option<&ModEntry> {
         let key = source.key()?;
-        self.mods
-            .iter()
-            .find(|m| m.source.key().as_ref() == Some(&key))
+        self.mods.iter().find(|m| m.source == *source).or_else(|| {
+            self.mods
+                .iter()
+                .find(|m| !m.addon && m.source.key().as_ref() == Some(&key))
+        })
+    }
+
+    /// The installed mod that installing `entry` replaces. An additional
+    /// file only replaces itself, never the mod it belongs to.
+    pub fn replaced_by(&self, entry: &ModEntry) -> Option<&ModEntry> {
+        if entry.addon {
+            self.mods.iter().find(|m| m.source == entry.source)
+        } else {
+            self.find_source(&entry.source)
+        }
     }
 
     pub fn any_enabled(&self) -> bool {
@@ -105,8 +133,96 @@ pub enum DeployMethod {
     /// `fuse-overlayfs`), else links.
     #[default]
     Auto,
-    /// Always links recorded in a manifest.
-    Links,
+    /// Always mount mods with `fuse-overlayfs` VFS (fails if unavailable).
+    Vfs,
+    /// Prefer hardlinks (falling back to symlink/copy across volumes).
+    /// Legacy `"links"` values deserialize here.
+    #[serde(alias = "links")]
+    Hardlinks,
+    /// Prefer symbolic links (falling back to copy where unsupported).
+    Symlinks,
+}
+
+/// Built-in presets for external modding tools run inside a game's prefix.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModToolPreset {
+    Pandora,
+    PgPatcher,
+    DynDolod,
+    XEdit,
+    BodySlide,
+    #[default]
+    Custom,
+}
+
+impl ModToolPreset {
+    /// Every preset in display order.
+    pub const ALL: &'static [Self] = &[
+        Self::Pandora,
+        Self::PgPatcher,
+        Self::DynDolod,
+        Self::XEdit,
+        Self::BodySlide,
+        Self::Custom,
+    ];
+
+    pub fn default_name(self) -> &'static str {
+        match self {
+            Self::Pandora => "Pandora",
+            Self::PgPatcher => "PGPatcher",
+            Self::DynDolod => "DynDOLOD",
+            Self::XEdit => "xEdit",
+            Self::BodySlide => "BodySlide",
+            Self::Custom => "Custom Tool",
+        }
+    }
+
+    /// Winetricks / protontricks verbs typically required by this preset in Wine/Proton.
+    pub fn required_verbs(self) -> &'static [&'static str] {
+        match self {
+            Self::Pandora | Self::PgPatcher => &["dotnetdesktop8", "vcrun2022"],
+            Self::DynDolod | Self::XEdit | Self::BodySlide => &["vcrun2022"],
+            Self::Custom => &[],
+        }
+    }
+}
+
+/// An external modding tool configured for a game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModTool {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub preset: ModToolPreset,
+    pub executable: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+    /// Optional explicit winetricks/protontricks verbs overriding the preset defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_verbs: Vec<String>,
+}
+
+impl ModTool {
+    /// Effective runtime verbs to verify before launching this tool in Wine/Proton.
+    pub fn effective_verbs(&self) -> Vec<String> {
+        if !self.required_verbs.is_empty() {
+            return self.required_verbs.clone();
+        }
+        self.preset
+            .required_verbs()
+            .iter()
+            .map(|v| (*v).to_string())
+            .collect()
+    }
+
+    /// Stable mod name used when promoting this tool's `.written` output.
+    pub fn output_mod_name(&self) -> String {
+        format!("{} Output", self.name.trim())
+    }
 }
 
 /// One installed mod.
@@ -123,6 +239,9 @@ pub struct ModEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     pub source: ModSource,
+    /// Another file of a mod, such as a patch, installed beside its main one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub addon: bool,
     pub enabled: bool,
     /// RFC 3339.
     #[serde(default)]
@@ -136,6 +255,13 @@ pub struct ModEntry {
     /// Thunderstore packages this one needs, as `Namespace-Name`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<String>,
+    /// Deploy this mod's files directly into the game root instead of a data subdir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deploy_to_root: bool,
+    /// Subfolder prefix stripped when `deploy_to_root` was enabled (e.g. `"Data"`),
+    /// kept so toggling `deploy_to_root` back off restores the original layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_strip_prefix: Option<String>,
 }
 
 /// Where a mod came from.
@@ -165,13 +291,16 @@ pub enum ModSource {
     },
     #[serde(rename_all = "camelCase")]
     SteamWorkshop { app_id: u32, published_file_id: u64 },
+    /// Generated files promoted from `.written/` after running an external mod tool.
+    #[serde(rename_all = "camelCase")]
+    ToolOutput { tool_name: String },
 }
 
 impl ModSource {
     /// The mod's page on its site.
     pub fn page_url(&self) -> Option<String> {
         match self {
-            ModSource::Archive { .. } => None,
+            ModSource::Archive { .. } | ModSource::ToolOutput { .. } => None,
             ModSource::Thunderstore {
                 community,
                 namespace,
@@ -207,6 +336,9 @@ impl ModSource {
                 app_id,
                 published_file_id,
             } => Some(format!("workshop:{app_id}:{published_file_id}")),
+            ModSource::ToolOutput { tool_name } => {
+                Some(format!("tool:{}", tool_name.trim().to_ascii_lowercase()))
+            }
         }
     }
 }

@@ -76,5 +76,15 @@
       }
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "states"
+    ],
+    "preserveFiles": [
+      "prefs.bin"
+    ]
+  },
   "exitHotkey": "Esc"
 }

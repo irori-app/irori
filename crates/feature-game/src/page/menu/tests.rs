@@ -95,3 +95,125 @@ fn romm_menu_actions_depend_on_prefix_viewer_and_config() {
     assert!(!helpers::offers_romm_remove(&local_rom, false));
     assert!(!helpers::offers_romm_remove(&gog, false));
 }
+
+#[test]
+fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
+    use irori_core::{HostPlatform, InstalledInfo};
+
+    let make = |runner: Runner, platform: Option<InstallPlatform>, browser: bool| {
+        let id = GameId::new(runner, "demo");
+        let game = GameInfo {
+            runner: Some(runner),
+            app_name: "demo".into(),
+            title: "Demo".into(),
+            is_installed: true,
+            browser_url: browser.then(|| "https://example.com".into()),
+            install: platform.map(|p| InstalledInfo {
+                platform: p,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        (id, game)
+    };
+
+    // Sidebar Recent "Check & prepare prefix" is never offered on Windows.
+    for runner in [
+        Runner::Sideload,
+        Runner::Gog,
+        Runner::Legendary,
+        Runner::Nile,
+        Runner::Itch,
+    ] {
+        let (id, game) = make(runner, Some(InstallPlatform::Windows), false);
+        assert!(!helpers::can_prepare_prefix(
+            &id,
+            &game,
+            HostPlatform::Windows
+        ));
+        assert!(helpers::can_prepare_prefix(&id, &game, HostPlatform::Linux));
+        assert!(helpers::can_prepare_prefix(&id, &game, HostPlatform::Mac));
+    }
+
+    // Browser apps never get prefix or install preparation even on Linux.
+    let (browser_id, browser_game) = make(Runner::Sideload, None, true);
+    assert!(!helpers::can_prepare_prefix(
+        &browser_id,
+        &browser_game,
+        HostPlatform::Linux
+    ));
+    assert!(!helpers::can_prepare_install(
+        &browser_id,
+        &browser_game,
+        HostPlatform::Linux
+    ));
+    assert!(!helpers::can_install_bundled_prerequisites(
+        &browser_id,
+        &browser_game
+    ));
+
+    // On Windows, Game Page first-launch prepare is limited to stores with native prepare steps.
+    for runner in [Runner::Legendary, Runner::Gog, Runner::Nile] {
+        let (id, game) = make(runner, Some(InstallPlatform::Windows), false);
+        assert!(helpers::can_prepare_install(
+            &id,
+            &game,
+            HostPlatform::Windows
+        ));
+        assert!(!helpers::can_install_bundled_prerequisites(&id, &game));
+    }
+    for runner in [
+        Runner::Sideload,
+        Runner::Itch,
+        Runner::GameJolt,
+        Runner::Zoom,
+    ] {
+        let (id, game) = make(runner, Some(InstallPlatform::Windows), false);
+        assert!(!helpers::can_prepare_install(
+            &id,
+            &game,
+            HostPlatform::Windows
+        ));
+        assert!(helpers::can_prepare_install(
+            &id,
+            &game,
+            HostPlatform::Linux
+        ));
+        assert!(helpers::can_install_bundled_prerequisites(&id, &game));
+    }
+
+    // Recomp Windows build needs Wine on Linux but has neither store prepare nor bundled redists on Windows.
+    let (recomp_id, recomp_game) = make(Runner::Recomp, Some(InstallPlatform::Windows), false);
+    assert!(!helpers::can_prepare_install(
+        &recomp_id,
+        &recomp_game,
+        HostPlatform::Windows
+    ));
+    assert!(helpers::can_prepare_install(
+        &recomp_id,
+        &recomp_game,
+        HostPlatform::Linux
+    ));
+    assert!(!helpers::can_install_bundled_prerequisites(
+        &recomp_id,
+        &recomp_game
+    ));
+
+    // Native Linux builds never offer Windows preparation or bundled Windows redists.
+    let (gog_linux_id, gog_linux_game) = make(Runner::Gog, Some(InstallPlatform::Linux), false);
+    assert!(!helpers::can_prepare_prefix(
+        &gog_linux_id,
+        &gog_linux_game,
+        HostPlatform::Linux
+    ));
+    assert!(!helpers::can_prepare_install(
+        &gog_linux_id,
+        &gog_linux_game,
+        HostPlatform::Linux
+    ));
+    let (itch_linux_id, itch_linux_game) = make(Runner::Itch, Some(InstallPlatform::Linux), false);
+    assert!(!helpers::can_install_bundled_prerequisites(
+        &itch_linux_id,
+        &itch_linux_game
+    ));
+}

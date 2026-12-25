@@ -663,11 +663,7 @@ impl SteamStore {
                 }),
         );
         irori_core::util::sort_by(&mut games, |a, b| a.app_name.cmp(&b.app_name));
-        let missing_art: Vec<String> = games
-            .iter()
-            .filter(|g| entries::needs_remote_assets(remote.get(&g.app_name)))
-            .map(|g| g.app_name.clone())
-            .collect();
+        let missing_art = entries::missing_remote_art(&games, &remote);
         let old = self.library.read().clone();
         for g in &mut games {
             if let Some(prev) = old.by_app.get(&g.app_name).filter(|p| entries::same(p, g)) {
@@ -854,7 +850,7 @@ impl SteamStore {
             return Ok(false);
         };
         let language = entries::store_language(&(self.settings)().ui_language);
-        let found = match client.store_assets(&missing, language, "US").await {
+        let found = match entries::fetch_store_assets(client, &missing, language).await {
             Ok(found) => found,
             Err(e) => {
                 tracing::warn!("reading Steam store art: {e:#}");
@@ -870,6 +866,7 @@ impl SteamStore {
                 None => {
                     let mut existing = updated_art.get(&key).cloned().unwrap_or_default();
                     existing.platforms = Some(irori_steam_api::Platforms::default());
+                    existing.hires_checked = true;
                     existing
                 }
             };
@@ -1004,15 +1001,6 @@ impl SteamStore {
     /// runs close with it, so ask the user first.
     pub async fn close_steam(&self) -> Result<()> {
         compat::close_steam(&self.steam_dir()).await
-    }
-
-    /// Start the Steam client silently in the background (`-silent`) so it
-    /// returns to the system tray without opening a window or stealing focus.
-    pub async fn relaunch_steam_silent(&self) -> Result<()> {
-        let Some(steam) = client::steam_program(&self.steam_dir()).await else {
-            return Ok(());
-        };
-        self.opener.open_direct(&steam.arg("-silent")).await
     }
 
     /// Whether any Steam account is signed in to Irori, which friends need.
@@ -1686,6 +1674,7 @@ impl Store for SteamStore {
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
         let silent = (self.settings)().steam_silent_launch;
+        let client_args = self.steam_client_args();
         let commands = if in_bottle {
             self.prepare_bottle_launch_commands(&game.app_name, &args)
                 .await?
@@ -1694,7 +1683,14 @@ impl Store for SteamStore {
             // Steam is handed the game here, detached, rather than started as the
             // session's program: a Steam this starts must not end with the
             // session or depend on Irori.
-            client::launch_commands(&self.steam_dir(), &game.app_name, &args, silent).await
+            client::launch_commands(
+                &self.steam_dir(),
+                &game.app_name,
+                &args,
+                silent,
+                &client_args,
+            )
+            .await
         };
         let command = self
             .opener
@@ -1742,7 +1738,7 @@ impl Store for SteamStore {
         }
         self.prepare_native_for_action(app_name, action).await?;
         self.opener
-            .open_link(&self.steam_dir(), &url)
+            .open_link(&self.steam_dir(), &url, &self.steam_client_args())
             .await
             .context("Steam didn't open")
     }

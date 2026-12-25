@@ -30,6 +30,12 @@ fn logins_unlocked_notice() -> Notice {
 }
 
 impl Backend {
+    /// Whether any sealed login file failed to open because the OS keyring was
+    /// locked or unavailable at startup.
+    pub fn unreadable_logins(&self) -> bool {
+        irori_secrets::unreadable_logins()
+    }
+
     /// Retry reading the encryption key from the system keyring and reload
     /// store accounts and cached secret-backed API keys when the keyring unlocks.
     ///
@@ -46,8 +52,10 @@ impl Backend {
         }
 
         self.steamgrid.clear_cache();
-        self.itad.clear_cache().await;
         self.igdb.clear_cache().await;
+        for hook in self.extensions.keyring_unlock_hooks() {
+            hook.on_keyring_unlock(self).await;
+        }
         let b = self.clone();
         let _ = self.spawn_blocking(move || b.hidden_lock.reload()).await;
 

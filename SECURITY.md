@@ -96,7 +96,7 @@ Store sessions, API keys, and sensitive local state are managed by [`crates/secr
 | What is sealed | How it is protected |
 | --- | --- |
 | Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, Game Jolt, ZOOM, Xbox/MS Store, PlayStation Network) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
-| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/itad.json`, `<config>/debrid.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
+| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/itad.json`, `<config>/debrid.json`, `<config>/screenscraper.json`, `<config>/screenscraper_dev.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
 | Hidden-library lock (`crates/services/src/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
 | Interactive web logins (`crates/sign-in`) | Run in the separate `irori-sign-in` helper process. OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps. |
 
@@ -106,14 +106,17 @@ Key handling and boundaries:
 - When no usable keyring exists in the environment, Irori writes secret files atomically with user-only permissions (`0o600` on Unix) and upgrades them to sealed envelopes automatically as soon as a keyring is available.
 - An optional GitHub API token (saved in `<config>/github.json`, or read from `GITHUB_TOKEN` when none is saved) is sent as an `Authorization: Bearer` header strictly to `https://api.github.com/` release-check requests (never to third-party release hosts or asset download hosts) and is checked against `https://api.github.com/rate_limit` only when you explicitly ask.
 
+- ScreenScraper integration stores user credentials (`ssid` / `sspassword`) exclusively in `<config>/screenscraper.json` and optional runtime developer key overrides (`devid` / `devpassword`) in `<config>/screenscraper_dev.json` via `irori-secrets`, while the built-in application client identifier (`softname = "Irori"`) uses obfuscated bytes in `credentials.rs` (overridable at compile time via `IRORI_SCREENSCRAPER_DEVID` / `IRORI_SCREENSCRAPER_DEVPASSWORD`). Every `reqwest` error passes through `.without_url()`, and `<data>/media/screenscraper/index.json` stores relative local paths only (never raw credential-bearing URLs).
+- Local preview video and background music playback restricts `ffmpeg` to `-protocol_whitelist file,pipe` (remote store trailers remain on `https,tls,tcp,crypto`). On Windows, combined video and audio streams route raw PCM over a per-session local-only named pipe (`\\.\pipe\irori-audio-*`) created with `FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED | PIPE_REJECT_REMOTE_CLIENTS` into an event-driven WASAPI sink.
+
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 55 active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 84 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-extensions`, `irori-ext-host`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
 | Non-FFI first-party crates (`[lints] workspace = true`) | `unsafe_code = "deny"` (zero overrides allowed), `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`, `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`. |
-| Audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, `ui`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
+| Audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
 
 The list below is verified continuously against `Cargo.toml` by [`.github/scripts/check_agent_docs.py`](.github/scripts/check_agent_docs.py):
 
@@ -125,18 +128,38 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/depot` (`crates/depot/src/lib.rs`)
 - `crates/engines` (`crates/engines/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
+- `crates/ext-host` (`crates/ext-host/src/main.rs`)
+- `crates/extensions` (`crates/extensions/src/lib.rs`)
 - `crates/extras` (`crates/extras/src/lib.rs`)
+- `crates/feature-backups-ui` (`crates/feature-backups-ui/src/lib.rs`)
+- `crates/feature-bigpicture` (`crates/feature-bigpicture/src/lib.rs`)
+- `crates/feature-bp-store` (`crates/feature-bp-store/src/lib.rs`)
+- `crates/feature-bp-tuning` (`crates/feature-bp-tuning/src/lib.rs`)
+- `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
+- `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)
+- `crates/feature-downloads` (`crates/feature-downloads/src/lib.rs`)
+- `crates/feature-emulators` (`crates/feature-emulators/src/lib.rs`)
 - `crates/feature-game` (`crates/feature-game/src/lib.rs`)
+- `crates/feature-graphics-tuning` (`crates/feature-graphics-tuning/src/lib.rs`)
+- `crates/feature-hud` (`crates/feature-hud/src/lib.rs`)
+- `crates/feature-import-dialogs` (`crates/feature-import-dialogs/src/lib.rs`)
 - `crates/feature-library` (`crates/feature-library/src/lib.rs`)
 - `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
+- `crates/feature-mods` (`crates/feature-mods/src/lib.rs`)
+- `crates/feature-onboarding` (`crates/feature-onboarding/src/lib.rs`)
 - `crates/feature-settings` (`crates/feature-settings/src/lib.rs`)
+- `crates/feature-stats` (`crates/feature-stats/src/lib.rs`)
+- `crates/feature-wine` (`crates/feature-wine/src/lib.rs`)
 - `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
+- `crates/framegen` (`crates/framegen/src/lib.rs`)
 - `crates/gamejolt` (`crates/gamejolt/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
+- `crates/helper-ipc` (`crates/helper-ipc/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
+- `crates/media-hls` (`crates/media-hls/src/lib.rs`)
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
@@ -144,10 +167,17 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
+- `crates/rich-text` (`crates/rich-text/src/lib.rs`)
 - `crates/romm` (`crates/romm/src/lib.rs`)
 - `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
+- `crates/services` (`crates/services/src/lib.rs`)
+- `crates/services-backups` (`crates/services-backups/src/lib.rs`)
+- `crates/services-discover` (`crates/services-discover/src/lib.rs`)
+- `crates/services-emulation` (`crates/services-emulation/src/lib.rs`)
+- `crates/services-media-tuning` (`crates/services-media-tuning/src/lib.rs`)
+- `crates/services-mods` (`crates/services-mods/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
@@ -166,6 +196,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
 - `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
+- `crates/ui-bigpicture` (`crates/ui-bigpicture/src/lib.rs`)
 - `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
@@ -215,7 +246,7 @@ Opt-in Linux game sandboxing ([`crates/runtime/src/sandbox.rs`](crates/runtime/s
 
 ### Windows Game Sandbox (`--sandbox-helper`)
 
-Opt-in Windows game sandboxing ([`crates/services/src/windows_sandbox/`](crates/services/src/windows_sandbox/)) runs managed store games under a restricted, non-administrator local account (`irori-sandbox`) with filtered environment variables, scoped folder ACLs, optional SID-scoped Windows Filtering Platform (WFP) network blocking, and Win32 Job Object process tracking. No elevation happens until you enable sandboxing, click "Run in sandbox", or explicitly set up or remove the sandbox in settings.
+Opt-in Windows game sandboxing ([`crates/windows-sandbox/src/`](crates/windows-sandbox/src/)) runs managed store games under a restricted, non-administrator local account (`irori-sandbox`) with filtered environment variables, scoped folder ACLs, optional SID-scoped Windows Filtering Platform (WFP) network blocking, and Win32 Job Object process tracking. No elevation happens until you enable sandboxing, click "Run in sandbox", or explicitly set up or remove the sandbox in settings.
 
 <details>
 <summary><b>Technical details: elevated helper, ACLs, WFP firewall, and Job Object</b></summary>
@@ -232,6 +263,17 @@ Opt-in Windows game sandboxing ([`crates/services/src/windows_sandbox/`](crates/
 
 - One-click Linux package-manager updates ([`crates/app-update/src/app_update/terminal.rs`](crates/app-update/src/app_update/terminal.rs)) only launch static commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside your visible system terminal (via `flatpak-spawn --host` inside Flatpak) so authentication prompts and package conflicts stay transparent and interactive.
 - On macOS, downloaded Wine runtimes and DXMT builtin libraries ([`crates/runtime/src/sikarugir.rs`](crates/runtime/src/sikarugir.rs)) clear `com.apple.quarantine` on the extracted staging folder via `/usr/bin/xattr` and verify Mach-O binaries and shared libraries via `/usr/bin/codesign --verify`, applying an ad-hoc signature (`--force --sign -`) only to unsigned files without altering validly signed binaries.
+
+### Linux System Bus and Backlight Access
+
+Big Picture's `System` tab ([`crates/platform/src/wifi/`](crates/platform/src/wifi/), [`crates/platform/src/bluetooth/`](crates/platform/src/bluetooth/), [`crates/platform/src/brightness.rs`](crates/platform/src/brightness.rs)) queries host hardware only on demand while the drawer or sheet is open (no background polling):
+
+- `org.freedesktop.NetworkManager` (declared as `--system-talk-name=org.freedesktop.NetworkManager` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists, scans, toggles, connects, disconnects, and forgets Wi-Fi networks in Big Picture. Passphrases are never logged and are cleared when closing the prompt.
+- `org.bluez` (declared as `--system-talk-name=org.bluez` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists devices and battery levels, runs on-demand discovery (stopped automatically when closing the sheet), toggles adapter power, pairs, connects, disconnects, and removes Bluetooth devices.
+- `/sys/class/backlight/*/{type,brightness,max_brightness}` (read-only) and `org.freedesktop.login1.Session.SetBrightness` on `/org/freedesktop/login1/session/auto`: reads and adjusts built-in panel brightness (clamped to a 5% floor) without root privileges. Reuses the existing `org.freedesktop.login1` Flatpak permission.
+- `org.freedesktop.login1.Manager.PrepareForSleep` on `/org/freedesktop/login1` ([`crates/platform/src/sleep_watch.rs`](crates/platform/src/sleep_watch.rs)): event-driven D-Bus signal subscription (zero polling) used to mute running games during suspend, optionally send `SIGSTOP`/`SIGCONT` to offline non-anti-cheat games when opt-in `pauseGameOnSleep` is enabled, and re-probe displays and wireless hardware once on wake. Reuses the existing `org.freedesktop.login1` Flatpak permission.
+- `/dev/uinput` ([`crates/gamepad/src/uinput_linux.rs`](crates/gamepad/src/uinput_linux.rs), [`crates/gamepad/src/uinput_linux/kernel.rs`](crates/gamepad/src/uinput_linux/kernel.rs)): opt-in Linux-only local virtual Xbox 360 controller created only while a game runs with `virtualXboxPad` enabled (zero network access, zero runtime privilege escalation; relies on standard user `udev` rules such as `steam-devices` or `game-devices-udev` or membership in the `input` group). The virtual device is destroyed via `UI_DEV_DESTROY` and physical `EVIOCGRAB` descriptors are closed immediately on game exit or process crash, and sandboxed games still exclude `/dev/uinput` inside `bubblewrap`.
+- Local DSU/cemuhook motion server ([`crates/gamepad/src/dsu.rs`](crates/gamepad/src/dsu.rs), [`crates/gamepad/src/dsu/imu_linux.rs`](crates/gamepad/src/dsu/imu_linux.rs)): opt-in UDP motion server (`dsuServerEnabled`, default off) bound strictly to IPv4 loopback (`127.0.0.1:<dsuPort>`, never `0.0.0.0`, no LAN or WAN exposure). Opens `/dev/input/event*` devices advertising `INPUT_PROP_ACCELEROMETER` read-only only while a local emulator holds an active 5-second subscription and closes all IMU descriptors immediately on expiry or shutdown.
 
 ## Network and Privacy Policy
 
@@ -268,16 +310,18 @@ These stay completely idle until you enable them or click the feature:
 
 | Feature | Domains |
 | --- | --- |
-| Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `api.github.com` and `raw.githubusercontent.com` (AreWeAntiCheatYet, the MAME 2003-Plus machine list when LaunchBox box art is on, and `libretro-thumbnails` index/artwork lookups for emulated games) |
+| Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `lizardbyte.dev` (keyless LizardByte GameDB PC metadata fallback, on demand, toggleable in Settings), `lutris.net` (keyless Lutris catalogue fallback, on demand, toggleable in Settings), `wikipedia.org` (last-resort localized game summary fallback when no other source has a description, on demand, toggleable in Settings), `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `api.github.com` and `raw.githubusercontent.com` (AreWeAntiCheatYet, the MAME 2003-Plus machine list when LaunchBox database is on, and `libretro-thumbnails` index/artwork lookups for emulated games) |
+| ScreenScraper media downloads (opt-in, user-triggered, account in `<config>/screenscraper.json`) | `api.screenscraper.fr`, `screenscraper.fr`, `www.screenscraper.fr` (zero startup traffic; downloads write `.part` siblings atomically into `<data>/media/screenscraper/` and never overwrite manually selected files; URLs stripped from transport errors) |
 | Art Picker web image search (manual click only) | `duckduckgo.com`, `www.bing.com`, `www.google.com` |
 | Deals and giveaways | `gamerpower.com`, `isthereanydeal.com`, `api.isthereanydeal.com` (opt-in BYOK), `raw.githubusercontent.com` (`deals-feed` regional ITAD snapshots), `gaming.amazon.com`, `luna.amazon.com` |
 | Steam announcements and inline video (on click) | `steamstatic.com`, `steamcdn-a.akamaihd.net`, publisher HTTPS image hosts, `i.ytimg.com`, `www.youtube.com` (direct videos play through system `ffmpeg`; YouTube resolves via `yt-dlp` with an optional SHA-256 verified download from `github.com`, or opens in your browser) |
 | Gaming news RSS/Atom feeds (when opening Gaming news) | `rockpapershotgun.com`, `eurogamer.net`, `gamingonlinux.com`, `pcgamesn.com`, `polygon.com`, plus any custom feeds you add |
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
 | RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
-| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `gitlab.com`, `codeberg.org`, `irori-app.github.io` (pre-resolved emulator catalog and release index), `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
+| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `apexcompute.com` (Apex Neural Rendering docs link), `builds.lsfg-vk.dev` and `lsfg-vk.dev` (official `lsfg-vk` prebuilt Linux Vulkan layer releases and automatic daily updates for Irori-managed installs), `github.com`, `githubusercontent.com`, `raw.githubusercontent.com` (LOOT masterlists for sorting Bethesda mod plugins, cached for a day), `gitlab.com`, `codeberg.org`, `rpcs3.net` (user-triggered official RPCS3 patch database refresh), `archive.org` (user-triggered HD texture pack discovery and SHA-1 verified downloads for emulated games), `irori-app.github.io` (pre-resolved emulator catalog and release index), `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org`, `ftp.nluug.nl` and `guru3d.com` (optional Windows RTSS Performance HUD installer resolved via `microsoft/winget-pkgs` with mandatory fail-closed SHA-256 verification and `RunAsInvoker` non-elevated extraction), plus any user-subscribed HTTPS JSON emulator catalogs and self-hosted GitLab/Forgejo origins (strict `https://`, validated manifests/paths, official IDs protected from override, and `fs_guard`-checked in-place updates) |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
 | Cloud debrid for `.torrent` and `magnet:` downloads (opt-in, user API key in `<config>/debrid.json`) | `api.real-debrid.com`, `real-debrid.com`, `api.torbox.app`, `torbox.app`, `api.alldebrid.com`, `alldebrid.com` (zero startup traffic; Bearer/API key sent only to the selected provider; URLs stripped from transport errors) |
+| Linux SC Controller profile switching (opt-in per game, local only) | Local UNIX domain socket `$XDG_CONFIG_HOME/scc/daemon.socket` only when the user runs an external `scc-daemon` and assigns a per-game profile (`iroriScControllerProfile`); zero network traffic, zero subprocesses, and completely idle when absent |
 
 <details>
 <summary><b>Optional external Aurelia Steam extension safeguards</b></summary>
@@ -288,7 +332,7 @@ The external Aurelia extension (`iroriSteamUseAurelia`) is disabled by default a
 
 ### 3. Connectivity Check (`iroriNetworkMode = auto`)
 
-- Irori queries your operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in [`crates/services/src/network.rs`](crates/services/src/network.rs)) without sending external traffic.
+- Irori queries your operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in [`crates/platform/src/network.rs`](crates/platform/src/network.rs)) without sending external traffic.
 - Only when the OS cannot report connectivity (for example minimal Linux sessions without a desktop portal) does Irori send a lightweight `HEAD` request to `www.gstatic.com/generate_204` so downloads pause and resume cleanly when going offline.
 - Switching to offline mode (`iroriNetworkMode = offline`) disables all probes and outbound requests.
 

@@ -240,7 +240,7 @@ impl SettingsForm {
         let is_env = editor.kind == CustomKind::EnvVars;
         let editing = editor.editing.is_some();
 
-        let status_pill = if overridden {
+        let status_pill = if overridden && !changed {
             Some(
                 semantic_pill_tag(t("settings.field.overridden"), c.primary, cx).into_any_element(),
             )
@@ -370,6 +370,11 @@ impl SettingsForm {
                     .bg(c.primary.opacity(0.14))
                     .border_1()
                     .border_color(c.primary.opacity(0.45))
+            })
+            .when(!highlighted && changed, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_l_2()
+                    .border_color(c.warning)
             })
             .child(header)
             .children(list)

@@ -12,6 +12,7 @@ pub mod crash;
 pub mod dll_override;
 pub mod events;
 pub mod exe_detect;
+pub mod flatpak;
 pub mod fs_guard;
 pub mod fs_part;
 pub mod fs_watch;
@@ -29,6 +30,7 @@ pub mod launch_extras;
 pub mod log_cap;
 pub mod merged_lists;
 pub mod net;
+pub mod overlay_support;
 pub mod paths;
 pub mod platform;
 pub use platform::HostPlatform;
@@ -38,6 +40,7 @@ pub mod program_kind;
 pub mod relocation;
 pub mod review_scores;
 pub mod runner;
+pub mod session_config;
 pub mod settings;
 pub mod status;
 pub mod store;
@@ -61,7 +64,8 @@ pub use hud::{
     CustomPresetSnapshot, FpsLimitMethod, GameHudMode, GameHudSettings, GlobalHudMode,
     GlobalHudSettings, GpuSelection, HardwareVendor, HudBackend, HudColorPalette, HudOrientation,
     HudPosition, HudPreset, HudVsync, MangoHudProfile, MetalHudAlignment, MetalHudSettings,
-    ModifierSide, ResolvedHud, ThemeHudColors,
+    ModifierSide, ResolvedHud, RtssDetectionLevel, RtssFramePacing, RtssLimiterOptions,
+    RtssLocalState, RtssSessionMarker, RtssSettings, RtssSource, ThemeHudColors,
 };
 pub use install::*;
 pub use launch::*;

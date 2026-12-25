@@ -20,9 +20,9 @@ use irori_core::process::CancellationToken;
 use irori_core::{
     GameId, GameInfo, InstallPlatform, OpContext, Outcome, Paths, Runner, StatusKind,
 };
-use irori_epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
@@ -193,15 +193,15 @@ impl EosOverlayPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.cancel = None;
                 match result {
-                    Ok(Outcome::Done) => notify_success(window, cx, t("game.overlay.installed")),
+                    Ok(Outcome::Done) => notify_success(t("game.overlay.installed"), window, cx),
                     Ok(Outcome::Abort) => {}
                     Ok(Outcome::Error(e)) => notify_error(
-                        window,
-                        cx,
                         t("game.overlay.install_failed"),
                         &anyhow::anyhow!(e),
+                        window,
+                        cx,
                     ),
-                    Err(e) => notify_error(window, cx, t("game.overlay.install_failed"), &e),
+                    Err(e) => notify_error(t("game.overlay.install_failed"), &e, window, cx),
                 }
                 this.reload(window, cx);
                 cx.notify();
@@ -241,7 +241,7 @@ impl EosOverlayPanel {
                     } else {
                         "game.overlay.disable_failed"
                     };
-                    notify_error(window, cx, t(key), &e);
+                    notify_error(t(key), &e, window, cx);
                 }
                 this.reload(window, cx);
                 cx.notify();
@@ -279,8 +279,8 @@ impl EosOverlayPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.removing = false;
                 match result {
-                    Ok(()) => notify_success(window, cx, t("game.overlay.removed")),
-                    Err(e) => notify_error(window, cx, t("game.overlay.remove_failed"), &e),
+                    Ok(()) => notify_success(t("game.overlay.removed"), window, cx),
+                    Err(e) => notify_error(t("game.overlay.remove_failed"), &e, window, cx),
                 }
                 this.reload(window, cx);
                 cx.notify();

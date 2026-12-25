@@ -24,8 +24,7 @@ use irori_ui::theme::UiColors;
 
 use super::GameSettingsView;
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, muted, plain_tooltip,
-    semantic_pill_tag,
+    CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, muted, semantic_pill_tag,
 };
 
 struct PrefixTileSpec {
@@ -219,11 +218,16 @@ impl GameSettingsView {
             rems(72.)
         };
 
-        let reshade_active = has_reshade && self.reshade.read(cx).is_active();
+        let reshade_active =
+            has_reshade && self.reshade.as_ref().is_some_and(|rs| (rs.is_active)(cx));
         let vk_active = has_vkbasalt && vk_settings.is_active();
         let conflict_banner = (reshade_active && vk_active).then(|| {
             let warning = cx.theme().warning;
-            let reshade_key = self.reshade.read(cx).overlay_key_label();
+            let reshade_key = self
+                .reshade
+                .as_ref()
+                .map(|rs| (rs.overlay_key_label)(cx))
+                .unwrap_or_default();
             let vk_key = if vk_settings.toggle_key.trim().is_empty() {
                 "Home"
             } else {
@@ -243,7 +247,7 @@ impl GameSettingsView {
                     .label(t("settings.postfx.conflict.use_end"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         if let Some(vk) = &this.vkbasalt {
-                            vk.update(cx, |v, cx| v.set_toggle_key("End", window, cx));
+                            (vk.set_toggle_key)("End", window, cx);
                         }
                     }))
             });
@@ -276,8 +280,14 @@ impl GameSettingsView {
                 )
         });
 
-        let grid: AnyElement = match (has_reshade, has_vkbasalt, &self.vkbasalt) {
-            (true, true, Some(vk)) => {
+        let grid: AnyElement = match (
+            has_reshade,
+            &self.reshade,
+            &self.renodx,
+            has_vkbasalt,
+            &self.vkbasalt,
+        ) {
+            (true, Some(rs), Some(rn), true, Some(vk)) => {
                 if two_cols {
                     h_flex()
                         .w_full()
@@ -288,40 +298,40 @@ impl GameSettingsView {
                                 .flex_1()
                                 .min_w_0()
                                 .gap_4()
-                                .child(self.reshade.clone())
-                                .child(self.renodx.clone()),
+                                .child(rs.view.clone())
+                                .child(rn.view.clone()),
                         )
-                        .child(div().flex_1().min_w_0().child(vk.clone()))
+                        .child(div().flex_1().min_w_0().child(vk.view.clone()))
                         .into_any_element()
                 } else {
                     v_flex()
                         .w_full()
                         .gap_4()
-                        .child(self.reshade.clone())
-                        .child(self.renodx.clone())
-                        .child(vk.clone())
+                        .child(rs.view.clone())
+                        .child(rn.view.clone())
+                        .child(vk.view.clone())
                         .into_any_element()
                 }
             }
-            (true, _, _) => {
+            (true, Some(rs), Some(rn), _, _) => {
                 if two_cols {
                     h_flex()
                         .w_full()
                         .items_start()
                         .gap_4()
-                        .child(div().flex_1().min_w_0().child(self.reshade.clone()))
-                        .child(div().flex_1().min_w_0().child(self.renodx.clone()))
+                        .child(div().flex_1().min_w_0().child(rs.view.clone()))
+                        .child(div().flex_1().min_w_0().child(rn.view.clone()))
                         .into_any_element()
                 } else {
                     v_flex()
                         .w_full()
                         .gap_4()
-                        .child(self.reshade.clone())
-                        .child(self.renodx.clone())
+                        .child(rs.view.clone())
+                        .child(rn.view.clone())
                         .into_any_element()
                 }
             }
-            (false, true, Some(vk)) => vk.clone().into_any_element(),
+            (_, _, _, true, Some(vk)) => vk.view.clone().into_any_element(),
             _ => div().into_any_element(),
         };
 
@@ -384,7 +394,7 @@ impl GameSettingsView {
                         }))
                 })
                 .when(disabled, |el| el.opacity(0.5))
-                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
                 .child(icon_el)
                 .child(
                     div()

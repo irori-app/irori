@@ -29,11 +29,14 @@
 pub mod archive;
 pub mod bios;
 pub mod catalog;
+pub mod catalog_sources;
 pub mod chd;
+pub mod cheats;
 pub mod cheevos;
 pub mod custom;
 pub mod disc_detect;
 pub mod discovery;
+pub mod dsu;
 pub mod flatpak;
 pub mod forges;
 pub mod host;
@@ -43,6 +46,7 @@ pub mod launch;
 pub mod manifest;
 pub mod open;
 pub mod portable;
+mod registry;
 pub mod releases;
 pub mod relink;
 pub mod retroarch;
@@ -50,17 +54,15 @@ pub mod rom_sources;
 pub mod sfo;
 pub mod state;
 pub mod systems;
+pub mod textures;
 
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Context as _;
 use irori_core::Paths;
-use once_cell::sync::Lazy;
-use parking_lot::RwLock;
-use serde_json::Value;
 
+pub use catalog_sources::{CatalogOrigin, CatalogSubscription};
 pub use discovery::{Installation, Origin};
 pub use host::{Host, Os};
 pub use launch::{
@@ -70,6 +72,7 @@ pub use manifest::{
     BiosLayout, EngineKind, EngineManifest, EngineOption, OptionKind, ReleaseChannel,
 };
 pub use portable::PortableLayout;
+pub use registry::{engine, engine_origin, engines, reload};
 pub use systems::{RecommendationReason, System};
 
 const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
@@ -78,7 +81,7 @@ const ENGINES_BUNDLE_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/engi
 
 /// Decompress all built-in `(id, json)` engine manifests (entries `1..`) from
 /// the solid Zstandard bundle into transient strings.
-fn unpack_built_in_manifests() -> Vec<(String, String)> {
+pub(crate) fn unpack_built_in_manifests() -> Vec<(String, String)> {
     let Some(entries) = unpack_zstd_bundle(ENGINES_BUNDLE_ZST) else {
         tracing::error!("could not decompress bundled engine manifests");
         return Vec::new();
@@ -239,23 +242,6 @@ pub mod dirs {
     }
 }
 
-static REGISTRY: Lazy<RwLock<Arc<Vec<Arc<EngineManifest>>>>> =
-    Lazy::new(|| RwLock::new(Arc::new(load_manifests())));
-
-/// Every engine, built-in ones first, with the user's overrides applied.
-pub fn engines() -> Arc<Vec<Arc<EngineManifest>>> {
-    REGISTRY.read().clone()
-}
-
-pub fn engine(id: &str) -> Option<Arc<EngineManifest>> {
-    REGISTRY.read().iter().find(|m| m.id == id).cloned()
-}
-
-/// Read the override folder again (after the user edited a manifest).
-pub fn reload() {
-    *REGISTRY.write() = Arc::new(load_manifests());
-}
-
 /// Engines that play `system`, as choices: RetroArch counts once per core.
 /// The system's own recommendation order comes first.
 pub fn choices_for(system: &str) -> Vec<EngineRef> {
@@ -387,89 +373,11 @@ pub fn plays_now(choice: &EngineRef, state: &state::EngineState) -> bool {
         .is_none_or(|c| retroarch::core_for(c, installation).is_some())
 }
 
-fn load_manifests() -> Vec<Arc<EngineManifest>> {
-    let built_in = unpack_built_in_manifests();
-    let mut out = Vec::with_capacity(built_in.len());
-    let overrides = read_overrides();
-    for (id, json) in &built_in {
-        let Some(patch) = overrides.iter().find(|(o, _)| o == id).map(|(_, p)| p) else {
-            // Unmodified built-in manifests are validated in unit tests; decode
-            // directly from bytes without Value round-tripping or regex DFAs.
-            match irori_core::json_store::from_str::<EngineManifest>(json) {
-                Ok(m) => out.push(Arc::new(m)),
-                Err(e) => tracing::error!("built-in engine {id} does not parse: {e}"),
-            }
-            continue;
-        };
-        let mut value: Value = match irori_core::json_store::from_str(json) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::error!("built-in engine {id} does not parse: {e}");
-                continue;
-            }
-        };
-        manifest::merge_patch(&mut value, patch);
-        match serde_json::from_value::<EngineManifest>(value)
-            .context("invalid manifest")
-            .and_then(|m| m.validate().map(|()| m))
-        {
-            Ok(m) => out.push(Arc::new(m)),
-            Err(e) => {
-                tracing::warn!("engine {id}: {e:#}; using the built-in manifest");
-                if let Ok(m) = irori_core::json_store::from_str::<EngineManifest>(json) {
-                    out.push(Arc::new(m));
-                }
-            }
-        }
-    }
-    // Overrides for ids Irori does not ship are whole manifests of their own.
-    for (id, value) in overrides {
-        if built_in.iter().any(|(b, _)| b == &id) {
-            continue;
-        }
-        match serde_json::from_value::<EngineManifest>(value)
-            .context("invalid manifest")
-            .and_then(|m| m.validate().map(|()| m))
-        {
-            Ok(m) if m.id == id => out.push(Arc::new(m)),
-            Ok(m) => tracing::warn!("engines/{id}.json declares id {}; ignored", m.id),
-            Err(e) => tracing::warn!("engines/{id}.json: {e:#}"),
-        }
-    }
-    out
-}
-
-fn read_overrides() -> Vec<(String, Value)> {
-    let Ok(entries) = std::fs::read_dir(dirs::overrides()) else {
-        return Vec::new();
-    };
-    let mut out: Vec<(String, Value)> = entries
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
-            if path.extension()? != "json" || path.file_name()? == "state.json" {
-                return None;
-            }
-            let id = path.file_stem()?.to_str()?.to_string();
-            let text = std::fs::read_to_string(&path).ok()?;
-            match irori_core::json_store::from_str(&text) {
-                Ok(v) => Some((id, v)),
-                Err(e) => {
-                    tracing::warn!("{}: {e}", path.display());
-                    None
-                }
-            }
-        })
-        .collect();
-    irori_core::util::sort_by(&mut out, |a, b| a.0.cmp(&b.0));
-    out
-}
-
 /// Initialise [`Paths`] once for this crate's tests, each test getting its
 /// own subfolder of one temporary root.
 #[cfg(test)]
 pub(crate) fn test_root(name: &str) -> PathBuf {
-    static ROOT: Lazy<tempfile::TempDir> = Lazy::new(|| {
+    static ROOT: once_cell::sync::Lazy<tempfile::TempDir> = once_cell::sync::Lazy::new(|| {
         let dir = tempfile::tempdir().expect("temp dir");
         Paths::init(Paths::under(dir.path()));
         dir

@@ -72,20 +72,26 @@ pub(crate) enum PaletteTarget {
     /// Second-level pool picker for choosing a random game.
     Random,
     RandomFrom(irori_library::RandomPool),
+    #[cfg(feature = "feature-emulators")]
     SetUpEmulation,
+    #[cfg(feature = "feature-emulators")]
     AddEmulator,
+    #[cfg(feature = "feature-emulators")]
     OpenEngine(String, SharedString),
-    OpenLauncher(irori_launchers::LauncherKind),
-    LauncherShortcut(irori_launchers::LauncherKind),
-    LauncherWine(irori_launchers::LauncherKind),
+    OpenLauncher(irori_ui::store_ports::launchers::LauncherKind),
+    LauncherShortcut(irori_ui::store_ports::launchers::LauncherKind),
+    LauncherWine(irori_ui::store_ports::launchers::LauncherKind),
     Duplicates,
     GettingStarted,
     Tour,
     ExportCategories,
     ImportCategories,
+    #[cfg(feature = "feature-emulators")]
     FindRoms,
+    #[cfg(feature = "feature-discover")]
     SteamFriends,
     XboxOfflinePlay,
+    #[cfg(feature = "feature-discover")]
     XboxFriends,
     WorkOffline(bool),
     ViewerMode(bool),
@@ -117,6 +123,8 @@ pub(crate) enum PaletteTarget {
     SyncSaves(GameId),
     Trailer(GameId),
     RemovePicked,
+    FindPickedArtwork,
+    FindLibraryArtwork,
     RefreshPicked,
     EditPickedMetadata,
     EditMetadata(GameId),
@@ -137,10 +145,12 @@ pub(crate) enum PaletteTarget {
     PlayAsPcGame(GameId),
     AddToSteam(GameId),
     RemoveFromSteam(GameId),
+    #[cfg(feature = "services-backups")]
     BackUp,
+    #[cfg(feature = "services-backups")]
     Sync,
     SaveClip,
-    Downloads(irori_manage::DownloadCommand),
+    Downloads(irori_downloads::DownloadCommand),
     InterfaceSize(SizeStep),
     Feedback(irori_settings::feedback::Feedback),
     LatestCrashReport(std::path::PathBuf),

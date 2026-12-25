@@ -24,7 +24,7 @@ use keyring_notice::is_logins_locked;
 pub(crate) use notices::with_dismiss_action;
 use notices::{PowerCountdownNote, build_notice_toast, last_crash_notification};
 #[cfg(test)]
-use notices::{has_wine_rollback_shortcut, is_power_countdown};
+use notices::{has_wine_rollback_shortcut, is_power_countdown, offers_installed_prepare_shortcut};
 #[cfg(test)]
 use render::bind_mouse_navigation;
 
@@ -171,10 +171,10 @@ pub struct AppShell {
     recent: Entity<sidebar::RecentGames>,
     saved_views: Entity<sidebar::SavedViewsNav>,
     media_pill: Entity<crate::title_bar_media::TitleBarMediaPill>,
-    downloads_pill: Entity<irori_manage::DownloadsPill>,
-    downloads_badge: Entity<irori_manage::DownloadsBadge>,
-    getting_started_badge: Entity<irori_manage::GettingStartedBadge>,
-    hold_hint: Entity<irori_bigpicture::gamepad::HoldHintView>,
+    downloads_pill: Entity<irori_downloads::DownloadsPill>,
+    downloads_badge: Entity<irori_downloads::DownloadsBadge>,
+    getting_started_badge: Entity<irori_onboarding::GettingStartedBadge>,
+    hold_hint: Entity<irori_bp_overlay::gamepad::HoldHintView>,
     autostart: (bool, bool),
     minimized_for: Option<GameId>,
     log_shown_for: Option<GameId>,
@@ -188,6 +188,9 @@ pub struct AppShell {
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
     /// Fallback LRU image cache so shell images never hit GPUI's unbounded cache.
     images: Entity<irori_ui::art::LruImageCache>,
+    /// Follows library filters once the library view mounts so the top Library
+    /// button avoids double-highlighting alongside an active pinned item.
+    library_filters: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -202,11 +205,13 @@ impl AppShell {
         crate::autostart::sync(autostart.0, autostart.1, crate::autostart::Trigger::Start);
         let m = models(cx).clone();
         let nav = navigator(cx);
+        let saved_views_model = irori_library::saved_views(cx);
         let subs = vec![
             cx.observe_in(&nav, window, |this, _, window, cx| {
                 this.sync_glass(window, cx);
                 cx.notify();
             }),
+            cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
                 this.sync_power_countdown(window, cx);
                 this.pages.evict_idle_downloads(cx);
@@ -348,10 +353,10 @@ impl AppShell {
             recent: cx.new(sidebar::RecentGames::new),
             saved_views: cx.new(sidebar::SavedViewsNav::new),
             media_pill: cx.new(crate::title_bar_media::TitleBarMediaPill::new),
-            downloads_pill: cx.new(irori_manage::DownloadsPill::new),
-            downloads_badge: cx.new(irori_manage::DownloadsBadge::new),
-            getting_started_badge: cx.new(irori_manage::GettingStartedBadge::new),
-            hold_hint: irori_bigpicture::gamepad::HoldHintView::new(window, cx),
+            downloads_pill: cx.new(irori_downloads::DownloadsPill::new),
+            downloads_badge: cx.new(irori_downloads::DownloadsBadge::new),
+            getting_started_badge: cx.new(irori_onboarding::GettingStartedBadge::new),
+            hold_hint: irori_bp_overlay::gamepad::HoldHintView::new(window, cx),
             autostart,
             minimized_for: None,
             log_shown_for: None,
@@ -364,6 +369,7 @@ impl AppShell {
             start_maximized,
             middle_scroll: Default::default(),
             images: irori_ui::art::LruImageCache::new(12, cx),
+            library_filters: None,
             _subscriptions: subs,
         }
     }

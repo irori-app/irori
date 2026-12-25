@@ -283,6 +283,21 @@ impl Client {
             .await?;
         Ok(games.into_iter().find(|g| g.id == id))
     }
+
+    /// Game linked to Steam app `steam_app_id` via IGDB's `/external_games`.
+    pub async fn game_by_steam_id(&self, steam_app_id: u32) -> Result<Option<IgdbGame>> {
+        let Some(igdb_id) = self
+            .query(
+                "external_games",
+                &model::steam_external_query(steam_app_id),
+                model::parse_external_game_id,
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        self.game(igdb_id).await
+    }
 }
 
 /// Which library game to find.
@@ -292,8 +307,10 @@ pub struct Lookup {
     pub app_name: String,
     pub title: String,
     pub release_year: Option<u32>,
+    /// Verified Steam App ID (own or linked), queried via `external_games` before title search.
+    pub steam_app_id: Option<u32>,
     /// The user's choice (`iroriIgdbId`): an IGDB id or [`IGDB_NONE`];
-    /// `None` finds the game by title.
+    /// `None` finds the game by Steam ID then title.
     pub chosen: Option<String>,
 }
 
@@ -351,8 +368,17 @@ pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Op
         Some(Ok(id)) => client.game(id).await?,
         Some(Err(_)) => None,
         None => {
-            let results = client.search(&lookup.title).await?;
-            best_match(&results, &lookup.title, lookup.release_year).cloned()
+            let by_steam = match lookup.steam_app_id {
+                Some(app_id) => client.game_by_steam_id(app_id).await.ok().flatten(),
+                None => None,
+            };
+            match by_steam {
+                Some(found) => Some(found),
+                None => {
+                    let results = client.search(&lookup.title).await?;
+                    best_match(&results, &lookup.title, lookup.release_year).cloned()
+                }
+            }
         }
     };
     if let Err(e) = util::cache_write(&cache_file(dir, lookup), &found).await {
@@ -397,6 +423,14 @@ mod tests {
                 Resp::json(serde_json::json!({
                     "access_token": format!("token-{n}"), "expires_in": 5_000_000, "token_type": "bearer"
                 }))
+            }
+            ("POST", "/v4/external_games") => {
+                let body = String::from_utf8_lossy(&req.body);
+                if body.contains("\"1145360\"") {
+                    Resp::json(serde_json::json!([{"game": 2}]))
+                } else {
+                    Resp::json(serde_json::json!([]))
+                }
             }
             ("POST", "/v4/games") => {
                 assert_eq!(req.header("Client-ID"), Some("id-1"));
@@ -443,6 +477,7 @@ mod tests {
             app_name: "abc".into(),
             title: "Hades".into(),
             release_year: None,
+            steam_app_id: None,
             chosen: None,
         };
         let found = game_for(&c, dir.path(), &lookup).await.unwrap().unwrap();
@@ -469,6 +504,18 @@ mod tests {
         lookup.title = "Nothing Like It".into();
         assert_eq!(game_for(&c, dir.path(), &lookup).await.unwrap(), None);
         assert_eq!(cached(dir.path(), &lookup).await, Some(None));
+
+        // Steam external_games ID resolves before title search.
+        let by_steam = Lookup {
+            runner: Runner::Steam,
+            app_name: "1145360".into(),
+            title: "Unrelated Local Title".into(),
+            release_year: None,
+            steam_app_id: Some(1145360),
+            chosen: None,
+        };
+        let steam_hit = game_for(&c, dir.path(), &by_steam).await.unwrap().unwrap();
+        assert_eq!(steam_hit.id, 2);
     }
 
     #[tokio::test]

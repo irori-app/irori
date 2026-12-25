@@ -18,6 +18,13 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     out
 };
 
+/// `iroriSessionTrackMode`: how Irori detects when a sideloaded game exits.
+pub(super) const SESSION_TRACK_MODE: &[ChoiceOption] = &[
+    str_opt("auto", "settings.option.session_track.auto"),
+    str_opt("process", "settings.option.session_track.process"),
+    str_opt("folder", "settings.option.session_track.folder"),
+];
+
 /// `iroriGogLaunchMode`: Windows GOG launch mode (direct vs GOG Galaxy handoff).
 pub(super) const GOG_LAUNCH_MODE: &[ChoiceOption] = &[
     str_opt("auto", "settings.option.gog_launch_mode.auto"),
@@ -80,6 +87,26 @@ pub(super) const NAV_SOUNDS: &[ChoiceOption] = &[
 pub(super) const IDLE_SCREEN: &[ChoiceOption] = &[
     str_opt("slideshow", "settings.option.idle_screen.slideshow"),
     str_opt("dim", "settings.option.idle_screen.dim"),
+];
+
+pub(super) const AMBIENT_MEDIA_SCOPE: &[ChoiceOption] = &[
+    str_opt("off", "settings.option.ambient_scope.off"),
+    str_opt(
+        "big_picture_only",
+        "settings.option.ambient_scope.big_picture",
+    ),
+    str_opt("desktop_only", "settings.option.ambient_scope.desktop"),
+    str_opt("both", "settings.option.ambient_scope.both"),
+];
+
+pub(super) const PREVIEW_DELAY: &[ChoiceOption] = &[
+    num_raw(500, "0.5s"),
+    num_raw(1000, "1s"),
+    num_raw(1500, "1.5s"),
+    num_raw(2000, "2s"),
+    num_raw(2500, "2.5s"),
+    num_raw(3000, "3s"),
+    num_raw(5000, "5s"),
 ];
 
 /// The board shown first (`ageRatingBoard`): the region's, or one by name.
@@ -430,3 +457,17 @@ pub(super) const NEEDS_BITTORRENT: &[Condition] = &[when(
     true,
     "settings.requires.web_bittorrent",
 )];
+const GAME_PREVIEWS_ON: Condition = when(
+    "iroriAmbientMedia.gamePreviews",
+    true,
+    "settings.requires.game_previews",
+);
+pub(super) const NEEDS_GAME_PREVIEWS: &[Condition] = &[GAME_PREVIEWS_ON];
+pub(super) const NEEDS_PREVIEW_SOUND: &[Condition] = &[
+    GAME_PREVIEWS_ON,
+    when(
+        "iroriAmbientMedia.previewSound",
+        true,
+        "settings.requires.preview_sound",
+    ),
+];

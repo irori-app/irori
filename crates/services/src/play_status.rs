@@ -134,7 +134,7 @@ pub(crate) fn record(changes: &mut Vec<StatusChange>, change: StatusChange) -> b
 
 /// Add every change of `from` to `into` (sync, restoring a backup): the
 /// histories are sets. Returns how many changes were new.
-pub(crate) fn merge_history(into: &mut StatusHistory, from: &StatusHistory) -> usize {
+pub fn merge_history(into: &mut StatusHistory, from: &StatusHistory) -> usize {
     let mut added = 0;
     for (key, changes) in from {
         let mine = into.entry(key.clone()).or_default();

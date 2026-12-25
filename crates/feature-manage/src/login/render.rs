@@ -223,28 +223,7 @@ impl Render for LoginDialog {
                                 .text_color(c.muted)
                                 .child(t("manage.login.step.opened")),
                         )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(
-                                    Button::new("reopen")
-                                        .xsmall()
-                                        .outline()
-                                        .rounded_full()
-                                        .icon(IconName::ExternalLink)
-                                        .label(t("manage.login.reopen"))
-                                        .on_click(cx.listener(|this, _, _, cx| this.reopen(cx))),
-                                )
-                                .child(
-                                    Button::new("copy-link")
-                                        .xsmall()
-                                        .ghost()
-                                        .rounded_full()
-                                        .label(t("manage.login.copy_link"))
-                                        .on_click(cx.listener(|this, _, _, cx| this.copy_link(cx))),
-                                ),
-                        ),
+                        .child(self.browser_actions(cx)),
                     cx,
                 ))
                 .child(numbered_step(
@@ -302,6 +281,53 @@ impl Render for LoginDialog {
                 .into_any_element(),
         };
 
+        v_flex()
+            .gap_3p5()
+            .w_full()
+            .child(body)
+            .when_some(self.error.clone(), |this, e| {
+                this.child(status_banner_card(
+                    "login-error",
+                    IconName::CircleX,
+                    c.danger,
+                    Some(t("manage.login.failed")),
+                    e,
+                    None,
+                    cx,
+                ))
+            })
+            .child(self.sign_in_actions(open, cx))
+    }
+}
+
+impl LoginDialog {
+    fn browser_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .child(
+                Button::new("reopen")
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::ExternalLink)
+                    .label(t("manage.login.reopen"))
+                    .on_click(cx.listener(|this, _, _, cx| this.reopen(cx))),
+            )
+            .child(
+                Button::new("copy-link")
+                    .small()
+                    .icon(IconName::Copy)
+                    .ghost()
+                    .rounded_full()
+                    .label(t("manage.login.copy_link"))
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_link(cx))),
+            )
+            .into_any_element()
+    }
+
+    fn sign_in_actions(&self, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let ready = matches!(self.flow, FlowState::Ready { .. });
         let ready_in_window = ready && !matches!(self.window, SignInWindow::None);
         let microsoft_flow = matches!(self.flow, FlowState::Microsoft { .. });
@@ -325,6 +351,7 @@ impl Render for LoginDialog {
         if show_reopen {
             right.push(
                 Button::new("reopen-window")
+                    .icon(IconName::ExternalLink)
                     .small()
                     .primary()
                     .rounded_full()
@@ -336,6 +363,7 @@ impl Render for LoginDialog {
         if browser {
             right.push(
                 Button::new("login-submit")
+                    .icon(IconName::LogIn)
                     .small()
                     .primary()
                     .rounded_full()
@@ -347,33 +375,26 @@ impl Render for LoginDialog {
             );
         }
 
-        v_flex()
-            .gap_3p5()
+        h_flex()
             .w_full()
-            .child(body)
-            .when_some(self.error.clone(), |this, e| {
-                this.child(status_banner_card(
-                    "login-error",
-                    IconName::CircleX,
-                    c.danger,
-                    Some(t("manage.login.failed")),
-                    e,
-                    None,
-                    cx,
-                ))
-            })
+            .items_center()
+            .flex_wrap()
+            .when(left.is_some(), |r| r.justify_between())
+            .when(left.is_none(), |r| r.justify_end())
+            .gap_2()
+            .pt_3()
+            .border_t_1()
+            .border_color(c.hairline)
+            .children(left)
             .child(
                 h_flex()
-                    .w_full()
-                    .items_center()
-                    .when(left.is_some(), |r| r.justify_between())
-                    .when(left.is_none(), |r| r.justify_end())
+                    .max_w_full()
+                    .flex_wrap()
+                    .justify_end()
                     .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(c.hairline)
-                    .children(left)
-                    .child(h_flex().gap_2().items_center().children(right)),
+                    .items_center()
+                    .children(right),
             )
+            .into_any_element()
     }
 }

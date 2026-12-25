@@ -1,6 +1,6 @@
 [package]
 name = "irori-manage"
-description = "Irori management screens: downloads, Wine manager, store accounts and login, store links and deals, first-run onboarding"
+description = "Irori store accounts, sign-in, third-party launchers, and the Stores & Accounts hub"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,24 +11,16 @@ publish.workspace = true
 irori-core.workspace = true
 irori-services.workspace = true
 irori-engines.workspace = true
-irori-emulation.workspace = true
-irori-launchers.workspace = true
-irori-epic.workspace = true
-irori-steam.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
-irori-recomp.workspace = true
-irori-recomp-api.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 image.workspace = true
 qrcode.workspace = true
 regex.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-which.workspace = true
 futures.workspace = true
 tracing.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -44,6 +36,8 @@ irori-epic-api.workspace = true
 irori-gog-api.workspace = true
 # Endpoints for a Steam store that never reaches Steam.
 irori-steam-api.workspace = true
+irori-steam.workspace = true
+irori-launchers.workspace = true
 
 [lints]
 workspace = true

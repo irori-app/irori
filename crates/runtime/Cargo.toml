@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-depot.workspace = true
+irori-framegen.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
@@ -17,6 +18,8 @@ futures.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
+url.workspace = true
 regex.workspace = true
 lazy-regex.workspace = true
 once_cell.workspace = true
@@ -25,18 +28,20 @@ tracing.workspace = true
 dirs.workspace = true
 which.workspace = true
 tar.workspace = true
+zstd.workspace = true
 sha2.workspace = true
 hex.workspace = true
 async-trait.workspace = true
 open.workspace = true
 plist.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
 [dev-dependencies]
-url.workspace = true
 tempfile = "3"
 flate2.workspace = true
 xz2.workspace = true
-zstd.workspace = true
 
 [lints]
 workspace = true

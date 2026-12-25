@@ -4,14 +4,66 @@
 * @countradooku @EdwardTheBanker
 /.github/ @EdwardTheBanker @countradooku
 /docs/ @EdwardTheBanker @countradooku
-/crates/ui/ @EdwardTheBanker @countradooku
-/crates/feature-bigpicture/ @EdwardTheBanker @countradooku
-/crates/feature-game/ @EdwardTheBanker @countradooku
-/crates/feature-library/ @EdwardTheBanker @countradooku
-/crates/feature-manage/ @EdwardTheBanker @countradooku
-/crates/feature-settings/ @EdwardTheBanker @countradooku
 /packaging/ @countradooku @EdwardTheBanker
 /nix/ @countradooku @EdwardTheBanker
+
+# Layer 1: Foundation
 /crates/core/ @countradooku @EdwardTheBanker
+/crates/depot/ @countradooku @EdwardTheBanker
+/crates/helper-ipc/ @countradooku @EdwardTheBanker
+/crates/rich-text/ @EdwardTheBanker @countradooku
 /crates/secrets/ @countradooku @EdwardTheBanker
+
+# Layer 2: Protocol, archive, and companion crates
+/crates/amazon/ @countradooku @EdwardTheBanker
+/crates/epic/ @countradooku @EdwardTheBanker
+/crates/gamejolt/ @countradooku @EdwardTheBanker
+/crates/gog/ @countradooku @EdwardTheBanker
+/crates/gog-galaxy/ @countradooku @EdwardTheBanker
+/crates/itch/ @countradooku @EdwardTheBanker
+/crates/launchers/ @countradooku @EdwardTheBanker
+/crates/msixvc/ @countradooku @EdwardTheBanker
+/crates/msstore/ @countradooku @EdwardTheBanker
+/crates/psn/ @countradooku @EdwardTheBanker
+/crates/recomp/ @countradooku @EdwardTheBanker
+/crates/retroachievements/ @countradooku @EdwardTheBanker
+/crates/romm/ @countradooku @EdwardTheBanker
+/crates/steam/ @countradooku @EdwardTheBanker
+/crates/xbox/ @countradooku @EdwardTheBanker
+
+# Layer 3: Domain and runtime engines
+/crates/app-update/ @countradooku @EdwardTheBanker
+/crates/engines/ @countradooku @EdwardTheBanker
+/crates/extensions/ @countradooku @EdwardTheBanker
+/crates/extras/ @countradooku @EdwardTheBanker
+/crates/file-achievements/ @countradooku @EdwardTheBanker
+/crates/framegen/ @countradooku @EdwardTheBanker
+/crates/gamepad/ @countradooku @EdwardTheBanker
+/crates/ludusavi/ @countradooku @EdwardTheBanker
+/crates/media-hls/ @EdwardTheBanker @countradooku
+/crates/mods/ @countradooku @EdwardTheBanker
+/crates/platform/ @countradooku @EdwardTheBanker
+/crates/reshade/ @countradooku @EdwardTheBanker
+/crates/rtss/ @countradooku @EdwardTheBanker
 /crates/runtime/ @countradooku @EdwardTheBanker
+/crates/scripts/ @countradooku @EdwardTheBanker
+/crates/sunshine/ @countradooku @EdwardTheBanker
+/crates/sync/ @countradooku @EdwardTheBanker
+/crates/troubleshoot/ @countradooku @EdwardTheBanker
+/crates/web-downloads/ @countradooku @EdwardTheBanker
+/crates/windows-sandbox/ @countradooku @EdwardTheBanker
+
+# Layer 4: Store adapters and services
+/crates/store-*/ @countradooku @EdwardTheBanker
+/crates/services/ @countradooku @EdwardTheBanker
+/crates/services-*/ @countradooku @EdwardTheBanker
+
+# Layer 5: UI, features, helpers, and desktop shell
+/crates/ui-kit/ @EdwardTheBanker @countradooku
+/crates/ui/ @EdwardTheBanker @countradooku
+/crates/ui-bigpicture/ @EdwardTheBanker @countradooku
+/crates/feature-*/ @EdwardTheBanker @countradooku
+/crates/irori/ @EdwardTheBanker @countradooku
+/crates/ext-host/ @countradooku @EdwardTheBanker
+/crates/session/ @countradooku @EdwardTheBanker
+/crates/sign-in/ @countradooku @EdwardTheBanker

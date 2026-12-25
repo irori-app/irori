@@ -73,5 +73,14 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "memstick"
+    ],
+    "preserveFiles": [
+      "installed.txt"
+    ]
+  },
   "exitHotkey": "Esc"
 }

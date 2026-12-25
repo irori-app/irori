@@ -28,33 +28,34 @@ use irori_core::{
     LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
     async_trait,
 };
-use irori_services::mod_store::{
+use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
+use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
+use irori_services_mods::mod_store::{
     ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSource,
 };
-use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
-use irori_services::workshop::WorkshopCard;
-use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
+use irori_services_mods::workshop::WorkshopCard;
 use irori_ui::i18n::t;
 use irori_ui::models;
 
 use super::editor::EditorRow;
 use super::file_picker::{FilePickerTarget, PickerRow};
 use super::install_sheet::InstallRow;
-use super::media_activity::MediaActivityTab;
-use super::mod_store::{
-    InstalledModEntry, ModCardEntry, ModSourceTab, ModStoreFocus, ModStoreState,
-};
-use super::mod_store_detail::{ModDetailAction, detail_actions};
-use super::perf_studio::{PerfRow, PerfTab};
-use super::picker::{PerfChoiceRow, PerfSliderRow, PickerKind, SyncMethod};
 use super::power_menu::PowerMenuItem;
 use super::row_helpers::{
     bp_card_shell, bp_dialog_btn, bp_glyph_btn, bp_modal_shell, cycle_slice, slice_index,
 };
 use super::tests::wait_for;
 use super::{BigPictureView, Colors, Overlay, Tab};
-use crate::gamepad;
-use crate::quick_access::{QuickRow, QuickTab};
+use irori_bp_overlay::quick_access::{QuickRow, QuickTab};
+use irori_bp_store::media_activity::MediaActivityTab;
+use irori_bp_store::mod_store::{
+    InstalledModEntry, ModCardEntry, ModSourceTab, ModStoreFocus, ModStoreState,
+};
+use irori_bp_store::mod_store_detail::{ModDetailAction, detail_actions};
+use irori_ui::gamepad;
+use irori_ui_bigpicture::types::{
+    PerfChoiceRow, PerfRow, PerfSliderRow, PerfTab, PickerKind, SyncMethod,
+};
 
 /// Mirrors `crate::layout::COMPACT_BELOW`.
 const COMPACT_BELOW_REMS: f32 = 40.0;
@@ -283,8 +284,12 @@ fn open_at_size(
     };
     cx.executor().allow_parking();
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
+        irori_bp_overlay::quick_access::install_hooks(cx);
+        irori_bp_tuning::init(cx);
+        irori_bp_store::init(cx);
         crate::register_catalogs();
         crate::bind_keys(cx);
     });
@@ -424,11 +429,14 @@ fn sample_local_installed_mod(id: &str, name: &str) -> InstalledModEntry {
             source: StoreModSource::Archive {
                 file_name: "mod.zip".into(),
             },
+            addon: false,
             enabled: true,
             installed_at: "2026-10-02T00:00:00Z".into(),
             size: 1024 * 1024,
             files: 4,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         }),
         icon: None,
     }
@@ -552,7 +560,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio));
         assert_eq!(
-            view.read(cx).perf_studio.as_ref().map(|s| s.tab),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .map(|s| s.tab),
             Some(PerfTab::Hud)
         );
     });
@@ -569,7 +582,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
         draw_window(cx, handle);
         cx.read(|cx| {
             assert_eq!(
-                view.read(cx).perf_studio.as_ref().map(|s| s.tab),
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .perf_studio
+                    .as_ref()
+                    .map(|s| s.tab),
                 Some(expected)
             );
         });
@@ -577,7 +595,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::PrevPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).perf_studio.as_ref().map(|s| s.tab),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .map(|s| s.tab),
             Some(PerfTab::System)
         );
     });
@@ -586,6 +609,8 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     let bg_mute_before = cx.read(|cx| view.read(cx).perf_snapshot(cx).bg_mute);
     let bg_mute_ix = cx.read(|cx| {
         view.read(cx)
+            .tuning_view()
+            .read(cx)
             .perf_studio_rows(cx)
             .iter()
             .position(|r| *r == PerfRow::BgMute)
@@ -603,7 +628,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).perf_studio.as_ref().map(|s| s.tab),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .map(|s| s.tab),
             Some(PerfTab::Hud)
         );
     });
@@ -617,15 +647,20 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     // Stepper/Choice picker: select FpsLimit row -> Confirm opens PerfChoice -> pick next -> apply.
     let fps_ix = cx.read(|cx| {
         view.read(cx)
+            .tuning_view()
+            .read(cx)
             .perf_studio_rows(cx)
             .iter()
             .position(|r| *r == PerfRow::FpsLimit)
             .expect("FpsLimit row present")
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.ix = fps_ix;
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.ix = fps_ix;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -633,7 +668,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
         assert!(matches!(
-            view.read(cx).picker.as_ref().map(|p| &p.kind),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| &p.kind),
             Some(PickerKind::PerfChoice {
                 row: PerfChoiceRow::FpsLimit
             })
@@ -655,15 +695,20 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
         cx.read(|cx| PerfSliderRow::FontScale.current_value(&view.read(cx).perf_snapshot(cx)));
     let font_ix = cx.read(|cx| {
         view.read(cx)
+            .tuning_view()
+            .read(cx)
             .perf_studio_rows(cx)
             .iter()
             .position(|r| *r == PerfRow::FontScale)
             .expect("FontScale row present")
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.ix = font_ix;
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.ix = font_ix;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -671,7 +716,12 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
         assert!(matches!(
-            view.read(cx).picker.as_ref().map(|p| &p.kind),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| &p.kind),
             Some(PickerKind::Slider {
                 row: PerfSliderRow::FontScale
             })
@@ -693,15 +743,20 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
         cx.read(|cx| PerfSliderRow::BgAlpha.current_value(&view.read(cx).perf_snapshot(cx)));
     let alpha_ix = cx.read(|cx| {
         view.read(cx)
+            .tuning_view()
+            .read(cx)
             .perf_studio_rows(cx)
             .iter()
             .position(|r| *r == PerfRow::BgAlpha)
             .expect("BgAlpha row present")
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.ix = alpha_ix;
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.ix = alpha_ix;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -717,15 +772,20 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     // HudPreset wide preview renders cleanly on 1920x1080 and closes on Back.
     let preset_ix = cx.read(|cx| {
         view.read(cx)
+            .tuning_view()
+            .read(cx)
             .perf_studio_rows(cx)
             .iter()
             .position(|r| *r == PerfRow::HudPreset)
             .expect("HudPreset row present")
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.ix = preset_ix;
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.ix = preset_ix;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -760,9 +820,29 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
     });
     draw_window(cx, handle);
     cx.dispatch_action(handle, gamepad::Up); // clamp at 0
-    cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().map(|p| p.ix), Some(0)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| p.ix),
+            Some(0)
+        )
+    });
     cx.dispatch_action(handle, gamepad::Down); // ix = 1 -> PlayStatus::ALL[0]
-    cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().map(|p| p.ix), Some(1)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| p.ix),
+            Some(1)
+        )
+    });
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
     wait_for(cx, |cx| {
@@ -794,7 +874,12 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
     }
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).picker.as_ref().map(|p| p.ix),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| p.ix),
             Some(SyncMethod::ALL.len().saturating_sub(1))
         );
     });
@@ -826,14 +911,39 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
     });
     draw_window(cx, handle);
     cx.dispatch_action(handle, gamepad::Right);
-    cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().map(|p| p.ix), Some(1)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| p.ix),
+            Some(1)
+        )
+    });
     cx.dispatch_action(handle, gamepad::Left);
-    cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().map(|p| p.ix), Some(0)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| p.ix),
+            Some(0)
+        )
+    });
     // Back returns to RestoreList, second Back closes picker cleanly.
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert!(matches!(
-            view.read(cx).picker.as_ref().map(|p| &p.kind),
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .map(|p| &p.kind),
             Some(PickerKind::RestoreList { .. })
         ));
     });
@@ -847,8 +957,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
 
     // Open Mod Hub on 1920x1080 (non-compact -> 2 columns) with deterministic offline state
     // (no network requests spawned).
-    view.update(cx, |v, cx| {
-        let games: Vec<Arc<GameInfo>> = models(cx)
+    let games: Vec<Arc<GameInfo>> = cx.read(|cx| {
+        models(cx)
             .library
             .read(cx)
             .snapshot
@@ -856,32 +966,62 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
             .iter()
             .filter(|g| g.is_installed)
             .cloned()
-            .collect();
-        v.mod_store = Some(ModStoreState {
-            games,
-            game_ix: 0,
-            focus: ModStoreFocus::Mods,
-            opened_from_menu: false,
-            tab: ModSourceTab::All,
-            page: 1,
-            has_more: true,
-            items: vec![
-                sample_store_card("ts:1", "Better HUD", false, false),
-                sample_store_card("nexus:2", "HD Textures", true, false),
-                sample_store_card("ts:3", "Quick Loot", false, true),
-                ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
-            ],
-            installed_items: vec![
-                sample_local_installed_mod("local_1", "Installed Tweaks"),
-                InstalledModEntry::Workshop(Box::new(sample_workshop_card(
-                    77,
-                    "Workshop Audio",
-                    true,
-                ))),
-            ],
-            ix: 0,
-            loading: false,
-            ..Default::default()
+            .collect()
+    });
+    let items = || {
+        vec![
+            sample_store_card("ts:1", "Better HUD", false, false),
+            sample_store_card("nexus:2", "HD Textures", true, false),
+            sample_store_card("ts:3", "Quick Loot", false, true),
+            ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
+        ]
+    };
+    let installed_items = || {
+        vec![
+            sample_local_installed_mod("local_1", "Installed Tweaks"),
+            InstalledModEntry::Workshop(Box::new(sample_workshop_card(77, "Workshop Audio", true))),
+        ]
+    };
+    // Closing the OSK reloads the catalog; with no game it stops before any request.
+    let close_osk_offline = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, _| {
+                if let Some(ms) = s.mod_store.as_mut() {
+                    ms.games.clear();
+                }
+            });
+        });
+        cx.dispatch_action(handle, gamepad::Back);
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, _| {
+                if let Some(ms) = s.mod_store.as_mut() {
+                    ms.games = games.clone();
+                    ms.items = items();
+                    ms.installed_items = installed_items();
+                    ms.page = 1;
+                    ms.has_more = true;
+                    ms.loading = false;
+                    ms.clear_tasks();
+                }
+            });
+        });
+    };
+    view.update(cx, |v, cx| {
+        v.store_view().update(cx, |s, cx| {
+            let mut ms = ModStoreState::default();
+            ms.games = games.clone();
+            ms.game_ix = 0;
+            ms.focus = ModStoreFocus::Mods;
+            ms.opened_from_menu = false;
+            ms.tab = ModSourceTab::All;
+            ms.page = 1;
+            ms.has_more = true;
+            ms.items = items();
+            ms.installed_items = installed_items();
+            ms.ix = 0;
+            ms.loading = false;
+            s.mod_store = Some(ms);
+            cx.notify();
         });
         v.overlay = Some(Overlay::ModStore);
         cx.notify();
@@ -890,25 +1030,86 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
 
     // 2-column navigation: 0 -> Right(1) -> Down(3) -> Left(2) -> Down(4 = Load More) -> Up(3) -> Left(2) -> Left(Games).
     cx.dispatch_action(handle, gamepad::Right);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(1)));
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(3)));
-    cx.dispatch_action(handle, gamepad::Left);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(2)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(1)
+        )
+    });
     cx.dispatch_action(handle, gamepad::Down);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().expect("mod store");
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(3)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(2)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .expect("mod store");
         assert_eq!(ms.ix, 4);
         assert!(ms.is_load_more_ix(ms.ix));
     });
     cx.dispatch_action(handle, gamepad::Up);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(3)));
-    cx.dispatch_action(handle, gamepad::Left);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(2)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(3)
+        )
+    });
     cx.dispatch_action(handle, gamepad::Left);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().map(|m| m.focus),
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(2)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.focus),
             Some(ModStoreFocus::Games)
         );
     });
@@ -917,22 +1118,22 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::Search);
     draw_window(cx, handle);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().expect("mod store");
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .expect("mod store");
         assert!(ms.osk.is_some());
         assert!(ms.osk_for_games);
     });
-    cx.dispatch_action(handle, gamepad::Back);
-    // Cancel the async reload triggered by close_osk so seeded offline items stay deterministic.
-    view.update(cx, |v, _| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms._task = None;
-            ms._debounce_task = None;
-            ms.loading = false;
-        }
-    });
+    close_osk_offline(cx);
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .mod_store
                 .as_ref()
                 .and_then(|m| m.osk.as_ref())
@@ -943,18 +1144,17 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::Search);
     draw_window(cx, handle);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().expect("mod store");
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .expect("mod store");
         assert!(ms.osk.is_some());
         assert!(!ms.osk_for_games);
     });
-    cx.dispatch_action(handle, gamepad::Back);
-    view.update(cx, |v, _| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms._task = None;
-            ms._debounce_task = None;
-            ms.loading = false;
-        }
-    });
+    close_osk_offline(cx);
 
     // Mod detail modal: open for card 0 (has page_url -> 3 actions), cycle actions, close via Back.
     assert_eq!(
@@ -970,15 +1170,20 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         vec![ModDetailAction::Primary, ModDetailAction::Back]
     );
     view.update(cx, |v, cx| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms.ix = 0;
-        }
+        v.store_view().update(cx, |s, cx| {
+            if let Some(ms) = s.mod_store.as_mut() {
+                ms.ix = 0;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
     draw_window(cx, handle);
     cx.read(|cx| {
         let detail = view
+            .read(cx)
+            .store_view()
             .read(cx)
             .mod_store
             .as_ref()
@@ -991,6 +1196,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let detail = view
             .read(cx)
+            .store_view()
+            .read(cx)
             .mod_store
             .as_ref()
             .and_then(|m| m.detail.as_ref())
@@ -1000,6 +1207,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::Right);
     cx.read(|cx| {
         let detail = view
+            .read(cx)
+            .store_view()
             .read(cx)
             .mod_store
             .as_ref()
@@ -1012,6 +1221,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .mod_store
                 .as_ref()
                 .and_then(|m| m.detail.as_ref())
@@ -1021,12 +1232,15 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
 
     // Installed tab rendering + remove-confirmation dialog navigation and cancel.
     view.update(cx, |v, cx| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms.tab = ModSourceTab::Installed;
-            ms.ix = 0;
-            ms.confirm_remove = ms.installed_items.first().cloned();
-            ms.confirm_remove_ix = 0;
-        }
+        v.store_view().update(cx, |s, cx| {
+            if let Some(ms) = s.mod_store.as_mut() {
+                ms.tab = ModSourceTab::Installed;
+                ms.ix = 0;
+                ms.confirm_remove = ms.installed_items.first().cloned();
+                ms.confirm_remove_ix = 0;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     draw_window(cx, handle);
@@ -1034,6 +1248,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.read(|cx| {
         assert_eq!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .mod_store
                 .as_ref()
                 .map(|m| m.confirm_remove_ix),
@@ -1044,6 +1260,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .mod_store
                 .as_ref()
                 .and_then(|m| m.confirm_remove.as_ref())
@@ -1054,16 +1272,19 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     // Compact 1-column navigation check (< COMPACT_BELOW): 225% scale on 1080p -> < 40.0 rem.
     set_bp_scale(cx, handle, 225);
     view.update(cx, |v, cx| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            assert_eq!(
-                ms.items.len(),
-                4,
-                "seeded mod store items must remain intact"
-            );
-            ms.tab = ModSourceTab::All;
-            ms.focus = ModStoreFocus::Mods;
-            ms.ix = 0;
-        }
+        v.store_view().update(cx, |s, cx| {
+            if let Some(ms) = s.mod_store.as_mut() {
+                assert_eq!(
+                    ms.items.len(),
+                    4,
+                    "seeded mod store items must remain intact"
+                );
+                ms.tab = ModSourceTab::All;
+                ms.focus = ModStoreFocus::Mods;
+                ms.ix = 0;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     draw_window(cx, handle);
@@ -1075,7 +1296,17 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     })
     .expect("compact mod store check");
     cx.dispatch_action(handle, gamepad::Down);
-    cx.read(|cx| assert_eq!(view.read(cx).mod_store.as_ref().map(|m| m.ix), Some(1)));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .map(|m| m.ix),
+            Some(1)
+        )
+    });
 }
 
 #[gpui_kit::test]
@@ -1113,19 +1344,28 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         .expect("read metrics");
     view.update(cx, |v, cx| {
         let c = Colors::base(cx);
-        let top_pill = v
-            .render_top_media_pill(c, c.background, c.border, cx)
-            .expect("top media pill renders when active player exists");
+        let top_pill = irori_ui_bigpicture::media::render_top_media_pill(
+            c,
+            c.background,
+            c.border,
+            Box::new(|_, _, _| {}),
+            cx,
+        )
+        .expect("top media pill renders when active player exists");
         let (role, label, _) = inspect_any_stateful_a11y(top_pill);
         assert_eq!(role, Some(Role::Button));
         assert_eq!(label.as_deref(), Some("Synthwave Suite"));
 
+        let _g = v.enter_bridge_read(cx);
         let mut card = v
-            .render_quick_media_card(c, cx)
+            .qa()
+            .update(cx, |qa, cx| qa.render_quick_media_card(c, cx))
             .expect("quick media card renders");
         assert!(card.downcast_mut::<Stateful<Div>>().is_some());
 
-        let mut transport = v.render_quick_media_transport(0, true, c, cx);
+        let mut transport = v
+            .qa()
+            .update(cx, |qa, cx| qa.render_quick_media_transport(0, true, c, cx));
         assert!(transport.downcast_mut::<Stateful<Div>>().is_some());
 
         let glyph_btn = bp_glyph_btn(
@@ -1179,22 +1419,23 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         assert_eq!(r_sel, Some(true));
     });
 
-    // Open Quick Access and step through all 4 tabs with LB/RB, drawing each.
+    // Open Quick Access and step through all 5 tabs with LB/RB, drawing each.
     cx.dispatch_action(handle, gamepad::Menu);
     draw_window(cx, handle);
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
-        assert_eq!(view.read(cx).quick_tab, QuickTab::Menu);
+        assert_eq!(view.read(cx).quick_tab(cx), QuickTab::Menu);
     });
     for expected in [
         QuickTab::Performance,
         QuickTab::Audio,
         QuickTab::Controllers,
+        QuickTab::System,
         QuickTab::Menu,
     ] {
         cx.dispatch_action(handle, gamepad::NextPage);
         draw_window(cx, handle);
-        cx.read(|cx| assert_eq!(view.read(cx).quick_tab, expected));
+        cx.read(|cx| assert_eq!(view.read(cx).quick_tab(cx), expected));
     }
 
     // Switch to Audio tab and draw media controls (playing and paused states).
@@ -1229,6 +1470,8 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
         assert_eq!(
             view.read(cx)
+                .tuning_view()
+                .read(cx)
                 .picker
                 .as_ref()
                 .and_then(|p| p.slider.as_ref())
@@ -1621,8 +1864,8 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.dispatch_action(handle, gamepad::Back);
 
     // 3. Editor: open Appearance editor, navigate rows, open picker, apply, undo/redo, close.
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.open_editor(window, cx));
+    cx.update_window(handle, |_, _window, cx| {
+        view.update(cx, |v, cx| v.open_editor(cx));
     })
     .expect("open editor");
     draw_window(cx, handle);
@@ -1650,7 +1893,7 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.dispatch_action(handle, gamepad::Confirm); // opens EditorChoice picker
     draw_window(cx, handle);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
-    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Confirm);
     let layout_after = cx.read(|cx| view.read(cx).look.editor.as_ref().expect("editor").layout);
     assert_ne!(layout_after, layout_before);
@@ -1682,7 +1925,12 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::MediaActivity));
         assert_eq!(
-            view.read(cx).media_activity.as_ref().map(|m| m.tab),
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .map(|m| m.tab),
             Some(MediaActivityTab::Activity)
         );
     });
@@ -1698,7 +1946,12 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
         draw_window(cx, handle);
         cx.read(|cx| {
             assert_eq!(
-                view.read(cx).media_activity.as_ref().map(|m| m.tab),
+                view.read(cx)
+                    .store_view()
+                    .read(cx)
+                    .media_activity
+                    .as_ref()
+                    .map(|m| m.tab),
                 Some(expected)
             );
         });
@@ -1710,6 +1963,8 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .media_activity
                 .as_ref()
                 .and_then(|m| m.osk.as_ref())
@@ -1721,6 +1976,8 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
         assert_eq!(view.read(cx).overlay, Some(Overlay::MediaActivity));
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .media_activity
                 .as_ref()
                 .and_then(|m| m.osk.as_ref())
@@ -1730,7 +1987,7 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.dispatch_action(handle, gamepad::Back); // close MediaActivity
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, None);
-        assert!(view.read(cx).media_activity.is_none());
+        assert!(view.read(cx).store_view().read(cx).media_activity.is_none());
     });
 }
 
@@ -1773,7 +2030,7 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
                 !window.last_input_was_keyboard(),
                 "{label}: mouse move must clear keyboard flag"
             );
-            crate::gamepad::pointer::hide(true, window, cx);
+            irori_bp_overlay::gamepad::pointer::hide(true, window, cx);
             assert!(
                 window.last_input_was_keyboard(),
                 "{label}: pointer::hide must mark last input as keyboard via f24"
@@ -1852,8 +2109,8 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::Back);
 
     // 6. Editor
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.open_editor(window, cx));
+    cx.update_window(handle, |_, _window, cx| {
+        view.update(cx, |v, cx| v.open_editor(cx));
     })
     .expect("open editor");
     assert_f24_inert(cx, None, true, "editor");
@@ -1874,4 +2131,187 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
     });
     assert_f24_inert(cx, Some(Overlay::Picker), false, "picker");
     cx.dispatch_action(handle, gamepad::Back);
+}
+
+#[gpui_kit::test]
+fn mod_store_advanced_tools_and_collections_across_four_aspect_ratios(cx: &mut TestAppContext) {
+    use irori_services_mods::{
+        CollectionSummary, ModTool, ModToolPrefixStatus, ModToolPreset, ModsView,
+    };
+
+    let sample_tool = ModTool {
+        id: "pandora-1".into(),
+        name: "Pandora".into(),
+        preset: ModToolPreset::Pandora,
+        executable: "Pandora/Pandora Behaviour Engine+.exe".into(),
+        args: Vec::new(),
+        working_dir: None,
+        required_verbs: Vec::new(),
+    };
+    let sample_coll = CollectionSummary {
+        slug: "gate-to-sovngarde".into(),
+        domain: "skyrimspecialedition".into(),
+        name: "Gate to Sovngarde".into(),
+        author: "JaySerpa".into(),
+        summary: "Immersive Skyrim collection".into(),
+        mods: 1200,
+        endorsements: 42_000,
+        downloads: 180_000,
+        image: None,
+        revision: 12,
+        size_bytes: 0,
+        adult: false,
+    };
+
+    for (vw, vh) in [
+        (1280.0_f32, 800.0_f32),  // 16:10
+        (1920.0_f32, 1080.0_f32), // 16:9
+        (2560.0_f32, 1080.0_f32), // 21:9 ultrawide
+        (3840.0_f32, 1080.0_f32), // 32:9 super-ultrawide
+    ] {
+        let (_dir, _power, handle, view) = open_at_size(cx, vw, vh, vec![]);
+        let games: Vec<Arc<GameInfo>> = cx.read(|cx| {
+            models(cx)
+                .library
+                .read(cx)
+                .snapshot
+                .games
+                .iter()
+                .filter(|g| g.is_installed)
+                .cloned()
+                .collect()
+        });
+
+        let mut mv = ModsView {
+            plugins_sorted: Some(true),
+            overlay_available: true,
+            written_files: 3,
+            ..Default::default()
+        };
+        mv.list.tools.push(sample_tool.clone());
+
+        let mut prefix_map = std::collections::HashMap::new();
+        prefix_map.insert(
+            sample_tool.id.clone(),
+            ModToolPrefixStatus {
+                prefix_exists: true,
+                is_steam: false,
+                required_verbs: vec!["dotnetdesktop8".into(), "vcrun2022".into()],
+                missing_verbs: vec!["dotnetdesktop8".into()],
+                protontricks_missing: false,
+            },
+        );
+
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, cx| {
+                let mut ms = ModStoreState::default();
+                ms.games = games.clone();
+                ms.game_ix = 0;
+                ms.focus = ModStoreFocus::Mods;
+                ms.tab = ModSourceTab::Installed;
+                ms.installed_items = vec![sample_local_installed_mod("local_1", "SkyUI")];
+                ms.mods_view = Some(mv);
+                ms.collections = vec![sample_coll.clone()];
+                ms.nexus_is_premium = false;
+                ms.tool_prefix_status = prefix_map;
+                ms.tool_output = Some(("Pandora".into(), 3));
+                ms.ix = 0;
+                ms.loading = false;
+                s.mod_store = Some(ms);
+                cx.notify();
+            });
+            v.overlay = Some(Overlay::ModStore);
+            cx.notify();
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+
+        let check_bounds = |vcx: &mut VisualTestContext, sel: &'static str| {
+            let b = vcx
+                .debug_bounds(sel)
+                .unwrap_or_else(|| panic!("{sel} rendered at {vw}x{vh}"));
+            assert!(
+                b.size.width > px(0.) && b.size.height > px(0.),
+                "{sel} empty at {vw}x{vh}: {b:?}"
+            );
+            assert!(
+                b.right() <= px(vw + 2.0) && b.bottom() <= px(vh + 2.0),
+                "{sel} overflows {vw}x{vh}: {b:?}"
+            );
+        };
+
+        check_bounds(&mut vcx, "bp-mod-store");
+        check_bounds(&mut vcx, "bp-mods-installed-bar");
+
+        // Gamepad-only: Up from mod row 0 enters InstalledBar(0), Right x2 -> Advanced, Confirm opens Advanced sheet.
+        cx.dispatch_action(handle, gamepad::Up);
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx)
+                    .store_view()
+                    .read(cx)
+                    .mod_store
+                    .as_ref()
+                    .map(|m| m.focus),
+                Some(ModStoreFocus::InstalledBar(0))
+            );
+        });
+        cx.dispatch_action(handle, gamepad::Right); // LootSort
+        cx.dispatch_action(handle, gamepad::Right); // Advanced
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-advanced-sheet");
+
+        // Close Advanced sheet via Back, move Right to Mod Tools, open Tools sheet.
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.dispatch_action(handle, gamepad::Right);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-tools-sheet");
+        check_bounds(&mut vcx, "bp-tool-promote-row");
+
+        // Down to tool row, Confirm opens launch confirmation dialog, Back dismisses.
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-tool-confirm");
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.dispatch_action(handle, gamepad::Back);
+
+        // Switch to Collections tab and open Collection sheet (Free account -> Desktop notice).
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, cx| {
+                if let Some(ms) = s.mod_store.as_mut() {
+                    ms.tab = ModSourceTab::Collections;
+                    ms.focus = ModStoreFocus::Mods;
+                    ms.ix = 0;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-collection-sheet");
+        cx.dispatch_action(handle, gamepad::Back);
+    }
 }

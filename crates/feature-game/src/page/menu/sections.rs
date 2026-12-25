@@ -96,7 +96,8 @@ fn append_manage_submenu(
 ) -> PopupMenu {
     let (f, r) = (ctx.flags, ctx.id.runner);
     let busy = !f.idle;
-    let can_prep = helpers::can_prepare_windows_install(&ctx.id, &ctx.game);
+    let host = irori_core::HostPlatform::current();
+    let can_prep = helpers::can_prepare_install(&ctx.id, &ctx.game, host);
     let prep_key = if needs_prepare {
         "game.menu.prepare_first_launch"
     } else {
@@ -108,11 +109,7 @@ fn append_manage_submenu(
         ops::prepare_game(id, w, cx).detach()
     });
     items.push_owned(
-        can_prep
-            && matches!(
-                r,
-                Runner::Itch | Runner::GameJolt | Runner::Zoom | Runner::Sideload
-            ),
+        helpers::can_install_bundled_prerequisites(&ctx.id, &ctx.game),
         "game.menu.bundled_prerequisites",
         IconName::Package,
         crate::prepare_sheet::open_bundled_redists_sheet,
@@ -159,13 +156,18 @@ fn append_manage_submenu(
     if f.client {
         items.push(helpers::verify_client_item(&ctx.id, busy));
     }
-    if ctx.page.is_none() && crate::mods::applies(&ctx.game) {
+    if ctx.page.is_none()
+        && irori_services_mods::supports_mods(&ctx.game)
+        && irori_ui::hooks::mod_hooks(cx).sheet.is_some()
+    {
         let g = Arc::clone(&ctx.game);
         items.push(
             PopupMenuItem::new(t("game.menu.mods"))
                 .icon(IconName::Puzzle)
                 .on_click(move |_, window, cx| {
-                    crate::mods::open_mods_sheet(Arc::clone(&g), window, cx)
+                    if let Some(sheet) = irori_ui::hooks::mod_hooks(cx).sheet {
+                        sheet(Arc::clone(&g), window, cx);
+                    }
                 }),
         );
     }
@@ -246,11 +248,33 @@ fn append_troubleshoot_wine_shortcuts(
     wine.push_ref(uses_wine, "Winetricks", IconName::Wrench, |id, w, cx| {
         ops::winetricks(id, w, cx).detach()
     });
+    let linux_steam = cfg!(target_os = "linux")
+        && ctx.id.runner == Runner::Steam
+        && ctx.game.installed_platform() != Some(irori_core::InstallPlatform::Linux);
     wine.push_ref(
-        cfg!(target_os = "linux") && ctx.id.runner == Runner::Steam,
+        linux_steam,
         "Protontricks",
         IconName::Wrench,
         |id, w, cx| ops::protontricks(id, w, cx).detach(),
+    );
+    let has_prefix = uses_wine || linux_steam;
+    wine.push_owned(
+        has_prefix,
+        "game.menu.backup_prefix",
+        IconName::FileArchive,
+        irori_ui::prefix_backup::open_backup_game_prefix_dialog,
+    );
+    wine.push_owned(
+        has_prefix,
+        "game.menu.restore_prefix",
+        IconName::ArchiveRestore,
+        irori_ui::prefix_backup::open_restore_game_prefix_picker,
+    );
+    wine.push_owned(
+        has_prefix,
+        "game.menu.prefix_snapshots",
+        IconName::Clock,
+        irori_ui::prefix_backup::open_game_prefix_snapshots_dialog,
     );
     menu = group(
         menu,

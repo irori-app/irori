@@ -177,6 +177,13 @@ impl Runner {
     pub fn has_client(self) -> bool {
         matches!(self, Runner::Steam | Runner::Launchers)
     }
+
+    /// Whether this store implements native first-launch preparation steps
+    /// (`Store::prepare`: prerequisites, setup commands, or post-install
+    /// redistributables) independently of Wine prefix creation.
+    pub fn has_store_prepare(self) -> bool {
+        matches!(self, Runner::Legendary | Runner::Gog | Runner::Nile)
+    }
 }
 
 impl fmt::Display for Runner {
@@ -407,5 +414,17 @@ mod tests {
         let lk = long.key_str();
         assert!(matches!(lk, GameKey::Heap(_)));
         assert_eq!(lk.as_str(), long.key());
+    }
+
+    #[test]
+    fn only_manifested_stores_have_native_store_prepare() {
+        for runner in Runner::ALL {
+            let expected = matches!(runner, Runner::Legendary | Runner::Gog | Runner::Nile);
+            assert_eq!(
+                runner.has_store_prepare(),
+                expected,
+                "unexpected has_store_prepare for {runner:?}"
+            );
+        }
     }
 }

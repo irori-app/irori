@@ -521,12 +521,10 @@ impl LibraryView {
                 )
             });
 
-        let view = cx.entity().downgrade();
-        let menu_game = game.clone();
-        let hover_id = id.clone();
-        let click_id = id;
+        let (view, menu_game, hover_id, click_id) =
+            (cx.entity().downgrade(), game.clone(), id.clone(), id);
         let lift_key: SharedString = format!("tile-lift:{key}").into();
-        let tile_id = ElementId::Name(format!("tile:{key}").into());
+        let tile_sel: SharedString = format!("tile:{key}").into();
         let caption_el = render_tile_caption(
             &game.title,
             TileCaptionCtx {
@@ -539,7 +537,9 @@ impl LibraryView {
             },
         );
         v_flex()
-            .id(tile_id)
+            .id(ElementId::Name(tile_sel.clone()))
+            .debug_selector(move || tile_sel.to_string())
+            .map(|el| crate::DraggedGame::attach(el, !selecting, game, &self.images))
             .w(width)
             .gap_2()
             .when(focus_view, |el| {
@@ -554,28 +554,34 @@ impl LibraryView {
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
             }))
-            .child({
-                let cover = cover.with_spring(
+            .child(wrap_tile_cover(
+                cover.with_spring(
                     lift_key,
                     SpringAnimation::new(HOVER_SPRING).to(if active && lifts { 1.0 } else { 0.0 }),
                     |el, lift: f32| el.top(px(-TILE_LIFT_PX * lift)),
-                );
-                match shape {
-                    Some(_) => v_flex()
-                        .w(width)
-                        .h(rems(width.0 * grid::COVER_RATIO))
-                        .justify_end()
-                        .items_center()
-                        .child(cover)
-                        .into_any_element(),
-                    None => cover.into_any_element(),
-                }
-            })
+                ),
+                shape.is_some(),
+                width,
+            ))
             .children(caption_el)
             .context_menu(move |menu, window, cx| {
                 game_menu(menu, &view, &menu_game, in_recent, window, cx)
             })
             .into_any_element()
+    }
+}
+
+fn wrap_tile_cover(cover: impl IntoElement, has_shape: bool, width: gpui_kit::Rems) -> AnyElement {
+    if has_shape {
+        v_flex()
+            .w(width)
+            .h(rems(width.0 * grid::COVER_RATIO))
+            .justify_end()
+            .items_center()
+            .child(cover)
+            .into_any_element()
+    } else {
+        cover.into_any_element()
     }
 }
 

@@ -175,6 +175,8 @@ fn frame_generation_variables() {
         lsfg: Some(LsfgVk {
             manifest: "/m.json".into(),
             current: true,
+            version: Some("2.1.0".into()),
+            managed: true,
             dll: Some("/lib/steamapps/common/Lossless Scaling/lsfg-vk.dll".into()),
         }),
         ..Default::default()
@@ -402,4 +404,60 @@ fn smooth_motion_needs_nvidia_ada_and_a_new_driver() {
         graphics.smooth_motion_blocker(),
         Some(SmoothMotionBlocker::NoNvidia)
     );
+}
+
+#[test]
+fn maps_host_graphics_into_status() {
+    let host = HostGraphics {
+        adapters: vec![GpuAdapter {
+            vendor: 0x1002,
+            ..Default::default()
+        }],
+        lsfg: Some(LsfgVk {
+            manifest: PathBuf::from("/tmp/lsfg.json"),
+            current: true,
+            version: Some("2.0.0".into()),
+            managed: true,
+            dll: Some(PathBuf::from("/tmp/Lossless.dll")),
+        }),
+        mako: Some(PathBuf::from("/usr/bin/mako-launch")),
+        mako_version: Some("2.3.0".into()),
+        mako_managed: true,
+        afmf: true,
+        afmf_version: Some("1.3.0".into()),
+        afmf_managed: true,
+        ..Default::default()
+    };
+    let s = host.frame_gen_tool_status([
+        Some("2.1.0".into()),
+        Some("2.4.0".into()),
+        Some("1.3.1".into()),
+    ]);
+    assert!(s.lsfg_vk_installed);
+    assert_eq!(s.lsfg_vk_version.as_deref(), Some("2.0.0"));
+    assert_eq!(s.lsfg_vk_update_available.as_deref(), Some("2.1.0"));
+    assert_eq!(s.mako_version.as_deref(), Some("2.3.0"));
+    assert_eq!(s.mako_update_available.as_deref(), Some("2.4.0"));
+    assert_eq!(s.afmf_version.as_deref(), Some("1.3.0"));
+    assert_eq!(s.afmf_update_available.as_deref(), Some("1.3.1"));
+    assert!(s.lsfg_dll_found);
+    assert!(s.mako_installed);
+    assert!(s.afmf_installed);
+    assert!(s.has_amd_gpu);
+    assert!(!s.has_nvidia_gpu);
+
+    let mut up_to_date = host.clone();
+    if let Some(l) = up_to_date.lsfg.as_mut() {
+        l.version = Some("2.1.0".into());
+    }
+    up_to_date.mako_version = Some("2.4.0".into());
+    up_to_date.afmf_version = Some("1.3.1".into());
+    let s2 = up_to_date.frame_gen_tool_status([
+        Some("2.1.0".into()),
+        Some("2.4.0".into()),
+        Some("1.3.1".into()),
+    ]);
+    assert_eq!(s2.lsfg_vk_update_available, None);
+    assert_eq!(s2.mako_update_available, None);
+    assert_eq!(s2.afmf_update_available, None);
 }

@@ -39,6 +39,22 @@ pub fn art_image(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> ArtIm
     }
 }
 
+/// Alpha-trimmed game logo at `width` physical pixels. When `allow_fetch` is
+/// `false`, returns `Ready` only for already-cached logos and `Loading`
+/// otherwise (preventing network churn and text flashes during fast scroll).
+pub fn art_logo_image(url: &str, width: u32, allow_fetch: bool, cx: &mut App) -> ArtImage {
+    match art_store(cx).update(cx, |s, cx| s.get_logo(url, width, allow_fetch, cx)) {
+        Art::Ready(path) => ArtImage::Ready(img(path)),
+        Art::Loading => ArtImage::Loading,
+        Art::Missing => ArtImage::Missing,
+    }
+}
+
+/// Non-blocking lookup of a trimmed logo's `height / width` aspect ratio.
+pub fn art_logo_aspect(url: &str, cx: &App) -> Option<f32> {
+    crate::art::try_art_store(cx).and_then(|s| s.read(cx).logo_aspect(url))
+}
+
 /// Thumbnail of `url` sized to fill a `width × height` physical-pixel container
 /// under `ObjectFit::Cover` without upscaling either axis.
 pub fn art_image_cover(

@@ -23,7 +23,8 @@ use irori_services::smart_categories::{COLOURS, format_hex_colour};
 use irori_ui::categories::{QUICK_ICONS, filter_icons, is_custom_hex_colour, raw_colour_hex};
 use irori_ui::components::color_wheel::hsla_to_hex6;
 use irori_ui::components::{
-    ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
+    ColorWheel, ColorWheelPick, ColorWheelReset, ColorWheelSwatch, ColorWheelTarget,
+    standard_color_wheel_labels,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -448,15 +449,18 @@ impl LookPickerState {
         let (weak_wheel, weak_icon) = (cx.entity().downgrade(), cx.entity().downgrade());
         let color_wheel = cx.new(|cx| {
             ColorWheel::new(
-                &init_hex,
-                &fallback_hex,
-                reset,
-                None,
-                ColorWheelLabels::standard(
+                ColorWheelTarget {
+                    hex: &init_hex,
+                    fallback_hex: &fallback_hex,
+                    reset,
+                    pair_hex: None,
+                },
+                standard_color_wheel_labels(
                     t("library.categories.colour"),
                     t("ui.category.colour.none"),
                 ),
                 swatches,
+                irori_ui::components::color_wheel::wheel_image(),
                 move |pick, _, _, cx| {
                     let _ = weak_wheel.update(cx, |this, cx| {
                         let look = get(this);
@@ -529,10 +533,12 @@ impl LookPickerState {
                 w.set_quick_swatches(swatches, cx);
                 w.rebind(
                     t("library.categories.colour"),
-                    &hex,
-                    &fallback,
-                    reset,
-                    None,
+                    ColorWheelTarget {
+                        hex: &hex,
+                        fallback_hex: &fallback,
+                        reset,
+                        pair_hex: None,
+                    },
                     window,
                     cx,
                 );

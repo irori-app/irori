@@ -28,6 +28,8 @@ use crate::ops::{muted_xs, open_entity_modal};
 pub(crate) enum DetailRow {
     Developer,
     Publisher,
+    Series,
+    Themes,
     Tags,
     SteamTags,
     LastPlayed,
@@ -54,6 +56,8 @@ impl DetailRow {
     const DETAIL_GROUP: &'static [DetailRow] = &[
         DetailRow::Developer,
         DetailRow::Publisher,
+        DetailRow::Series,
+        DetailRow::Themes,
         DetailRow::Tags,
         DetailRow::SteamTags,
         DetailRow::Links,
@@ -86,9 +90,11 @@ impl DetailRow {
 
     /// Every kind, in the panel's order.
     #[cfg(test)]
-    pub(crate) const ALL: [DetailRow; 21] = [
+    pub(crate) const ALL: [DetailRow; 23] = [
         DetailRow::Developer,
         DetailRow::Publisher,
+        DetailRow::Series,
+        DetailRow::Themes,
         DetailRow::Tags,
         DetailRow::SteamTags,
         DetailRow::LastPlayed,
@@ -115,6 +121,8 @@ impl DetailRow {
         match self {
             DetailRow::Developer => "developer",
             DetailRow::Publisher => "publisher",
+            DetailRow::Series => "series",
+            DetailRow::Themes => "themes",
             DetailRow::Tags => "tags",
             DetailRow::SteamTags => "steam_tags",
             DetailRow::LastPlayed => "last_played",
@@ -155,6 +163,8 @@ impl DetailRow {
         match self {
             DetailRow::Developer => t("game.details.developer"),
             DetailRow::Publisher => t("game.details.publisher"),
+            DetailRow::Series => t("game.details.series"),
+            DetailRow::Themes => t("game.details.themes"),
             DetailRow::Tags => t("game.details.tags"),
             DetailRow::SteamTags => t("game.details.steam_tags"),
             DetailRow::LastPlayed => t("game.info.last_played"),

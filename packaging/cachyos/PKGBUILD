@@ -2,7 +2,7 @@
 
 pkgbase=irori
 pkgname=(irori irori-sign-in irori-session)
-pkgver=1.6.7
+pkgver=1.6.8
 pkgrel=1
 pkgdesc='Every game you own, around one fire'
 arch=(x86_64 aarch64)
@@ -41,7 +41,7 @@ build() {
   # Let makepkg handle stripping and debuginfo extraction instead of Cargo's
   # profile.release strip = true, without overriding distro CFLAGS/CXXFLAGS/LDFLAGS/RUSTFLAGS.
   export CARGO_PROFILE_RELEASE_STRIP=false
-  cargo build --frozen --release -p irori -p irori-sign-in -p irori-session
+  cargo build --frozen --release -p irori -p irori-sign-in -p irori-session -p irori-ext-host
 }
 
 package_irori() {
@@ -71,6 +71,7 @@ package_irori() {
 
   cd "$pkgbase-$pkgver"
   install -Dm755 target/release/irori "$pkgdir/usr/bin/irori"
+  install -Dm755 target/release/irori-ext-host "$pkgdir/usr/bin/irori-ext-host"
   install -Dm644 packaging/app.irori.Irori.desktop "$pkgdir/usr/share/applications/app.irori.Irori.desktop"
   install -Dm644 packaging/app.irori.Irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
   install -Dm644 packaging/app.irori.Irori-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg"

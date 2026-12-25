@@ -144,7 +144,7 @@ fn apply_menu(handle: &TrayHandle) {
 const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/app.irori.Irori-symbolic.svg");
 const TRAY_ICON_SIZE: u32 = if cfg!(target_os = "macos") { 44 } else { 64 };
-const TRAY_ICON_INSET: u32 = if cfg!(target_os = "macos") { 2 } else { 0 };
+const TRAY_ICON_INSET: u32 = 0;
 
 fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
     let decoded;
@@ -198,10 +198,15 @@ fn build(
     let icon = render_icon(mode)?;
     let builder = TrayIconBuilder::new()
         .with_tooltip("Irori")
-        .with_icon(icon)
         .with_menu(Box::new(menu));
     #[cfg(target_os = "macos")]
-    let builder = builder.with_icon_as_template(mode == TrayIconMode::Silhouette);
+    let builder = if mode == TrayIconMode::Silhouette {
+        builder.with_icon_templated(icon)
+    } else {
+        builder.with_icon(icon)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon);
     let tray = builder.build()?;
     ICON.with(|slot| *slot.borrow_mut() = Some(tray));
     Ok(handle)
@@ -232,7 +237,11 @@ pub fn set_icon(mode: TrayIconMode) {
     ICON.with(|slot| {
         if let Some(tray) = slot.borrow().as_ref() {
             #[cfg(target_os = "macos")]
-            let res = tray.set_icon_with_as_template(Some(icon), mode == TrayIconMode::Silhouette);
+            let res = if mode == TrayIconMode::Silhouette {
+                tray.set_icon_templated(Some(icon))
+            } else {
+                tray.set_icon(Some(icon))
+            };
             #[cfg(not(target_os = "macos"))]
             let res = tray.set_icon(Some(icon));
             if let Err(e) = res {

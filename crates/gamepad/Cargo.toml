@@ -1,0 +1,30 @@
+[package]
+name = "irori-gamepad"
+description = "GPUI-free gamepad reader, button remapping, SVG controller drawing, telemetry, Linux evdev grab, and Windows XInput backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+futures.workspace = true
+gilrs = "0.11"
+once_cell.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# In-game overlay holds controllers from the running game (`EVIOCGRAB`).
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Background XInput reader for Back + Start and Guide chords while a game has focus.
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_XboxController"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

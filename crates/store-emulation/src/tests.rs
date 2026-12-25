@@ -150,6 +150,12 @@ async fn launches_with_the_chosen_emulator_and_checks_bios() {
     let duck_dir = dir.join("managed/duckstation/1.0");
     let duck = duck_dir.join("duckstation");
     touch(&duck, b"#!/bin/sh");
+    let override_path = irori_engines::dirs::overrides().join("duckstation.json");
+    touch(
+        &override_path,
+        br#"{"biosDir": {"linux": "{engine_dir}/bios", "macos": "{engine_dir}/bios"}}"#,
+    );
+    irori_engines::reload();
     irori_engines::state::update(|s| {
         s.managed.insert(
             "duckstation".into(),
@@ -235,6 +241,8 @@ async fn launches_with_the_chosen_emulator_and_checks_bios() {
             .as_deref(),
         Some("0.1")
     );
+    let _ = std::fs::remove_file(&override_path);
+    irori_engines::reload();
 }
 
 #[tokio::test]
@@ -964,9 +972,9 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
     let empty_bios = dir.join("empty-bios");
     std::fs::create_dir_all(&empty_bios).unwrap();
 
-    // 1. Without any PCSX2 installation or BIOS, launching must ask for the
-    //    missing emulator first (so the user can point at an existing exe)
-    //    rather than blocking with BiosMissing.
+    // 1a. When both PCSX2 (installable here) and BIOS are missing with default
+    //     settings, launch reports BiosMissing first so the UI resolves BIOS
+    //     once and auto-installs PCSX2 right after (no double popup).
     irori_engines::state::update(|s| {
         s.managed.remove("pcsx2");
         s.custom.remove("pcsx2");
@@ -993,13 +1001,46 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
         )
         .await
         .unwrap_err();
+    let pcsx2 = irori_engines::engine("pcsx2").unwrap();
+    let host = irori_engines::Host::current();
+    let can_install = pcsx2.installable_via_flatpak(host, irori_engines::flatpak::is_available())
+        || irori_engines::EngineUnavailable::no_build(&pcsx2, host).is_none();
+    if can_install {
+        assert!(
+            BiosMissing::of(&err).is_some(),
+            "expected BiosMissing first when both installable emulator and BIOS are missing, got: {err:#}"
+        );
+    } else {
+        assert!(
+            irori_engines::EngineUnavailable::of(&err).is_some(),
+            "expected EngineUnavailable on hosts without a build, got: {err:#}"
+        );
+    }
+
+    // 1b. With `engine_own_settings = true`, launch skips the BIOS pre-check
+    //     and reports the missing emulator directly.
+    let err_own = s
+        .launch(
+            &ps2_id.app_name,
+            &request(
+                GameSettings {
+                    engine_own_settings: true,
+                    ..Default::default()
+                },
+                &dir,
+            ),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
     assert!(
-        EngineMissing::of(&err).is_some() || irori_engines::EngineUnavailable::of(&err).is_some(),
-        "expected EngineMissing/EngineUnavailable before BiosMissing, got: {err:#}"
+        EngineMissing::of(&err_own).is_some()
+            || irori_engines::EngineUnavailable::of(&err_own).is_some(),
+        "expected EngineMissing/EngineUnavailable with own_settings, got: {err_own:#}"
     );
     assert!(
-        BiosMissing::of(&err).is_none(),
-        "missing emulator must not be masked by BiosMissing"
+        BiosMissing::of(&err_own).is_none(),
+        "own_settings must not surface BiosMissing"
     );
 
     // 2. Pointing PCSX2 at an existing user executable (`Origin::Custom`)
@@ -1061,4 +1102,214 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
         BiosMissing::of(&err).is_some(),
         "managed PCSX2 without BIOS must still return BiosMissing, got: {err:#}"
     );
+}
+
+#[tokio::test]
+async fn rom_extra_info_uses_launchbox_layer2_and_libretro_direct_probe() {
+    use irori_depot::test_server::{Resp, TestServer};
+    use irori_extras::libretro_thumbs::{Endpoints as GhEndpoints, probe::ProbeEndpoints};
+    use std::io::Write as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let roms = tmp.path().join("roms");
+    let snes_rom = roms.join("snes/Super Metroid (USA).sfc");
+    let gb_rom = roms.join("gb/Tetris (World).gb");
+    touch(&snes_rom, b"snes");
+    touch(&gb_rom, b"gb");
+
+    let xml = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <Game>
+    <Name>Super Metroid</Name>
+    <Overview>Samus explores Zebes.</Overview>
+    <ReleaseDate>1994-03-19T00:00:00Z</ReleaseDate>
+    <Developer>Nintendo R&amp;D1</Developer>
+    <Publisher>Nintendo</Publisher>
+    <Series>Metroid</Series>
+    <Genres>Action; Adventure</Genres>
+    <CommunityRating>4.8</CommunityRating>
+    <DatabaseID>501</DatabaseID>
+    <Platform>Super Nintendo Entertainment System</Platform>
+  </Game>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-box.jpg</FileName>
+    <Type>Box - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-logo.png</FileName>
+    <Type>Clear Logo</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-cart-us.png</FileName>
+    <Type>Cart - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-fanart.jpg</FileName>
+    <Type>Fanart - Background</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-shot.png</FileName>
+    <Type>Screenshot - Gameplay</Type>
+  </GameImage>
+</LaunchBox>"#;
+    let mut zip_buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = zip::ZipWriter::new(&mut zip_buf);
+        let opts = zip::write::SimpleFileOptions::default();
+        w.start_file("Metadata.xml", opts).unwrap();
+        w.write_all(xml.as_bytes()).unwrap();
+        w.finish().unwrap();
+    }
+    let zip_bytes = zip_buf.into_inner();
+    let mut png_head = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    png_head.extend_from_slice(&13u32.to_be_bytes());
+    png_head.extend_from_slice(b"IHDR");
+    png_head.extend_from_slice(&512u32.to_be_bytes());
+    png_head.extend_from_slice(&512u32.to_be_bytes());
+    png_head.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+
+    let server = TestServer::start(move |req| {
+        if req.path == "/Metadata.zip" {
+            Resp {
+                status: 200,
+                body: zip_bytes.clone(),
+                ..Default::default()
+            }
+        } else if req.path.contains("Tetris%20(World).png") {
+            Resp {
+                status: 206,
+                body: png_head.clone(),
+                ..Default::default()
+            }
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    let rom_dir = roms.display().to_string();
+    let settings: irori_core::SettingsFn = Arc::new(move || {
+        Arc::new(AppSettings {
+            rom_folders: vec![rom_dir.clone()],
+            launchbox: false,
+            ..Default::default()
+        })
+    });
+    let s = EmulationStore::with_parts(
+        EventBus::new(),
+        settings,
+        tmp.path().join("cfg"),
+        tmp.path().join("cache"),
+        Some(server.url("/Metadata.zip")),
+    );
+    let pin_state: Arc<parking_lot::RwLock<Option<String>>> =
+        Arc::new(parking_lot::RwLock::new(None));
+    let pin_reader = Arc::clone(&pin_state);
+    s.set_launchbox_pin_lookup(Arc::new(move |_| pin_reader.read().clone()));
+    s.set_libretro_endpoints(ProbeEndpoints {
+        thumbnails_base: server.url("/thumbs"),
+        github: GhEndpoints {
+            api_base: server.url("/gh-api"),
+            raw_base: server.url("/gh-raw"),
+        },
+        pace: std::time::Duration::ZERO,
+    });
+    s.init().await.unwrap();
+    s.refresh(true).await.unwrap();
+    s.download_launchbox().await.unwrap();
+    assert!(s.launchbox_has_physical_media().await);
+
+    let games = s.games();
+    let sm = games.iter().find(|g| g.title == "Super Metroid").unwrap();
+    assert_eq!(
+        sm.art_logo.as_deref(),
+        Some("https://images.launchbox-app.com/sm-logo.png")
+    );
+    assert_eq!(
+        sm.art_media,
+        ["https://images.launchbox-app.com/sm-cart-us.png"]
+    );
+    assert_eq!(
+        sm.art_background.as_deref(),
+        Some("https://images.launchbox-app.com/sm-fanart.jpg")
+    );
+
+    let sm_extra = s.extra_info(&sm.app_name).await.unwrap();
+    assert_eq!(
+        sm_extra.description.as_deref(),
+        Some("Samus explores Zebes.")
+    );
+    assert_eq!(sm_extra.developers, ["Nintendo R&D1"]);
+    assert_eq!(sm_extra.publishers, ["Nintendo"]);
+    assert_eq!(sm_extra.series.as_deref(), Some("Metroid"));
+    assert_eq!(
+        sm_extra.screenshots,
+        ["https://images.launchbox-app.com/sm-shot.png"]
+    );
+    assert_eq!(sm_extra.details_from.as_deref(), Some("LaunchBox"));
+
+    // Pinning "none" suppresses LaunchBox details and Layer 1 art for Super Metroid.
+    *pin_state.write() = Some("none".into());
+    let suppressed = s.extra_info(&sm.app_name).await.unwrap();
+    assert!(suppressed.description.is_none());
+    assert!(suppressed.art_logo.is_none());
+
+    // Pinning DatabaseID "501" resolves Super Metroid again even when auto-matching is bypassed.
+    *pin_state.write() = Some("501".into());
+    let repinned = s.extra_info(&sm.app_name).await.unwrap();
+    assert_eq!(
+        repinned.description.as_deref(),
+        Some("Samus explores Zebes.")
+    );
+    *pin_state.write() = None;
+
+    let tetris = games.iter().find(|g| g.title == "Tetris").unwrap();
+    let tetris_extra = s.extra_info(&tetris.app_name).await.unwrap();
+    assert_eq!(tetris_extra.details_from.as_deref(), Some("Libretro"));
+    assert_eq!(tetris_extra.screenshots.len(), 2);
+    assert!(tetris_extra.art_logo.is_some());
+    // Square 512x512 boxart from PNG IHDR probe republishes into art_square.
+    let tetris_after = s.game(&tetris.app_name).unwrap();
+    assert!(tetris_after.art_square.is_some());
+    assert!(tetris_after.art_logo.is_some());
+}
+
+#[tokio::test]
+async fn add_games_batch_inserts_all_unique_roms_in_one_save() {
+    let dir = test_dir("add-games-batch");
+    let s = store(&dir, AppSettings::default());
+    s.init().await.unwrap();
+    let entries: Vec<RomEntry> = (0..12)
+        .map(|ix| {
+            let p = dir.join(format!("roms/n64/Game {ix}.z64"));
+            touch(&p, b"n64");
+            RomEntry {
+                app_name: format!("n64-game-{ix}"),
+                system: "n64".into(),
+                title: format!("Game {ix}"),
+                tags: Vec::new(),
+                path: p,
+                discs: Vec::new(),
+                size: 3,
+                stem: format!("Game {ix}"),
+                root: dir.join("roms/n64"),
+                exo: None,
+                romm: None,
+                scummvm: None,
+            }
+        })
+        .collect();
+    let ids = s.add_games_batch(entries.clone()).await.unwrap();
+    assert_eq!(ids.len(), 12);
+    assert_eq!(s.games().len(), 12);
+    // Re-adding the same batch is idempotent and creates no duplicates.
+    let ids_again = s.add_games_batch(entries).await.unwrap();
+    assert_eq!(ids_again.len(), 12);
+    assert_eq!(s.games().len(), 12);
 }

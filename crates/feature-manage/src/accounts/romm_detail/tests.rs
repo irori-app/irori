@@ -5,7 +5,7 @@ use gpui_kit::{
     ParentElement as _, Render, ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext,
     VisualTestContext, Window, WindowBounds, WindowOptions, div, point, px, rems, size,
 };
-use irori_emulation::RommPlatformConfig;
+use irori_ui::store_ports::emulation::RommPlatformConfig;
 
 use super::RommDetailPanel;
 use crate::common::card;

@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, TITLE_BAR_HEIGHT, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, TITLE_BAR_HEIGHT, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
@@ -186,7 +186,7 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
             div()
                 .id(face_id)
                 .flex()
-                .size(rems(1.75))
+                .size(rems(1.80))
                 .rounded(rems(0.55))
                 .flex_shrink_0()
                 .justify_center()
@@ -194,7 +194,7 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
                 .text_color(theme.muted_foreground)
                 .group_hover(group_name, move |s| s.bg(hover_bg).text_color(hover_fg))
                 .group_active(group_name, move |s| s.bg(active_bg).text_color(hover_fg))
-                .child(Icon::new(icon).small()),
+                .child(Icon::new(icon).size(rems(1.05))),
         )
         .into_any_element()
 }

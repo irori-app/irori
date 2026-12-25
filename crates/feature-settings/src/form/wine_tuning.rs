@@ -23,7 +23,9 @@ use irori_ui::{Route, backend};
 use serde_json::Value;
 
 use crate::registry::FieldSpec;
-use crate::widgets::{capsule_input_shell, neutral_pill_tag, semantic_pill_tag};
+use crate::widgets::{
+    SegmentedOption, capsule_input_shell, neutral_pill_tag, segmented_choice, semantic_pill_tag,
+};
 
 use super::render::{
     ChipSpec, GroupLayout, capsule_btn, reset_icon_btn, selectable_chip, titled_section,
@@ -64,13 +66,13 @@ impl SettingsForm {
         } else {
             fields
         };
-        let hide_global_prefix = is_defaults && self.string_value("winePrefix").is_empty();
+        let shared_active = is_defaults && !self.string_value("winePrefix").trim().is_empty();
         let compat: Vec<&'static FieldSpec> = active_fields
             .iter()
             .copied()
             .filter(|f| {
                 f.group == "settings.group.compatibility_layer"
-                    && !(hide_global_prefix && f.path == "winePrefix")
+                    && !(is_defaults && !shared_active && f.path == "winePrefix")
             })
             .collect();
         let adv: Vec<&'static FieldSpec> = active_fields
@@ -80,8 +82,15 @@ impl SettingsForm {
             .collect();
 
         let two_col = viewport_rem(window) >= WINE_TWO_COL_MIN_REM;
-        let left = if hide_global_prefix {
-            self.render_defaults_compat_card(&compat, two_col, first_tight, window, cx)
+        let left = if is_defaults {
+            self.render_defaults_compat_card(
+                &compat,
+                shared_active,
+                two_col,
+                first_tight,
+                window,
+                cx,
+            )
         } else {
             self.render_group_panel(
                 &compat,
@@ -143,25 +152,134 @@ impl SettingsForm {
     fn render_defaults_compat_card(
         &self,
         compat: &[&'static FieldSpec],
+        shared_active: bool,
         narrow_rail: bool,
         first_tight: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let mut rows: Vec<AnyElement> = Vec::with_capacity(compat.len() + 1);
-        let mut inserted_shortcut = false;
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(compat.len() + 2);
+        let mut inserted_mode = false;
         for &spec in compat {
             rows.push(self.render_field(spec, narrow_rail, window, cx));
-            if spec.path == "wineVersion" && !inserted_shortcut {
-                rows.push(self.render_default_prefix_dir_row(cx));
-                inserted_shortcut = true;
+            if spec.path == "wineVersion" && !inserted_mode {
+                rows.push(self.render_prefix_mode_row(shared_active, cx));
+                if !shared_active {
+                    rows.push(self.render_default_prefix_dir_row(cx));
+                }
+                inserted_mode = true;
             }
         }
-        if !inserted_shortcut {
-            rows.push(self.render_default_prefix_dir_row(cx));
+        if !inserted_mode {
+            rows.push(self.render_prefix_mode_row(shared_active, cx));
+            if !shared_active {
+                rows.push(self.render_default_prefix_dir_row(cx));
+            }
         }
         (!rows.is_empty())
             .then(|| titled_section(t("settings.group.compatibility_layer"), first_tight, rows))
+    }
+
+    fn render_prefix_mode_row(&self, shared_active: bool, cx: &mut Context<Self>) -> AnyElement {
+        let view_per_game = cx.entity().downgrade();
+        let view_shared = cx.entity().downgrade();
+        let control = segmented_choice(
+            [
+                SegmentedOption {
+                    id: ElementId::Name("defaults-prefix-mode-per-game".into()),
+                    debug_id: "defaults-prefix-mode-per-game".into(),
+                    label: t("settings.game_defaults.wine.mode_per_game"),
+                    tooltip: None,
+                    selected: !shared_active,
+                    on_click: Box::new(move |_, window, cx| {
+                        if let Err(e) = view_per_game.update(cx, |this, cx| {
+                            this.switch_default_prefix_mode(false, window, cx);
+                        }) {
+                            tracing::debug!(
+                                "settings form dropped before prefix mode switch: {e:#}"
+                            );
+                        }
+                    }),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("defaults-prefix-mode-shared".into()),
+                    debug_id: "defaults-prefix-mode-shared".into(),
+                    label: t("settings.game_defaults.wine.mode_shared"),
+                    tooltip: None,
+                    selected: shared_active,
+                    on_click: Box::new(move |_, window, cx| {
+                        if let Err(e) = view_shared.update(cx, |this, cx| {
+                            this.switch_default_prefix_mode(true, window, cx);
+                        }) {
+                            tracing::debug!(
+                                "settings form dropped before prefix mode switch: {e:#}"
+                            );
+                        }
+                    }),
+                },
+            ],
+            false,
+            cx,
+        );
+
+        v_flex()
+            .id("row-defaults-prefix-mode")
+            .debug_selector(|| "row-defaults-prefix-mode".into())
+            .w_full()
+            .px_4()
+            .py_3()
+            .gap_2()
+            .child(label_with_tooltip(
+                t("settings.game_defaults.wine.prefix_mode"),
+                Some((
+                    SharedString::new_static("defaults-prefix-mode-tip"),
+                    t("settings.game_defaults.wine.prefix_mode_tip"),
+                )),
+                cx,
+            ))
+            .child(control)
+            .into_any_element()
+    }
+
+    pub(super) fn switch_default_prefix_mode(
+        &mut self,
+        shared: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.string_value("winePrefix").trim().to_owned();
+        let next = if shared {
+            if !current.is_empty() {
+                return;
+            }
+            let target = self
+                .last_shared_prefix
+                .clone()
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or_else(|| {
+                    irori_runtime::suggested_shared_prefix(&backend(cx).settings.app())
+                        .to_string_lossy()
+                        .into_owned()
+                });
+            Some(target)
+        } else {
+            if current.is_empty() {
+                return;
+            }
+            self.last_shared_prefix = Some(current);
+            None
+        };
+        let view = cx.entity().downgrade();
+        irori_ui::default_prefix_switch::request_default_prefix_switch(
+            next,
+            Some(Box::new(move |_, window, cx| {
+                if let Err(e) = view.update(cx, |this, cx| this.reload(window, cx)) {
+                    tracing::debug!("settings form dropped before prefix reload: {e:#}");
+                }
+            })),
+            window,
+            cx,
+        );
     }
 
     fn render_default_prefix_dir_row(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -6,8 +6,8 @@
 //! A game owned on several stores is one library entry, but each copy keeps
 //! its own values. Favourite, hidden, play status and rating describe the
 //! game rather than the copy, so setting one writes every copy of the entry
-//! ([`UserDataService::set_copy_groups`]), and combining copies shares the
-//! values they had ([`UserData::share_between`]): whichever copy is the
+//! (`UserDataService::set_copy_groups`), and combining copies shares the
+//! values they had (`UserData::share_between`): whichever copy is the
 //! default shows the same. Categories, playtime, journal notes and
 //! overrides stay per copy.
 
@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod auto_play;
 mod helpers;
 mod service;
-pub use auto_play::AUTO_PLAYING_MIN_SECS;
+pub(crate) use auto_play::AutoPlayRevert;
 use helpers::apply_play_status;
 #[cfg(test)]
 use helpers::*;
@@ -44,6 +44,9 @@ pub struct UserData {
     /// `playtime` fallback does not put them back until they are launched again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub recent_dismissed: BTreeSet<String>,
+    /// Individual games explicitly pinned to the sidebar, in user-pinned order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_games: Vec<String>,
     /// Category name → game keys.
     pub categories: BTreeMap<String, BTreeSet<String>>,
     pub playtime: BTreeMap<String, PlaytimeRecord>,
@@ -117,6 +120,13 @@ pub fn record_seconds(r: &PlaytimeRecord) -> u64 {
     r.total_minutes * 60 + r.extra_seconds
 }
 
+impl UserData {
+    /// Whether `key` is hidden globally or marked `hide_from_home` in overrides.
+    pub fn is_hidden_from_home(&self, key: &str) -> bool {
+        self.hidden.contains(key) || self.overrides.get(key).is_some_and(|o| o.hide_from_home)
+    }
+}
+
 /// Set a record's length to `seconds`.
 fn set_record_seconds(r: &mut PlaytimeRecord, seconds: u64) {
     r.total_minutes = seconds / 60;
@@ -185,28 +195,89 @@ impl BulkSnapshot {
 }
 
 impl UserData {
-    /// Recently played game keys, newest first: Irori's own history, or
-    /// recorded playtime when that history is empty (such as right after
-    /// importing from Heroic). Games explicitly removed by the user stay out
-    /// until launched again.
+    /// Recently played game keys, newest first: merges Irori's launch history
+    /// with recorded playtime `last_played` timestamps (including synced store
+    /// activity such as Steam, itch, PSN, and launchers), sorted chronologically
+    /// with launch order as tie-breaker. Games explicitly removed by the user
+    /// stay out until launched again or a newer `last_played` timestamp arrives.
     pub fn recent_keys(&self) -> Vec<String> {
-        if self.recent.is_empty() {
-            let mut played: Vec<(&String, &str)> = self
-                .playtime
-                .iter()
-                .filter(|(k, _)| !self.recent_dismissed.contains(*k))
-                .filter_map(|(k, r)| Some((k, r.last_played.as_deref()?)))
-                .collect();
-            // RFC 3339 timestamps in one offset sort chronologically as text.
-            irori_core::util::sort_by(&mut played, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-            played.into_iter().map(|(k, _)| k.clone()).collect()
-        } else {
-            self.recent
-                .iter()
-                .filter(|k| !self.recent_dismissed.contains(*k))
-                .cloned()
-                .collect()
+        let mut recent_pos: std::collections::HashMap<&str, usize> =
+            std::collections::HashMap::with_capacity(self.recent.len());
+        for (idx, key) in self.recent.iter().enumerate() {
+            recent_pos.entry(key.as_str()).or_insert(idx);
         }
+
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(self.recent.len() + self.playtime.len());
+        let mut entries: Vec<(&str, Option<i64>, Option<usize>)> = Vec::new();
+
+        for key in self.recent.iter().map(String::as_str).chain(
+            self.playtime
+                .iter()
+                .filter(|(_, r)| r.last_played.is_some())
+                .map(|(k, _)| k.as_str()),
+        ) {
+            if self.recent_dismissed.contains(key) || !seen.insert(key) {
+                continue;
+            }
+            let last_secs = self
+                .playtime
+                .get(key)
+                .and_then(|r| r.last_played.as_deref())
+                .and_then(util::parse_rfc3339);
+            entries.push((key, last_secs, recent_pos.get(key).copied()));
+        }
+
+        irori_core::util::sort_by(&mut entries, |a, b| {
+            match (a.1, b.1) {
+                (Some(ta), Some(tb)) => tb.cmp(&ta),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+            .then_with(|| match (a.2, b.2) {
+                (Some(pa), Some(pb)) => pa.cmp(&pb),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
+            .then_with(|| a.0.cmp(b.0))
+        });
+
+        entries.into_iter().map(|(k, _, _)| k.to_string()).collect()
+    }
+
+    /// Whether `id` (or any of its store `copies`) is pinned to the sidebar.
+    pub fn is_game_pinned(&self, id: &GameId, copies: &[GameId]) -> bool {
+        if copies.is_empty() {
+            let key = id.key();
+            self.pinned_games.iter().any(|k| k == &key)
+        } else {
+            copies.iter().any(|copy| {
+                let key = copy.key();
+                self.pinned_games.iter().any(|k| k == &key)
+            })
+        }
+    }
+
+    /// Move the pinned game matching `from_keys` to the slot of the pinned game
+    /// matching `to_keys`. Returns `true` when the order changed.
+    pub fn move_pinned_game(&mut self, from_keys: &[String], to_keys: &[String]) -> bool {
+        if from_keys.iter().any(|k| to_keys.contains(k)) {
+            return false;
+        }
+        let Some(from_ix) = self.pinned_games.iter().position(|k| from_keys.contains(k)) else {
+            return false;
+        };
+        let Some(to_ix) = self.pinned_games.iter().position(|k| to_keys.contains(k)) else {
+            return false;
+        };
+        if from_ix == to_ix {
+            return false;
+        }
+        let moved = self.pinned_games.remove(from_ix);
+        self.pinned_games.insert(to_ix, moved);
+        true
     }
 
     /// Move what the user keeps about the game `from` to the game `to`, for
@@ -215,7 +286,7 @@ impl UserData {
     /// art, date added, play status, rating and journal. What `to` already
     /// has wins; playtime adds up. Copy links stay with `from`, as they
     /// name the entries the user combined.
-    pub fn carry_over(&mut self, from: &str, to: &str) {
+    pub(crate) fn carry_over(&mut self, from: &str, to: &str) {
         if from == to {
             return;
         }
@@ -234,6 +305,12 @@ impl UserData {
             self.recent.retain(|k| k != to);
             if let Some(at) = self.recent.iter().position(|k| k == from) {
                 self.recent[at] = to.to_string();
+            }
+        }
+        if self.pinned_games.iter().any(|k| k == from) {
+            self.pinned_games.retain(|k| k != to);
+            if let Some(at) = self.pinned_games.iter().position(|k| k == from) {
+                self.pinned_games[at] = to.to_string();
             }
         }
         for games in self.categories.values_mut() {
@@ -277,7 +354,7 @@ impl UserData {
     /// one-note-a-day journal becomes whole-day notes, and a day an older
     /// Irori edited is kept beside the notes ([`journal::read`]). The
     /// older key then holds the mirror of the notes again.
-    pub fn migrate(&mut self) {
+    pub(crate) fn migrate(&mut self) {
         let legacy = std::mem::take(&mut self.legacy_journal);
         let notes = std::mem::take(&mut self.journal);
         self.journal = journal::read(notes, legacy);
@@ -288,7 +365,7 @@ impl UserData {
     /// first) the same favourite, hidden flag, play status and rating: any
     /// copy's favourite or hidden flag, the status set last, the first
     /// rating.
-    pub fn share_between(&mut self, keys: &[String]) {
+    pub(crate) fn share_between(&mut self, keys: &[String]) {
         for set in [
             &mut self.favourites,
             &mut self.hidden,

@@ -17,9 +17,107 @@ use gpui_kit::{
 use irori_services::audio::{AudioOutput, SWITCHES_OUTPUT};
 use irori_ui::i18n::{t, t_args};
 
-use super::{BigPictureView, Colors};
+use super::{
+    AchFocus, BigPictureView, Colors, HeroZone, HomeFocus, LibraryFocus, NewsFocus, OptionsFocus,
+    OptionsTab, Overlay, PageView, PerfTab, PickerKind, Tab, welcome,
+};
+use crate::grid::FocusGrid;
 use crate::model::MenuItem;
-use crate::overlay::model::next_output;
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::overlay_state::next_output;
+use irori_ui_bigpicture::quick_types::QuickTab;
+use irori_ui_bigpicture::types::QuickChoiceRow;
+
+/// Page focus snapshot inside [`NavKey`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PageNavKey {
+    pub(super) id: irori_core::GameId,
+    pub(super) view: PageView,
+    pub(super) zone: HeroZone,
+    pub(super) bar_ix: usize,
+    pub(super) opt_tab: OptionsTab,
+    pub(super) opt_focus: OptionsFocus,
+    pub(super) opt_ix: usize,
+    pub(super) ach_focus: AchFocus,
+    pub(super) ach_rail_ix: usize,
+    pub(super) ach_ix: usize,
+    pub(super) news_focus: NewsFocus,
+    pub(super) news_ix: usize,
+    pub(super) lightbox: Option<usize>,
+}
+
+/// Where the focus is and what is open, for the navigation sounds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NavKey {
+    pub(super) tab: Tab,
+    pub(super) quick_tab: QuickTab,
+    pub(super) page: Option<PageNavKey>,
+    pub(super) flags: (bool, bool, bool),
+    pub(super) overlay: Option<Overlay>,
+    pub(super) picker_ix: Option<usize>,
+    pub(super) file_picker_ix: Option<usize>,
+    pub(super) transfer_sheet_ix: Option<usize>,
+    pub(super) welcome: Option<welcome::WelcomeState>,
+    pub(super) empty_ix: usize,
+    pub(super) grid: FocusGrid,
+    pub(super) home_focus: HomeFocus,
+    pub(super) library_focus: LibraryFocus,
+    pub(super) library_ix: usize,
+}
+
+/// Snapshot of modal/keyboard/tab state for transition-aware tactile cues.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct NavSnap {
+    pub(super) osk_or_search: bool,
+    pub(super) has_overlay: bool,
+    pub(super) overlay_is_modal: bool,
+    pub(super) perf_tab: Option<PerfTab>,
+}
+
+/// Choose the tactile sound for a gamepad/keyboard input by comparing state
+/// before and after routing:
+/// - opening/closing the virtual keyboard or search bar -> `KeyboardOpen` / `MenuClose`
+/// - opening/closing the sidebar or a modal overlay -> `MenuOpen` / `MenuClose`
+/// - switching tabs or Performance Studio panes -> `Tab`
+/// - moving focus -> `Move`; hitting a boundary/edge -> `Bump`
+/// - closing a page/panel -> `Back`; confirming an item -> `Confirm`
+pub(super) fn resolve_nav_cue(
+    input: GamepadInput,
+    before: &NavSnap,
+    after: &NavSnap,
+    changed: bool,
+    editing: bool,
+) -> Option<crate::nav_sound::Cue> {
+    use crate::nav_sound::Cue;
+    if !before.osk_or_search && after.osk_or_search {
+        return Some(Cue::KeyboardOpen);
+    }
+    if before.osk_or_search && !after.osk_or_search {
+        return Some(Cue::MenuClose);
+    }
+    if (!before.has_overlay && after.has_overlay)
+        || (!before.overlay_is_modal && after.overlay_is_modal)
+    {
+        return Some(Cue::MenuOpen);
+    }
+    if before.has_overlay && !after.has_overlay {
+        return Some(Cue::MenuClose);
+    }
+    if before.perf_tab.is_some() && after.perf_tab.is_some() && before.perf_tab != after.perf_tab {
+        return Some(Cue::Tab);
+    }
+    match input {
+        GamepadInput::Confirm | GamepadInput::Alt => Some(Cue::Confirm),
+        GamepadInput::Search | GamepadInput::Menu | GamepadInput::Guide if changed => {
+            Some(Cue::MenuOpen)
+        }
+        GamepadInput::Back if changed => Some(Cue::Back),
+        GamepadInput::PrevPage | GamepadInput::NextPage if changed => Some(Cue::Tab),
+        input if input.is_directional() && (changed || editing) => Some(Cue::Move),
+        input if input.is_directional() => Some(Cue::Bump),
+        _ => None,
+    }
+}
 
 /// The sound outputs as last read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,8 +194,8 @@ impl BigPictureView {
     pub(crate) fn open_audio_output_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.outputs, Outputs::Ready(list) if list.len() > 1) {
             self.open_picker(
-                super::picker::PickerKind::QuickChoice {
-                    row: super::picker::QuickChoiceRow::AudioOutput,
+                PickerKind::QuickChoice {
+                    row: QuickChoiceRow::AudioOutput,
                 },
                 cx,
             );
@@ -218,40 +316,4 @@ impl BigPictureView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn out(id: &str, current: bool) -> AudioOutput {
-        AudioOutput {
-            id: id.into(),
-            name: format!("{id} speakers"),
-            current,
-        }
-    }
-
-    #[test]
-    fn names_the_output_in_use() {
-        crate::register_catalogs();
-        let ready = Outputs::Ready(vec![out("a", false), out("b", true)]);
-        assert_eq!(output_name(&ready).as_str(), "b speakers");
-        let none_current = Outputs::Ready(vec![out("a", false)]);
-        assert_eq!(
-            output_name(&none_current),
-            t("bigpicture.overlay.output_unavailable")
-        );
-        assert_eq!(
-            output_name(&Outputs::Failed("pactl is missing".into())),
-            t("bigpicture.overlay.output_unavailable")
-        );
-        assert_eq!(output_name(&Outputs::Loading).as_str(), "…");
-    }
-
-    #[test]
-    fn switches_where_the_overlay_does() {
-        assert_eq!(
-            SWITCHES_OUTPUT,
-            crate::overlay::support::Support::current().available,
-            "Big Picture offers the overlay's output switching on the same systems"
-        );
-    }
-}
+mod tests;

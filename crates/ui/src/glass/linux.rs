@@ -243,6 +243,16 @@ fn request_background_effect(
     cx.global_mut::<BackgroundEffect>().set(id, surface, frame)
 }
 
+/// Return the native X11 window ID for `window` when GPUI is backed by X11/XCB.
+pub(super) fn x11_window_id(window: &Window) -> Option<u32> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Xcb(xcb) => Some(xcb.window.get()),
+        RawWindowHandle::Xlib(xlib) => u32::try_from(xlib.window).ok().filter(|&id| id != 0),
+        _ => None,
+    }
+}
+
 fn wayland_handles(window: &Window) -> anyhow::Result<(*mut c_void, *mut c_void)> {
     let surface = HasWindowHandle::window_handle(window).context("reading the window handle")?;
     let display = HasDisplayHandle::display_handle(window).context("reading the display")?;

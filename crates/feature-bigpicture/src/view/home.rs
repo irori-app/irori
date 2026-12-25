@@ -13,11 +13,14 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
+    IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::art::physical_art_for_game;
+use irori_ui::components::{
+    ArtImage, art_logo_aspect, art_logo_image, logo_with_media, physical_width,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
@@ -25,7 +28,6 @@ use irori_ui::motion::rise_in;
 use super::glyphs::{active_kind, glyph};
 use super::row_helpers::bp_dot;
 use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
-use crate::gamepad::GamepadInput;
 use crate::layout::home::RAIL_GAP;
 use crate::layout::{
     FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
@@ -34,6 +36,7 @@ use crate::model::GameState;
 use crate::text::{self, status_with_percent, store_name};
 use crate::theme::CoverShape;
 use crate::view::tile::{Cover, CoverSlot};
+use irori_ui::gamepad::GamepadInput;
 
 /// Spring that moves shelves and the grid: critically damped, a little
 /// slower than focus feedback so the motion reads as travel.
@@ -56,22 +59,8 @@ pub(super) fn spring_scroll_y(
 }
 /// Height of the focused game's logo on the Shelves layout, in rem.
 const LOGO_H: f32 = 5.0;
-/// A logo's widest extent next to its height.
-const LOGO_ASPECT: f32 = 6.0;
 
-/// How [`BigPictureView::game_info`] draws a game's title block.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct InfoStyle {
-    /// Size of the title's text, in rem.
-    pub(crate) title: f32,
-    /// Height of the logo in its place, in rem; 0 for none.
-    pub(crate) logo: f32,
-    /// Lines of description; 0 for none.
-    pub(crate) lines: usize,
-    pub(crate) centered: bool,
-    /// Widest the title may be, in rem.
-    pub(crate) max_w: f32,
-}
+pub(super) use super::look::InfoStyle;
 
 impl BigPictureView {
     /// Localized `(installed_label, playtime_label)` pair for a game.
@@ -297,18 +286,22 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let logo = Some(game)
-            .filter(|g| style.logo > 0.0 && self.hero.as_ref().is_some_and(|h| h.id() == g.id()))
-            .and_then(|g| g.art_logo.clone())
-            .filter(|url| !url.is_empty())
-            .and_then(|url| {
-                art_img(
-                    &url,
-                    physical_width(rems(style.logo * LOGO_ASPECT), window),
-                    true,
-                    cx,
-                )
-            });
+        let logo_url = (style.logo > 0.0)
+            .then(|| game.art_logo.as_deref().filter(|u| !u.is_empty()))
+            .flatten();
+        let (logo_h, logo_max_w) = super::look::logo_box_size(
+            style.logo,
+            style.max_w,
+            logo_url.and_then(|u| art_logo_aspect(u, cx)),
+        );
+        let allow_fetch = self.hero.as_ref().is_some_and(|h| h.id() == game.id());
+        let logo_state = logo_url.map_or(ArtImage::Missing, |u| {
+            let logo_w = physical_width(rems(logo_max_w), window);
+            art_logo_image(u, logo_w, allow_fetch, cx)
+        });
+        let media = matches!(logo_state, ArtImage::Ready(_))
+            .then(|| physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx))
+            .flatten();
         let state = Self::game_state(game, cx);
         let description = (style.lines > 0).then(|| text::description(game)).flatten();
         let (installed_label, playtime) = Self::game_facts_labels(game, state, cx);
@@ -344,20 +337,17 @@ impl BigPictureView {
                     .role(Role::Heading)
                     .aria_label(SharedString::from(game.title.clone()))
                     .max_w(rems(style.max_w))
-                    .map(|d| match logo {
-                        // Sized only by its box, a logo drew at its own
-                        // size, over the facts and shelf below it.
-                        Some(logo) => d
-                            .h(rems(style.logo))
-                            .max_w(rems(style.logo * LOGO_ASPECT))
-                            .overflow_hidden()
-                            .child(
-                                logo.image_cache(&self.image_cache)
-                                    .h(rems(style.logo))
-                                    .max_w(rems(style.logo * LOGO_ASPECT))
-                                    .object_fit(ObjectFit::Contain),
-                            ),
-                        None => d
+                    .map(|d| match logo_state {
+                        ArtImage::Ready(logo) => d.child(logo_with_media(
+                            logo,
+                            media,
+                            logo_h,
+                            logo_max_w,
+                            style.centered,
+                            Some(&self.image_cache),
+                        )),
+                        ArtImage::Loading => d.h(rems(logo_h)),
+                        ArtImage::Missing => d
                             .text_size(rems(style.title))
                             .line_height(rems(style.title * 1.25))
                             .font_extrabold()
@@ -389,23 +379,18 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
+        let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
             title: if m.compact { 2.25 } else { 3.5 },
             logo: if m.compact { 0.0 } else { LOGO_H },
             lines: if m.compact { 0 } else { 2 },
             centered: false,
-            max_w: m.width * 0.7,
+            max_w: m.width * if has_card { 0.54 } else { 0.7 },
         };
-        let block = v_flex()
-            .w_full()
-            .h(rems(m.hero))
-            .flex_shrink_0()
-            .px(rems(m.gutter))
-            .justify_end()
-            .pb_4()
-            .when_some(game, |d, game| {
-                d.child(self.game_info(&game, style, c, window, cx))
-            });
+        let info = game
+            .as_ref()
+            .map(|g| self.game_info(g, style, c, window, cx));
+        let block = self.shelves_hero_row(game.as_deref(), info, c, m, cx);
         rise_in(
             SharedString::from(format!("bp-hero-text-{key}")),
             block,
@@ -472,9 +457,13 @@ impl BigPictureView {
             .flex_shrink_0()
             .gap(rems(RAIL_GAP))
             .child(
-                div()
-                    .px(rems(m.gutter))
-                    .child(self.shelf_switcher(row, false, c, cx)),
+                self.theater_chrome(
+                    div()
+                        .px(rems(m.gutter))
+                        .child(self.shelf_switcher(row, false, c, cx)),
+                    "bp-cinema-switcher-theater",
+                    cx,
+                ),
             )
             .when(!self.rows.is_empty(), |d| {
                 d.child(
@@ -515,16 +504,20 @@ impl BigPictureView {
             .w_full()
             .h(rems(height))
             .child(
-                Self::shelf_heading(
-                    kind.icon(&user),
-                    kind.colour(&user, cx),
-                    kind.title(),
-                    count,
-                    is_row,
-                    c,
-                )
-                .h(rems(SHELF_HEADING))
-                .px(rems(m.gutter)),
+                self.theater_chrome(
+                    Self::shelf_heading(
+                        kind.icon(&user),
+                        kind.colour(&user, cx),
+                        kind.title(),
+                        count,
+                        is_row,
+                        c,
+                    )
+                    .h(rems(SHELF_HEADING))
+                    .px(rems(m.gutter)),
+                    SharedString::from(format!("bp-shelf-head-theater-{}", kind.id())),
+                    cx,
+                ),
             )
             .child(self.render_strip_covers(row_ix, focused, tile, shape, c, m, window, cx))
             .into_any_element()
@@ -565,6 +558,7 @@ impl BigPictureView {
                 .child(t("bigpicture.library.empty"))
                 .into_any_element();
         }
+        let (tile, ratio_override) = self.row_cover_dims(row_ix, tile, shape, m, cx);
         let col = self.grid.column(row_ix).min(games.len().saturating_sub(1));
         let slot = tile * FOCUS_SCALE + TILE_GAP;
         let shown = strip_tiles(m.width, m.gutter, tile);
@@ -584,6 +578,8 @@ impl BigPictureView {
                         width: tile,
                         scale: FOCUS_SCALE,
                         shape,
+                        ratio_override,
+                        expand_wide: self.shelves_expand_wide(),
                         gap: TILE_GAP,
                         focused: games_focused
                             && focused == Some((row_ix, ix))

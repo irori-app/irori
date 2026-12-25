@@ -148,3 +148,40 @@ fn formats_steam_collections_summary_and_import_results() {
     assert!(ok);
     assert!(msg.contains("3") && msg.contains("2") && msg.contains("1"));
 }
+
+#[test]
+fn collection_feedback_omits_empty_groups() {
+    crate::i18n::register();
+    for (favourites, collections, expected) in [
+        (0, 1, t("manage.steam_collections.col_one")),
+        (1, 0, t("manage.steam_collections.fav_one")),
+        (
+            0,
+            10,
+            t_args("manage.steam_collections.col_other", &[("count", "10")]),
+        ),
+    ] {
+        let info = SteamCollectionsInfo {
+            steam_found: true,
+            known: true,
+            favourites,
+            collections,
+            ..Default::default()
+        };
+        assert_eq!(collections_summary_text(&info), expected);
+        let (ok, message) = import_result_text(&SteamCollectionsImportSummary {
+            known: true,
+            favourites_added: favourites,
+            collections_added: collections,
+            ..Default::default()
+        });
+        assert!(ok);
+        assert_eq!(
+            message,
+            t_args(
+                "manage.steam_collections.import_done",
+                &[("items", expected.as_ref())]
+            )
+        );
+    }
+}

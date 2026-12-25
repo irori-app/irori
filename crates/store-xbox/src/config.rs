@@ -107,8 +107,26 @@ impl GameConfig {
     }
 }
 
-/// `MicrosoftGame.config` in `dir`, whatever its letter case.
+/// `MicrosoftGame.config` in `dir` (or under a case-insensitive `SRC`
+/// subfolder, used by some DLC packages), whatever its letter case.
 pub fn find(dir: &Path) -> Option<PathBuf> {
+    if let Some(found) = find_in(dir) {
+        return Some(found);
+    }
+    let src_dir = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case("SRC"))
+                && e.path().is_dir()
+        })?
+        .path();
+    find_in(&src_dir)
+}
+
+fn find_in(dir: &Path) -> Option<PathBuf> {
     let exact = dir.join("MicrosoftGame.config");
     if exact.is_file() {
         return Some(exact);
@@ -203,6 +221,18 @@ mod tests {
             Some("g.exe")
         );
         assert!(GameConfig::read(&dir.path().join("none")).is_none());
+
+        let dlc = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dlc.path().join("src")).unwrap();
+        std::fs::write(
+            dlc.path().join("src").join("MicrosoftGame.Config"),
+            r#"<Game><StoreId>9DLC00000001</StoreId></Game>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            GameConfig::read(dlc.path()).unwrap().store_id.as_deref(),
+            Some("9DLC00000001")
+        );
     }
 
     #[test]

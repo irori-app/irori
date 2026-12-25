@@ -56,6 +56,8 @@ pub(super) struct BulkSummary {
     ids: Rc<Vec<GameId>>,
     all_favourite: bool,
     all_hidden: bool,
+    /// How many of the picked games lack at least one managed artwork slot.
+    missing_art_count: usize,
     /// Each hybrid/smart collection and how many of the picked games are in it.
     collections: Rc<Vec<BulkCollection>>,
     /// Each manual category, and how many of the picked games are in it.
@@ -309,6 +311,11 @@ impl LibraryView {
         let keys: Vec<String> = ids.iter().map(GameId::key).collect();
         let all_favourite = !keys.is_empty() && keys.iter().all(|k| user.favourites.contains(k));
         let all_hidden = !keys.is_empty() && keys.iter().all(|k| user.hidden.contains(k));
+        let missing_art_count = picked
+            .iter()
+            .zip(&keys)
+            .filter(|(g, k)| irori_services::has_missing_artwork(g, user.overrides.get(k.as_str())))
+            .count();
         let collections = user
             .categories_in_order()
             .into_iter()
@@ -351,6 +358,7 @@ impl LibraryView {
             ids: Rc::new(ids),
             all_favourite,
             all_hidden,
+            missing_art_count,
             collections: Rc::new(collections),
             categories: Rc::new(categories),
         });
@@ -503,7 +511,7 @@ impl LibraryView {
                         Notification::success(t_args(key, &[("count", &count.to_string())])),
                         cx,
                     ),
-                    Err(e) => crate::notify_error(t(failed_key), &e, window, cx),
+                    Err(e) => irori_ui::toast::notify_error(t(failed_key), &e, window, cx),
                 }
                 this.selection.end();
                 cx.notify();
@@ -622,7 +630,7 @@ pub(super) fn counted(keys: (&str, &str), count: usize, args: &[(&str, &str)]) -
 }
 
 /// Push a notification with an Undo action that restores `before`.
-pub(super) fn push_undo_notification(
+pub(crate) fn push_undo_notification(
     button_id: &'static str,
     note: Notification,
     before: irori_services::BulkSnapshot,

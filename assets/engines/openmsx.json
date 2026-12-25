@@ -121,5 +121,17 @@
       }
     }
   },
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "share/systemroms",
+      "share/saves",
+      "share/savestates",
+      "share/settings"
+    ],
+    "preserveFiles": [
+      "share/settings.xml"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }

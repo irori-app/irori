@@ -93,7 +93,7 @@ impl FactsGuard<'_> {
 }
 
 impl FactsService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self {
             known: RwLock::new(json_store::read_or_default(&file())),
             busy: AtomicBool::new(false),
@@ -182,7 +182,7 @@ impl FactsService {
     /// Steam-linked games via `steam_app`), invoking `on_batch` after each
     /// incremental disk flush. Only one round runs at a time; a second call
     /// while one runs does nothing.
-    pub async fn refresh_with(
+    pub(crate) async fn refresh_with(
         &self,
         games: &[Arc<GameInfo>],
         steam_app: impl Fn(&GameInfo) -> Option<u32>,
@@ -254,7 +254,7 @@ async fn fetch(platform: &str, id: &str) -> Result<Facts> {
 }
 
 /// Release date and score of a GamesDB `external_releases` record.
-pub fn parse(v: &Value) -> Facts {
+pub(crate) fn parse(v: &Value) -> Facts {
     let game = v.get("game");
     let release_date = game
         .and_then(|g| g.get("first_release_date"))
@@ -269,7 +269,7 @@ pub fn parse(v: &Value) -> Facts {
 }
 
 /// GamesDB's `aggregated_rating` (a float, 0–100) as a whole score.
-pub fn rating(v: Option<&Value>) -> Option<u8> {
+pub(crate) fn rating(v: Option<&Value>) -> Option<u8> {
     let score = v?.as_f64()?;
     (score > 0.0).then(|| score.round().clamp(0.0, 100.0) as u8)
 }

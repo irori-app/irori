@@ -46,6 +46,8 @@ use crate::state::{InstalledGame, InstalledMap, Layout};
 
 pub(crate) use prepare::FirstLaunchInputs;
 
+/// Name of the second Epic Games Launcher's data folder under `%LOCALAPPDATA%`.
+pub use irori_epic_api::egl::V2_DATA_DIR as EGL2_DATA_DIR;
 pub use overlay::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 
 const SIX_HOURS: Duration = Duration::from_secs(6 * 3600);

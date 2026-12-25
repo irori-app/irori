@@ -100,7 +100,11 @@ pub(crate) fn forget(id: &GameId) {
 pub(crate) fn process_start(pid: u32) -> Option<u64> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let pid = Pid::from_u32(pid);
-    let mut sys = System::new();
+    let Ok(mut sys) =
+        System::new().inspect_err(|e| tracing::warn!("checking process start time: {e}"))
+    else {
+        return None;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,
@@ -219,6 +223,7 @@ impl Backend {
                 handoff,
                 wine_prefix: None,
                 background: Default::default(),
+                auto_play_revert: None,
             },
         );
         self.statuses.set(&id, StatusKind::Playing);

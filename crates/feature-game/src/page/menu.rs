@@ -376,6 +376,14 @@ fn append_open_and_edit_submenus(
             IconName::Pencil,
             GamePageEvent::RequestEdit((*ctx.id).clone()),
         ));
+        if !ctx.flags.viewer {
+            edit.push(emit_item(
+                page.clone(),
+                "game.menu.download_metadata",
+                IconName::Sparkles,
+                GamePageEvent::RequestMetadataFetch((*ctx.id).clone()),
+            ));
+        }
         edit.push(emit_item(
             page,
             "game.menu.categories",
@@ -404,6 +412,17 @@ fn append_open_and_edit_submenus(
         window,
         cx,
     );
+    if !ctx.flags.viewer {
+        let transfer_id = Arc::clone(&ctx.id);
+        menu = helpers::submenu(
+            menu,
+            IconName::SlidersHorizontal,
+            irori_ui::settings_transfer::submenu_label(),
+            window,
+            cx,
+            move |sub, _, _| irori_ui::settings_transfer::menu_items(sub, &transfer_id),
+        );
+    }
     menu = helpers::append_copies_submenu(menu, &ctx.id, Some(ctx.max_h), window, cx);
     if ctx.page.is_none() {
         menu = menu
@@ -422,7 +441,32 @@ fn append_open_and_edit_submenus(
                     }),
             );
     }
-    menu.item(helpers::hide_toggle_item(&ctx.id, ctx.flags.hidden))
+    let pinned = {
+        let lib = irori_ui::models(cx).library.read(cx);
+        lib.user
+            .is_game_pinned(&ctx.id, lib.snapshot.copies_of(&ctx.id))
+    };
+    let pin_id = Arc::clone(&ctx.id);
+    menu.item(
+        PopupMenuItem::new(t(if pinned {
+            "game.menu.unpin_sidebar"
+        } else {
+            "game.menu.pin_sidebar"
+        }))
+        .icon(if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        })
+        .on_click(move |_, _, cx| {
+            let (b, id) = (backend(cx), (*pin_id).clone());
+            irori_ui::state::run_infallible(cx, async move {
+                b.userdata.set_game_pinned(&id, !pinned);
+            })
+            .detach();
+        }),
+    )
+    .item(helpers::hide_toggle_item(&ctx.id, ctx.flags.hidden))
 }
 
 fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {

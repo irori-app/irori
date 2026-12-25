@@ -49,6 +49,63 @@ pub const XODUS_PACKAGE_FILE: &str = ".xodus-streaming.msixvc";
 /// The start of a package while it is being installed.
 const CACHE_FILE: &str = ".irori-xbox-tmp.msixvc";
 
+/// Compute an adaptive HTTP worker count for MSIXVC streaming based on the
+/// number of pending files and average file size (more concurrency for
+/// small-file bursts, bounded concurrency for large files).
+pub fn adaptive_parallelism(pending_count: usize, total_bytes: u64) -> usize {
+    if pending_count <= 1 {
+        return 1;
+    }
+    let avg_bytes = total_bytes / (pending_count as u64);
+    const MIB: u64 = 1024 * 1024;
+    let target = if pending_count >= 16 && avg_bytes < 4 * MIB {
+        8
+    } else if pending_count >= 8 && avg_bytes < 32 * MIB {
+        6
+    } else {
+        4
+    };
+    target.min(pending_count)
+}
+fn resolve_parallelism(parallel: usize, pending_count: usize, total_bytes: u64) -> usize {
+    if parallel == 0 {
+        adaptive_parallelism(pending_count, total_bytes)
+    } else {
+        parallel.max(1)
+    }
+}
+
+fn flush_journal(journal: &std::sync::Mutex<resume::Journal>) {
+    match journal.lock() {
+        Ok(mut j) => {
+            if let Err(e) = j.flush() {
+                tracing::warn!("flushing xbox download journal: {e}");
+            }
+        }
+        Err(_) => tracing::warn!("xbox download journal lock poisoned during flush"),
+    }
+}
+
+async fn open_job_output(
+    stage: Option<&Path>,
+    out: &Path,
+    name: &str,
+) -> std::io::Result<tokio::fs::File> {
+    let target_file = match stage {
+        Some(stage) => update::output(stage, name)?,
+        None => resume::target(out, name)?,
+    };
+    if let Some(folder) = target_file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&target_file)
+        .await
+}
+
 struct Job {
     name: String,
     content: SegmentFile,
@@ -325,7 +382,12 @@ impl Remote {
 
         let xvd = &self.xvd;
         let url = self.url.as_str();
-        let concurrency = if stage.is_some() { 1 } else { parallel.max(1) };
+        let effective_parallel = resolve_parallelism(parallel, pending.len(), total_size);
+        let concurrency = if stage.is_some() {
+            1
+        } else {
+            effective_parallel
+        };
         let first_error: std::sync::Mutex<Option<InstallError>> = std::sync::Mutex::new(None);
         let (_pause_tx, pause) = tokio::sync::watch::channel(false);
         stream::iter(pending.into_iter().map(|(n, v)| Job {
@@ -360,23 +422,7 @@ impl Remote {
                         slot.get_or_insert(error);
                     }
                 };
-                let opened = async {
-                    let target_file = match stage {
-                        Some(stage) => update::output(stage, &job.name)?,
-                        None => resume::target(out, &job.name)?,
-                    };
-                    if let Some(folder) = target_file.parent() {
-                        std::fs::create_dir_all(folder)?;
-                    }
-                    OpenOptions::new()
-                        .create(true)
-                        .write(true)
-                        .truncate(false)
-                        .open(&target_file)
-                        .await
-                }
-                .await;
-                let mut fout = match opened {
+                let mut fout = match open_job_output(stage, out, &job.name).await {
                     Ok(file) => file,
                     Err(error) => {
                         return fail(InstallError::Failed(format!("{}: {error}", job.name)));
@@ -398,7 +444,7 @@ impl Remote {
                     journal
                         .lock()
                         .map_err(|_| failure::poisoned())?
-                        .checkpoint(&job.name, offset)?;
+                        .checkpoint_batched(&job.name, offset)?;
                     let progress = |position: u64, _| {
                         if tx
                             .try_send(ProgressEvent::Advanced {
@@ -421,7 +467,7 @@ impl Remote {
                             key,
                             offset,
                             pause.clone(),
-                            parallel,
+                            effective_parallel,
                             &tx,
                             |synced| {
                                 journal
@@ -445,7 +491,7 @@ impl Remote {
                                 journal
                                     .lock()
                                     .map_err(|_| std::io::Error::other("checkpoints unusable"))?
-                                    .checkpoint(&job.name, position)
+                                    .checkpoint_batched(&job.name, position)
                             },
                         )
                         .await?;
@@ -457,7 +503,7 @@ impl Remote {
                     journal
                         .lock()
                         .map_err(|_| std::io::Error::other("checkpoints unusable"))?
-                        .checkpoint(&job.name, job.content.length)
+                        .checkpoint_batched(&job.name, job.content.length)
                 })
                 .await;
                 let result = result.and_then(|()| {
@@ -466,7 +512,7 @@ impl Remote {
                         installed_journal
                             .lock()
                             .map_err(|_| failure::poisoned())?
-                            .checkpoint(&job.name, job.content.length)?;
+                            .checkpoint_batched(&job.name, job.content.length)?;
                     }
                     Ok(())
                 });
@@ -476,6 +522,9 @@ impl Remote {
             }
         })
         .await;
+
+        flush_journal(&journal);
+        flush_journal(&installed_journal);
 
         if *failure_signal.borrow() {
             let error = first_error.lock().ok().and_then(|mut slot| slot.take());
@@ -598,5 +647,16 @@ mod launch_files_tests {
             .map(|e| e.to_string())
             .unwrap_or_default();
         assert!(!error.contains("magic"), "read past the header: {error}");
+    }
+
+    #[test]
+    fn adaptive_parallelism_scales_with_file_count_and_size() {
+        const MIB: u64 = 1024 * 1024;
+        assert_eq!(adaptive_parallelism(0, 0), 1);
+        assert_eq!(adaptive_parallelism(1, 100 * MIB), 1);
+        assert_eq!(adaptive_parallelism(2, 100 * MIB), 2);
+        assert_eq!(adaptive_parallelism(32, 32 * MIB), 8);
+        assert_eq!(adaptive_parallelism(12, 120 * MIB), 6);
+        assert_eq!(adaptive_parallelism(12, 2000 * MIB), 4);
     }
 }

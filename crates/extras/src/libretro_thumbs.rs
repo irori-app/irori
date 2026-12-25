@@ -9,6 +9,8 @@
 //! disk I/O. Image URLs point directly at `raw.githubusercontent.com` using
 //! exact paths from the fetched tree.
 
+pub mod probe;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

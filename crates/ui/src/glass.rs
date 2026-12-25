@@ -109,6 +109,7 @@ fn detect_backdrop() -> Option<Backdrop> {
         return None;
     }
     let build = sysinfo::System::kernel_version()
+        .ok()
         .and_then(|v| v.trim().parse::<u32>().ok())
         .unwrap_or(0);
     if build >= 22621 {
@@ -335,6 +336,19 @@ pub fn refit(window: &Window, cx: &mut App) {
 /// The system's backdrop follows the window by itself here.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn refit(_window: &Window, _cx: &mut App) {}
+
+/// Native X11 window ID of `window` on Linux X11/XCB (returns `None` on Wayland,
+/// Windows, macOS, or headless test windows).
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn x11_window_id(window: &Window) -> Option<u32> {
+    linux::x11_window_id(window)
+}
+
+/// Native X11 window ID of `window` (always `None` outside Linux).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn x11_window_id(_window: &Window) -> Option<u32> {
+    None
+}
 
 #[cfg(test)]
 mod tests {

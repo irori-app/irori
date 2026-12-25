@@ -141,9 +141,17 @@ impl SettingsForm {
         let path = spec.path;
         let reset = (overridden || (changed_from_default && !has_inline_default))
             .then(|| self.reset_path_btn(path, cx));
-        let tooltip = spec.tooltip_text();
+        let (label, tooltip) =
+            if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
+                (
+                    t("settings.game_defaults.wine.shared_prefix"),
+                    t("settings.game_defaults.wine.shared_prefix_tip"),
+                )
+            } else {
+                (spec.label_text(), spec.tooltip_text())
+            };
         let mut row = RowState {
-            label: spec.label_text(),
+            label,
             help: self.field_help(spec),
             tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
             tag: spec.tag.map(|tag| tag.text()),
@@ -670,10 +678,7 @@ impl SettingsForm {
                 first_group = false;
             }
             let first = rows.is_none();
-            let attached_inset = matches!(
-                spec.kind,
-                FieldKind::Panel(PanelKind::Igdb | PanelKind::LaunchBox)
-            );
+            let attached_inset = is_attached_inset(spec.kind);
             let row_content = self.render_next_row(
                 fields,
                 &mut i,
@@ -702,4 +707,17 @@ impl SettingsForm {
         }
         body.children(rows)
     }
+}
+
+fn is_attached_inset(kind: FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::Panel(
+            PanelKind::Igdb
+                | PanelKind::LaunchBox
+                | PanelKind::ArtworkBacklog
+                | PanelKind::Sunshine
+                | PanelKind::ScreenScraper
+        )
+    )
 }

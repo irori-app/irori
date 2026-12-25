@@ -4,15 +4,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+#[cfg(feature = "store-steam")]
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::{Event, GameId, Notice, NoticeLevel, Paths, Runner, Store as _, json_store};
+#[cfg(feature = "store-steam")]
+use irori_core::{Event, Notice, NoticeLevel, Store as _};
+use irori_core::{GameId, Paths, Runner, json_store};
 use irori_services::Backend;
+#[cfg(feature = "store-steam")]
 use irori_steam::SteamStore;
 use irori_ui::deals_steam_hooks::{
     SteamCollectionsRemoveSummary, SteamCollectionsSelection, SteamCollectionsSyncSnapshot,
 };
+#[cfg(feature = "store-steam")]
 use irori_ui::hooks::SteamCollectionsImportSummary;
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +49,7 @@ fn state_path() -> PathBuf {
 /// When `only_new` is true (auto-sync), items already recorded in `state` are
 /// skipped so removals made in Irori stick. Items removed in Steam are pruned
 /// from `state` so re-adding them in Steam imports them again.
+#[cfg(any(feature = "store-steam", test))]
 fn select_for_import(
     state: &mut SyncState,
     raw_favourites: &BTreeSet<String>,
@@ -149,6 +155,7 @@ pub(crate) async fn sync_snapshot(backend: &Backend) -> SteamCollectionsSyncSnap
     }
 }
 
+#[cfg(feature = "store-steam")]
 async fn import_inner(
     backend: &Backend,
     steam: &SteamStore,
@@ -248,6 +255,7 @@ async fn import_inner(
 }
 
 /// Import a user-chosen subset of Steam favourites and manual collections.
+#[cfg(feature = "store-steam")]
 pub(crate) async fn import_selected(
     backend: &Backend,
     steam: &SteamStore,
@@ -257,6 +265,7 @@ pub(crate) async fn import_selected(
 }
 
 /// Import Steam favourites and manual collections into `backend.userdata`.
+#[cfg(feature = "store-steam")]
 pub(crate) async fn import(
     backend: &Backend,
     steam: &SteamStore,
@@ -322,6 +331,7 @@ pub(crate) async fn remove_imported(
 
 /// Listen for Steam library changes and setting toggles, syncing new Steam
 /// favourites and manual collections whenever `steam_sync_collections` is on.
+#[cfg(feature = "store-steam")]
 pub(crate) fn start_auto_sync(backend: Backend, steam: Arc<SteamStore>) {
     let b = backend.clone();
     backend.spawn(async move {
@@ -354,6 +364,7 @@ pub(crate) fn start_auto_sync(backend: Backend, steam: Arc<SteamStore>) {
     });
 }
 
+#[cfg(feature = "store-steam")]
 async fn run_auto_sync_once(backend: &Backend, steam: &SteamStore) {
     match import(backend, steam, true).await {
         Ok(s)

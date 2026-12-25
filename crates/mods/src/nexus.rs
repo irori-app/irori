@@ -10,6 +10,7 @@
 //! The key is a secret: it travels only in the `apikey` header, never in
 //! addresses, logs or errors.
 
+pub mod collections;
 mod detail;
 pub use detail::{NexusModDetail, NexusRequirement, fetch_detail_graphql};
 
@@ -327,6 +328,31 @@ fn parse_game_domain(v: &Value, target_title: &str) -> Option<String> {
     best.map(|(_, d)| d)
 }
 
+/// Name variants to look up a store title on Nexus Mods, best match first.
+fn domain_candidates(title: &str) -> Vec<String> {
+    let mut candidates = crate::gamebanana::title_candidates(title);
+    // Also try hyphen-to-space variant (e.g. "Middle-earth: Shadow of War" -> "Middle Earth: Shadow of War").
+    let extra: Vec<String> = candidates
+        .iter()
+        .filter(|c| c.contains('-'))
+        .map(|c| c.replace('-', " "))
+        .collect();
+    // Stores often prefix a series name that Nexus leaves out
+    // ("The Elder Scrolls V: Skyrim Special Edition" -> "Skyrim Special Edition").
+    let without_series: Vec<String> = candidates
+        .iter()
+        .filter_map(|c| c.split_once(':'))
+        .map(|(_, rest)| rest.trim().to_string())
+        .filter(|rest| rest.len() >= 5)
+        .collect();
+    for e in extra.into_iter().chain(without_series) {
+        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&e)) {
+            candidates.push(e);
+        }
+    }
+    candidates
+}
+
 /// Resolve a game's real Nexus Mods `domainName` (e.g. `FINAL FANTASY VII REMAKE INTERGRADE`
 /// -> `finalfantasy7remake`, `Crimson Desert Enhanced` -> `crimsondesert`) using the public
 /// GraphQL API v2 (no API key required). Live results are cached in memory per title.
@@ -344,18 +370,7 @@ pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<Strin
         return Ok(hit.clone());
     }
 
-    let mut candidates = crate::gamebanana::title_candidates(title);
-    // Also try hyphen-to-space variant (e.g. "Middle-earth: Shadow of War" -> "Middle Earth: Shadow of War").
-    let extra: Vec<String> = candidates
-        .iter()
-        .filter(|c| c.contains('-'))
-        .map(|c| c.replace('-', " "))
-        .collect();
-    for e in extra {
-        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&e)) {
-            candidates.push(e);
-        }
-    }
+    let candidates = domain_candidates(title);
 
     let mut resolved = None;
     for cand in &candidates {

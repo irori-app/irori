@@ -1,6 +1,9 @@
 //! Keyless Steam new releases and popular upcoming games via
 //! `IStoreQueryService/Query/v1`. Requires no API key or Steam sign-in.
 
+mod genres;
+
+use genres::release_genres;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
@@ -111,6 +114,8 @@ pub struct StoreReleaseItem {
     pub short_description: String,
     pub store_url: String,
     pub header_image: Option<String>,
+    /// Panoramic library artwork when returned in the same assets record.
+    pub hero_image: Option<String>,
     pub release_date: Option<u64>,
     pub release_label: Option<String>,
     pub is_coming_soon: bool,
@@ -202,6 +207,7 @@ struct RawAssets {
     asset_url_format: String,
     header: String,
     main_capsule: String,
+    library_hero: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -243,31 +249,6 @@ struct RawPurchaseOption {
     discount_pct: Option<i32>,
 }
 
-/// Map high-signal Steam tag IDs to clean human-readable genre labels.
-fn tag_id_to_genre(tag_id: u32) -> Option<&'static str> {
-    match tag_id {
-        19 => Some("Action"),
-        122 => Some("RPG"),
-        9 => Some("Strategy"),
-        492 => Some("Indie"),
-        21 => Some("Adventure"),
-        599 => Some("Simulation"),
-        1663 => Some("FPS"),
-        4231 => Some("Action RPG"),
-        3839 | 1667 => Some("Horror"),
-        1716 | 3959 => Some("Roguelike"),
-        699 => Some("Racing"),
-        701 => Some("Sports"),
-        1664 => Some("Puzzle"),
-        1625 => Some("Platformer"),
-        1695 => Some("Open World"),
-        1685 => Some("Co-op"),
-        3859 => Some("Multiplayer"),
-        1662 => Some("Survival"),
-        _ => None,
-    }
-}
-
 fn resolve_asset_url(assets_base: &str, assets: &RawAssets) -> Option<String> {
     let file = if !assets.header.is_empty() {
         assets.header.as_str()
@@ -276,7 +257,11 @@ fn resolve_asset_url(assets_base: &str, assets: &RawAssets) -> Option<String> {
     } else {
         return None;
     };
-    if assets.asset_url_format.is_empty() {
+    asset_url(assets_base, assets, file)
+}
+
+fn asset_url(assets_base: &str, assets: &RawAssets, file: &str) -> Option<String> {
+    if file.trim().is_empty() || assets.asset_url_format.is_empty() {
         return None;
     }
     let rel = assets.asset_url_format.replace("${FILENAME}", file);
@@ -439,17 +424,7 @@ impl Client {
                 } else {
                     format!("{store_base}/app/{appid}/")
                 };
-                let mut genres = Vec::new();
-                for tag_id in raw.tagids {
-                    if let Some(g) = tag_id_to_genre(tag_id)
-                        && !genres.iter().any(|existing| existing == g)
-                    {
-                        genres.push(g.to_string());
-                        if genres.len() >= 3 {
-                            break;
-                        }
-                    }
-                }
+                let genres = release_genres(raw.tagids);
                 let discount_pct = raw
                     .best_purchase_option
                     .as_ref()
@@ -472,6 +447,7 @@ impl Client {
                     short_description: raw.basic_info.short_description.trim().to_string(),
                     store_url,
                     header_image: resolve_asset_url(assets_base, &raw.assets),
+                    hero_image: asset_url(assets_base, &raw.assets, &raw.assets.library_hero),
                     release_date,
                     release_label,
                     is_coming_soon,
@@ -499,6 +475,24 @@ mod tests {
     use crate::SteamError;
     use crate::api::Endpoints;
     use irori_depot::test_server::{Resp, TestServer};
+
+    #[test]
+    fn release_assets_keep_panoramas_separate_from_capsules() {
+        let art:RawAssets = serde_json::from_str(r#"{"asset_url_format":"apps/7/${FILENAME}?v=2","main_capsule":"capsule.jpg","library_hero":"hero.jpg"}"#).unwrap();
+        let base = "https://cdn.example.com";
+        assert_eq!(
+            resolve_asset_url(base, &art).as_deref(),
+            Some("https://cdn.example.com/apps/7/capsule.jpg?v=2")
+        );
+        assert_eq!(
+            asset_url(base, &art, &art.library_hero).as_deref(),
+            Some("https://cdn.example.com/apps/7/hero.jpg?v=2")
+        );
+        let old: StoreReleaseItem =
+            serde_json::from_str(r#"{"appid":7,"header_image":"header"}"#).unwrap();
+        assert!(old.hero_image.is_none());
+        assert!(asset_url(base, &art, "").is_none());
+    }
 
     #[test]
     fn release_window_filters_old_far_future_and_tba_entries() {
@@ -611,6 +605,7 @@ mod tests {
                                 },
                                 "assets": {
                                     "asset_url_format": "steam/apps/1799840/${FILENAME}?t=123",
+                                    "library_hero": "hero.jpg",
                                     "header": "abc/header.jpg"
                                 },
                                 "release": { "steam_release_date": recent_ts },
@@ -727,6 +722,10 @@ mod tests {
         assert_eq!(
             new_games[0].header_image.as_deref(),
             Some("https://cdn.example.com/steam/apps/1799840/abc/header.jpg?t=123")
+        );
+        assert_eq!(
+            new_games[0].hero_image.as_deref(),
+            Some("https://cdn.example.com/steam/apps/1799840/hero.jpg?t=123")
         );
         assert_eq!(new_games[0].price_formatted.as_deref(), Some("$19.99"));
         assert_eq!(new_games[0].discount_pct, Some(10));

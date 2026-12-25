@@ -86,28 +86,58 @@ pub(crate) async fn get_json<T: DeserializeOwned>(url: &str, timeout: Duration) 
     Ok(resp.json().await?)
 }
 
+/// Read up to `max_bytes` from an already-checked HTTP response stream, aborting
+/// immediately on chunked or oversized bodies before allocating unbounded RAM.
+pub(crate) async fn read_bounded_bytes(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>> {
+    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+        bail!("{label} response exceeded size limit");
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("{label} response was cut off"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            bail!("{label} response exceeded size limit");
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+/// Validate an untrusted HTTPS URL against a host allowlist (exact domain or
+/// subdomain) and reject embedded credentials.
+pub(crate) fn validated_https_url(raw: &str, allowed_hosts: &[&str]) -> Option<String> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let allowed = allowed_hosts
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")));
+    allowed.then(|| parsed.to_string())
+}
+
 /// GET `url` and decode JSON, failing on non-2xx statuses or bodies over `max_bytes`.
 pub(crate) async fn get_json_bounded<T: DeserializeOwned>(
     url: &str,
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<T> {
-    let mut resp = irori_core::http::client()
+    let resp = irori_core::http::client()
         .get(url)
         .timeout(timeout)
         .send()
         .await?
         .error_for_status()?;
-    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
-        bail!("response exceeds {max_bytes} bytes");
-    }
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        if buf.len().saturating_add(chunk.len()) > max_bytes {
-            bail!("response exceeds {max_bytes} bytes");
-        }
-        buf.extend_from_slice(&chunk);
-    }
+    let buf = read_bounded_bytes(resp, max_bytes, "HTTP").await?;
     Ok(serde_json::from_slice(&buf)?)
 }
 

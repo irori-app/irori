@@ -35,13 +35,11 @@ use gpui_kit::{
     StyledImage as _, Subscription, Task, WeakEntity, Window, canvas, div, img, rems,
 };
 use irori_core::{GameId, Video};
-use irori_services::media::{
-    FfmpegStatus, Frame, Trailer, TrailerEvent, TrailerRequest, TrailerStop,
-};
+use irori_services::media::{FfmpegStatus, Frame, Trailer, TrailerEvent, TrailerRequest};
 
 use crate::components::{ArtImage, art_image};
 use crate::i18n::{t, t_args};
-use crate::state::{backend, run, run_infallible};
+use crate::state::{backend, drop_render_image, run};
 use crate::style::KeyboardFocusable as _;
 
 /// How long the stage may go undrawn before the trailer stops.
@@ -106,6 +104,8 @@ pub fn toggle_trailer(id: &GameId, cx: &mut App) {
     }
 }
 
+use crate::ambient_media::TrailerActiveStop as ActiveStop;
+
 /// The trailer player of one game's page.
 pub struct TrailerPlayer {
     id: GameId,
@@ -121,7 +121,7 @@ pub struct TrailerPlayer {
     volume: f32,
     ffmpeg: Option<FfmpegStatus>,
     /// Ends ffmpeg when dropped.
-    stop: Option<TrailerStop>,
+    stop: Option<ActiveStop>,
     pump: Option<Task<()>>,
     /// Which start the frames arriving belong to.
     generation: u64,
@@ -131,6 +131,8 @@ pub struct TrailerPlayer {
     seen: Rc<Cell<Option<Instant>>>,
     /// The stage's width in physical pixels.
     width: Rc<Cell<u32>>,
+    /// Window currently rendering this player, for immediate VRAM cleanup.
+    window_handle: Option<gpui_kit::AnyWindowHandle>,
     /// Stopped because the stage left the screen; plays on when it's back.
     suspended: bool,
     autoplayed: bool,
@@ -163,8 +165,12 @@ impl TrailerPlayer {
             .0
             .insert(id.clone(), me.clone());
         cx.on_release(move |this: &mut Self, cx| {
+            let win = this.window_handle;
             for image in this.frame.take().into_iter().chain(this.retired.take()) {
-                cx.drop_image(image, None);
+                drop_render_image(image, win, cx);
+            }
+            if this.stop.is_some() {
+                crate::ambient_media::resume_after_trailer(cx);
             }
             // A newer page of the same game may have taken the place.
             let players = &mut cx.default_global::<Players>().0;
@@ -193,6 +199,7 @@ impl TrailerPlayer {
             frames: 0,
             seen: Rc::new(Cell::new(None)),
             width: Rc::new(Cell::new(DEFAULT_WIDTH)),
+            window_handle: None,
             suspended: false,
             autoplayed: false,
             focus: cx.focus_handle(),
@@ -200,6 +207,7 @@ impl TrailerPlayer {
             _subscriptions: subscriptions,
         };
         player.check_ffmpeg(false, cx);
+        player.prefetch_current_hls(cx);
         player
     }
 
@@ -217,6 +225,7 @@ impl TrailerPlayer {
         self.videos = videos;
         self.index = 0;
         self.reset(window, cx);
+        self.prefetch_current_hls(cx);
         cx.notify();
     }
 
@@ -227,19 +236,6 @@ impl TrailerPlayer {
     /// How many trailers it has.
     pub fn len(&self) -> usize {
         self.videos.len()
-    }
-
-    fn check_ffmpeg(&mut self, look_again: bool, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = run_infallible(cx, async move { b.ffmpeg_status(look_again).await });
-        cx.spawn(async move |this, cx| {
-            let status = task.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
-                this.ffmpeg = Some(status);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn playing(&self) -> bool {
@@ -265,6 +261,7 @@ impl TrailerPlayer {
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
         self.halt();
+        crate::ambient_media::resume_after_trailer(cx);
         self.suspended = false;
         self.state = State::Paused;
         cx.notify();
@@ -284,6 +281,7 @@ impl TrailerPlayer {
         self.halt();
         self.index = step(self.index, self.videos.len(), delta);
         self.reset(window, cx);
+        self.prefetch_current_hls(cx);
         if was_playing {
             self.start(cx);
         }
@@ -319,19 +317,25 @@ impl TrailerPlayer {
             return;
         };
         self.halt();
-        let generation = self.generation;
+        crate::ambient_media::pause_for_trailer(cx);
+        let (generation, b) = (self.generation, backend(cx));
         self.state = State::Starting;
         self.frames = 0;
-        let has_sound = self.ffmpeg.is_some_and(|f| f.sound);
+        let volume = (self.ffmpeg.is_some_and(|f| f.sound) && !self.muted).then_some(self.volume);
+        let (width, start) = (self.width.get(), self.position);
+        if !url.starts_with("https://") {
+            self.start_local(url, generation, width, start, volume, cx);
+            return;
+        }
         let request = TrailerRequest {
             url,
             audio_url: None,
-            width: self.width.get(),
-            start: self.position,
-            volume: (has_sound && !self.muted).then_some(self.volume),
+            width,
+            start,
+            volume,
+            ..Default::default()
         };
-        let b = backend(cx);
-        let task = run(cx, async move { b.play_trailer(request).await });
+        let task = run(cx, async move { b.play_trailer(request).await }).abort_on_drop();
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Trailer { mut events, stop } = match task.await {
                 Ok(trailer) => trailer,
@@ -344,7 +348,7 @@ impl TrailerPlayer {
                 .update(cx, move |this, _| {
                     let current = this.generation == generation;
                     if current {
-                        this.stop = Some(stop);
+                        this.stop = Some(ActiveStop::Remote(stop));
                     }
                     current
                 })
@@ -417,8 +421,9 @@ impl TrailerPlayer {
         };
         // GPUI's images are BGRA, which is what ffmpeg was asked for.
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        let win = self.window_handle;
         if let Some(old) = self.retired.take() {
-            cx.drop_image(old, None);
+            drop_render_image(old, win, cx);
         }
         self.retired = self.frame.replace(image);
         cx.notify();
@@ -760,13 +765,22 @@ impl TrailerPlayer {
             .min_w_0()
             .gap_2()
             .child(
-                Button::new("trailer-play")
-                    .ghost()
-                    .icon(play_icon)
-                    .disabled(!status.found)
-                    .accessibility_label(play_label.clone())
-                    .tooltip(play_label)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
+                div()
+                    .id("trailer-play-hover")
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if *hovered {
+                            this.warm_current_hls(cx);
+                        }
+                    }))
+                    .child(
+                        Button::new("trailer-play")
+                            .ghost()
+                            .icon(play_icon)
+                            .disabled(!status.found)
+                            .accessibility_label(play_label.clone())
+                            .tooltip(play_label)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
+                    ),
             )
             .when(status.found && status.sound, |row| {
                 row.child(
@@ -836,7 +850,8 @@ impl TrailerPlayer {
 }
 
 impl Render for TrailerPlayer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window_handle = Some(window.window_handle());
         if self.videos.is_empty() {
             return div().into_any_element();
         }
@@ -849,6 +864,8 @@ impl Render for TrailerPlayer {
             .into_any_element()
     }
 }
+
+mod local;
 
 #[cfg(test)]
 mod tests;

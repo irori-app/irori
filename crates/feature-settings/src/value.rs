@@ -191,6 +191,17 @@ pub fn validate_discord_client_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Check a sideloaded game's watched process substring: empty clears it,
+/// otherwise require at least 3 characters so broad substrings don't match
+/// unrelated desktop processes.
+pub fn validate_session_track_process(query: &str) -> Result<(), String> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() >= 3 {
+        return Ok(());
+    }
+    Err(t("settings.validate.track_process_short").into())
+}
+
 /// Validate an environment variable name against the other rows
 /// (`skip` is the row being edited).
 pub fn validate_env_key(
@@ -649,6 +660,15 @@ mod tests {
         assert!(validate_discord_client_id("12345").is_err());
         assert!(validate_discord_client_id("12345678901234567x9").is_err());
         assert!(validate_discord_client_id("123456789012345678901").is_err());
+    }
+
+    #[test]
+    fn session_track_process_requires_empty_or_at_least_three_chars() {
+        assert!(validate_session_track_process("").is_ok());
+        assert!(validate_session_track_process("   ").is_ok());
+        assert!(validate_session_track_process("ab").is_err());
+        assert!(validate_session_track_process("  ab ").is_err());
+        assert!(validate_session_track_process("java").is_ok());
     }
 
     #[test]

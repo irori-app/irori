@@ -30,36 +30,42 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 | --- | --- |
 | [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) | Routes, `irori://` deep links, shell surfaces, shortcuts, or locale catalog prefixes |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate map (active and excluded vendored crates), dependency DAG, or UI/EventBus flow |
+| [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Unified declarative theme/layout packs, `--safe-mode`, or `irori-ext-host` extension contracts |
 | [SECURITY.md](SECURITY.md) | External hosts, local sockets, `unsafe_code`, `irori-secrets`, or `fs_guard` |
 | [fuzz/README.md](fuzz/README.md) | Fuzz targets under `fuzz/fuzz_targets/` and `fuzz/Cargo.toml` |
 | [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui-kit/` and `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n |
 | [.agents/skills/irori-headless-state/SKILL.md](.agents/skills/irori-headless-state/SKILL.md) | Async dispatch, 0% idle CPU, caches, `models(cx)`, headless state extraction, or offline tests |
 | [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Store adapters, protocol clients, `irori_core::http`, persistence, runtime/sandbox, or Linux/macOS invariants |
+| [.agents/skills/irori-packaging/SKILL.md](.agents/skills/irori-packaging/SKILL.md) | External programs, system libraries, `-sys` crates, test dependencies, `flake.nix`, `nix/`, or `packaging/` |
 
 ## Architecture and Core Invariants
 
 Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
-1. Foundation: `crates/secrets` (`irori-secrets`) and `crates/core` (`irori-core`) have zero workspace
-   deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
+1. Foundation: `crates/secrets` (`irori-secrets`), `crates/core` (`irori-core`),
+   `crates/helper-ipc` (`irori-helper-ipc`), and `crates/rich-text` (`irori-rich-text`) have zero
+   workspace deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
 2. Protocol, archive, and companion crates:
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
 3. Domain and runtime engines:
-   `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras}`
+   `crates/{runtime,engines,extensions,scripts,mods,reshade,app-update,ludusavi,media-hls,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
-   `crates/services` (`irori-services`) has zero compile-time `crates/store-*` deps
+   `crates/services` (`irori-services`) and its optional extension satellites
+   `crates/services-{backups,mods,discover,media-tuning}` have zero compile-time `crates/store-*` deps
    (`DynStore = Arc<dyn Store>`). `MultiAccountStore` wrapping lives only in
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
-   zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{library,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
-   helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay independent
-   except `irori-settings` reading `irori_bigpicture::{gamepad,overlay::support}` and must not add
-   new `crates/store-*` or protocol deps (`check_architecture.py` ratchets
-   `.github/scripts/feature_store_deps_baseline.json`); cross-feature flows use `irori_ui::hooks`
-   and events.
+   zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`), `crates/ui-bigpicture`
+   (`irori-ui-bigpicture`, Layer 5b Big Picture UI foundation),
+   `crates/feature-{backups-ui,library,import-dialogs,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bp-overlay,bp-tuning,bp-store,bigpicture}`, shell `crates/irori` (`irori`), and
+   standalone helpers `crates/sign-in` (`irori-sign-in`, zero workspace deps) and `crates/ext-host` (`irori-ext-host`, `irori-helper-ipc` only). Feature crates stay strictly
+   independent and have zero `crates/store-*` or protocol deps (enforced at zero by
+   `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
+   UI flows use narrow capability ports in `crates/ui/src/store_ports/` wired in
+   `crates/irori/src/store_ports/`, and cross-feature flows use `irori_ui::{gamepad,hooks}` and
+   events.
 
 Always-on rules:
 
@@ -68,7 +74,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 6 OS FFI crates (`crates/{core,feature-bigpicture,irori,services,sign-in,ui}`).
+  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/rich-text`, `crates/media-hls`, `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.
@@ -80,8 +86,10 @@ Always-on rules:
 - Split `.rs` files before 600 to 800 lines into `<module>.rs` + `<module>/*.rs`
   (`check_agent_docs.py` enforces an 800-line ceiling on new production `.rs` files via
   `.github/scripts/large_rs_baseline.json`), keep production functions at or below 200 lines
-  (`check_architecture.py` ratchets `.github/scripts/large_fn_baseline.json`), and re-verify
-  `MI_OPTION_*` in `crates/irori/src/allocator.rs` whenever `libmimalloc-sys` changes in `Cargo.lock`.
+  (`check_architecture.py` ratchets `.github/scripts/large_fn_baseline.json`), keep new crates at or
+  below 25,000 production lines (`.github/scripts/crate_loc_baseline.json`) and ratchet
+  `crates/services` public functions downward (`.github/scripts/services_api_baseline.json`), and
+  re-verify `MI_OPTION_*` in `crates/irori/src/allocator.rs` whenever `libmimalloc-sys` changes in `Cargo.lock`.
 - Keep `//!` module overviews at every first-party crate entrypoint (`crates/*/src/{lib,main}.rs`, enforced by `check_agent_docs.py`).
 - Never hardcode user-facing strings in Rust; keep all 19 locale files synchronized when editing UI keys (`python3 .github/scripts/pr_rules.py --check-i18n`).
 - Never write em/en dashes or `- **Label:**` bold inline list headers in normative docs, skills, or READMEs (`check_agent_docs.py`).
@@ -93,10 +101,10 @@ Always-on rules:
 | --- | --- |
 | Formatting | `cargo fmt --all -- --check` |
 | Workspace lints | `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings` |
-| Offline tests | `xvfb-run -a cargo test --locked --workspace --no-fail-fast --profile ci` (omit `xvfb-run -a` outside headless Linux; CI runs `cargo nextest run`) |
+| Offline tests | `xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci` (omit `xvfb-run -a` outside headless Linux; plain `cargo test` shares one `Paths` root across tests) |
 | Local binaries | `cargo build --locked --profile quick -p irori -p irori-sign-in` |
 | Supply chain and deps | `cargo deny check` and `cargo machete` |
-| Nix flake | `nix build .#irori-unwrapped` when changing `flake.nix`, `nix/`, Cargo manifests, or packaging inputs |
+| Nix flake | `nix build .#default` and `nix build .#checks.x86_64-linux.irori-unwrapped` (sandboxed tests) when changing `flake.nix`, `nix/`, Cargo manifests, packaging inputs, external programs, or system libraries |
 | Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
 | Guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
 | Docs, routes, and skills | `python3 .github/scripts/check_agent_docs.py` |

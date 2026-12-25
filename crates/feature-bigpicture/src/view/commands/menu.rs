@@ -1,5 +1,8 @@
 //! Quick menu items, RomM sync, and asynchronous Game Page extras loader.
 
+use irori_services_backups::BackupsServiceExt as _;
+use irori_services_discover::DiscoverServiceExt as _;
+use irori_services_mods::ModsServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
@@ -9,9 +12,31 @@ use irori_core::{GameId, GameInfo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::super::picker::{PickerKind, QuickChoiceRow};
-use super::super::{BigPictureView, Overlay, page};
+use super::super::{BigPictureView, Overlay, PickerKind, page};
 use crate::model::{MenuItem, menu_items};
+use irori_ui_bigpicture::types::QuickChoiceRow;
+
+async fn load_sc_controller_status(
+    b: irori_services::Backend,
+) -> irori_services::sc_controller::ScControllerStatus {
+    let b_scc = b.clone();
+    b.spawn_blocking(move || b_scc.sc_controller_status())
+        .await
+        .unwrap_or_default()
+}
+
+fn resolve_hltb(
+    wiki_hours: Option<(u32, u32, u32)>,
+    fallback: Option<u32>,
+) -> Option<page::HltbSummary> {
+    wiki_hours
+        .and_then(|(m, me, c)| page::HltbSummary::from_hours(m, me, c))
+        .or_else(|| {
+            fallback
+                .filter(|&h| h > 0)
+                .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
+        })
+}
 
 fn filter_compat(
     protondb: Option<&'static str>,
@@ -95,7 +120,7 @@ impl BigPictureView {
                 };
                 self.open_picker(PickerKind::QuickChoice { row }, cx);
             }
-            MenuItem::Themes => self.open_editor(window, cx),
+            MenuItem::Themes => self.open_editor(cx),
             MenuItem::ToggleFullscreen => window.toggle_fullscreen(),
             MenuItem::SetUpEmulation => {
                 self.overlay = None;
@@ -202,20 +227,18 @@ impl BigPictureView {
                 .await
                 .unwrap_or_default();
             let offer = b_fast.first_launch_offer(&read_id_fast).await;
-            let hltb_fallback = b_fast.hltb_times().hours.get(&key_fast).copied();
-            let hltb = wiki
-                .as_ref()
-                .and_then(|w| w.howlongtobeat.as_ref())
-                .and_then(|h| {
-                    page::HltbSummary::from_hours(h.main_story, h.main_extra, h.completionist)
-                })
-                .or_else(|| {
-                    hltb_fallback
-                        .filter(|&h| h > 0)
-                        .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
-                });
-            let (wine_builds, ludusavi_opt) =
-                futures::future::join(b_fast.wine_installations(), b_fast.ludusavi()).await;
+            let hltb = resolve_hltb(
+                wiki.as_ref()
+                    .and_then(|w| w.howlongtobeat.as_ref())
+                    .map(|h| (h.main_story, h.main_extra, h.completionist)),
+                b_fast.hltb_times().hours.get(&key_fast).copied(),
+            );
+            let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
+                b_fast.wine_installations(),
+                b_fast.ludusavi(),
+                load_sc_controller_status(b_fast.clone()),
+            )
+            .await;
             Ok(page::PageExtras {
                 compat,
                 extra: game_fast.as_ref().and_then(|g| g.extra.clone()),
@@ -234,6 +257,7 @@ impl BigPictureView {
                 wine_builds,
                 ludusavi_installed: Some(ludusavi_opt.is_some()),
                 ludusavi_backups: None,
+                sc_controller,
             })
         });
 

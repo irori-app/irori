@@ -1,3 +1,10 @@
+use irori_services::art_cache::ambient::{AMBIENT_WIDTH, read_ambient, tonal_range, write_ambient};
+use irori_services::art_cache::encode::{max_thumb_height, resize, try_passthrough};
+use irori_services::art_cache::paths::{ambient_paths, aspect_of, physical_thumb_path, thumb_path};
+use irori_services::art_cache::pipeline::{
+    LocalThumbSource, larger_cached_thumb, probe_local_thumb_source, produce_from_source,
+};
+
 use super::*;
 
 #[test]
@@ -92,7 +99,65 @@ fn buckets_round_up() {
     assert_eq!(bucket(721), 960);
     assert_eq!(bucket(960), 960);
     assert_eq!(bucket(961), 1280);
-    assert_eq!(bucket(5000), 1920);
+    assert_eq!(bucket(1921), 2560);
+    assert_eq!(bucket(2561), 3840);
+    assert_eq!(bucket(5000), 3840);
+}
+
+#[test]
+fn hero_passthrough_measurement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("hero-3840x1240.jpg");
+    // Synthesize a realistic 3840x1240 hero JPEG (~800-1200 KiB, typical Steam library_hero_2x).
+    let img = image::RgbImage::from_fn(3840, 1240, |x, y| {
+        let bx = (x / 16) as u8;
+        let by = (y / 16) as u8;
+        let fine = (((x / 3) ^ (y / 3)) & 0x1f) as u8;
+        let r = bx.wrapping_mul(5).wrapping_add(fine);
+        let g = by.wrapping_mul(7).wrapping_add(fine);
+        let b = bx.wrapping_add(by).wrapping_mul(3).wrapping_add(fine);
+        image::Rgb([r, g, b])
+    });
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&src).unwrap());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 88)
+            .encode_image(&img)
+            .unwrap();
+    }
+    let src_bytes = std::fs::metadata(&src).unwrap().len();
+    let req_width = bucket(3345);
+    let out = tmp.path().join(format!("hero-{req_width}.jpg"));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let start = Instant::now();
+    rt.block_on(produce_from_source(
+        src.clone(),
+        req_width,
+        false,
+        out.clone(),
+    ))
+    .unwrap();
+    let elapsed = start.elapsed();
+    let (out_w, out_h) = image::image_dimensions(&out).unwrap();
+    let out_bytes = std::fs::metadata(&out).unwrap().len();
+    #[cfg(unix)]
+    let same_inode = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(&src).unwrap().ino() == std::fs::metadata(&out).unwrap().ino()
+    };
+    #[cfg(not(unix))]
+    let same_inode = false;
+    println!(
+        "BENCH_HERO src_bytes={src_bytes} req_bucket={req_width} out_dims={out_w}x{out_h} out_bytes={out_bytes} same_inode={same_inode} wall_ms={:.2}",
+        elapsed.as_secs_f64() * 1000.0
+    );
+    assert_eq!(req_width, 3840);
+    assert_eq!((out_w, out_h), (3840, 1240));
+    assert_eq!(out_bytes, src_bytes);
+    #[cfg(unix)]
+    assert!(
+        same_inode,
+        "expected zero-copy hard_link passthrough on same filesystem"
+    );
 }
 
 #[test]
@@ -861,4 +926,387 @@ fn prepended_misses_in_new_frame_never_evict_still_visible_siblings(
         let cache = view.read(cx).cache.clone();
         assert_eq!(cache.read(cx).len(), 3);
     });
+}
+
+#[gpui_kit::test]
+fn off_frame_loading_entries_are_cancelled_while_ready_entries_stay_warm(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        Entity, IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mk = |name: &str, rgb: [u8; 4]| -> Arc<Path> {
+        let p = dir.path().join(name);
+        image::RgbaImage::from_pixel(64, 64, image::Rgba(rgb))
+            .save(&p)
+            .unwrap();
+        Arc::from(p)
+    };
+    let ready_img = mk("ready.png", [20, 140, 220, 255]);
+    let scrolled_past = mk("scrolled-past.png", [220, 60, 40, 255]);
+    let landed = mk("landed.png", [40, 200, 90, 255]);
+
+    struct FastScrollView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for FastScrollView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let (view, vcx) = cx.add_window_view(|_, cx| FastScrollView {
+        cache: LruImageCache::with_budget(16, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        paths: vec![ready_img.clone()],
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Paint `scrolled_past` so it enters `Loading`, then immediately paint the
+    // next frame with `landed` before background decoding completes.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![scrolled_past.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![landed.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        assert!(
+            c.is_ready(&Resource::Path(ready_img.clone())),
+            "previously decoded off-frame Ready image must stay warm within budget"
+        );
+        assert!(
+            c.is_ready(&Resource::Path(landed.clone())),
+            "currently visible landed image must finish decoding"
+        );
+        assert!(
+            !c.is_ready(&Resource::Path(scrolled_past.clone())),
+            "off-frame Loading image must be cancelled at paint-pass end"
+        );
+    });
+}
+
+#[test]
+fn probe_local_thumb_source_prefers_bigger_thumb_then_orig_then_download() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let thumbs = dir.path().join("thumbs");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let orig = dir.path().join("orig/abc123456789012345678901");
+    let key = "abc123456789012345678901";
+
+    assert!(matches!(
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::NeedsDownload
+    ));
+
+    std::fs::create_dir_all(orig.parent().unwrap()).unwrap();
+    std::fs::write(&orig, b"orig").unwrap();
+    assert!(matches!(
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::Orig(ref p) if p == &orig
+    ));
+
+    let bigger = thumbs.join(format!("{key}-720.jpg"));
+    std::fs::write(&bigger, b"bigger").unwrap();
+    assert!(matches!(
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::BiggerThumb(ref p) if p == &bigger
+    ));
+}
+
+#[gpui_kit::test]
+fn lru_image_cache_coalesces_burst_decode_notifications(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths: Vec<Arc<Path>> = (0..12)
+        .map(|i| {
+            let p = dir.path().join(format!("tile-{i}.png"));
+            image::RgbaImage::from_pixel(32, 32, image::Rgba([i as u8 * 20, 120, 200, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p.as_path())
+        })
+        .collect();
+
+    struct BurstView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+        notifies: Arc<AtomicUsize>,
+    }
+    impl Render for BurstView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for p in &self.paths {
+                root = root.child(img(p.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let notifies = Arc::new(AtomicUsize::new(0));
+    let n_clone = Arc::clone(&notifies);
+    let paths_clone = paths.clone();
+    let (view, vcx) = cx.add_window_view(move |_, cx| {
+        let entity = cx.entity();
+        cx.observe(&entity, move |_, _, _| {
+            n_clone.fetch_add(1, Ordering::Relaxed);
+        })
+        .detach();
+        BurstView {
+            cache: LruImageCache::with_budget(24, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+            paths: paths_clone,
+            notifies: Arc::clone(&notifies),
+        }
+    });
+
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let count = view.read_with(vcx, |v, _| v.notifies.load(Ordering::Relaxed));
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        for p in &paths {
+            assert!(
+                c.is_ready(&Resource::Path(p.clone())),
+                "every burst image must finish decoding: {}",
+                p.display()
+            );
+        }
+    });
+    assert!(
+        count >= 1 && count < paths.len(),
+        "expected coalesced view notifications (< {}), got {count}",
+        paths.len()
+    );
+}
+
+#[test]
+fn produce_and_produce_cover_pass_through_valid_local_svg_and_reject_invalid() {
+    let tmp = tempfile::tempdir().unwrap();
+    let valid_svg = tmp.path().join("org.flatpak.Builder.svg");
+    std::fs::write(
+        &valid_svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32"/></svg>"#,
+    )
+    .unwrap();
+    let invalid_svg = tmp.path().join("broken.svg");
+    std::fs::write(&invalid_svg, b"definitely not svg").unwrap();
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let sched = ArtScheduler::new(2);
+        let valid_url = valid_svg.to_string_lossy().to_string();
+        let s1 = sched.clone();
+        let produced = pipeline::resolve_thumb(&valid_url, 160, true, move || async move {
+            acquire_download(&s1, 1).await
+        })
+        .await
+        .expect("valid local svg should pass through");
+        assert_eq!(produced.path, valid_svg);
+        assert!(produced.from_disk);
+
+        let s2 = sched.clone();
+        let covered = pipeline::resolve_cover(&valid_url, 160, 160, true, move || async move {
+            acquire_download(&s2, 2).await
+        })
+        .await
+        .expect("valid local svg should pass through cover pipeline");
+        assert_eq!(covered.path, valid_svg);
+        assert_eq!(covered.aspect, Some(1.0));
+
+        let invalid_url = invalid_svg.to_string_lossy().to_string();
+        let s3 = sched.clone();
+        assert!(
+            pipeline::resolve_thumb(&invalid_url, 160, true, move || async move {
+                acquire_download(&s3, 3).await
+            })
+            .await
+            .is_err()
+        );
+        assert!(
+            pipeline::resolve_cover(&invalid_url, 160, 160, true, move || async move {
+                acquire_download(&sched, 4).await
+            })
+            .await
+            .is_err()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn art_store_get_physical_and_ambient_resolve_disk_cache_asynchronously(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::sync::Once;
+    use std::time::{Duration, Instant};
+
+    cx.executor().allow_parking();
+    static INIT_PATHS: Once = Once::new();
+    INIT_PATHS.call_once(|| {
+        let dir = tempfile::tempdir().expect("tempdir").keep();
+        irori_core::Paths::init(irori_core::Paths::under(&dir));
+    });
+    let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::init(backend.clone(), cx);
+    });
+
+    // 1. Pre-existing disk thumbnail: first ArtStore::get returns Loading (zero UI I/O),
+    // then resolves Ready with is_fresh == false (no arrival fade).
+    let thumb_url = "https://example.invalid/preexisting-async-thumb.jpg";
+    let thumb = thumb_path(thumb_url, bucket(240), false);
+    std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+    image::RgbImage::from_pixel(240, 360, image::Rgb([30, 90, 160]))
+        .save_with_format(&thumb, image::ImageFormat::Jpeg)
+        .unwrap();
+
+    let first_thumb =
+        cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get(thumb_url, 240, false, cx)));
+    assert_eq!(first_thumb, Art::Loading);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_thumb = loop {
+        match cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get(thumb_url, 240, false, cx))) {
+            Art::Ready(p) => break p,
+            Art::Loading => {
+                assert!(Instant::now() < deadline, "async thumb timed out");
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Art::Missing => panic!("expected cached thumb Ready"),
+        }
+    };
+    assert_eq!(ready_thumb, thumb.into());
+    assert!(
+        !cx.update(|cx| art_store(cx).update(cx, |s, _| s.is_fresh(thumb_url, 240, false))),
+        "disk-cached thumb must not fade in"
+    );
+
+    // 2. Pre-existing physical cutout: first get_physical returns Loading, then resolves Ready.
+    let phys_url = "https://example.invalid/preexisting-async-physical.png";
+    let phys = physical_thumb_path(phys_url, bucket(240));
+    std::fs::create_dir_all(phys.parent().unwrap()).unwrap();
+    image::RgbaImage::from_pixel(120, 120, image::Rgba([200, 60, 40, 255]))
+        .save_with_format(&phys, image::ImageFormat::Png)
+        .unwrap();
+
+    let candidates = vec![phys_url.to_string()];
+    let first_phys =
+        cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get_physical(&candidates, 240, cx)));
+    assert_eq!(first_phys, Art::Loading);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_phys = loop {
+        match cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get_physical(&candidates, 240, cx)))
+        {
+            Art::Ready(p) => break p,
+            Art::Loading => {
+                assert!(Instant::now() < deadline, "async physical timed out");
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Art::Missing => panic!("expected cached physical Ready"),
+        }
+    };
+    assert_eq!(ready_phys, phys.into());
+
+    // 3. Pre-existing ambient backdrop: first ambient_with_blur returns None, then resolves Some.
+    let amb_url = "https://example.invalid/preexisting-async-ambient.jpg";
+    let (amb_img, amb_rgb) = ambient_paths(amb_url, AmbientBlur::Soft);
+    let src_dir = tempfile::tempdir().unwrap();
+    let src_img = src_dir.path().join("amb-src.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([190, 80, 40]))
+        .save(&src_img)
+        .unwrap();
+    let expected_amb = write_ambient(&src_img, AmbientBlur::Soft, &amb_img, &amb_rgb).unwrap();
+
+    let first_amb = cx.update(|cx| ambient_with_blur(amb_url, AmbientBlur::Soft, cx));
+    assert!(
+        first_amb.is_none(),
+        "ambient must probe disk asynchronously"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_amb = loop {
+        if let Some(a) = cx.update(|cx| ambient_with_blur(amb_url, AmbientBlur::Soft, cx)) {
+            break a;
+        }
+        assert!(Instant::now() < deadline, "async ambient timed out");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(ready_amb, expected_amb);
+}
+
+#[test]
+fn logo_cache_disk_miss_does_not_respawn_until_fetch_allowed_and_upgrades_inflight_probe() {
+    use super::logo::LogoCache;
+
+    let mut cache = LogoCache::default();
+    let key = (SharedString::from("https://example.invalid/logo.png"), 512);
+
+    // 1. Initial disk-only probe spawns once.
+    assert_eq!(cache.begin_request(&key, false), None);
+    // Repeated calls while in flight wait without respawning.
+    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+    // Disk miss with no upgrade records probed_miss and returns false (no notify).
+    cache.pending.remove(&key);
+    assert!(!cache.finish_miss(&key));
+    // Subsequent disk-only calls stay idle (no infinite respawn loop).
+    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+
+    // 2. Once focus settles (allow_fetch = true), probed_miss is cleared and fetch spawns.
+    assert_eq!(cache.begin_request(&key, true), None);
+    cache.pending.remove(&key);
+
+    // 3. If allow_fetch = true arrives while a disk-only probe is still in flight,
+    // finishing that probe with a miss triggers an immediate upgrade fetch.
+    let key2 = (SharedString::from("https://example.invalid/logo2.png"), 512);
+    assert_eq!(cache.begin_request(&key2, false), None);
+    assert_eq!(cache.begin_request(&key2, true), Some(Art::Loading));
+    cache.pending.remove(&key2);
+    assert!(cache.finish_miss(&key2));
+    assert_eq!(cache.begin_request(&key2, true), None);
 }

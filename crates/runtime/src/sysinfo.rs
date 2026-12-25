@@ -136,29 +136,40 @@ pub async fn get(refresh: bool) -> Arc<SystemInfo> {
 async fn collect() -> SystemInfo {
     if !cfg!(target_os = "linux") {
         return irori_core::task::spawn_blocking(|| {
-            let mut system = sysinfo::System::new();
-            system.refresh_cpu_all();
-            system.refresh_memory();
+            let (cpu, memory) = match sysinfo::System::new() {
+                Ok(mut system) => {
+                    system.refresh_cpu_all();
+                    system.refresh_memory();
+                    (
+                        CpuInfo {
+                            model: system
+                                .cpus()
+                                .first()
+                                .map(|c| c.brand().to_owned())
+                                .unwrap_or_default(),
+                            cores: system.cpus().len(),
+                        },
+                        MemoryInfo {
+                            total: system.total_memory(),
+                            used: system.used_memory(),
+                        },
+                    )
+                }
+                Err(e) => {
+                    tracing::warn!("reading system hardware info: {e}");
+                    (CpuInfo::default(), MemoryInfo::default())
+                }
+            };
             SystemInfo {
-                cpu: CpuInfo {
-                    model: system
-                        .cpus()
-                        .first()
-                        .map(|c| c.brand().to_owned())
-                        .unwrap_or_default(),
-                    cores: system.cpus().len(),
-                },
-                memory: MemoryInfo {
-                    total: system.total_memory(),
-                    used: system.used_memory(),
-                },
+                cpu,
+                memory,
                 os: OsInfo {
                     name: if cfg!(target_os = "macos") {
                         "macOS".into()
                     } else {
                         sysinfo::System::name().unwrap_or_default()
                     },
-                    version: sysinfo::System::os_version(),
+                    version: sysinfo::System::os_version().ok(),
                     kernel: sysinfo::System::kernel_version().unwrap_or_default(),
                 },
                 software: SoftwareVersions {
@@ -174,9 +185,7 @@ async fn collect() -> SystemInfo {
     let blocking = irori_core::task::spawn_blocking(|| {
         let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
         let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let os_release = ["/run/host/os-release", "/etc/os-release"]
-            .iter()
-            .find_map(|p| std::fs::read_to_string(p).ok());
+        let os_release = irori_core::platform::read_linux_os_release();
         let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
@@ -195,18 +204,14 @@ async fn collect() -> SystemInfo {
     os.kernel = kernel;
     let steam_deck = steam_deck(&cpu, &gpus);
     let (instance_version, devices) = summary;
+    let (desktop, session_type) = irori_core::platform::detect_linux_desktop_env();
     SystemInfo {
         memory: parse_meminfo(&meminfo),
         cpu,
         gpus,
         os,
-        desktop: std::env::var("XDG_CURRENT_DESKTOP")
-            .ok()
-            .filter(|s| !s.is_empty()),
-        session_type: std::env::var("XDG_SESSION_TYPE")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| std::env::var_os("WAYLAND_DISPLAY").map(|_| "wayland".into())),
+        desktop,
+        session_type,
         steam_deck,
         is_flatpak: std::env::var_os("FLATPAK_ID").is_some(),
         is_appimage: std::env::var_os("APPIMAGE").is_some(),
@@ -288,6 +293,7 @@ pub fn parse_os_release(text: Option<&str>) -> OsInfo {
         .unwrap_or_else(|| "Linux".into());
     let version = get("VERSION").or_else(|| match (get("VERSION_ID"), get("VERSION_CODENAME")) {
         (Some(id), Some(code)) => Some(format!("{id} {code}")),
+        (Some(id), None) => Some(id),
         _ => None,
     });
     OsInfo {
@@ -675,9 +681,10 @@ pub fn format(info: &SystemInfo) -> String {
         .collect();
     out.push_str(&gpus.join("\n"));
     out.push_str(&format!(
-        "\nOS: {} {} (linux)\nKernel: {}\nDesktop: {} ({})\n\n",
+        "\nOS: {} {} ({})\nKernel: {}\nDesktop: {} ({})\n\n",
         info.os.name,
         info.os.version.as_deref().unwrap_or(&info.os.kernel),
+        std::env::consts::OS,
         info.os.kernel,
         opt(&info.desktop),
         opt(&info.session_type)
@@ -685,9 +692,10 @@ pub fn format(info: &SystemInfo) -> String {
     match info.steam_deck {
         Some((model, game_mode)) => out.push_str(&format!(
             "The current system is a Steam Deck (model: {}) in {} mode\n",
-            match model {
-                SteamDeckModel::Lcd => "LCD",
-                SteamDeckModel::Oled => "OLED",
+            if matches!(model, SteamDeckModel::Lcd) {
+                "LCD"
+            } else {
+                "OLED"
             },
             if game_mode { "game" } else { "desktop" }
         )),
@@ -698,35 +706,33 @@ pub fn format(info: &SystemInfo) -> String {
         if info.is_flatpak { "" } else { " not" },
         if info.is_appimage { "" } else { " not" }
     ));
-    out.push_str(&format!(
-        "Vulkan: {}{}\n",
-        if info.vulkan.available() {
-            "available"
-        } else {
-            "not available"
-        },
-        info.vulkan
-            .instance_version
-            .as_deref()
-            .map(|v| format!(" (instance {v})"))
-            .unwrap_or_default()
-    ));
+    let vk_status = if info.vulkan.available() {
+        "available"
+    } else {
+        "not available"
+    };
+    let vk_inst = info
+        .vulkan
+        .instance_version
+        .as_deref()
+        .map(|v| format!(" (instance {v})"))
+        .unwrap_or_default();
+    out.push_str(&format!("Vulkan: {vk_status}{vk_inst}\n"));
     for (name, api) in &info.vulkan.devices {
         out.push_str(&format!("  {name}: {api}\n"));
     }
     let s = &info.software;
     let ni = |v: &Option<String>| v.clone().unwrap_or_else(|| "not installed".into());
-    let umu = match &s.umu {
-        Some(UmuInfo {
-            version: Some(ver),
-            manager,
-        }) => format!("{ver} ({})", manager.label()),
-        Some(UmuInfo {
-            version: None,
-            manager,
-        }) => format!("installed ({})", manager.label()),
-        None => "not installed".into(),
-    };
+    let umu = s.umu.as_ref().map_or_else(
+        || "not installed".into(),
+        |u| {
+            format!(
+                "{} ({})",
+                u.version.as_deref().unwrap_or("installed"),
+                u.manager.label()
+            )
+        },
+    );
     out.push_str(&format!(
         "\nSoftware Versions:\n  Irori: {}\n  Wine: {}\n  gamescope: {}\n  GameMode: {}\n  MangoHud: {}\n  umu-launcher: {}\n",
         s.irori,

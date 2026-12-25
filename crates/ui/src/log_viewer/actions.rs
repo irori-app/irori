@@ -12,6 +12,33 @@ use crate::fix::{self, CardAction};
 use crate::game_log::build_issue_bundle;
 use crate::i18n::{t, t_args};
 
+/// Ensure `dir` exists off the UI thread and open it in the system file manager,
+/// showing an error notification titled `err_title` on failure.
+pub fn open_folder_async(
+    dir: std::path::PathBuf,
+    err_title: gpui_kit::SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let create_dir = dir.clone();
+    let task = crate::run(cx, async move {
+        tokio::fs::create_dir_all(&create_dir).await?;
+        Ok(())
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let res = task.await;
+            if let Err(update_err) = cx.update(|window, cx| match res {
+                Ok(()) => cx.open_with_system(&dir),
+                Err(e) => window
+                    .push_notification(Notification::error(format!("{e:#}")).title(err_title), cx),
+            }) {
+                tracing::debug!("open_folder_async window gone: {update_err:#}");
+            }
+        })
+        .detach();
+}
+
 impl LogViewer {
     pub fn toggle_write_logs(&mut self, enable: bool, cx: &mut Context<Self>) {
         let disable = !enable;
@@ -72,15 +99,12 @@ impl LogViewer {
     }
 
     pub fn open_logs_folder(window: &mut Window, cx: &mut App) {
-        let dir = irori_core::Paths::get().logs_dir();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            window.push_notification(
-                Notification::error(format!("{e}")).title(t("ui.logs.open_folder_failed")),
-                cx,
-            );
-            return;
-        }
-        cx.open_with_system(&dir);
+        open_folder_async(
+            irori_core::Paths::get().logs_dir(),
+            t("ui.logs.open_folder_failed"),
+            window,
+            cx,
+        );
     }
 
     pub(super) fn load_uploads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -143,8 +167,13 @@ impl LogViewer {
         let path = self.path.clone();
         let home = self.home_dir.clone();
         let task = crate::run(cx, async move {
+            let truncated = tokio::fs::metadata(&path)
+                .await
+                .is_ok_and(|m| m.len() > log_uploads::MAX_UPLOAD_BYTES);
             let raw = log_uploads::read_tail(&path, log_uploads::MAX_UPLOAD_BYTES).await?;
-            let content = redact_home_paths(&raw, home.as_deref());
+            let redacted = redact_home_paths(&raw, home.as_deref());
+            let content =
+                irori_services::DiagnosticEnv::current().ensure_upload_header(&redacted, truncated);
             log_uploads::upload_text(&content, name.as_ref()).await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -238,6 +267,7 @@ impl LogViewer {
             })
             .unwrap_or_default();
         let report = build_issue_bundle(
+            &irori_services::DiagnosticEnv::current(),
             title.as_deref(),
             self.launch_summary.runtime.as_deref(),
             &findings,

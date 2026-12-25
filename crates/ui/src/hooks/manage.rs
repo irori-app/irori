@@ -1,0 +1,249 @@
+//! Opaque tab handles and cross-feature hook wrappers decoupling
+//! `feature-manage` from the six Phase 3 management satellites
+//! (`feature-downloads`, `feature-onboarding`, `feature-mods`,
+//! `feature-discover`, `feature-emulators`, `feature-wine`).
+
+use std::{rc::Rc, sync::Arc};
+
+use gpui_kit::{AnyElement, AnyView, App, Window};
+use irori_core::{GameId, GameInfo, Runner};
+use irori_extras::scummvm_import::ScummvmPlan;
+
+use super::Hooks;
+use super::tuning::{ObserveAppFn, WindowCallback};
+use crate::store_ports::emulation::ScummvmUpsertReport;
+use crate::store_ports::launchers::LauncherKind;
+
+/// Callback taking a [`GameId`] plus mutable window and app context.
+pub type GameWindowCallback = Rc<dyn Fn(GameId, &mut Window, &mut App)>;
+
+/// Callback returning header actions for an embedded `StoresView` sub-tab.
+pub type RenderHubActionsFn = Rc<dyn Fn(&Window, &App) -> Vec<AnyElement>>;
+
+/// Result callback when the ScummVM picker closes: `Some(report)` when the user
+/// confirmed an import/update, `None` when cancelled or closed without changes.
+pub type OnScummvmDone = Box<dyn FnOnce(Option<ScummvmUpsertReport>, &mut Window, &mut App)>;
+
+/// One-shot callback invoked when an async management dialog finishes.
+pub type OnAppDone = Box<dyn FnOnce(&mut App)>;
+
+/// Friend list source offered by `feature-discover`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FriendsSourceKind {
+    Steam,
+    Xbox,
+}
+
+/// Opaque handle to an embedded Deals sub-tab inside `StoresView`.
+#[derive(Clone)]
+pub struct DealsTabHandle {
+    pub view: AnyView,
+    pub open_wishlist: WindowCallback,
+    pub clear_image_cache: WindowCallback,
+    pub render_hub_actions: RenderHubActionsFn,
+}
+
+/// Opaque handle to an embedded cache-clearing sub-tab inside `StoresView`
+/// (`NewsSection`, `RecompsSection`).
+#[derive(Clone)]
+pub struct CacheableTabHandle {
+    pub view: AnyView,
+    pub clear_image_cache: WindowCallback,
+    pub render_hub_actions: RenderHubActionsFn,
+}
+
+pub type ModCollectionRef = (String, String, Option<u32>);
+pub type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
+pub type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
+pub type ModColFn = Arc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+pub type ModToolsFn = Arc<dyn Fn(GameId, String, &mut Window, &mut App)>;
+pub type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+#[derive(Clone, Default)]
+pub struct ModHooks {
+    pub panel: Option<ModPanelFn>,
+    pub sheet: Option<ModSheetFn>,
+    pub open_collection: Option<ModColFn>,
+    pub open_tools: Option<ModToolsFn>,
+}
+#[derive(Clone)]
+pub struct ModStoreTabHandle {
+    pub view: AnyView,
+    pub select_game: GameWindowCallback,
+    pub open_collection: ModColCb,
+    pub clear_image_cache: WindowCallback,
+    pub observe: ObserveAppFn,
+    pub render_hub_actions: RenderHubActionsFn,
+}
+
+pub fn deals_tab(window: &mut Window, cx: &mut App) -> Option<DealsTabHandle> {
+    let f = cx.try_global::<Hooks>().and_then(|h| h.deals_tab.clone())?;
+    Some(f(window, cx))
+}
+
+/// Clear the in-memory Deals cache when `feature-discover` is registered.
+pub fn clear_deals_cache(cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.clear_deals_cache.clone())
+    {
+        f(cx);
+    }
+}
+
+/// Build the embedded News tab when `feature-discover` is registered.
+pub fn news_tab(window: &mut Window, cx: &mut App) -> Option<CacheableTabHandle> {
+    let f = cx.try_global::<Hooks>().and_then(|h| h.news_tab.clone())?;
+    Some(f(window, cx))
+}
+
+/// Build the embedded Recomps tab when `feature-emulators` is registered.
+pub fn recomps_tab(window: &mut Window, cx: &mut App) -> Option<CacheableTabHandle> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.recomps_tab.clone())?;
+    Some(f(window, cx))
+}
+
+/// Build the embedded PC Mod Store tab when `feature-mods` is registered.
+pub fn mod_store_tab(
+    game: Option<GameId>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<ModStoreTabHandle> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.mod_store_tab.clone())?;
+    Some(f(game, window, cx))
+}
+
+/// Whether `feature-discover` (Deals/News) is wired in this build.
+pub fn has_discover(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .is_some_and(|h| h.deals_tab.is_some())
+}
+
+/// Whether `feature-emulators` (Recomps) is wired in this build.
+pub fn has_recomps(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .is_some_and(|h| h.recomps_tab.is_some())
+}
+
+/// Whether `feature-mods` (Mod Store) is wired in this build.
+pub fn has_mod_store(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .is_some_and(|h| h.mod_store_tab.is_some())
+}
+
+pub fn mod_hooks(cx: &App) -> ModHooks {
+    cx.try_global::<Hooks>()
+        .map_or_else(Default::default, |h| h.mods.clone())
+}
+
+/// Open the Friends dialog (`Steam` or `Xbox`) when `feature-discover` is registered.
+pub fn open_friends_dialog(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_friends_dialog.clone())
+    {
+        f(source, window, cx);
+    }
+}
+
+/// Open the ROM sources dialog when `feature-emulators` is registered.
+pub fn open_rom_sources_dialog(window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_rom_sources_dialog.clone())
+    {
+        f(window, cx);
+    }
+}
+
+/// Open the ScummVM import dialog when `feature-emulators` is registered.
+pub fn open_scummvm_import_dialog(
+    plan: ScummvmPlan,
+    on_done: OnScummvmDone,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_scummvm_import_dialog.clone())
+    {
+        f(plan, on_done, window, cx);
+    } else {
+        on_done(None, window, cx);
+    }
+}
+
+/// Start a ScummVM import directly with toast feedback when `feature-emulators` is registered.
+pub fn start_scummvm_import_with_toast(on_finish: OnAppDone, window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.start_scummvm_import_with_toast.clone())
+    {
+        f(on_finish, window, cx);
+    } else {
+        on_finish(cx);
+    }
+}
+
+/// Open `Route::Stores` focused on a specific store runner.
+pub fn request_store_runner(runner: Runner, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.request_store_runner.clone())
+    {
+        f(runner, cx);
+    }
+}
+
+/// Open `Route::Stores` focused on a specific third-party Windows launcher.
+pub fn request_store_launcher(kind: LauncherKind, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.request_store_launcher.clone())
+    {
+        f(kind, cx);
+    }
+}
+
+/// Open `Route::Stores` focused on the Xbox App card.
+pub fn request_store_xbox_app(cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.request_store_xbox_app.clone())
+    {
+        f(cx);
+    }
+}
+
+/// Open `Route::Stores` on a specific tab (`"stores"`, `"deals"`, `"news"`, etc.).
+pub fn request_stores_tab(tab: &'static str, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.request_stores_tab.clone())
+    {
+        f(tab, cx);
+    }
+}
+
+/// Open the Steam client library dialog when `feature-manage` is registered.
+pub fn open_steam_library_dialog(window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_steam_library_dialog.clone())
+    {
+        f(window, cx);
+    }
+}
+
+/// Open the login dialog for `runner` when `feature-manage` is registered.
+pub fn open_login_dialog(runner: Runner, window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_login_dialog.clone())
+    {
+        f(runner, window, cx);
+    }
+}

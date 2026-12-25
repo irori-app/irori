@@ -52,7 +52,7 @@ pub(super) fn file() -> PathBuf {
 }
 
 impl UserDataService {
-    pub fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus) -> Self {
         Self {
             data: RwLock::new(Arc::new({
                 let mut data: UserData = json_store::read_or_default(&file());
@@ -67,7 +67,7 @@ impl UserDataService {
     /// Follow how the library groups copies (each group the copies of one
     /// entry), so a favourite, hidden flag, play status or rating set on
     /// one copy is set on all of them.
-    pub fn set_copy_groups(&self, groups: &[Arc<[GameId]>]) {
+    pub(crate) fn set_copy_groups(&self, groups: &[Arc<[GameId]>]) {
         let mut map = HashMap::new();
         for group in groups {
             let keys: Arc<[String]> = group.iter().map(GameId::key).collect();
@@ -133,6 +133,36 @@ impl UserDataService {
     pub fn set_favourite(&self, id: &GameId, on: bool) {
         let keys = self.keys_with_copies(std::slice::from_ref(id));
         self.update(Some(id), |d| toggle(&mut d.favourites, &keys, on));
+    }
+
+    /// Pin or unpin a game in the sidebar, deduplicating across store copies.
+    pub fn set_game_pinned(&self, id: &GameId, pinned: bool) {
+        let keys = self.keys_with_copies(std::slice::from_ref(id));
+        let primary = id.key();
+        self.update_if(Some(id), |d| {
+            let had = d.pinned_games.iter().any(|k| keys.contains(k));
+            if pinned {
+                if had {
+                    return false;
+                }
+                d.pinned_games.push(primary.clone());
+                true
+            } else {
+                if !had {
+                    return false;
+                }
+                d.pinned_games.retain(|k| !keys.contains(k));
+                true
+            }
+        });
+    }
+
+    /// Move pinned game `from` to `to`'s slot in the sidebar pinned games list,
+    /// matching across store copies.
+    pub fn move_pinned_game(&self, from: &GameId, to: &GameId) {
+        let from_keys = self.keys_with_copies(std::slice::from_ref(from));
+        let to_keys = self.keys_with_copies(std::slice::from_ref(to));
+        self.update_if(None, |d| d.move_pinned_game(&from_keys, &to_keys));
     }
 
     /// Mark or unmark several games as favourites in one change.
@@ -630,7 +660,7 @@ impl UserDataService {
     ///
     /// Only the store's games count (see [`split_store_playtime`]); records
     /// an earlier sync kept for its DLC are removed.
-    pub fn merge_store_playtime(
+    pub(crate) fn merge_store_playtime(
         &self,
         runner: irori_core::Runner,
         games: &[Arc<GameInfo>],
@@ -662,10 +692,10 @@ impl UserDataService {
 
     /// Take a store's own last-played times (RFC 3339 by app name) into
     /// account: each game keeps the later of Irori's last session and the
-    /// store's, so a game played outside Irori sorts as recently played.
-    /// Only the store's games (not DLC) count. Writes only when a time
-    /// moved forward; returns how many did.
-    pub fn merge_store_last_played(
+    /// store's, so a game played outside Irori sorts as recently played and
+    /// re-enters Recent if previously dismissed. Only the store's games (not
+    /// DLC) count. Writes only when a time moved forward; returns how many did.
+    pub(crate) fn merge_store_last_played(
         &self,
         runner: irori_core::Runner,
         games: &[Arc<GameInfo>],
@@ -673,7 +703,14 @@ impl UserDataService {
     ) -> usize {
         let later = later_last_played(&self.snapshot(), runner, games, times);
         if !later.is_empty() {
+            let undismiss = with_copies(
+                &self.copies.read(),
+                later.iter().map(|(key, _)| key.clone()),
+            );
             self.update(None, |d| {
+                for key in &undismiss {
+                    d.recent_dismissed.remove(key);
+                }
                 for (key, at) in &later {
                     let rec = d.playtime.entry(key.clone()).or_default();
                     rec.last_played = Some(at.clone());
@@ -686,17 +723,23 @@ impl UserDataService {
 
     /// Note games appearing for the first time and follow the hidden flags
     /// stores report, writing only when something changed.
-    pub fn sync_library(&self, games: &[Arc<GameInfo>]) {
-        let plan = LibrarySync::plan(&self.snapshot(), games);
+    /// Synchronise `first_seen` and store-hidden flags with `games`, returning
+    /// `(newly_seen_keys, had_existing_first_seen)`.
+    pub(crate) fn sync_library(&self, games: &[Arc<GameInfo>]) -> (Vec<String>, bool) {
+        let snap = self.snapshot();
+        let had_existing = !snap.first_seen.is_empty();
+        let plan = LibrarySync::plan(&snap, games);
         if plan.is_empty() {
-            return;
+            return (Vec::new(), had_existing);
         }
+        let new_keys = plan.new.clone();
         let now = util::now_rfc3339();
         self.update(None, |d| plan.apply(d, &now));
+        (new_keys, had_existing)
     }
 
     /// Move what the user keeps about `from` to `to` ([`UserData::carry_over`]).
-    pub fn carry_over(&self, from: &GameId, to: &GameId) {
+    pub(crate) fn carry_over(&self, from: &GameId, to: &GameId) {
         let (from_key, to_key) = (from.key(), to.key());
         self.update(Some(to), |d| d.carry_over(&from_key, &to_key));
     }

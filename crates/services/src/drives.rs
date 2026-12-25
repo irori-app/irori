@@ -133,7 +133,7 @@ pub fn drive_label(path: &Path) -> String {
 /// - POSIX mounts: `<mount> · <name>` when `name` is distinct from the mount's
 ///   basename, or `<mount>` otherwise (for example `/ · Reletech P400 EVO 2TB`,
 ///   `/mnt/Asgard`, `/mnt/nvme2 · Asgard`, `/ · Macintosh HD`).
-pub fn format_disk_label(mount: &Path, volume_name: Option<&str>) -> String {
+pub(crate) fn format_disk_label(mount: &Path, volume_name: Option<&str>) -> String {
     let raw = mount.to_string_lossy();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -268,8 +268,15 @@ pub(crate) fn snapshot_system_disks() -> Vec<SystemDisk> {
     #[cfg(target_os = "linux")]
     let mut model_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
 
-    sysinfo::Disks::new_with_refreshed_list()
-        .list()
+    let disks = match sysinfo::Disks::new_with_refreshed_list() {
+        Ok(disks) => disks,
+        Err(e) => {
+            tracing::warn!("listing system disks: {e}");
+            return Vec::new();
+        }
+    };
+
+    disks
         .iter()
         .map(|d| {
             let device_or_name = d.name().to_string_lossy().into_owned();
@@ -370,7 +377,7 @@ fn resolve_disk_space_raw(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64
 }
 
 /// Resolve `(free, total)` bytes for `path` against a `SystemDisk` slice.
-pub(crate) fn resolve_disk_space(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64)> {
+fn resolve_disk_space(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64)> {
     let resolved = canonical_existing_or_self(path);
     resolve_disk_space_raw(&resolved, disks).or_else(|| resolve_disk_space_raw(path, disks))
 }

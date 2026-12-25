@@ -9,25 +9,23 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
+mod lightbox;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Pixels, Rems, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, canvas, div, px, rems,
+    Styled as _, StyledImage as _, canvas, div, px, rems,
 };
+use lightbox::{Gallery, open_image_lightbox};
 
 use super::news_video::{NewsVideoHost, NewsVideoSource, VIDEO_CARD_H_REM, VIDEO_CARD_MAX_W_REM};
 use super::{NewsBlock, rich_text_keyed};
 use crate::art::LruImageCache;
 use crate::components::{ArtImage, art_image};
 use crate::i18n::{t, t_args};
-use crate::style::visible_size;
 
 /// Physical width bucket requested from `ArtStore` for inline news images.
 const NEWS_INLINE_IMAGE_PX: u32 = 960;
@@ -78,7 +76,28 @@ pub fn render_news_blocks_with_anchors(
     anchors: Option<&HeadingAnchorScroll>,
     cx: &mut App,
 ) -> AnyElement {
+    if let Some(host) = video_host
+        && blocks
+            .iter()
+            .any(|b| matches!(b, NewsBlock::Video { .. } | NewsBlock::YouTube { .. }))
+    {
+        host.read(cx).prepare(cx);
+    }
     let mut container = v_flex().w_full().gap_3p5();
+    let gallery = Gallery::new(
+        key_prefix,
+        blocks
+            .iter()
+            .filter_map(|b| match b {
+                NewsBlock::Image { url, link_url }
+                    if link_url.as_deref().and_then(crate::web_url).is_none() =>
+                {
+                    Some(url.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+    );
     let mut idx = 0;
 
     while idx < blocks.len() {
@@ -91,8 +110,8 @@ pub fn render_news_blocks_with_anchors(
             if run.len() == 1 {
                 if let NewsBlock::Image { url, link_url } = &run[0]
                     && let Some(el) = render_single_image(
-                        key_prefix,
-                        run_start,
+                        (key_prefix, run_start),
+                        gallery.clone(),
                         url,
                         link_url.as_deref(),
                         max_image_height,
@@ -103,7 +122,7 @@ pub fn render_news_blocks_with_anchors(
                     container = container.child(el);
                 }
             } else if let Some(gallery) =
-                render_image_gallery(key_prefix, run_start, run, image_cache, cx)
+                render_image_gallery(key_prefix, run_start, run, image_cache, gallery.clone(), cx)
             {
                 container = container.child(gallery);
             }
@@ -209,7 +228,7 @@ pub fn render_news_blocks_with_anchors(
         idx += 1;
     }
 
-    container.into_any_element()
+    container.child(gallery).into_any_element()
 }
 
 fn render_heading_block(
@@ -260,84 +279,6 @@ fn render_heading_block(
         .into_any_element()
 }
 
-fn open_image_lightbox(
-    image_url: String,
-    image_cache: Option<Entity<LruImageCache>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let external_url = crate::web_url(&image_url);
-    let external_tip = external_url
-        .as_deref()
-        .and_then(crate::web_url_display)
-        .map(|dest| {
-            t_args(
-                "ui.news.open_destination",
-                &[("destination", dest.as_str())],
-            )
-        });
-    let vis = visible_size(window);
-    let rem = window.rem_size();
-    let max_dialog_w = (vis.width - rem * 4.).clamp(rem * 24., rem * 68.);
-    let max_img_h = (vis.height - rem * 12.).clamp(rem * 12., rem * 44.);
-
-    let image_cache = image_cache.unwrap_or_else(|| LruImageCache::new(8, cx));
-
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let preview: AnyElement = match art_image(&image_url, NEWS_INLINE_IMAGE_PX, false, cx) {
-            ArtImage::Ready(img) => {
-                let styled = img
-                    .image_cache(&image_cache)
-                    .w_full()
-                    .max_h(max_img_h)
-                    .rounded_md()
-                    .object_fit(ObjectFit::Contain);
-                div()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .child(styled)
-                    .into_any_element()
-            }
-            ArtImage::Loading => Skeleton::new()
-                .w_full()
-                .h(rem * 18.)
-                .rounded_md()
-                .into_any_element(),
-            ArtImage::Missing => div().h(px(1.)).into_any_element(),
-        };
-
-        let mut footer = DialogFooter::new();
-        if let Some(target) = external_url.clone() {
-            let mut open_btn = Button::new("news-lightbox-open")
-                .small()
-                .outline()
-                .icon(IconName::ExternalLink)
-                .label(t("ui.news.open_image"));
-            if let Some(tip) = external_tip.clone() {
-                open_btn = open_btn.tooltip(tip);
-            }
-            footer = footer.child(open_btn.on_click(move |_, _, cx| cx.open_url(&target)));
-        }
-        footer = footer.child(
-            Button::new("news-lightbox-close")
-                .small()
-                .primary()
-                .label(t("ui.news.close_image"))
-                .on_click(|_, window, cx| window.close_dialog(cx)),
-        );
-
-        dialog
-            .title(t("ui.news.image_preview"))
-            .w(max_dialog_w)
-            .max_w(max_dialog_w)
-            .overlay_closable(true)
-            .keyboard(true)
-            .child(preview)
-            .footer(footer)
-    });
-}
-
 fn image_hover_tooltip(link_target: Option<&str>) -> SharedString {
     if let Some(dest) = link_target.and_then(crate::web_url_display) {
         t_args(
@@ -350,8 +291,8 @@ fn image_hover_tooltip(link_target: Option<&str>) -> SharedString {
 }
 
 fn render_single_image(
-    key_prefix: &str,
-    idx: usize,
+    (key_prefix, idx): (&str, usize),
+    gallery: Gallery,
     url: &str,
     link_url: Option<&str>,
     max_image_height: Rems,
@@ -384,7 +325,7 @@ fn render_single_image(
                     .into_any_element()
             } else {
                 let lightbox_url = url.to_string();
-                let lightbox_cache = image_cache.cloned();
+                let lightbox_cache = gallery.clone();
                 div()
                     .id(ElementId::Name(format!("{key_prefix}:img:{idx}").into()))
                     .w_full()
@@ -438,6 +379,7 @@ fn render_image_gallery(
     start_idx: usize,
     run: &[NewsBlock],
     image_cache: Option<&Entity<LruImageCache>>,
+    gallery: Gallery,
     cx: &mut App,
 ) -> Option<AnyElement> {
     let surface_bg = cx.theme().muted.opacity(0.25);
@@ -477,6 +419,7 @@ fn render_image_gallery(
                 let tip = image_hover_tooltip(explicit_link.as_deref());
                 let mut cell = div()
                     .id(ElementId::Name(format!("{key_prefix}:gal:{idx}").into()))
+                    .debug_selector(move || format!("news-gallery-{pos}"))
                     .w_full()
                     .h(height)
                     .rounded_md()
@@ -488,7 +431,7 @@ fn render_image_gallery(
                 if let Some(target) = explicit_link {
                     cell = cell.on_click(move |_, _, cx| cx.open_url(&target));
                 } else {
-                    let lightbox_cache = image_cache.cloned();
+                    let lightbox_cache = gallery.clone();
                     cell = cell.on_click(move |_, window, cx| {
                         open_image_lightbox(raw_url.clone(), lightbox_cache.clone(), window, cx);
                     });

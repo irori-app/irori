@@ -128,7 +128,7 @@ impl ImportForm {
             },
             move |_, window, cx| {
                 window.close_dialog(cx);
-                notify_success(window, cx, t_args("game.import.done", &[("title", &title)]));
+                notify_success(t_args("game.import.done", &[("title", &title)]), window, cx);
             },
         );
         cx.spawn(async move |this, cx| {
@@ -205,6 +205,8 @@ pub struct UninstallOptions {
     is_dlc: bool,
     is_recomp: bool,
     is_romm: bool,
+    is_flatpak: bool,
+    is_ms_store: bool,
     uses_wine: bool,
     install_path: Option<String>,
     install_size: Option<String>,
@@ -224,7 +226,9 @@ impl UninstallOptions {
     pub fn args(&self) -> RemoveArgs {
         RemoveArgs {
             remove_prefix: self.remove_prefix && self.uses_wine && !self.keeps_prefix(),
-            delete_files: if self.is_romm {
+            delete_files: if self.is_flatpak || self.is_ms_store {
+                false
+            } else if self.is_romm {
                 true
             } else {
                 self.delete_files
@@ -292,7 +296,20 @@ impl Render for UninstallOptions {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        if !self.is_romm || self.is_dlc {
+        if self.is_flatpak || self.is_ms_store {
+            let note = if self.is_ms_store {
+                t("game.uninstall.ms_store_kept")
+            } else {
+                t("game.uninstall.flatpak_kept")
+            };
+            rows.push(
+                div()
+                    .px_4()
+                    .py_3()
+                    .child(muted_xs(note, cx))
+                    .into_any_element(),
+            );
+        } else if !self.is_romm || self.is_dlc {
             let (label, help) = if self.is_recomp && !self.is_dlc {
                 (
                     t("game.uninstall.delete_port_files"),
@@ -469,6 +486,8 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         }
     });
     let sideload = id.runner == Runner::Sideload;
+    let is_flatpak = game.flatpak_app_id.is_some();
+    let is_ms_store = game.ms_store_aumid.is_some();
     let options = cx.new(|_| UninstallOptions {
         id: id.clone(),
         title: title.clone(),
@@ -476,6 +495,8 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         is_dlc,
         is_recomp: id.runner == Runner::Recomp,
         is_romm,
+        is_flatpak,
+        is_ms_store,
         uses_wine,
         install_path,
         install_size,
@@ -483,7 +504,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         prefix_is_shared,
         sharing: Vec::new(),
         remove_prefix: false,
-        delete_files: true,
+        delete_files: !is_flatpak && !is_ms_store,
         remove_settings: false,
         remove_user_data: false,
     });
@@ -559,10 +580,10 @@ pub fn open_move_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let Some(current) = game.install_path() else {
         notify_error(
-            window,
-            cx,
             t("game.move.failed_generic"),
             &anyhow::anyhow!(t_args("game.move.no_location", &[("title", &game.title)])),
+            window,
+            cx,
         );
         return;
     };
@@ -584,10 +605,10 @@ fn confirm_move(
 ) {
     if target.starts_with(&current) {
         notify_error(
-            window,
-            cx,
             t("game.move.failed_generic"),
             &anyhow::anyhow!(t("game.move.inside_current")),
+            window,
+            cx,
         );
         return;
     }
@@ -667,67 +688,5 @@ pub fn open_cancel_download_dialog(id: GameId, window: &mut Window, cx: &mut App
 }
 
 #[cfg(test)]
-mod tests {
-    use super::UninstallOptions;
-
-    fn recomp_opts(is_recomp: bool, remove_user_data: bool) -> UninstallOptions {
-        UninstallOptions {
-            id: irori_core::GameId::new(
-                if is_recomp {
-                    irori_core::Runner::Recomp
-                } else {
-                    irori_core::Runner::Gog
-                },
-                "shipwright",
-            ),
-            title: "Ship of Harkinian".into(),
-            sideload: false,
-            is_dlc: false,
-            is_recomp,
-            is_romm: false,
-            uses_wine: false,
-            install_path: Some("/games/Ship of Harkinian".into()),
-            install_size: Some("30.6 MiB".into()),
-            prefix: None,
-            prefix_is_shared: false,
-            sharing: Vec::new(),
-            remove_prefix: false,
-            delete_files: true,
-            remove_settings: false,
-            remove_user_data,
-        }
-    }
-
-    #[test]
-    fn recomp_uninstall_preserves_user_data_by_default() {
-        assert!(!recomp_opts(true, false).args().remove_user_data);
-        assert!(recomp_opts(true, true).args().remove_user_data);
-        assert!(!recomp_opts(false, true).args().remove_user_data);
-    }
-
-    #[test]
-    fn romm_uninstall_never_uses_wine_and_deletes_local_copy() {
-        let opts = UninstallOptions {
-            id: irori_core::GameId::new(irori_core::Runner::Emulation, "romm:42"),
-            title: "Chrono Trigger".into(),
-            sideload: false,
-            is_dlc: false,
-            is_recomp: false,
-            is_romm: true,
-            uses_wine: false,
-            install_path: Some("/roms/snes".into()),
-            install_size: Some("4.0 MiB".into()),
-            prefix: None,
-            prefix_is_shared: false,
-            sharing: Vec::new(),
-            remove_prefix: true,
-            delete_files: false,
-            remove_settings: false,
-            remove_user_data: true,
-        };
-        let args = opts.args();
-        assert!(args.delete_files);
-        assert!(!args.remove_prefix);
-        assert!(!args.remove_user_data);
-    }
-}
+#[path = "manage_tests.rs"]
+mod tests;

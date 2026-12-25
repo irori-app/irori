@@ -11,9 +11,13 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from check_architecture import (  # noqa: E402
     ALLOCATOR_REL,
+    CRATE_LOC_BASELINE_REL,
+    CRATE_LOC_CEILING,
     FEATURE_STORE_DEPS_BASELINE_REL,
+    FORBID_UNSAFE_CRATES,
     LARGE_FN_BASELINE_REL,
     LINT_SUPPRESSIONS_BASELINE_REL,
+    SERVICES_API_BASELINE_REL,
     SILENT_DISCARD_BASELINE_REL,
     VIEW_IO_BASELINE_REL,
     check_repo,
@@ -39,7 +43,10 @@ def _write_crate(root: Path, name_dir: str, pkg: str, deps: str = "") -> None:
     if deps:
         body += f"\n{deps}\n"
     _write(root / "crates" / name_dir / "Cargo.toml", body)
-    _write(root / "crates" / name_dir / "src" / "lib.rs", "//! Crate.\n")
+    lib_src = "//! Crate.\n"
+    if f"crates/{name_dir}" in FORBID_UNSAFE_CRATES:
+        lib_src += "\n#![forbid(unsafe_code)]\n"
+    _write(root / "crates" / name_dir / "src" / "lib.rs", lib_src)
 
 
 class CheckArchitectureTests(unittest.TestCase):
@@ -53,26 +60,45 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_root(root)
             _write_crate(root, "core", "irori-core")
             _write_crate(root, "epic", "irori-epic-api")
+            _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "gamepad", "irori-gamepad", '[dependencies]\nirori-core = { path = "../core" }')
             _write_crate(root, "store-epic", "irori-epic")
-            _write_crate(root, "services", "irori-services", '[dependencies]\nirori-core = { path = "../core" }')
-            _write_crate(root, "feature-bigpicture", "irori-bigpicture")
             _write_crate(
                 root,
-                "feature-settings",
-                "irori-settings",
-                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
+                "services",
+                "irori-services",
+                '[dependencies]\n'
+                'irori-core = { path = "../core" }\n'
+                'irori-rtss = { path = "../rtss" }\n'
+                'irori-windows-sandbox = { path = "../windows-sandbox" }\n'
+                'irori-platform = { path = "../platform" }\n',
             )
+            _write_crate(root, "ui", "irori-ui", '[dependencies]\nirori-gamepad = { path = "../gamepad" }')
+            _write_crate(root, "feature-bigpicture", "irori-bigpicture")
+            _write_crate(root, "feature-settings", "irori-settings")
             _write_crate(root, "sign-in", "irori-sign-in")
             self.assertEqual(check_repo(root), [])
 
             # Inject illegal edges + unclassified crate
             _write_crate(root, "epic", "irori-epic-api", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-epic = { path = "../store-epic" }')
+            _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-services = { path = "../services" }')
+            _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }')
+            _write_crate(root, "gamepad", "irori-gamepad", '[dependencies]\nirori-ui = { path = "../ui" }')
             _write_crate(root, "services", "irori-services", '[dependencies]\nirori-epic = { path = "../store-epic" }')
             _write_crate(
                 root,
                 "feature-bigpicture",
                 "irori-bigpicture",
                 '[dependencies]\nirori-epic = { path = "../store-epic" }',
+            )
+            _write_crate(
+                root,
+                "feature-settings",
+                "irori-settings",
+                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
             )
             _write_crate(
                 root,
@@ -85,9 +111,14 @@ class CheckArchitectureTests(unittest.TestCase):
 
             joined = "\n".join(check_repo(root))
             self.assertIn("protocol crate must not depend on core", joined)
+            self.assertIn("crates/rtss/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-epic)", joined)
+            self.assertIn("crates/windows-sandbox/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-services)", joined)
+            self.assertIn("crates/platform/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-bigpicture)", joined)
+            self.assertIn("crates/gamepad/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-ui)", joined)
             self.assertIn("services facade must not depend on store-*", joined)
             self.assertIn("irori-bigpicture must stay decoupled from store-*", joined)
-            self.assertIn("feature crates must stay independent", joined)
+            self.assertIn("crates/feature-settings/Cargo.toml: feature crates must stay independent (found: irori-bigpicture)", joined)
+            self.assertIn("crates/feature-library/Cargo.toml: feature crates must stay independent (found: irori-settings)", joined)
             self.assertIn("standalone helper crate must have zero workspace deps", joined)
             self.assertIn("crates/mystery/Cargo.toml: active crate is not assigned to a layer", joined)
 
@@ -181,34 +212,29 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_root(root)
             _write_crate(root, "ui", "irori-ui")
             _write(
+                root / "crates/ui/src/clean.rs",
+                "pub fn f() {}\n"
+                "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::fs::metadata(\"/tmp\"); }\n}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Any direct IO in UI/feature crates and any recreated baseline file must fail.
+            _write(
                 root / VIEW_IO_BASELINE_REL,
                 json.dumps({"crates/ui/src/legacy.rs": 1}),
             )
             _write(
                 root / "crates/ui/src/legacy.rs",
-                "pub fn f() { let _meta = std::fs::metadata(\"/tmp\"); }\n"
-                "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::fs::metadata(\"/tmp\"); }\n}\n",
-            )
-            self.assertEqual(check_repo(root), [])
-
-            # Exceeding baseline and adding IO to a new file both fail.
-            _write(
-                root / "crates/ui/src/legacy.rs",
-                "pub fn f() {\n    let _a = std::fs::metadata(\"a\");\n    let _b = std::fs::metadata(\"b\");\n}\n",
+                "pub fn f() { let _meta = std::fs::metadata(\"/tmp\"); }\n",
             )
             _write(
                 root / "crates/ui/src/new_view.rs",
                 "pub fn g() { let _c = Command::new(\"ls\"); }\n",
             )
             joined = "\n".join(check_repo(root))
-            self.assertIn("exceeds baseline 1", joined)
+            self.assertIn("view IO baseline was retired at 0", joined)
+            self.assertIn("crates/ui/src/legacy.rs: introduces 1 direct std::fs/Command/reqwest", joined)
             self.assertIn("crates/ui/src/new_view.rs: introduces 1 direct std::fs/Command/reqwest", joined)
-
-            # Dropping to 0 requires removing stale baseline entry.
-            (root / "crates/ui/src/new_view.rs").unlink()
-            _write(root / "crates/ui/src/legacy.rs", "pub fn f() {}\n")
-            joined = "\n".join(check_repo(root))
-            self.assertIn("now has 0 direct IO calls", joined)
 
     def test_view_io_ratchet_counts_std_fs_imports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -231,6 +257,24 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/feature-game/src/plain.rs: introduces 1 direct", joined)
             self.assertIn("crates/feature-game/src/grouped.rs: introduces 1 direct", joined)
             self.assertNotIn("async_only.rs", joined)
+
+    def test_view_io_blocks_fs_util_and_platform_reexport_loopholes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "feature-game", "irori-game")
+            _write(
+                root / "crates/ui/src/lib.rs",
+                "pub use irori_platform as platform;\n",
+            )
+            _write(
+                root / "crates/feature-game/src/bypass.rs",
+                "pub fn f(p: &std::path::Path) { let _ = irori_ui::platform::fs_util::read_to_string(p); }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui/src/lib.rs: introduces 1 direct", joined)
+            self.assertIn("crates/feature-game/src/bypass.rs: introduces 1 direct", joined)
 
     def test_view_io_ratchet_counts_code_after_test_module(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -274,6 +318,53 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("pure UI kit crate must have zero workspace deps", joined)
             self.assertIn("pure UI kit crate may only depend on gpui-kit", joined)
             self.assertIn("crates/ui-kit/src/bad.rs: introduces 1 direct std::fs/Command/reqwest", joined)
+
+    def test_enforces_ui_bigpicture_layer_and_consumers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "ui", "irori-ui", '[dependencies]\nirori-core = { path = "../core" }\n')
+            _write_crate(
+                root,
+                "ui-bigpicture",
+                "irori-ui-bigpicture",
+                '[dependencies]\nirori-ui = { path = "../ui" }\n',
+            )
+            _write_crate(
+                root,
+                "feature-bigpicture",
+                "irori-bigpicture",
+                '[dependencies]\nirori-ui-bigpicture = { path = "../ui-bigpicture" }\n',
+            )
+            _write_crate(
+                root,
+                "feature-bp-tuning",
+                "irori-bp-tuning",
+                '[dependencies]\nirori-ui-bigpicture = { path = "../ui-bigpicture" }\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write_crate(
+                root,
+                "feature-library",
+                "irori-library",
+                '[dependencies]\nirori-ui-bigpicture = { path = "../ui-bigpicture" }\n',
+            )
+            _write_crate(
+                root,
+                "ui-bigpicture",
+                "irori-ui-bigpicture",
+                '[dependencies]\nirori-ui = { path = "../ui" }\nirori-bigpicture = { path = "../feature-bigpicture" }\n',
+            )
+            _write(
+                root / "crates/ui-bigpicture/src/bad_io.rs",
+                'pub fn f() { let _ = std::fs::metadata("x"); }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("only Big Picture crates and irori shell may depend on irori-ui-bigpicture", joined)
+            self.assertIn("Big Picture UI foundation must not depend on store-*/feature-*/standalone/shell crates", joined)
+            self.assertIn("crates/ui-bigpicture/src/bad_io.rs: introduces 1 direct std::fs/Command/reqwest", joined)
 
     def test_enforces_lint_suppression_ratchet(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -351,19 +442,11 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_crate(root, "store-epic", "irori-epic")
             _write_crate(root, "store-gog", "irori-gog")
             _write_crate(root, "recomp", "irori-recomp-api")
-            _write_crate(
-                root,
-                "feature-game",
-                "irori-game",
-                '[dependencies]\nirori-epic = { path = "../store-epic" }\n',
-            )
-            _write(
-                root / FEATURE_STORE_DEPS_BASELINE_REL,
-                json.dumps({"crates/feature-game": ["irori-epic"]}),
-            )
+            _write_crate(root, "feature-game", "irori-game")
+            _write(root / FEATURE_STORE_DEPS_BASELINE_REL, "{}\n")
             self.assertEqual(check_repo(root), [])
 
-            # Adding a new store or protocol dep fails.
+            # Any store or protocol dep fails unconditionally, even if listed in the baseline.
             _write_crate(
                 root,
                 "feature-game",
@@ -373,13 +456,27 @@ class CheckArchitectureTests(unittest.TestCase):
                 'irori-gog = { path = "../store-gog" }\n'
                 'irori-recomp-api = { path = "../recomp" }\n',
             )
+            _write(
+                root / FEATURE_STORE_DEPS_BASELINE_REL,
+                json.dumps({"crates/feature-game": ["irori-epic"]}),
+            )
             joined = "\n".join(check_repo(root))
-            self.assertIn("introduces feature-to-store/protocol dependency (irori-gog, irori-recomp-api)", joined)
+            self.assertIn(
+                "introduces feature-to-store/protocol dependency (irori-epic, irori-gog, irori-recomp-api)",
+                joined,
+            )
+            self.assertIn(
+                "feature-to-store/protocol baseline must stay empty ({}); remove `crates/feature-game`",
+                joined,
+            )
 
-            # Removing the grandfathered dep requires cleaning the baseline.
+            # Removing the dep still fails until the baseline is cleared back to {}.
             _write_crate(root, "feature-game", "irori-game")
             joined = "\n".join(check_repo(root))
-            self.assertIn("`crates/feature-game` no longer depends on irori-epic", joined)
+            self.assertIn(
+                "feature-to-store/protocol baseline must stay empty ({}); remove `crates/feature-game`",
+                joined,
+            )
 
     def test_enforces_large_fn_ratchet(self) -> None:
         def _make_fn(name: str, body_lines: int) -> str:
@@ -503,18 +600,6 @@ class CheckArchitectureTests(unittest.TestCase):
                 deps='[dependencies]\nirori-epic = { path = "../store-epic" }\n',
             )
             _write(
-                root / VIEW_IO_BASELINE_REL,
-                json.dumps(
-                    {
-                        "crates/feature-game/src/a.rs": 3,
-                        "crates/feature-game/src/gone.rs": 2,
-                    },
-                    indent=2,
-                    sort_keys=True,
-                )
-                + "\n",
-            )
-            _write(
                 root / SILENT_DISCARD_BASELINE_REL,
                 json.dumps({"crates/core/src/a.rs": 2}, indent=2, sort_keys=True) + "\n",
             )
@@ -544,11 +629,6 @@ class CheckArchitectureTests(unittest.TestCase):
                 + "\n",
             )
 
-            # `feature-game/src/a.rs` dropped from 3 -> 1 view IO calls, `gone.rs` removed.
-            _write(
-                root / "crates/feature-game/src/a.rs",
-                "pub fn f() { let _x = std::fs::read(\"a\"); }\n",
-            )
             # `core/src/a.rs` has 3 silent discards (exceeds baseline 2 -> must NOT be raised!),
             # 1 lint suppression (dropped 2 -> 1), `big` at 210 lines (220 -> 210), `shrunk` <= 200.
             _write(
@@ -569,16 +649,11 @@ class CheckArchitectureTests(unittest.TestCase):
             )
 
             changed = tighten_baselines(root)
-            self.assertEqual(changed.get(VIEW_IO_BASELINE_REL), 2)
             self.assertEqual(changed.get(LINT_SUPPRESSIONS_BASELINE_REL), 1)
             self.assertEqual(changed.get(LARGE_FN_BASELINE_REL), 2)
-            self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 1)
+            self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 2)
             self.assertNotIn(SILENT_DISCARD_BASELINE_REL, changed)
 
-            self.assertEqual(
-                json.loads((root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8")),
-                {"crates/feature-game/src/a.rs": 1},
-            )
             self.assertEqual(
                 json.loads((root / LINT_SUPPRESSIONS_BASELINE_REL).read_text(encoding="utf-8")),
                 {"crates/core/src/a.rs": 1},
@@ -589,7 +664,7 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             self.assertEqual(
                 json.loads((root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8")),
-                {"crates/feature-game": ["irori-epic"]},
+                {},
             )
             # Silent discard baseline stayed at 2 and brand_new.rs was NOT inserted.
             self.assertEqual(
@@ -630,11 +705,226 @@ class CheckArchitectureTests(unittest.TestCase):
                 '[package]\nname = "irori-game"\nversion = "0.1.0"\nedition = "2024"\n'
                 '\n[dependencies]\nirori-epic = { path = "../store-epic" }\n',
             )
-            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                tighten_baselines(root),
+                {FEATURE_STORE_DEPS_BASELINE_REL: 1},
+            )
+            self.assertEqual(
+                (root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8"),
+                "{}\n",
+            )
             self.assertEqual(
                 (root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8"),
                 "{invalid json",
             )
+
+    def test_enforces_crate_loc_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "runtime", "irori-runtime")
+            _write(
+                root / CRATE_LOC_BASELINE_REL,
+                json.dumps({"crates/core": CRATE_LOC_CEILING + 20}, indent=2) + "\n",
+            )
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 10)),
+            )
+            # Test files must not count towards prod crate LOC.
+            _write(
+                root / "crates/runtime/src/tests.rs",
+                "fn t() {}\n" * (CRATE_LOC_CEILING + 50),
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Growing grandfathered crate and pushing a new crate over ceiling both fail.
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 25)),
+            )
+            _write(
+                root / "crates/runtime/src/lib.rs",
+                "//! Runtime.\n" + ("pub const Y: usize = 1;\n" * (CRATE_LOC_CEILING + 5)),
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core: production crate grew to", joined)
+            self.assertIn(f"crates/runtime: production crate is {CRATE_LOC_CEILING + 6} lines (limit {CRATE_LOC_CEILING})", joined)
+
+            # Tighten must not raise core or add runtime, and must drop core once <= ceiling.
+            self.assertEqual(tighten_baselines(root), {})
+            _write(root / "crates/runtime/src/lib.rs", "//! Runtime.\n")
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 5)),
+            )
+            self.assertEqual(tighten_baselines(root), {CRATE_LOC_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / CRATE_LOC_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/core": CRATE_LOC_CEILING + 6},
+            )
+
+            _write(root / "crates/core/src/lib.rs", "//! Core.\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn(f"`crates/core` is now <= {CRATE_LOC_CEILING} lines", joined)
+            self.assertEqual(tighten_baselines(root), {CRATE_LOC_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / CRATE_LOC_BASELINE_REL).read_text(encoding="utf-8")),
+                {},
+            )
+
+    def test_enforces_services_api_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "services", "irori-services")
+            _write(
+                root / SERVICES_API_BASELINE_REL,
+                json.dumps({"crates/services": 2}, indent=2) + "\n",
+            )
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n"
+                "#![forbid(unsafe_code)]\n"
+                "pub fn one() {}\n"
+                "pub async fn two() {}\n"
+                "pub(crate) fn internal() {}\n"
+                "// pub fn commented_out() {}\n"
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    pub fn test_helper() {}\n"
+                "}\n",
+            )
+            _write(
+                root / "crates/services/src/extra_tests.rs",
+                "pub fn from_test_file() {}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Adding a third pub fn fails.
+            _write(
+                root / "crates/services/src/extra.rs",
+                "pub fn three() {}\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/services: 3 production `pub fn` items exceeds baseline 2", joined)
+            self.assertEqual(tighten_baselines(root), {})
+
+            # Dropping to 1 tightens downward.
+            (root / "crates/services/src/extra.rs").unlink()
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n#![forbid(unsafe_code)]\npub fn one() {}\n",
+            )
+            self.assertEqual(tighten_baselines(root), {SERVICES_API_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / SERVICES_API_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/services": 1},
+            )
+
+    def test_enforces_forbid_unsafe_crates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui-bigpicture", "irori-ui-bigpicture")
+            _write_crate(root, "feature-bigpicture", "irori-bigpicture")
+            _write_crate(root, "feature-bp-tuning", "irori-bp-tuning")
+            _write_crate(root, "feature-bp-store", "irori-bp-store")
+            _write(
+                root / "crates/ext-host/Cargo.toml",
+                '[package]\nname = "irori-ext-host"\nversion = "0.1.0"\nedition = "2024"\n',
+            )
+            _write(
+                root / "crates/ext-host/src/main.rs",
+                "//! Host.\n\n#![forbid(unsafe_code)]\n\nfn main() {}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Missing, commented-out, string-literal, and nested inner attributes all fail.
+            _write(root / "crates/ui-bigpicture/src/lib.rs", "//! BP UI.\n")
+            _write(
+                root / "crates/feature-bigpicture/src/lib.rs",
+                "//! BP.\n// #![forbid(unsafe_code)]\n",
+            )
+            _write(
+                root / "crates/feature-bp-tuning/src/lib.rs",
+                '//! Tuning.\npub const S: &str = "#![forbid(unsafe_code)]";\n',
+            )
+            _write(
+                root / "crates/feature-bp-store/src/lib.rs",
+                "//! Store.\nmod inner {\n    #![forbid(unsafe_code)]\n}\n",
+            )
+            _write(root / "crates/ext-host/src/main.rs", "//! Host.\nfn main() {}\n")
+
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui-bigpicture/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bigpicture/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bp-tuning/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bp-store/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/ext-host/src/main.rs: must declare `#![forbid(unsafe_code)]`", joined)
+
+    def test_strict_downward_ratchet_flags_baseline_slack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "services", "irori-services")
+            _write(root / LINT_SUPPRESSIONS_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
+            _write(root / SILENT_DISCARD_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
+            _write(root / CRATE_LOC_BASELINE_REL, json.dumps({"crates/core": CRATE_LOC_CEILING + 5000}))
+            _write(root / SERVICES_API_BASELINE_REL, json.dumps({"crates/services": 100}))
+
+            _write(
+                root / "crates/core/src/a.rs",
+                '#[allow(dead_code, reason = "legacy")]\n'
+                "pub fn f() { let _ = work(); }\n"
+                + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 100)),
+            )
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n#![forbid(unsafe_code)]\n"
+                + "".join(f"pub fn f{i}() {{}}\n" for i in range(90)),
+            )
+
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
+            self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
+            self.assertIn("`crates/core` dropped by more than 5%", joined)
+            self.assertIn("`crates/services` dropped by more than 5% to 90 `pub fn` items (baseline 100)", joined)
+            self.assertIn("python3 .github/scripts/check_architecture.py --update-baselines", joined)
+
+            # Tightening clears all strict-ratchet errors.
+            tighten_baselines(root)
+            self.assertEqual(check_repo(root), [])
+
+    def test_enforces_codeowners_crate_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "feature-library", "irori-library")
+            _write_crate(root, "platform", "irori-platform")
+            _write(
+                root / ".github/CODEOWNERS",
+                "* @owner\n"
+                "/crates/* @owner\n"
+                "/crates/core/ @owner\n"
+                "/crates/feature-*/ @owner\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("active crate `crates/platform/` has no ownership rule beyond the fallback `*`", joined)
+            self.assertNotIn("crates/core", joined)
+            self.assertNotIn("crates/feature-library", joined)
+
+            _write(
+                root / ".github/CODEOWNERS",
+                "* @owner\n"
+                "/crates/core/ @owner\n"
+                "/crates/feature-*/ @owner\n"
+                "/crates/platform/ @owner\n",
+            )
+            self.assertEqual(check_repo(root), [])
 
 
 if __name__ == "__main__":

@@ -261,21 +261,22 @@ async fn steam_running() -> Result<bool> {
     }
     irori_core::task::spawn_blocking(|| {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        let mut sys =
+            System::new().map_err(|e| anyhow::anyhow!("initializing process list: {e}"))?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
         );
-        sys.processes().values().any(|p| {
+        Ok(sys.processes().values().any(|p| {
             is_steam_program(&p.name().to_string_lossy())
                 || p.exe()
                     .and_then(Path::file_name)
                     .is_some_and(|n| is_steam_program(&n.to_string_lossy()))
-        })
+        }))
     })
     .await
-    .context("Couldn't tell whether Steam is running")
+    .context("Couldn't tell whether Steam is running")?
 }
 
 /// Whether a program (a path or a process name) is the Steam client

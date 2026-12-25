@@ -6,9 +6,11 @@ use irori_core::{
     AfmfSettings, GameHudMode, GameId, GameSettings, GamescopeSettings, GlobalHudMode,
     LsfgSettings, MangoHudProfile, OptiscalerDefaults, VkBasaltSettings,
 };
-use irori_runtime::perf_domain::{FrameGenMethod, active_frame_gen_method};
+use irori_runtime::perf_domain::{
+    FrameGenMethod, PerfBoolId, PerfPercentId, PerfStrChoiceId, active_frame_gen_method,
+};
 use irori_services::frame_gen::FrameGenToolStatus;
-use irori_services::vkbasalt::VkBasaltStatus;
+use irori_services::vkbasalt::VkBasaltAvailability;
 
 use crate::models;
 
@@ -35,7 +37,7 @@ pub struct PerfAvailability {
     pub has_gamescope_bin: bool,
     pub has_mesa_anti_lag: bool,
     pub has_gamemode_bin: bool,
-    pub vkbasalt: VkBasaltStatus,
+    pub vkbasalt: VkBasaltAvailability,
     pub frame_gen: FrameGenToolStatus,
 }
 
@@ -44,6 +46,8 @@ pub struct PerfAvailability {
 pub struct PerfSnapshot {
     pub hud_enabled: bool,
     pub hud_profile: MangoHudProfile,
+    pub rtss_frame_pacing: irori_core::RtssFramePacing,
+    pub rtss_max_precision: bool,
     pub lsfg: LsfgSettings,
     pub afmf: AfmfSettings,
     pub smooth_motion: bool,
@@ -102,6 +106,8 @@ impl PerfSnapshot {
                 Self {
                     hud_enabled,
                     hud_profile,
+                    rtss_frame_pacing: gs.rtss_frame_pacing,
+                    rtss_max_precision: gs.rtss_max_precision,
                     lsfg: gs.lsfg.clone(),
                     afmf: gs.afmf.clone(),
                     smooth_motion: gs.smooth_motion,
@@ -122,9 +128,22 @@ impl PerfSnapshot {
             None => {
                 let mut hud_profile = app.hud.mangohud.clone();
                 app.hud.hydrate_profile(&mut hud_profile);
+                if app.game.enable_dxvk_fps_limit
+                    && let Some(cap) = app
+                        .game
+                        .dxvk_fps_cap
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                {
+                    hud_profile.fps_limit = Some(cap);
+                }
                 Self {
                     hud_enabled: app.hud.mode == GlobalHudMode::IroriProfile,
                     hud_profile,
+                    rtss_frame_pacing: app.game.rtss_frame_pacing,
+                    rtss_max_precision: app.game.rtss_max_precision,
                     lsfg: app.game.lsfg.clone(),
                     afmf: app.game.afmf.clone(),
                     smooth_motion: app.game.smooth_motion,
@@ -153,6 +172,61 @@ pub enum PerfConflict {
     FrameGenUncapped,
     LsfgMissingDll,
     MakoNotInstalled,
+}
+
+impl PerfSnapshot {
+    /// Read a pure [`PerfBoolId`] toggle from this snapshot.
+    pub fn bool_value(&self, id: PerfBoolId) -> bool {
+        match id {
+            PerfBoolId::LsfgPerfMode => self.lsfg.performance_mode,
+            PerfBoolId::MakoAdaptive => self.lsfg.adaptive_mode,
+            PerfBoolId::MakoUltraPerf => self.lsfg.ultra_performance,
+            PerfBoolId::AfmfPacing => self.afmf.frame_pacing,
+            PerfBoolId::AfmfHudDetect => self.afmf.hud_detect,
+            PerfBoolId::GamescopeHdr => self.gamescope.enable_hdr,
+            PerfBoolId::OptiPatcher => self.optiscaler.enable_optipatcher,
+            PerfBoolId::XessUpgrade => self.xess_upgrade,
+            PerfBoolId::OptiMlfgRdna3 => self.optiscaler.force_mlfg_rdna3,
+            PerfBoolId::MesaGlthread => self.mesa_glthread,
+        }
+    }
+
+    /// Read a pure [`PerfPercentId`] slider value from this snapshot.
+    pub fn percent_value(&self, id: PerfPercentId) -> u8 {
+        match id {
+            PerfPercentId::LsfgFlowScale => {
+                if self.lsfg.flow_scale == 0 {
+                    100
+                } else {
+                    self.lsfg.flow_scale
+                }
+            }
+            PerfPercentId::MakoScalingSharpness => self.lsfg.scaling_sharpness,
+            PerfPercentId::VkCas => self.vkbasalt.cas,
+            PerfPercentId::VkFxaa => self.vkbasalt.fxaa,
+            PerfPercentId::VkSmaa => self.vkbasalt.smaa,
+            PerfPercentId::VkDls => self.vkbasalt.dls,
+        }
+    }
+
+    /// Read a pure [`PerfStrChoiceId`] value from this snapshot.
+    pub fn str_choice_value(&self, id: PerfStrChoiceId) -> &str {
+        match id {
+            PerfStrChoiceId::MakoScalingMethod => self.lsfg.scaling_method.as_str(),
+            PerfStrChoiceId::AfmfMode => self.afmf.performance_mode.as_str(),
+            PerfStrChoiceId::AfmfSearch => self.afmf.search_mode.as_str(),
+            PerfStrChoiceId::GamescopeWindow => self.gamescope.window_type.as_str(),
+            PerfStrChoiceId::OptiProxyDll => self.optiscaler.proxy_dll.as_str(),
+            PerfStrChoiceId::OptiDx12Upscaler => self.optiscaler.dx12_upscaler.as_str(),
+            PerfStrChoiceId::OptiDx11Upscaler => self.optiscaler.dx11_upscaler.as_str(),
+            PerfStrChoiceId::OptiLowLatency => {
+                let raw = self.optiscaler.low_latency_output.trim();
+                if raw.is_empty() { "auto" } else { raw }
+            }
+            PerfStrChoiceId::OptiFgInput => self.optiscaler.fg_input.as_str(),
+            PerfStrChoiceId::OptiFgOutput => self.optiscaler.fg_output.as_str(),
+        }
+    }
 }
 
 /// Detect active performance conflicts for `snap` given `fg_status`.
@@ -185,6 +259,8 @@ mod tests {
         PerfSnapshot {
             hud_enabled: false,
             hud_profile: MangoHudProfile::default(),
+            rtss_frame_pacing: irori_core::RtssFramePacing::default(),
+            rtss_max_precision: false,
             lsfg: LsfgSettings::default(),
             afmf: AfmfSettings::default(),
             smooth_motion: false,

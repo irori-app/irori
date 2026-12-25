@@ -52,13 +52,29 @@ impl EditGameDialog {
                             .child(t("library.meta_fetch.button")),
                     ),
             );
+        let media_btn = Button::new("edit-download-media")
+            .small()
+            .outline()
+            .rounded_full()
+            .icon(IconName::Download)
+            .label(t("library.scrape.button"))
+            .tooltip(t("library.scrape.tooltip"))
+            .on_click(cx.listener(|this, _, w, cx| {
+                crate::dialogs::scrape::download_media_for_game(this.id.clone(), w, cx);
+            }));
         h_flex()
             .w_full()
             .items_center()
             .justify_between()
             .gap_3()
             .child(tabs)
-            .child(download_btn)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(media_btn)
+                    .child(download_btn),
+            )
             .into_any_element()
     }
 
@@ -272,9 +288,104 @@ impl EditGameDialog {
                     )
                     .child(capsule_input(&self.title, None, true, true, window, cx)),
             );
-        v_flex()
+        let ss_video = backend(cx)
+            .screenscraper_video_for(&self.id)
+            .map(|p| p.to_string_lossy().into_owned());
+        let (eff_video, video_origin, is_ss_video) = match self.preview_video.as_deref() {
+            Some(v) => (Some(v), MediaOrigin::Custom, false),
+            None => match ss_video.as_deref() {
+                Some(v) => (Some(v), MediaOrigin::ScreenScraper, true),
+                None => (None, MediaOrigin::Custom, false),
+            },
+        };
+        let media_strip = v_flex()
             .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(c.muted)
+                    .child(t("library.media.section_title")),
+            )
+            .children(render_ffmpeg_hint(
+                self.ffmpeg_status,
+                self.installing_ffmpeg,
+                cx.listener(|this, _, w, cx| this.download_ffmpeg(w, cx)),
+                cx,
+            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .child(render_media_card(
+                        MediaCardSpec {
+                            id_prefix: "edit-preview-video",
+                            kind: MediaKind::Video,
+                            title: t("library.media.preview_video"),
+                            path: eff_video,
+                            origin: video_origin,
+                            probe: self.video_probe.info.as_ref(),
+                            poster: self.video_probe.poster.as_deref(),
+                            can_clear: eff_video.is_some(),
+                        },
+                        cx.listener(|this, _, w, cx| {
+                            this.browse_media(MediaKind::Video, false, w, cx)
+                        }),
+                        None,
+                        cx.listener(move |this, _, _, cx| {
+                            if is_ss_video {
+                                let (b, id) = (backend(cx), this.id.clone());
+                                irori_ui::run(
+                                    cx,
+                                    async move { b.screenscraper_remove_game(id).await },
+                                )
+                                .detach();
+                            } else {
+                                this.preview_video = None;
+                            }
+                            this.refresh_media_probes(cx);
+                            cx.notify();
+                        }),
+                        cx,
+                    ))
+                    .child(render_media_card(
+                        MediaCardSpec {
+                            id_prefix: "edit-preview-audio",
+                            kind: MediaKind::Audio,
+                            title: t("library.media.theme_music"),
+                            path: self.preview_audio.as_deref(),
+                            origin: MediaOrigin::Custom,
+                            probe: self.audio_probe.info.as_ref(),
+                            poster: None,
+                            can_clear: self.preview_audio.is_some(),
+                        },
+                        cx.listener(|this, _, w, cx| {
+                            this.browse_media(MediaKind::Audio, false, w, cx)
+                        }),
+                        Some(Box::new(cx.listener(|this, _, w, cx| {
+                            this.browse_media(MediaKind::Audio, true, w, cx)
+                        }))),
+                        cx.listener(|this, _, _, cx| {
+                            this.preview_audio = None;
+                            this.refresh_media_probes(cx);
+                            cx.notify();
+                        }),
+                        cx,
+                    )),
+            );
+        let rem = window.rem_size();
+        let max_h = (irori_ui::style::visible_size(window).height - rem * 14.).max(rem * 16.);
+        let drop_bg = c.primary.opacity(0.06);
+        let inner = v_flex()
+            .id("edit-artwork-inner")
+            .w_full()
+            .pr_1p5()
             .gap_3()
+            .drag_over::<gpui_kit::ExternalPaths>(move |s, _, _, _| s.bg(drop_bg))
+            .on_drop(cx.listener(|this, paths: &gpui_kit::ExternalPaths, _, cx| {
+                this.handle_media_drop(paths.paths(), cx);
+            }))
             .child(identity)
             .children(ART_SLOTS.chunks(3).map(|row| {
                 h_flex()
@@ -282,10 +393,12 @@ impl EditGameDialog {
                     .gap_2p5()
                     .children(row.iter().map(|&k| self.render_art_card(k, window, cx)))
             }))
-            .into_any_element()
+            .child(media_strip);
+        irori_ui::style::max_h_scroll("edit-artwork-scroll", max_h, inner).into_any_element()
     }
 
     fn render_details_tab(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let fields = [
             (
                 t("library.metadata.developer"),
@@ -299,6 +412,55 @@ impl EditGameDialog {
                 &self.genres,
             ),
         ];
+        let hidden = self.hide_from_home;
+        let hide_row = h_flex()
+            .id("edit-hide-from-home")
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2p5()
+            .rounded_xl()
+            .bg(c.secondary.opacity(0.45))
+            .border_1()
+            .border_color(if hidden {
+                c.primary.opacity(0.55)
+            } else {
+                c.hairline
+            })
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.hide_from_home = !this.hide_from_home;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(c.fg)
+                            .child(t("library.edit.hide_from_home")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(t("library.edit.hide_from_home_help")),
+                    ),
+            )
+            .child(
+                gpui_kit::component::switch::Switch::new("edit-hide-from-home-switch")
+                    .checked(hidden)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.hide_from_home = *checked;
+                        cx.notify();
+                    })),
+            );
         v_flex()
             .w_full()
             .gap_3p5()
@@ -311,13 +473,14 @@ impl EditGameDialog {
                 )
                 .w_full()
             }))
+            .child(hide_row)
             .into_any_element()
     }
 }
 
 impl Render for EditGameDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(picker) = &self.picker {
+        if let Some((_, picker)) = &self.picker {
             return v_flex().id("edit-game-art").child(picker.clone());
         }
         if let Some(fetcher) = &self.fetcher {

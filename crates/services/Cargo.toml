@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-extensions.workspace = true
 irori-secrets.workspace = true
 irori-depot.workspace = true
 irori-runtime.workspace = true
@@ -17,14 +18,14 @@ sysinfo.workspace = true
 irori-extras.workspace = true
 irori-scripts.workspace = true
 irori-mods.workspace = true
-irori-reshade.workspace = true
+irori-media-hls.workspace = true
 irori-app-update.workspace = true
-irori-ludusavi.workspace = true
-irori-sunshine.workspace = true
 irori-web-downloads.workspace = true
 irori-file-achievements.workspace = true
-irori-sync.workspace = true
 irori-troubleshoot.workspace = true
+irori-windows-sandbox.workspace = true
+irori-platform.workspace = true
+irori-gamepad.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
@@ -46,85 +47,13 @@ fs4.workspace = true
 dirs.workspace = true
 which.workspace = true
 plist.workspace = true
-# Sunshine's covers: game art turned into the PNG it wants, sent as base64.
-image.workspace = true
-base64.workspace = true
+# Art cache thumbnail/icon decoding (including local `.ico`).
+image = { workspace = true, features = ["ico"] }
 # The hidden-games PIN: a salted, stretched hash.
 sha2.workspace = true
 hex.workspace = true
 uuid.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# The desktop portal's Inhibit, NetworkMonitor, GlobalShortcuts (the clip
-# shortcut) and Screenshot (the controller's screenshot), with the features
-# GPUI already builds ashpd with.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "inhibit", "network_monitor", "screenshot"] }
-# Active-monitor screenshots on KDE Plasma (`org.kde.KWin.ScreenShot2`); already
-# in the lockfile through ashpd with the same async-io backend.
-zbus = { version = "5", default-features = false, features = ["async-io"] }
-# The clip and screenshot keys on X11 sessions without the portal (XGrabKey),
-# at the version GPUI already builds; the pure-Rust connection, no libxcb.
-x11rb = { version = "0.13.1", default-features = false }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    # Hiding a graphics card from a game (`gpu_hide`): Configuration Manager.
-    "Win32_Devices_DeviceAndDriverInstallation",
-    # The displays, their modes and HDR (`displays`).
-    "Win32_Devices_Display",
-    "Win32_Foundation",
-    # The in-game overlay's screenshot (GDI, the game's monitor).
-    "Win32_Graphics_Gdi",
-    # Windows game sandbox (`windows_sandbox`): local account, scoped ACLs,
-    # named pipe secret handoff, Job Object + IOCP, WFP firewall, and process launch.
-    "Win32_NetworkManagement_NetManagement",
-    "Win32_NetworkManagement_WindowsFilteringPlatform",
-    "Win32_Networking_WinSock",
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    "Win32_Storage_FileSystem",
-    "Win32_System_IO",
-    "Win32_System_JobObjects",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Pipes",
-    "Win32_System_Power",
-    "Win32_System_Registry",
-    "Win32_System_Rpc",
-    # Big Picture's power menu: the shutdown privilege and `ExitWindowsEx`.
-    "Win32_System_Shutdown",
-    "Win32_System_SystemServices",
-    "Win32_System_Threading",
-    # Storage cleanups move items to the Recycle Bin (`trash`).
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
-] }
-# The in-game overlay's volumes (Core Audio, a COM API), at the version GPUI
-# builds.
-windows = { version = "0.62", features = [
-    # The sound outputs' names, for switching the output.
-    "Win32_Devices_FunctionDiscovery",
-    "Win32_Foundation",
-    # Screenshots through Desktop Duplication (Direct3D 11 and DXGI).
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    # An output's description names its monitor (`HMONITOR`).
-    "Win32_Graphics_Gdi",
-    "Win32_Media_Audio",
-    "Win32_Media_Audio_Endpoints",
-    "Win32_System_Com",
-    "Win32_System_Com_StructuredStorage",
-    "Win32_System_Variant",
-    "Win32_UI_Shell_PropertiesSystem",
-] }
-# Windows' per-program graphics preference (`gpu_preference`); the version is
-# already in Cargo.lock.
-windows-registry = "0.6"
-# `IPolicyConfig` (switching the sound output) is declared with
-# `windows::core::interface`, whose expansion names this crate.
-windows-core = "0.62"
 
 [dev-dependencies]
 tempfile = "3"

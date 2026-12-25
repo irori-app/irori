@@ -31,6 +31,12 @@ impl SettingsForm {
             {
                 return false;
             }
+            if matches!(f.kind, FieldKind::Panel(PanelKind::ArtworkBacklog))
+                && self.compact
+                && !self.artwork_backlog_visible
+            {
+                return false;
+            }
             // Per-store sandbox defaults belong only on Settings -> Game defaults.
             if matches!(f.kind, FieldKind::Panel(PanelKind::StoreSandbox))
                 && !matches!(self.target, FormTarget::Defaults)
@@ -128,6 +134,18 @@ impl SettingsForm {
                     {
                         return false;
                     }
+                    if f.path == "iroriSessionTrackProcess"
+                        && get_path(&self.snapshot, "iroriSessionTrackMode").and_then(Value::as_str)
+                            != Some("process")
+                    {
+                        return false;
+                    }
+                    if f.path == "iroriSessionTrackFolder"
+                        && get_path(&self.snapshot, "iroriSessionTrackMode").and_then(Value::as_str)
+                            != Some("folder")
+                    {
+                        return false;
+                    }
                     !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
                 FormFilter::Query(q) => self.matches_search_query(f, q),
@@ -155,11 +173,13 @@ impl SettingsForm {
                 }
             }
             FormTarget::Game(id) => {
+                self.highlight_changed = app.ui.highlight_changed_settings;
+                self.changed_app_fields.clear();
                 let game = b.game(id);
                 self.native = is_native(game.as_deref());
                 self.supports_optiscaler = game
                     .as_deref()
-                    .is_some_and(irori_services::supports_reshade);
+                    .is_some_and(irori_services_media_tuning::supports_reshade);
                 self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
                 self.supports_cloud_saves = super::control_helpers::game_supports_cloud_saves(
                     id.runner,
@@ -196,12 +216,17 @@ impl SettingsForm {
             && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
     }
 
-    /// Whether this field should be highlighted as differing from Irori's
-    /// default (App/Defaults target while "Highlight changed settings" is on).
+    /// Whether this field should be highlighted as differing from its baseline
+    /// default while "Highlight changed settings" is on (Irori defaults for
+    /// App/Defaults targets; `GameDefaults` overrides for a game target).
     pub(super) fn is_changed_from_default(&self, spec: &FieldSpec) -> bool {
-        self.highlight_changed
-            && matches!(self.target, FormTarget::App | FormTarget::Defaults)
-            && self.changed_app_fields.contains(spec.path)
+        if !self.highlight_changed {
+            return false;
+        }
+        match self.target {
+            FormTarget::App | FormTarget::Defaults => self.changed_app_fields.contains(spec.path),
+            FormTarget::Game(_) => self.is_overridden(spec),
+        }
     }
 
     pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
@@ -349,10 +374,12 @@ impl SettingsForm {
                 FormTarget::Game(id) => {
                     let b = backend(cx);
                     match b.game(id) {
-                        Some(game) => irori_runtime::default_prefix(&b.settings.app(), &game)
-                            .to_string_lossy()
-                            .to_string()
-                            .into(),
+                        Some(game) => {
+                            irori_runtime::effective_default_prefix(&b.settings.app(), &game)
+                                .to_string_lossy()
+                                .to_string()
+                                .into()
+                        }
                         None => spec.placeholder_text(),
                     }
                 }
@@ -548,7 +575,16 @@ impl SettingsForm {
                 ));
                 self.texts.insert(spec.path, state);
             }
-            CustomKind::NetworkMode | CustomKind::TrayIcon | CustomKind::ControllerProfile => {}
+            CustomKind::NetworkMode
+            | CustomKind::TrayIcon
+            | CustomKind::ControllerProfile
+            | CustomKind::ScControllerProfile
+            | CustomKind::VirtualXboxPad
+            | CustomKind::BigPictureLayout
+            | CustomKind::BigPictureCoverShape
+            | CustomKind::BigPictureTheme
+            | CustomKind::BigPictureAccent
+            | CustomKind::BigPictureSoundPack => {}
         }
     }
 

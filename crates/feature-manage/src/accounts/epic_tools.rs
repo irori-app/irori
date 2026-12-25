@@ -13,15 +13,15 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
     Window, div,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{OpContext, Outcome};
-use irori_epic::{EosOverlayStatus, EpicStore};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::store_ports::epic::{EGL2_DATA_DIR, EosOverlayStatus, EpicToolsPort};
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
@@ -31,19 +31,15 @@ use crate::common::{capsule_input, card, notify_error, notify_success};
 use super::model::{StatusTone, status_pill};
 use super::widgets::card_title;
 
-struct EpicHandle(Option<Arc<EpicStore>>);
-
-impl Global for EpicHandle {}
-
-/// Give the management feature the concrete Epic store, enabling EOS overlay
-/// and Epic Games Launcher (EGL) sync cards inside Stores -> Epic Games.
-pub fn install_epic_store(epic: Option<Arc<EpicStore>>, cx: &mut App) {
-    cx.set_global(EpicHandle(epic));
+/// Give the management feature the Epic tools port, enabling EOS overlay and
+/// Epic Games Launcher (EGL) sync cards inside Stores -> Epic Games.
+pub fn install_epic_store(epic: Option<Arc<dyn EpicToolsPort>>, cx: &mut App) {
+    irori_ui::store_ports::install_epic_port(epic, cx);
 }
 
-/// The Epic store handle, when the shell installed it.
-pub(super) fn epic_store(cx: &App) -> Option<Arc<EpicStore>> {
-    cx.try_global::<EpicHandle>().and_then(|h| h.0.clone())
+/// The Epic tools port, when the shell installed it.
+pub(super) fn epic_store(cx: &App) -> Option<Arc<dyn EpicToolsPort>> {
+    irori_ui::store_ports::epic_port(cx)
 }
 
 /// A running overlay operation.
@@ -132,7 +128,7 @@ impl SharedPercent {
 
 /// EOS overlay card rendered inside Stores -> Epic Games.
 pub(super) struct EosOverlayPanel {
-    epic: Arc<EpicStore>,
+    epic: Arc<dyn EpicToolsPort>,
     status: Option<EosOverlayStatus>,
     latest: Option<String>,
     checking: bool,
@@ -143,7 +139,11 @@ pub(super) struct EosOverlayPanel {
 }
 
 impl EosOverlayPanel {
-    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        epic: Arc<dyn EpicToolsPort>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
             epic,
             status: None,
@@ -344,7 +344,7 @@ impl Render for EosOverlayPanel {
                     .flex_wrap()
                     .items_center()
                     .gap_1p5()
-                    .flex_shrink_0()
+                    .max_w_full()
                     .when(update, |r| {
                         r.child(CapsuleBtn {
                             on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
@@ -369,7 +369,7 @@ impl Render for EosOverlayPanel {
                         Button::new("eos-overlay-remove")
                             .small()
                             .ghost()
-                            .danger()
+                            .icon(IconName::Trash)
                             .rounded_full()
                             .label(t("manage.epic.eos.remove.action"))
                             .on_click(
@@ -411,7 +411,7 @@ impl Render for EosOverlayPanel {
         card(cx)
             .id("store-epic-eos-overlay")
             .debug_selector(|| "store-epic-eos-overlay".into())
-            .h_full()
+            .w_full()
             .justify_between()
             .overflow_hidden()
             .p_4()
@@ -425,27 +425,36 @@ impl Render for EosOverlayPanel {
     }
 }
 
+/// The Epic Games Launcher's data folder on Windows: EGL 2's, which replaces
+/// v1 (and deletes v1's `ProgramData` folder) on its first run.
+fn windows_egl_dir() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join(EGL2_DATA_DIR))
+}
+
 fn egl_path_hint() -> SharedString {
-    if cfg!(windows) {
-        r"C:\ProgramData\Epic\EpicGamesLauncher\Data".into()
-    } else {
-        t("manage.epic.egl.prefix_placeholder")
+    match windows_egl_dir() {
+        Some(dir) => dir.to_string_lossy().into_owned().into(),
+        None => t("manage.epic.egl.prefix_placeholder"),
     }
 }
 
 /// Validate the prefix typed for EGL sync: the expanded path, or why it
-/// can't be used.
+/// can't be used. Left empty on Windows, it is the launcher's own folder.
 pub(crate) fn egl_prefix_from_text(text: &str) -> Result<PathBuf, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(t("manage.epic.egl.prefix_required").into());
+        return windows_egl_dir().ok_or_else(|| t("manage.epic.egl.prefix_required").into());
     }
     Ok(irori_core::paths::expand_home(text))
 }
 
 /// Epic Games Launcher (EGL) sync card rendered inside Stores -> Epic Games.
 pub(super) struct EglSyncPanel {
-    epic: Arc<EpicStore>,
+    epic: Arc<dyn EpicToolsPort>,
     input: Entity<InputState>,
     busy: bool,
     error: Option<SharedString>,
@@ -454,7 +463,11 @@ pub(super) struct EglSyncPanel {
 }
 
 impl EglSyncPanel {
-    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        epic: Arc<dyn EpicToolsPort>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let linked = backend(cx).settings.app().egs_linked_path.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -611,7 +624,7 @@ impl Render for EglSyncPanel {
         card(cx)
             .id("store-epic-egl-sync")
             .debug_selector(|| "store-epic-egl-sync".into())
-            .h_full()
+            .w_full()
             .justify_between()
             .overflow_hidden()
             .p_4()
@@ -679,6 +692,7 @@ impl Render for EglSyncPanel {
                         ..CapsuleBtn::new("egl-sync-pick".into(), CapsuleBtnVariant::Ghost)
                     })
                     .child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
                         loading: busy,
                         disabled: busy,
                         on_click: Some(Box::new(
@@ -695,6 +709,7 @@ impl Render for EglSyncPanel {
                     })
                     .when(!linked.is_empty(), |r| {
                         r.child(CapsuleBtn {
+                            icon: Some(IconName::Unlink),
                             disabled: busy,
                             on_click: Some(Box::new(
                                 cx.listener(|this, _, window, cx| this.sync(false, window, cx)),
@@ -710,44 +725,4 @@ impl Render for EglSyncPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overlay_updates_need_two_known_versions() {
-        assert!(overlay_update_available(Some("1.0"), Some("1.1")));
-        assert!(!overlay_update_available(Some("1.1"), Some(" 1.1 ")));
-        assert!(!overlay_update_available(None, Some("1.1")));
-        assert!(!overlay_update_available(Some("1.0"), None));
-        assert!(!overlay_update_available(Some(""), Some("1.1")));
-    }
-
-    #[test]
-    fn overlay_status_lines() {
-        crate::i18n::register();
-        let missing = EosOverlayStatus::default();
-        assert_eq!(overlay_status_text(&missing, None), "Not installed");
-        let installed = EosOverlayStatus {
-            installed: true,
-            version: Some("1.0".into()),
-            install_path: None,
-        };
-        assert_eq!(
-            overlay_status_text(&installed, Some("1.0")),
-            "Installed · version 1.0"
-        );
-        assert_eq!(
-            overlay_status_text(&installed, Some("1.2")),
-            "Installed · version 1.0 · version 1.2 is available"
-        );
-    }
-
-    #[test]
-    fn egl_prefix_needs_a_path() {
-        assert!(egl_prefix_from_text("  ").is_err());
-        assert_eq!(
-            egl_prefix_from_text(" /games/egl ").unwrap(),
-            PathBuf::from("/games/egl")
-        );
-    }
-}
+mod tests;

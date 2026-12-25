@@ -89,6 +89,7 @@ pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
     if irori_ui::hooks::before_launch(&id, &irori_services::LaunchParams::default(), window, cx) {
         return;
     }
+    irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
     let launch_id = id.clone();
     let task = irori_ui::run(
         cx,
@@ -119,7 +120,7 @@ pub fn initial_route(cx: &App) -> Route {
 
 pub(super) fn wants_onboarding(cx: &App) -> bool {
     let has_sideload = models(cx).library.read(cx).snapshot.count(Runner::Sideload) > 0;
-    irori_manage::should_show_onboarding(cx) && !has_sideload
+    irori_onboarding::should_show_onboarding(cx) && !has_sideload
 }
 
 /// Whether a game exiting should bring Irori's window to the front: when

@@ -63,6 +63,16 @@ fn classifies_stores_by_state() {
         AccountSection::Available
     );
 
+    assert!(!steam_disconnected.local_library_available());
+    let mut client = empty_card(Runner::Steam);
+    client.steam_local = true;
+    client.steam_client = Some(irori_ui::store_ports::steam::ClientLibraryState {
+        steam_found: true,
+        ..Default::default()
+    });
+    assert!(client.local_library_available());
+    assert_eq!(classify_card(&client), AccountSection::Connected);
+
     let mut steam_expired = empty_card(Runner::Steam);
     steam_expired.user = Some("On disk".into());
     steam_expired.expired = Some("Token expired".into());
@@ -169,7 +179,7 @@ fn psn_is_opt_in_and_read_only() {
 
 #[test]
 fn classifies_romm_by_enabled_and_connection_state() {
-    let mut status = irori_emulation::RommStatusSnapshot::default();
+    let mut status = irori_ui::store_ports::emulation::RommStatusSnapshot::default();
     assert_eq!(classify_romm(false, &status), AccountSection::Inactive);
     assert_eq!(classify_romm(true, &status), AccountSection::Available);
 
@@ -181,7 +191,7 @@ fn classifies_romm_by_enabled_and_connection_state() {
 
 #[test]
 fn detects_romm_expired_token_only_when_connected_with_401() {
-    let mut status = irori_emulation::RommStatusSnapshot::default();
+    let mut status = irori_ui::store_ports::emulation::RommStatusSnapshot::default();
     assert!(!model::romm_token_expired(&status));
 
     status.last_error = Some("RomM rejected the saved API token (HTTP 401 Unauthorized)".into());
@@ -313,4 +323,120 @@ fn accounts_view_renders_romm_in_hidden_drawer_and_detail_panel(cx: &mut gpui_ki
             .update_app(|s| s.romm = false);
     });
     vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn importer_details_keep_folder_and_supported_sync_actions(cx: &mut gpui_kit::TestAppContext) {
+    use crate::pass2_ui_tests::{assert_within_viewport, draw, open_root_window};
+    use gpui_kit::{px, size};
+    crate::ui_tests::setup(cx);
+    let _settings = crate::ui_tests::write_settings_lock();
+    let (mut vcx, view) = open_root_window(cx, 1920., 1080., AccountsView::new);
+    // The initial asynchronous scan replaces the entire map. Seed the test
+    // folders only after that scan has published every available importer.
+    let scanned = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|_, cx| view.read(cx).importers.len() == ExternalLauncher::platform_all().len())
+    };
+    for _ in 0..100 {
+        vcx.run_until_parked();
+        if scanned(&mut vcx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(scanned(&mut vcx), "initial importer scan did not finish");
+    for (w, h) in [(1920., 1080.), (960., 600.)] {
+        vcx.simulate_resize(size(px(w), px(h)));
+        macro_rules! importer {
+            ($id:literal) => {
+                (
+                    concat!("importer-detail-", $id),
+                    concat!("importer-run-", $id),
+                    concat!("importer-folder-change-", $id),
+                    concat!("importer-folder-reset-", $id),
+                    concat!("importer-autosync-", $id),
+                )
+            };
+        }
+        for &source in ExternalLauncher::platform_all() {
+            let (hero, run, change, reset, sync) = match source {
+                ExternalLauncher::Heroic => importer!("heroic"),
+                ExternalLauncher::Lutris => importer!("lutris"),
+                ExternalLauncher::Faugus => importer!("faugus"),
+                ExternalLauncher::Scummvm => importer!("scummvm"),
+                ExternalLauncher::Bottles => importer!("bottles"),
+                ExternalLauncher::Playnite => importer!("playnite"),
+            };
+            vcx.update(|_, cx| view.update(cx, |this,cx| {
+                this.importers.insert(source, ImporterProbe {
+                    detected: true,
+                    is_custom: true,
+                    path: Some("/test/launcher/a-long-path-to-the-selected-configuration-directory".into()),
+                });
+                this.select_source(SourceSelection::Importer(source), cx);
+            }));
+            draw(&mut vcx);
+            for action in [hero, run, change, reset] {
+                assert_within_viewport(&mut vcx, action, w, h);
+            }
+            assert_eq!(
+                vcx.debug_bounds(sync).is_some(),
+                source.supports_auto_sync()
+            );
+            assert!(vcx.debug_bounds("store-recent-session").is_none());
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn accounts_selecting_xbox_app_renders_xbox_detail_and_card(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{AppSettings, EventBus};
+    use irori_launchers::LaunchersStore;
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let app = Arc::new(AppSettings::default());
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    cx.update(|cx| crate::install_launchers_store(crate::test_ports::launchers_port(store), cx));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(820.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
+            cx.new(|cx| AccountsView::new_embedded(launchers, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.select_xbox_app(cx);
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(
+        vcx.debug_bounds("launcher-detail-xbox").is_some(),
+        "selecting SourceSelection::XboxApp renders the Xbox app detail hero"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-xbox-card").is_some(),
+        "selecting SourceSelection::XboxApp renders the Xbox app card"
+    );
 }

@@ -638,6 +638,20 @@ fn vulkan_failures_offer_the_driver_command() {
 }
 
 #[test]
+fn dxvk_vulkan_instance_and_pressure_vessel_i386_errors_trigger_vulkan_hint() {
+    assert_eq!(
+        launch_hints(["err:   DxvkInstance::createInstance: Failed to create Vulkan instance"]),
+        vec![LaunchHint::Vulkan]
+    );
+    assert_eq!(
+        launch_hints([
+            "pressure-vessel-wrap[42]: W: Cannot determine ld.so for i386-linux-gnu: i386-linux-gnu-capsule-capture-libs (No such file or directory)"
+        ]),
+        vec![LaunchHint::Vulkan]
+    );
+}
+
+#[test]
 fn vulkan_driver_commands_per_distribution() {
     let ids = |text: &str| distro_ids(text);
     let cachy = ids("NAME=\"CachyOS Linux\"\nID=cachyos\nID_LIKE=arch\n");

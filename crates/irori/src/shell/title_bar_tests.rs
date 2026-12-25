@@ -33,7 +33,7 @@ pub(crate) fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
 }
 
 struct TitleBarHarness {
-    downloads: Entity<irori_manage::DownloadsPill>,
+    downloads: Entity<irori_downloads::DownloadsPill>,
     rail: crate::title_bar::RailConfig,
 }
 
@@ -177,7 +177,7 @@ fn measure(cx: &mut TestAppContext, width: f32, collapsed: bool) -> BarLayout {
         left_inset_px: 0.,
     };
     let window = cx.open_window(size(px(width), px(34.)), |_, cx| TitleBarHarness {
-        downloads: cx.new(irori_manage::DownloadsPill::new),
+        downloads: cx.new(irori_downloads::DownloadsPill::new),
         rail,
     });
     let mut cx = VisualTestContext::from_window(window.into(), cx);
@@ -296,7 +296,7 @@ fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut Test
 }
 
 struct IntegratedChromeHarness {
-    downloads: Entity<irori_manage::DownloadsPill>,
+    downloads: Entity<irori_downloads::DownloadsPill>,
     collapsed: bool,
     layout: gpui_kit::WindowButtonLayout,
 }
@@ -381,6 +381,7 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let right_layout = WindowButtonLayout {
         left: [None; 3],
         right: [
@@ -399,7 +400,7 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
     };
 
     let window = cx.open_window(size(px(1200.), px(700.)), |_, cx| IntegratedChromeHarness {
-        downloads: cx.new(irori_manage::DownloadsPill::new),
+        downloads: cx.new(irori_downloads::DownloadsPill::new),
         collapsed: false,
         layout: right_layout,
     });
@@ -550,7 +551,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct DragProbeHarness {
-        downloads: Entity<irori_manage::DownloadsPill>,
+        downloads: Entity<irori_downloads::DownloadsPill>,
         rail: crate::title_bar::RailConfig,
         bubbled_downs: Arc<AtomicUsize>,
     }
@@ -577,10 +578,11 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let bubbled_downs = Arc::new(AtomicUsize::new(0));
     let window = cx.open_window(size(px(1100.), px(34.)), |window, cx| {
         let body = cx.new(|cx| DragProbeHarness {
-            downloads: cx.new(irori_manage::DownloadsPill::new),
+            downloads: cx.new(irori_downloads::DownloadsPill::new),
             rail: crate::title_bar::RailConfig {
                 show: true,
                 collapsed: false,
@@ -670,7 +672,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
         left_inset_px: 0.,
     };
     let bar_window = cx.open_window(size(px(1000.), px(34.)), |_, cx| TitleBarHarness {
-        downloads: cx.new(irori_manage::DownloadsPill::new),
+        downloads: cx.new(irori_downloads::DownloadsPill::new),
         rail: rail_hidden,
     });
     let mut bar_vcx = VisualTestContext::from_window(bar_window.into(), cx);
@@ -860,6 +862,7 @@ fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut Te
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let title_clicks = Arc::new(AtomicUsize::new(0));
     let body_clicks = Arc::new(AtomicUsize::new(0));
     let window = cx.open_window(size(px(1000.), px(700.)), |_, _| TourOccludeHarness {
@@ -917,7 +920,7 @@ fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut Te
 fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
     let _tour_guard = lock_tour_test();
     struct ClearanceHarness {
-        downloads: Entity<irori_manage::DownloadsPill>,
+        downloads: Entity<irori_downloads::DownloadsPill>,
         layout: gpui_kit::WindowButtonLayout,
     }
     impl Render for ClearanceHarness {
@@ -952,7 +955,7 @@ fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
         ],
     };
     let window = cx.open_window(size(px(1200.), px(64.)), |_, cx| ClearanceHarness {
-        downloads: cx.new(irori_manage::DownloadsPill::new),
+        downloads: cx.new(irori_downloads::DownloadsPill::new),
         layout,
     });
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
@@ -994,6 +997,7 @@ fn crash_notification_review_action_and_body_click_do_not_panic_or_double_open(
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
         let body = cx.new(|_| EmptyBody);
         gpui_kit::component::Root::new(body, window, cx)

@@ -552,7 +552,7 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
         }
         Layout::WindowsSetup { .. } => Ok((Vec::new(), Some(archive.to_path_buf()))),
         Layout::Tarball { dir } => {
-            let names = ["irori", "irori-sign-in"];
+            let names = ["irori", "irori-sign-in", "irori-ext-host"];
             let out = stage.join("files");
             extract_tar_programs(archive, &out, &names)?;
             Ok((program_swaps(&out, dir, &names, "irori")?, None))
@@ -880,17 +880,22 @@ fn wait_until_gone_poll(pid: u32, limit: Duration) -> bool {
         // Fresh `System` per poll: on macOS `sysinfo` caches `process_status`
         // for existing entries and misses the transition to `SZOMB`, so a fresh
         // lookup ensures zombie processes are recognized as exited.
-        let mut sys = System::new();
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
-            true,
-            ProcessRefreshKind::nothing(),
-        );
-        if sys
-            .process(pid)
-            .is_none_or(|p| matches!(p.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
-        {
-            return true;
+        match System::new() {
+            Ok(mut sys) => {
+                sys.refresh_processes_specifics(
+                    ProcessesToUpdate::Some(&[pid]),
+                    true,
+                    ProcessRefreshKind::nothing(),
+                );
+                if sys.process(pid).is_none_or(|p| {
+                    matches!(p.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+                }) {
+                    return true;
+                }
+            }
+            Err(e) => {
+                tracing::warn!("polling process exit: {e}");
+            }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {

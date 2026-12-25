@@ -74,8 +74,9 @@ impl SettingsView {
             }
             if target == SettingsSection::PerformanceHud {
                 self.open(target, false, window, cx);
-                let hud = self.ensure_hud(window, cx);
-                hud.update(cx, |h, cx| h.set_tab_by_id(sub, cx));
+                if let Some(hud) = self.ensure_hud(window, cx) {
+                    (hud.set_tab_by_id)(sub, cx);
+                }
                 return;
             }
             self.apply_subtab_id(target, sub, window, cx);
@@ -218,7 +219,9 @@ impl SettingsView {
         {
             return self.open_wine_tab("settings", window, cx);
         }
-        if path == crate::search_catalog::HUD_ENABLED_PATH {
+        if path == crate::search_catalog::HUD_ENABLED_PATH
+            || (cfg!(windows) && matches!(path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
+        {
             if !SettingsSection::PerformanceHud.supported_on_host() {
                 return false;
             }

@@ -6,9 +6,9 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, rems,
 };
-use irori_steam::aurelia::{AureliaClient, AureliaSessionState};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::AureliaSessionState;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
@@ -67,7 +67,7 @@ pub(crate) fn refresh_discovery(cx: &mut App) {
         let found = if let Some(ref store) = steam {
             store.refresh_aurelia_binary().await
         } else if app.steam_use_aurelia || app.aurelia_path.is_some() {
-            irori_steam::aurelia::download::locate(app.aurelia_path.as_deref()).await
+            irori_runtime::aurelia::locate(app.aurelia_path.as_deref()).await
         } else {
             None
         };
@@ -191,27 +191,18 @@ pub(crate) fn logout_aurelia(window: &mut Window, cx: &mut App) {
     if ops.read(cx).logging_out {
         return;
     }
-    let steam = crate::steam_library::steam_store(cx);
-    let client = steam.as_ref().and_then(|s| s.aurelia_client()).or_else(|| {
-        ops.read(cx)
-            .located
-            .as_ref()
-            .map(AureliaClient::from_located)
-    });
-    let Some(client) = client else {
+    let Some(steam) = crate::steam_library::steam_store(cx) else {
         return;
     };
+    let fallback = ops.read(cx).located.clone();
+    if !steam.has_aurelia_client() && fallback.is_none() {
+        return;
+    }
     ops.update(cx, |s, cx| {
         s.logging_out = true;
         cx.notify();
     });
-    let task = irori_ui::run(cx, async move {
-        client.logout().await?;
-        if let Some(store) = steam {
-            store.mark_aurelia_logged_out();
-        }
-        Ok(())
-    });
+    let task = irori_ui::run(cx, async move { steam.aurelia_logout(fallback).await });
     window
         .spawn(cx, async move |cx| {
             let result = task.await;

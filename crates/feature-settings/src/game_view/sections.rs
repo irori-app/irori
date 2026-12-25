@@ -24,13 +24,15 @@ pub enum GameSection {
     Replay,
     Mods,
     HexPatches,
+    Cheats,
+    Textures,
     CloudSaves,
     Artwork,
     Log,
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 14] = [
+    pub const ALL: [GameSection; 16] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -42,6 +44,8 @@ impl GameSection {
         GameSection::Replay,
         GameSection::Mods,
         GameSection::HexPatches,
+        GameSection::Cheats,
+        GameSection::Textures,
         GameSection::CloudSaves,
         GameSection::Artwork,
         GameSection::Log,
@@ -61,6 +65,8 @@ impl GameSection {
             GameSection::Replay => "replay",
             GameSection::Mods => "mods",
             GameSection::HexPatches => "hex-patches",
+            GameSection::Cheats => "cheats",
+            GameSection::Textures => "textures",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
             GameSection::Log => "log",
@@ -85,7 +91,9 @@ impl GameSection {
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => {
                 (GameSection::PerformanceHud, None)
             }
-            "optiscaler" | "upscaling" | "upscaling-frame-gen" => (GameSection::OptiScaler, None),
+            "optiscaler" | "upscaling" | "upscaling-frame-gen" | "anr" | "apex" => {
+                (GameSection::OptiScaler, None)
+            }
             "frame-gen" | "frame-generation" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
                 (GameSection::FrameGen, None)
             }
@@ -94,6 +102,10 @@ impl GameSection {
             "replay" | "clips" => (GameSection::Replay, None),
             "mods" | "mod-store" | "profiles" => (GameSection::Mods, None),
             "hex-patches" | "hex" | "hex-editor" | "ultrawide" => (GameSection::HexPatches, None),
+            "cheats" | "patches" | "enhancements" | "60fps" | "widescreen" => {
+                (GameSection::Cheats, None)
+            }
+            "textures" | "texture-packs" | "hd-textures" => (GameSection::Textures, None),
             "saves" | "sync" | "cloud" => (GameSection::CloudSaves, None),
             "art" | "artwork" | "metadata" => (GameSection::Artwork, None),
             "log" | "logs" => (GameSection::Log, None),
@@ -125,6 +137,8 @@ impl GameSection {
             GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
             GameSection::HexPatches => "settings.game.section.hex_patches",
+            GameSection::Cheats => "settings.game.section.cheats",
+            GameSection::Textures => "settings.game.section.textures",
             GameSection::CloudSaves => "settings.game.section.saves",
             GameSection::Artwork => "settings.game.section.artwork",
             GameSection::Log => "settings.game.section.log",
@@ -149,6 +163,8 @@ impl GameSection {
             GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,
             GameSection::HexPatches => IconName::FileBraces,
+            GameSection::Cheats => IconName::Zap,
+            GameSection::Textures => IconName::Layers,
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Artwork => IconName::Images,
             GameSection::Log => IconName::Stethoscope,

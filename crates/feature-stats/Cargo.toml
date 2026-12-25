@@ -1,0 +1,33 @@
+[package]
+name = "irori-stats"
+description = "Activity hub, playtime analytics, backlog goals, memories, and Year in Review"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-engines.workspace = true
+irori-services.workspace = true
+irori-ui.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs.workspace = true
+# The Year in review's shareable card; GPUI already builds resvg with these
+# features, so it adds nothing to the lockfile.
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+tokio.workspace = true
+
+[dev-dependencies]
+parking_lot.workspace = true
+# `gpui-kit/test-support` cannot be enabled: its weak `gpui-fast?/…` features pull
+# the optional GPUI Fast crates into the lockfile, which conflict with gpui-pre.
+# Enabling GPUI's own test support exposes `TestAppContext` through `gpui_kit::*`.
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+
+[lints]
+workspace = true

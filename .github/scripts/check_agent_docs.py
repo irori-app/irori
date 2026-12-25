@@ -76,6 +76,7 @@ REQUIRED_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
@@ -90,6 +91,7 @@ NORMATIVE_PATH_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
@@ -108,10 +110,13 @@ OPTIONAL_LINK_DOCS = (
 
 APPROVED_DOCS_MD = frozenset({
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
 })
+
+APPROVED_ADR_RE = re.compile(r"^docs/adr/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
 
 DISALLOWED_BLOAT_DOCS = (
     "DESIGN.md",
@@ -1572,12 +1577,11 @@ def check_fuzz_manifest_parity(root: Path, problems: list[str]) -> None:
 
     ws_deps = root_manifest.get("workspace", {}).get("dependencies", {})
     fuzz_deps = fuzz_manifest.get("dependencies", {})
+    uses_gpui = isinstance(fuzz_deps, dict) and (
+        "irori-ui" in fuzz_deps or "gpui-kit" in fuzz_deps
+    )
     root_gpui_kit = _extract_dep_version(ws_deps.get("gpui-kit")) if isinstance(ws_deps, dict) else None
-    if (
-        root_gpui_kit
-        and isinstance(fuzz_deps, dict)
-        and ("irori-ui" in fuzz_deps or "gpui-kit" in fuzz_deps)
-    ):
+    if root_gpui_kit and uses_gpui:
         bare_ver = root_gpui_kit.lstrip("=").strip()
         expected_pin = f"={bare_ver}"
         actual_pin = _extract_dep_version(fuzz_deps.get("gpui-kit"))
@@ -1588,18 +1592,6 @@ def check_fuzz_manifest_parity(root: Path, problems: list[str]) -> None:
 
     root_patches = root_manifest.get("patch", {}).get("crates-io", {})
     fuzz_patches = fuzz_manifest.get("patch", {}).get("crates-io", {})
-    expected_gpui_patches: dict[str, str] = {}
-    if isinstance(root_patches, dict):
-        for name, cfg in root_patches.items():
-            if (
-                isinstance(name, str)
-                and name.startswith("gpui-")
-                and isinstance(cfg, dict)
-                and isinstance(cfg.get("path"), str)
-            ):
-                clean_rel = cfg["path"].strip().replace("\\", "/").lstrip("./")
-                expected_gpui_patches[name] = f"../{clean_rel}"
-
     actual_gpui_patches: dict[str, str | None] = {}
     if isinstance(fuzz_patches, dict):
         for name, cfg in fuzz_patches.items():
@@ -1609,15 +1601,33 @@ def check_fuzz_manifest_parity(root: Path, problems: list[str]) -> None:
                     raw_p.strip().replace("\\", "/") if isinstance(raw_p, str) else None
                 )
 
-    for name, exp_path in sorted(expected_gpui_patches.items()):
-        if actual_gpui_patches.get(name) != exp_path:
+    if uses_gpui:
+        expected_gpui_patches: dict[str, str] = {}
+        if isinstance(root_patches, dict):
+            for name, cfg in root_patches.items():
+                if (
+                    isinstance(name, str)
+                    and name.startswith("gpui-")
+                    and isinstance(cfg, dict)
+                    and isinstance(cfg.get("path"), str)
+                ):
+                    clean_rel = cfg["path"].strip().replace("\\", "/").lstrip("./")
+                    expected_gpui_patches[name] = f"../{clean_rel}"
+
+        for name, exp_path in sorted(expected_gpui_patches.items()):
+            if actual_gpui_patches.get(name) != exp_path:
+                problems.append(
+                    f"fuzz/Cargo.toml: [patch.crates-io].{name} path is {actual_gpui_patches.get(name)!r}, expected {exp_path!r} mirroring Cargo.toml"
+                )
+        for extra_name in sorted(set(actual_gpui_patches) - set(expected_gpui_patches)):
             problems.append(
-                f"fuzz/Cargo.toml: [patch.crates-io].{name} path is {actual_gpui_patches.get(name)!r}, expected {exp_path!r} mirroring Cargo.toml"
+                f"fuzz/Cargo.toml: [patch.crates-io].{extra_name} is not present in root Cargo.toml [patch.crates-io]"
             )
-    for extra_name in sorted(set(actual_gpui_patches) - set(expected_gpui_patches)):
-        problems.append(
-            f"fuzz/Cargo.toml: [patch.crates-io].{extra_name} is not present in root Cargo.toml [patch.crates-io]"
-        )
+    else:
+        for stale_name in sorted(actual_gpui_patches):
+            problems.append(
+                f"fuzz/Cargo.toml: [patch.crates-io].{stale_name} is stale because fuzz/Cargo.toml does not depend on irori-ui or gpui-kit"
+            )
 
     fuzz_dir = root / "fuzz"
     declared_bin_paths: set[str] = set()
@@ -1873,9 +1883,9 @@ def check_repo(root: Path) -> list[str]:
     doc_md_files: list[Path] = []
     for doc_file in doc_md_candidates:
         rel_doc = doc_file.relative_to(root).as_posix()
-        if rel_doc not in APPROVED_DOCS_MD:
+        if rel_doc not in APPROVED_DOCS_MD and not APPROVED_ADR_RE.match(rel_doc):
             problems.append(
-                f"{rel_doc}: unapproved Markdown file under docs/ (allowed: {', '.join(sorted(APPROVED_DOCS_MD))}); consolidate agent rules in AGENTS.md"
+                f"{rel_doc}: unapproved Markdown file under docs/ (allowed: {', '.join(sorted(APPROVED_DOCS_MD))}, or docs/adr/NNNN-slug.md); consolidate agent rules in AGENTS.md"
             )
             continue
         if doc_file.is_symlink():

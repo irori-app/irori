@@ -6,6 +6,14 @@ use crate::app::SideloadPlatform;
 
 pub(crate) use irori_core::fs_guard::check_deletable;
 
+/// Whether `path` holds an initialized Wine or Proton prefix.
+pub(crate) fn has_wine_prefix(path: &Path) -> bool {
+    path.join("system.reg").is_file()
+        || path.join("pfx/system.reg").is_file()
+        || path.join("drive_c").is_dir()
+        || path.join("pfx/drive_c").is_dir()
+}
+
 /// The single likely game executable directly inside `dir`, ignoring
 /// installers, uninstallers and crash handlers. `None` when there is none or
 /// more than one candidate.

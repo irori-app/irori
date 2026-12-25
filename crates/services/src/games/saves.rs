@@ -34,39 +34,9 @@ impl Backend {
             SyncDirection::ForceDownload => "force-download",
             SyncDirection::ForceUpload => "force-upload",
         };
-        let keep = self.settings.app().save_snapshots;
-        let (id, saves) = (id.clone(), saves.to_string());
-        let taken = self
-            .spawn_blocking(move || {
-                crate::save_snapshots::take(&id, &saves, reason, keep)
-                    .with_context(|| format!("snapshot of {id}'s saves"))
-            })
-            .await;
-        match taken {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("{e:#}"),
-            Err(e) => tracing::warn!("snapshot of saves: {e}"),
+        if let Some(hook) = self.extensions.save_snapshot_hook() {
+            hook.take_snapshot(self, id, saves, reason).await;
         }
-    }
-
-    /// The snapshots of a game's saves, newest first. Reads the disk.
-    pub async fn save_snapshots(&self, id: &GameId) -> Vec<crate::save_snapshots::SaveSnapshot> {
-        let id = id.clone();
-        self.spawn_blocking(move || crate::save_snapshots::list(&id))
-            .await
-            .unwrap_or_default()
-    }
-
-    /// Put a snapshot of a game's saves back (see `save_snapshots`). Not
-    /// while the game runs, which would write over them again.
-    pub async fn restore_save_snapshot(&self, id: &GameId, snapshot: &str) -> Result<u64> {
-        if self.running_games().contains(id) {
-            bail!("Close the game before restoring its saves");
-        }
-        let keep = self.settings.app().save_snapshots;
-        let (id, snapshot) = (id.clone(), snapshot.to_string());
-        self.spawn_blocking(move || crate::save_snapshots::restore(&id, &snapshot, keep))
-            .await?
     }
 
     /// Whether a forced upload of `id`'s saves would delete cloud saves: a

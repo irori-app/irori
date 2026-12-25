@@ -11,7 +11,7 @@
 //! modification time, so a rescan of a 10,000-file library only lists
 //! folders. Nothing here touches the network.
 
-mod disc;
+pub(crate) mod disc;
 mod report;
 #[cfg(test)]
 mod tests;

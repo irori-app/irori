@@ -140,6 +140,10 @@ pub struct RomFile {
     pub file_size_bytes: u64,
     #[serde(deserialize_with = "null_as_default")]
     pub full_path: String,
+    /// What the file is (`game`, `update`, `dlc`, `soundtrack`...), or empty
+    /// when RomM has not classified it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub category: String,
 }
 
 impl RomFile {
@@ -165,6 +169,9 @@ pub struct Rom {
     pub platform_slug: String,
     pub platform_display_name: Option<String>,
     pub name: Option<String>,
+    /// Folder holding this ROM, from the RomM library root (`roms/wii`).
+    #[serde(deserialize_with = "null_as_default")]
+    pub fs_path: String,
     #[serde(deserialize_with = "null_as_default")]
     pub fs_name: String,
     #[serde(deserialize_with = "null_as_default")]

@@ -13,9 +13,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
-use irori_core::{SyncMode, SyncPrefs};
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::rclone::INSTALL_URL as RCLONE_INSTALL_URL;
+use irori_core::{SyncArtworkMode, SyncMode, SyncPrefs};
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::rclone::INSTALL_URL as RCLONE_INSTALL_URL;
 use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
@@ -23,7 +23,7 @@ use irori_ui::{UiColors, backend};
 
 use crate::widgets::{
     CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
-    group_panel, label_with_tooltip, muted, plain_tooltip,
+    group_panel, label_with_tooltip, muted,
 };
 
 use super::{SyncPanel, counted};
@@ -33,6 +33,12 @@ const MODES: [SyncMode; 4] = [
     SyncMode::Folder,
     SyncMode::Webdav,
     SyncMode::Rclone,
+];
+
+const ARTWORK_MODES: [SyncArtworkMode; 3] = [
+    SyncArtworkMode::Off,
+    SyncArtworkMode::LinksOnly,
+    SyncArtworkMode::LinksAndFiles,
 ];
 
 impl SyncPanel {
@@ -355,34 +361,114 @@ impl SyncPanel {
                     .into_any_element(),
                 cx,
             );
-            let playtime_row = field_row(
-                RowState {
-                    label: t("settings.sync.playtime_only"),
-                    tooltip: Some((
-                        SharedString::new_static("sync-playtime-only"),
-                        t("settings.sync.playtime_only_help"),
-                    )),
-                    ..RowState::default()
-                },
-                Switch::new("sync-playtime-only")
-                    .checked(prefs.playtime_only)
-                    .accessibility_label(t("settings.sync.playtime_only"))
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        let on = *on;
-                        backend(cx)
-                            .settings
-                            .update_app(|s| s.sync.playtime_only = on);
-                        this.sync_now(false, window, cx);
-                    }))
-                    .into_any_element(),
-                cx,
-            );
             card = card
                 .child(sep(device_row.into_any_element()))
-                .child(sep(playtime_row.into_any_element()));
+                .child(sep(self.render_playtime_row(prefs.playtime_only, cx)));
+            if !prefs.playtime_only {
+                card = card
+                    .child(sep(self.render_artwork_row(prefs.artwork, cx)))
+                    .child(sep(self.render_game_settings_row(prefs.game_settings, cx)));
+            }
         }
 
         card
+    }
+
+    fn render_playtime_row(&self, playtime_only: bool, cx: &mut Context<Self>) -> AnyElement {
+        field_row(
+            RowState {
+                label: t("settings.sync.playtime_only"),
+                tooltip: Some((
+                    SharedString::new_static("sync-playtime-only"),
+                    t("settings.sync.playtime_only_help"),
+                )),
+                ..RowState::default()
+            },
+            Switch::new("sync-playtime-only")
+                .checked(playtime_only)
+                .accessibility_label(t("settings.sync.playtime_only"))
+                .on_change(cx.listener(|this, on: &bool, window, cx| {
+                    let on = *on;
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.sync.playtime_only = on);
+                    this.sync_now(false, window, cx);
+                }))
+                .into_any_element(),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn render_artwork_row(
+        &self,
+        artwork_mode: SyncArtworkMode,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let artwork_items = ARTWORK_MODES.iter().enumerate().map(|(ix, &target)| {
+            let label = match target {
+                SyncArtworkMode::Off => t("settings.sync.artwork.off"),
+                SyncArtworkMode::LinksOnly => t("settings.sync.artwork.links"),
+                SyncArtworkMode::LinksAndFiles => t("settings.sync.artwork.links_and_files"),
+            };
+            SegmentedOption {
+                id: ElementId::Name(format!("sync-artwork-{ix}").into()),
+                debug_id: format!("sync-artwork-{ix}"),
+                label,
+                tooltip: None,
+                selected: artwork_mode == target,
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                    let b = backend(cx);
+                    if b.settings.app().sync.artwork != target {
+                        b.settings.update_app(|s| s.sync.artwork = target);
+                        this.sync_now(false, window, cx);
+                    }
+                })),
+            }
+        });
+        field_row(
+            RowState {
+                label: t("settings.sync.artwork.label"),
+                tooltip: Some((
+                    SharedString::new_static("sync-artwork"),
+                    t("settings.sync.artwork.help"),
+                )),
+                ..RowState::default()
+            },
+            capsule_choice(artwork_items, false, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn render_game_settings_row(&self, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        field_row(
+            RowState {
+                label: t("settings.sync.game_settings"),
+                tooltip: Some((
+                    SharedString::new_static("sync-game-settings"),
+                    t("settings.sync.game_settings_help"),
+                )),
+                ..RowState::default()
+            },
+            div()
+                .debug_selector(|| "sync-game-settings".into())
+                .child(
+                    Switch::new("sync-game-settings")
+                        .checked(enabled)
+                        .accessibility_label(t("settings.sync.game_settings"))
+                        .on_change(cx.listener(|this, on: &bool, window, cx| {
+                            let on = *on;
+                            backend(cx)
+                                .settings
+                                .update_app(|s| s.sync.game_settings = on);
+                            this.sync_now(false, window, cx);
+                        })),
+                )
+                .into_any_element(),
+            cx,
+        )
+        .into_any_element()
     }
 
     fn render_sync_status_header(&self, busy: bool, c: UiColors, cx: &Context<Self>) -> AnyElement {
@@ -568,7 +654,11 @@ impl SyncPanel {
                                         pill_div(found, PillTone::Success, None, false, cx)
                                             .id("rclone-status-pill")
                                             .tooltip(move |window, cx| {
-                                                plain_tooltip(program.clone(), window, cx)
+                                                irori_ui::tooltip::plain(
+                                                    program.clone(),
+                                                    window,
+                                                    cx,
+                                                )
                                             }),
                                     ),
                             )

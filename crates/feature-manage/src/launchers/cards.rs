@@ -29,7 +29,6 @@ fn games_count_pill(games: usize) -> Pill {
 impl LaunchersSection {
     /// The Xbox account's part of the card: sign in, who is signed in, or
     /// that Microsoft no longer accepts the sign-in.
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn render_xbox_account(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let account = &self.xbox_account;
         if !account.available {
@@ -113,8 +112,8 @@ impl LaunchersSection {
                         .debug_selector(|| "launcher-xbox-friends".to_string())
                         .ghost()
                         .on_click(|_, window, cx| {
-                            crate::friends::open_friends_dialog(
-                                crate::friends::FriendsSource::Xbox,
+                            irori_ui::hooks::open_friends_dialog(
+                                irori_ui::hooks::FriendsSourceKind::Xbox,
                                 window,
                                 cx,
                             )
@@ -148,7 +147,6 @@ impl LaunchersSection {
     }
 
     /// The Xbox app's card: its games on Windows, a note elsewhere.
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn render_xbox_card(
         &self,
         status: XboxStatus,
@@ -221,7 +219,7 @@ impl LaunchersSection {
                             .text_base()
                             .font_semibold()
                             .truncate()
-                            .child(irori_launchers::XBOX_APP),
+                            .child(irori_ui::store_ports::launchers::XBOX_APP),
                     )
                     .child(state),
             )
@@ -235,43 +233,14 @@ impl LaunchersSection {
             .into_any_element()
     }
 
-    pub(super) fn render_card(
+    fn launcher_actions(
         &self,
         status: &LauncherStatus,
+        live: Option<&Live>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let primary_icon = legible(c.primary, &[c.bg, c.secondary], ICON_CONTRAST, cx);
         let launcher = status.launcher;
         let name = launcher.display_name();
-        let live = self
-            .running
-            .get(&launcher)
-            .and_then(|l| l.lock().ok().map(|l| l.clone()));
-        let state = match (&live, status.installed, status.games) {
-            (Some(_), _, _) => Pill::tonal(t("manage.launchers.state.setting_up"), PillTone::Info),
-            (None, true, n) => games_count_pill(n),
-            (None, false, _) => Pill::neutral(t("manage.launchers.state.not_set_up")),
-        };
-        let account = match (status.installed, status.sign_in) {
-            (true, LauncherSignIn::SignedIn) => Some(
-                div()
-                    .debug_selector(move || format!("launcher-{}-signed-in", launcher.id()))
-                    .child(Pill::tonal(
-                        t("manage.launchers.state.signed_in"),
-                        PillTone::Success,
-                    )),
-            ),
-            (true, LauncherSignIn::SignedOut) => Some(
-                div()
-                    .debug_selector(move || format!("launcher-{}-signed-out", launcher.id()))
-                    .child(Pill::tonal(
-                        t("manage.launchers.state.signed_out"),
-                        PillTone::Warning,
-                    )),
-            ),
-            _ => None,
-        };
         let remove = (!cfg!(windows) && status.setup.is_some()).then(|| {
             Button::new("launcher-remove")
                 .debug_selector(move || format!("launcher-{}-remove", launcher.id()))
@@ -285,7 +254,7 @@ impl LaunchersSection {
         });
         // Windows runs the launchers natively.
         let wine_settings = !cfg!(windows) && status.setup.is_some();
-        let actions: AnyElement = if let Some(live) = &live {
+        if let Some(live) = live {
             let progress = live.progress.unwrap_or_default();
             let step_label = match live.step.as_deref() {
                 Some("Installing") => t_args("manage.launchers.installing", &[("launcher", name)]),
@@ -339,7 +308,7 @@ impl LaunchersSection {
                     Button::new("launcher-more")
                         .debug_selector(move || format!("launcher-{}-more", launcher.id()))
                         .small()
-                        .ghost()
+                        .outline()
                         .rounded_full()
                         .icon(IconName::Ellipsis)
                         .accessibility_label(t("manage.launchers.more"))
@@ -374,6 +343,7 @@ impl LaunchersSection {
                                         launcher_shortcut(launcher, true, window, cx)
                                     }),
                             )
+                            .separator()
                             .item(
                                 danger_menu_item(
                                     t("manage.launchers.remove_shortcut"),
@@ -392,7 +362,7 @@ impl LaunchersSection {
                         IconName::ExternalLink,
                         t("manage.launchers.open"),
                     )
-                    .outline()
+                    .primary()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.act(launcher, Action::Open, window, cx)
                     })),
@@ -435,7 +405,97 @@ impl LaunchersSection {
                     ),
                 )
                 .into_any_element()
+        }
+    }
+
+    pub(super) fn render_card(
+        &self,
+        status: &LauncherStatus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let primary_icon = legible(c.primary, &[c.bg, c.secondary], ICON_CONTRAST, cx);
+        let launcher = status.launcher;
+        let name = launcher.display_name();
+        let live = self
+            .running
+            .get(&launcher)
+            .and_then(|l| l.lock().ok().map(|l| l.clone()));
+        let state = match (&live, status.installed, status.games) {
+            (Some(_), _, _) => Pill::tonal(t("manage.launchers.state.setting_up"), PillTone::Info),
+            (None, true, n) => games_count_pill(n),
+            (None, false, _) => Pill::neutral(t("manage.launchers.state.not_set_up")),
         };
+        let account = match (status.installed, status.sign_in) {
+            (true, LauncherSignIn::SignedIn) => Some(
+                div()
+                    .debug_selector(move || format!("launcher-{}-signed-in", launcher.id()))
+                    .child(Pill::tonal(
+                        t("manage.launchers.state.signed_in"),
+                        PillTone::Success,
+                    )),
+            ),
+            (true, LauncherSignIn::SignedOut) => Some(
+                div()
+                    .debug_selector(move || format!("launcher-{}-signed-out", launcher.id()))
+                    .child(Pill::tonal(
+                        t("manage.launchers.state.signed_out"),
+                        PillTone::Warning,
+                    )),
+            ),
+            _ => None,
+        };
+        let actions = self.launcher_actions(status, live.as_ref(), cx);
+        let installed_note = installed_only_tooltip(launcher).map(|tip| {
+            let id = format!("launcher-{}-installed-only", launcher.id());
+            h_flex()
+                .id(ElementId::Name(format!("{id}-tip").into()))
+                .debug_selector(move || id.clone())
+                .gap_1()
+                .items_center()
+                .text_xs()
+                .text_color(c.muted)
+                .tooltip(move |window, cx| wrapped_tooltip(tip.clone(), window, cx))
+                .child(t("manage.launchers.ea.installed_only"))
+                .child(Icon::new(IconName::Info).xsmall().flex_shrink_0())
+        });
+        if self.focused == Some(LauncherFocus::Launcher(launcher)) {
+            let icon = || {
+                irori_ui::components::StoreLogo::of_launcher(launcher.id())
+                    .map(|l| l.icon())
+                    .unwrap_or_else(|| Icon::new(IconName::Rocket))
+            };
+            let (backdrop, caption) = crate::accounts::activity_layers(
+                icon(),
+                c.primary,
+                self.recent.as_ref().filter(|_| status.installed),
+                cx,
+            );
+            return crate::accounts::render_source_hero(
+                crate::accounts::SourceHeroSpec {
+                    id: format!("launcher-detail-hero-{}", launcher.id()).into(),
+                    debug_id: format!("launcher-detail-{}", launcher.id()).into(),
+                    icon: icon(),
+                    title: name.into(),
+                    accent: c.primary,
+                    is_connected: status.installed,
+                    state_pill: h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(account)
+                        .child(state)
+                        .into_any_element(),
+                    tip_id: None,
+                    blurb: about_launcher(launcher),
+                    actions: vec![actions],
+                    backdrop,
+                    caption,
+                    caps_row: installed_note.map(IntoElement::into_any_element),
+                    kpi_cells: None,
+                },
+                cx,
+            );
+        }
         card(cx)
             .id(ElementId::Name(
                 format!("launcher-{}", launcher.id()).into(),
@@ -483,22 +543,7 @@ impl LaunchersSection {
                     .flex_1()
                     .gap_1p5()
                     .child(muted_sm(about_launcher(launcher), cx))
-                    // Concise one-line note for launchers whose local data only lists installed games.
-                    .when_some(installed_only_tooltip(launcher), |body, tip| {
-                        let id = format!("launcher-{}-installed-only", launcher.id());
-                        body.child(
-                            h_flex()
-                                .id(ElementId::Name(format!("{id}-tip").into()))
-                                .debug_selector(move || id.clone())
-                                .gap_1()
-                                .items_center()
-                                .text_xs()
-                                .text_color(c.muted)
-                                .tooltip(move |window, cx| wrapped_tooltip(tip.clone(), window, cx))
-                                .child(t("manage.launchers.ea.installed_only"))
-                                .child(Icon::new(IconName::Info).xsmall().flex_shrink_0()),
-                        )
-                    }),
+                    .children(installed_note),
             )
             .child(h_flex().justify_end().child(actions))
             .into_any_element()

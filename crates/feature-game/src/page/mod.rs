@@ -28,7 +28,7 @@ mod left_off;
 mod menu;
 mod news;
 mod overlay;
-mod pc_check;
+pub(crate) mod pc_check;
 mod prepare_strip;
 mod reception;
 mod related;
@@ -128,18 +128,15 @@ pub const GAME_PAGE_CONTEXT: &str = "GamePage";
 /// Events the shell may react to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GamePageEvent {
-    /// The game's (possibly overridden) title became known or changed;
-    /// use it for the window title or breadcrumb.
+    /// The game's title became known or changed.
     TitleChanged(SharedString),
-    /// "Edit title and art…" was chosen: open the metadata editor for the
-    /// game (`irori_library::open_edit_game_dialog`).
+    /// Open the metadata editor (`irori_library::open_edit_game_dialog`).
     RequestEdit(GameId),
-    /// "Play as a PC game…" was chosen for a ROM library entry: open the
-    /// "Add game" dialog filled in from it
-    /// (`irori_library::open_play_as_pc_game_dialog`).
+    /// Open standalone `MetadataFetcher` (`irori_library::open_metadata_fetch_dialog`).
+    RequestMetadataFetch(GameId),
+    /// Open "Add game" pre-filled from a ROM (`irori_library::open_play_as_pc_game_dialog`).
     RequestPlayAsPcGame(GameId),
-    /// "Categories…" was chosen: open category assignment for the page's
-    /// game ([`GamePage::game_id`]) through `irori_library`'s categories dialog.
+    /// Open category assignment (`irori_library::open_categories_dialog`).
     RequestCategories,
     /// A game-mode chip was chosen: show the library's games of that mode
     /// (`irori_library::show_game_mode`).
@@ -203,8 +200,8 @@ pub enum InfoTab {
 /// Game page for one game. Owns the page's async data; live state (status,
 /// queue, library entry) comes from the shared models.
 pub struct GamePage {
+    /// Game page for one game.
     id: GameId,
-    /// Where the library shows the page, when it is not on its own route.
     panel: Option<GamePanel>,
     focus: FocusHandle,
     game: Option<Arc<GameInfo>>,
@@ -212,9 +209,9 @@ pub struct GamePage {
     achievements: Load<Arc<Vec<Achievement>>>,
     /// Offline installers and goodies, fetched when the Extras tab opens.
     extras: Load<Arc<Vec<irori_core::ExtraFile>>>,
-    /// Official Steam announcements, fetched lazily when the News tab opens.
-    news: Load<Option<irori_services::GameNewsResult>>,
-    news_filter: Option<irori_services::NewsKind>,
+    /// Steam announcements, fetched lazily when the News tab opens.
+    news: Load<Option<irori_services_discover::GameNewsResult>>,
+    news_filter: Option<irori_services_discover::NewsKind>,
     news_expanded: HashSet<String>,
     news_show_all: bool,
     news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
@@ -232,33 +229,21 @@ pub struct GamePage {
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
-    /// Fast-path ProtonDB + Steam Deck summary populated from `<cache>/compat/`
-    /// or `Backend::fetch_compat` while the full `compat` payload loads.
+    /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
-    /// How the game's Steam app is received (reviews, players now);
-    /// `Ready(None)` for a game Steam doesn't sell.
+    /// Steam reception (reviews, players now); `Ready(None)` if not on Steam.
     reception: Load<Option<irori_services::steam_reception::SteamReception>>,
-    /// This computer's memory, processor and graphics, read once.
     this_pc: Option<irori_extras::pc_check::ThisPc>,
-    /// The store page's requirements compared with this computer, worked
-    /// out when either changes.
     pc_check: Option<irori_extras::pc_check::PcCheck>,
-    /// The game's Steam app as of the last library change; when it changes
-    /// the store details and compatibility data are read again.
     steam_link: irori_services::SteamLink,
-    /// Cached per-game manual RetroAchievements game ID override (`iroriRaGameId`).
+    extra_rev: u64,
+    launchbox_ready: bool,
     ra_game_id: Option<u64>,
-    /// EOS overlay controls (Epic Windows installs with a store handle).
     overlay: Option<Entity<EosOverlayPanel>>,
-    /// What the game's settings change, from the settings feature (an
-    /// installed game's page only).
     setup: Option<gpui_kit::AnyView>,
-    /// The Mods tab, made when first opened.
-    mods: Option<Entity<crate::mods::ModsPanel>>,
+    mods: Option<gpui_kit::AnyView>,
     files_available: bool,
     shortcuts_exist: Option<bool>,
-    /// The install folder's size measured on disk, for a game whose store
-    /// gives none.
     measured_size: Option<u64>,
     /// Games that may be other copies of this one, as of the last library
     /// change.
@@ -427,6 +412,9 @@ impl GamePage {
         }
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
+        let extra_rev = m.library.read(cx).extra_revision(&id);
+        let launchbox_ready =
+            id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
         let pending_tab = if panel.is_none() {
@@ -463,6 +451,8 @@ impl GamePage {
             this_pc: None,
             pc_check: None,
             steam_link,
+            extra_rev,
+            launchbox_ready,
             ra_game_id: None,
             overlay: None,
             setup: None,
@@ -618,8 +608,7 @@ impl GamePage {
     }
 
     pub(super) fn load_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // An added game's page is asked too: what the user wrote, filled in
-        // by IGDB when it is on and by the Steam app the game is linked to.
+        self.sync_trailer(Some(window), cx);
         self.extra = Load::Loading;
         let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move {
@@ -678,13 +667,19 @@ impl GamePage {
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
-        let title_changed = match (&self.game, &next) {
-            (Some(a), Some(b)) => a.title != b.title,
-            _ => false,
-        };
+        let title_changed = self
+            .game
+            .as_ref()
+            .zip(next.as_ref())
+            .is_some_and(|(a, b)| a.title != b.title);
         let previous = std::mem::replace(&mut self.game, next);
         let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
+        let rev = models(cx).library.read(cx).extra_revision(&self.id);
+        let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
+        let lb_ready =
+            self.id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
+        let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
         self.possible_copies = backend(cx).possible_copies(&self.id);
         if first {
             self.load_all(window, cx);
@@ -692,9 +687,10 @@ impl GamePage {
             if title_changed && let Some(t) = self.title() {
                 cx.emit(GamePageEvent::TitleChanged(t));
             }
-            // Steam's details and ProtonDB follow the game's Steam app.
-            if relinked {
+            if relinked || extra_bumped || lb_became_ready {
                 self.load_extra(window, cx);
+            }
+            if relinked {
                 self.reload_compat(window, cx);
                 self.load_reception(window, cx);
                 self.news = Load::Idle;
@@ -707,6 +703,7 @@ impl GamePage {
             }
         }
         self.sync_install_state(previous.as_deref(), first, window, cx);
+        self.sync_local_media(window, cx);
         cx.notify();
     }
 
@@ -908,6 +905,9 @@ impl Render for GamePage {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &RunPrimaryAction, w, cx| this.run_primary(w, cx)))
             .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| this.toggle_favourite(cx)))
+            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
+                irori_ui::ambient_media::toggle_mute(cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenGameLog, w, cx| {
                 this.open_diagnostics_if_managed(w, cx);
             }))

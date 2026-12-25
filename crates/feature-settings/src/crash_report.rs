@@ -20,7 +20,7 @@ use gpui_kit::{
 use irori_core::crash::{CrashSummary, current_home_dir, parse_summary, redact_home_paths};
 use irori_extras::logs::UploadedLog;
 use irori_runtime::sysinfo;
-use irori_services::app_update::InstallKind;
+use irori_services::DiagnosticEnv;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, HeroStatusCard, Pill, PillTone, switch_row,
 };
@@ -38,7 +38,7 @@ pub(crate) fn format_crash_timestamp(ts: u64) -> Option<String> {
     }
     let rfc = irori_core::util::rfc3339_from_unix(i64::try_from(ts).ok()?)?;
     let day = irori_ui::dates::localized_day(&rfc);
-    let local = irori_services::backup_schedule::local_time(&rfc);
+    let local = irori_services_backups::backup_schedule::local_time(&rfc);
     Some(match local.get(11..16) {
         Some(hhmm) => format!("{day}, {hhmm}"),
         None => day,
@@ -163,18 +163,22 @@ impl CrashReportSheet {
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (path, home) = (self.path.clone(), current_home_dir());
+        let task = irori_ui::run(cx, async move {
+            let raw = match tokio::fs::read_to_string(&path).await {
+                Ok(raw) => raw,
+                Err(e) => return Ok(Err(e)),
+            };
+            let redacted = redact_home_paths(&raw, home.as_deref());
+            Ok(Ok((
+                CrashBuffer::from_text(raw),
+                CrashBuffer::from_text(redacted),
+            )))
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let raw = std::fs::read_to_string(&path)?;
-                    let redacted = redact_home_paths(&raw, home.as_deref());
-                    Ok::<_, std::io::Error>((
-                        CrashBuffer::from_text(raw),
-                        CrashBuffer::from_text(redacted),
-                    ))
-                })
-                .await;
+            let result = match task.await {
+                Ok(inner) => inner,
+                Err(e) => Err(std::io::Error::other(format!("{e:#}"))),
+            };
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok((raw, redacted)) => {
@@ -234,11 +238,12 @@ impl CrashReportSheet {
         let summary = self.active().summary.clone();
         let task = irori_ui::run(cx, async move {
             let info = sysinfo::get(false).await;
-            let install = irori_core::task::spawn_blocking(InstallKind::detect)
-                .await
-                .unwrap_or(InstallKind::Manual);
+            let install_format =
+                irori_core::task::spawn_blocking(|| DiagnosticEnv::current().install_format)
+                    .await
+                    .unwrap_or("manual install");
             anyhow::Ok(feedback::crash_report_url(
-                &ReportFacts::new(&info, &install),
+                &ReportFacts::new(&info, install_format),
                 &summary,
             ))
         });

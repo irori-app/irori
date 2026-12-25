@@ -82,6 +82,7 @@ pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &V
         FieldKind::Panel(PanelKind::WebDebrid) => {
             app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
         }
+        FieldKind::Panel(PanelKind::LaunchPrograms) => !app.game.launch_programs.is_empty(),
         FieldKind::Panel(_) => false,
         _ => match spec.path {
             "noTrayIcon" => app.tray_icon_mode() != def.tray_icon_mode(),
@@ -131,6 +132,7 @@ pub(crate) fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
             app.web_downloads.debrid_provider = def.web_downloads.debrid_provider;
             app.web_downloads.debrid_clean_remote = def.web_downloads.debrid_clean_remote;
         }
+        "panel.launch-programs" => app.game.launch_programs.clear(),
         _ => {
             if let Some(default_val) = get_path(default_app_json(), path).cloned()
                 && let Ok(next) = with_path(app, path, default_val)
@@ -154,6 +156,7 @@ pub(crate) fn hud_changed(app: &AppSettings) -> bool {
         irori_core::HudBackend::MetalHud => {
             app.hud.mode == irori_core::GlobalHudMode::IroriProfile || app.game.show_fps
         }
+        irori_core::HudBackend::Rtss => app.hud.mode == irori_core::GlobalHudMode::IroriProfile,
     }
 }
 
@@ -260,9 +263,12 @@ impl ChangedSettingsIndex {
             None,
             usize::from(app.check_for_app_updates != def.check_for_app_updates),
         );
+        // `showValveProton` and `iroriProtonCpuLevel` are already counted via
+        // `registry::FIELDS` (mapped to `WineManager` in `home_for_spec`);
+        // `download_proton_to_steam` lives only in `WineManagerView`.
         index.record(
             SettingsSection::WineManager,
-            None,
+            Some("settings"),
             usize::from(
                 cfg!(target_os = "linux")
                     && app.download_proton_to_steam != def.download_proton_to_steam,
@@ -440,5 +446,34 @@ mod tests {
             expected_hud == 1
         );
         assert_eq!(idx.total_count(), 3 + expected_hud);
+    }
+
+    #[test]
+    fn launch_programs_and_wine_manager_settings_are_indexed_and_reset() {
+        let mut app = AppSettings::default();
+        app.game.launch_programs.push(irori_core::LaunchProgram {
+            path: "/bin/true".into(),
+            ..irori_core::LaunchProgram::default()
+        });
+        app.download_proton_to_steam = !app.download_proton_to_steam;
+        app.show_valve_proton = !app.show_valve_proton;
+        app.proton_cpu_level = irori_core::ProtonCpuLevel::V3;
+
+        let idx = ChangedSettingsIndex::compute(&app);
+        assert!(idx.has_section(SettingsSection::GameDefaults));
+        assert!(idx.has_subtab(SettingsSection::GameDefaults, "launch"));
+        let expected_wine = if cfg!(target_os = "linux") { 3 } else { 0 };
+        assert_eq!(
+            idx.has_section(SettingsSection::WineManager),
+            expected_wine > 0
+        );
+        assert_eq!(
+            idx.has_subtab(SettingsSection::WineManager, "settings"),
+            expected_wine > 0
+        );
+        assert_eq!(idx.total_count(), 1 + expected_wine);
+
+        assert!(reset_app_field(&mut app, "panel.launch-programs"));
+        assert!(app.game.launch_programs.is_empty());
     }
 }

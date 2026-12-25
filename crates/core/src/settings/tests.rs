@@ -227,6 +227,32 @@ fn gpu_and_frame_generation_keys() {
     assert_eq!(gs.hide_gpu, r"PCI\VEN_10DE&DEV_2484\4&1");
     assert_eq!(json["iroriLsfg"]["multiplier"], 2);
     assert_eq!(json["iroriLsfg"]["performanceMode"], false);
+    assert_eq!(json["iroriLsfg"]["lsfgModel"], "");
+    assert_eq!(json["iroriLsfg"]["colorSpace"], "");
+    assert_eq!(json["iroriLsfg"]["transferFunction"], "");
+
+    // lsfg-vk 2.1.0 model + HDR color management helpers and round-trip.
+    let hdr: LsfgSettings = serde_json::from_str(
+        r#"{"enabled": true, "lsfgModel": "LSFG-4.0", "colorSpace": "scRGB", "transferFunction": "Linear"}"#,
+    )
+    .unwrap();
+    assert_eq!(hdr.normalized_lsfg_model(), LSFG_MODEL_4_0);
+    assert_eq!(hdr.normalized_color_space(), LSFG_COLOR_SPACE_SCRGB);
+    assert_eq!(hdr.normalized_transfer_function(), LSFG_TRANSFER_LINEAR);
+    assert!(hdr.is_hdr_color_space());
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_SCRGB),
+        LSFG_TRANSFER_LINEAR
+    );
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_HDR10),
+        LSFG_TRANSFER_PQ
+    );
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_DCIP3),
+        LSFG_TRANSFER_DCIP3
+    );
+    assert_eq!(LsfgSettings::default_transfer_for_color_space("srgb"), "");
 }
 
 #[test]
@@ -342,6 +368,92 @@ fn steam_silent_launch_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn steam_china_defaults_off_and_round_trips() {
+    let defaults = AppSettings::default();
+    assert!(!defaults.steam_china);
+    let serialized_default = serde_json::to_string(&defaults).expect("serializes");
+    assert!(!serialized_default.contains("iroriSteamChina"));
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(!legacy.steam_china);
+    let on: AppSettings =
+        serde_json::from_str(r#"{"iroriSteamChina":true}"#).expect("steam_china parses");
+    assert!(on.steam_china);
+    let serialized = serde_json::to_string(&on).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamChina":true"#));
+}
+
+#[test]
+fn effective_steam_client_args_combines_and_deduplicates() {
+    let mut app = AppSettings::default();
+    assert!(app.effective_steam_client_args(false).is_empty());
+
+    app.steam_china = true;
+    assert_eq!(app.effective_steam_client_args(false), vec!["-steamchina"]);
+
+    app.steam_client_args = "-nochatui".into();
+    assert_eq!(
+        app.effective_steam_client_args(false),
+        vec!["-steamchina", "-nochatui"]
+    );
+
+    // Redundant -steamchina in freeform args is deduplicated case-insensitively.
+    app.steam_client_args = "-SteamChina -nochatui".into();
+    assert_eq!(
+        app.effective_steam_client_args(false),
+        vec!["-SteamChina", "-nochatui"]
+    );
+
+    // Windows quoting preserves backslashes for macOS Windows Steam bottles.
+    app.steam_client_args = r#"-log C:\Steam\logs"#.into();
+    assert_eq!(
+        app.effective_steam_client_args(true),
+        vec!["-steamchina", "-log", r"C:\Steam\logs"]
+    );
+}
+
+#[test]
+fn migrate_legacy_steam_china_extracts_flag_and_preserves_other_args() {
+    let mut only_china = AppSettings {
+        steam_client_args: "-steamchina".into(),
+        ..Default::default()
+    };
+    assert!(only_china.migrate_legacy_steam_china());
+    assert!(only_china.steam_china);
+    assert!(only_china.steam_client_args.is_empty());
+
+    let mut mixed = AppSettings {
+        steam_client_args: r#"-foo "bar baz" -SteamChina -nochatui"#.into(),
+        ..Default::default()
+    };
+    assert!(mixed.migrate_legacy_steam_china());
+    assert!(mixed.steam_china);
+    assert_eq!(mixed.steam_client_args, r#"-foo "bar baz" -nochatui"#);
+
+    let mut unrelated = AppSettings {
+        steam_client_args: "-nochatui".into(),
+        ..Default::default()
+    };
+    assert!(!unrelated.migrate_legacy_steam_china());
+    assert!(!unrelated.steam_china);
+    assert_eq!(unrelated.steam_client_args, "-nochatui");
+}
+
+#[test]
+fn steam_client_args_defaults_empty_and_round_trips() {
+    let defaults = AppSettings::default();
+    assert!(defaults.steam_client_args.is_empty());
+    let serialized_default = serde_json::to_string(&defaults).expect("serializes");
+    assert!(!serialized_default.contains("iroriSteamClientArgs"));
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.steam_client_args.is_empty());
+    let custom: AppSettings = serde_json::from_str(r#"{"iroriSteamClientArgs":"-steamchina"}"#)
+        .expect("steam_client_args parses");
+    assert_eq!(custom.steam_client_args, "-steamchina");
+    let serialized = serde_json::to_string(&custom).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamClientArgs":"-steamchina""#));
+}
+
+#[test]
 fn steam_sync_collections_defaults_off_and_round_trips() {
     assert!(!AppSettings::default().steam_sync_collections);
     let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
@@ -351,6 +463,44 @@ fn steam_sync_collections_defaults_off_and_round_trips() {
     assert!(on.steam_sync_collections);
     let serialized = serde_json::to_string(&on).expect("serializes");
     assert!(serialized.contains(r#""iroriSteamSyncCollections":true"#));
+}
+
+#[test]
+fn keyless_metadata_fallbacks_default_on_and_pins_round_trip() {
+    let defaults = AppSettings::default();
+    assert!(defaults.gamedb);
+    assert!(defaults.lutris);
+    assert!(defaults.wikipedia);
+
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.gamedb);
+    assert!(legacy.lutris);
+    assert!(legacy.wikipedia);
+
+    let disabled: AppSettings =
+        serde_json::from_str(r#"{"iroriGameDb":false,"iroriLutris":false,"iroriWikipedia":false}"#)
+            .expect("disabled metadata flags parse");
+    assert!(!disabled.gamedb);
+    assert!(!disabled.lutris);
+    assert!(!disabled.wikipedia);
+
+    let game: GameSettings = serde_json::from_str(
+        r#"{"iroriGameDbId":"1942","iroriLaunchBoxId":"42","iroriLutrisSlug":"portal-2"}"#,
+    )
+    .expect("source pins parse");
+    assert_eq!(game.gamedb_id, "1942");
+    assert_eq!(game.launchbox_id, "42");
+    assert_eq!(game.lutris_slug, "portal-2");
+
+    let serialized_app = serde_json::to_value(&disabled).expect("app serializes");
+    assert_eq!(serialized_app["iroriGameDb"], false);
+    assert_eq!(serialized_app["iroriLutris"], false);
+    assert_eq!(serialized_app["iroriWikipedia"], false);
+
+    let serialized_game = serde_json::to_value(&game).expect("game serializes");
+    assert_eq!(serialized_game["iroriGameDbId"], "1942");
+    assert_eq!(serialized_game["iroriLaunchBoxId"], "42");
+    assert_eq!(serialized_game["iroriLutrisSlug"], "portal-2");
 }
 
 #[test]
@@ -1428,4 +1578,137 @@ fn default_folders_use_portable_root_when_present() {
         super::app::types::default_folders_for(home, Some(dl), Some(portable.clone()));
     assert_eq!(p_games, portable.join("Games"));
     assert_eq!(p_extras, portable.join("Downloads"));
+}
+
+#[test]
+fn overlay_toggle_trigger_defaults_round_trips_and_respects_steam_game_mode() {
+    let default_overlay = OverlayPrefs::default();
+    assert_eq!(default_overlay.toggle_trigger, OverlayToggleTrigger::Guide);
+    assert_eq!(
+        default_overlay.effective_toggle_trigger(false),
+        OverlayToggleTrigger::Guide
+    );
+    assert_eq!(
+        default_overlay.effective_toggle_trigger(true),
+        OverlayToggleTrigger::SelectStart
+    );
+
+    // Existing configs without `toggleTrigger` deserialize cleanly to `Guide`.
+    let legacy: OverlayPrefs = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+    assert_eq!(legacy.toggle_trigger, OverlayToggleTrigger::Guide);
+
+    let select_start = OverlayPrefs {
+        toggle_trigger: OverlayToggleTrigger::SelectStart,
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&select_start).unwrap();
+    assert!(json.contains(r#""toggleTrigger":"selectStart""#));
+    let decoded: OverlayPrefs = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.toggle_trigger, OverlayToggleTrigger::SelectStart);
+    assert_eq!(
+        decoded.effective_toggle_trigger(false),
+        OverlayToggleTrigger::SelectStart
+    );
+}
+
+#[test]
+fn sync_artwork_mode_defaults_round_trips_and_tolerates_unknown_values() {
+    assert_eq!(SyncPrefs::default().artwork, SyncArtworkMode::LinksOnly);
+    let legacy: SyncPrefs = serde_json::from_str(r#"{"mode":"folder"}"#).unwrap();
+    assert_eq!(legacy.artwork, SyncArtworkMode::LinksOnly);
+
+    for (raw, want) in [
+        ("off", SyncArtworkMode::Off),
+        ("links_only", SyncArtworkMode::LinksOnly),
+        ("links_and_files", SyncArtworkMode::LinksAndFiles),
+        ("future_mode", SyncArtworkMode::LinksOnly),
+    ] {
+        let parsed: SyncPrefs = serde_json::from_str(&format!(r#"{{"artwork":"{raw}"}}"#)).unwrap();
+        assert_eq!(parsed.artwork, want, "{raw}");
+    }
+
+    let json = serde_json::to_value(SyncPrefs {
+        artwork: SyncArtworkMode::LinksAndFiles,
+        ..SyncPrefs::default()
+    })
+    .unwrap();
+    assert_eq!(json["artwork"], "links_and_files");
+}
+
+#[test]
+fn sync_game_settings_pref_defaults_true_and_round_trips() {
+    assert!(SyncPrefs::default().game_settings);
+    let legacy: SyncPrefs = serde_json::from_str(r#"{"mode":"folder"}"#).unwrap();
+    assert!(legacy.game_settings);
+
+    let disabled: SyncPrefs = serde_json::from_str(r#"{"gameSettings":false}"#).unwrap();
+    assert!(!disabled.game_settings);
+    let json = serde_json::to_value(&disabled).unwrap();
+    assert_eq!(json["gameSettings"], Value::Bool(false));
+}
+
+#[test]
+fn every_game_setting_key_is_classified_for_sync_without_overlap() {
+    use std::collections::BTreeSet;
+
+    let syncable: BTreeSet<&str> = SYNCABLE_GAME_SETTING_KEYS.iter().copied().collect();
+    let local_only: BTreeSet<&str> = LOCAL_ONLY_GAME_SETTING_KEYS.iter().copied().collect();
+    assert_eq!(
+        syncable.len(),
+        SYNCABLE_GAME_SETTING_KEYS.len(),
+        "duplicate key in SYNCABLE_GAME_SETTING_KEYS"
+    );
+    assert_eq!(
+        local_only.len(),
+        LOCAL_ONLY_GAME_SETTING_KEYS.len(),
+        "duplicate key in LOCAL_ONLY_GAME_SETTING_KEYS"
+    );
+    let overlap: Vec<&str> = syncable.intersection(&local_only).copied().collect();
+    assert!(
+        overlap.is_empty(),
+        "overlap between syncable and local-only: {overlap:?}"
+    );
+
+    let serialized = serde_json::to_value(GameSettings::default()).unwrap();
+    let obj = serialized.as_object().unwrap();
+    let unclassified: Vec<&str> = obj
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !syncable.contains(k) && !local_only.contains(k))
+        .collect();
+    assert!(
+        unclassified.is_empty(),
+        "unclassified GameSettings keys (add to SYNCABLE_GAME_SETTING_KEYS or LOCAL_ONLY_GAME_SETTING_KEYS): {unclassified:?}"
+    );
+}
+
+#[test]
+fn sanitize_syncable_game_setting_drops_local_keys_and_host_path_env_vars() {
+    assert!(sanitize_syncable_game_setting("winePrefix", &serde_json::json!("/pfx")).is_none());
+    assert!(
+        sanitize_syncable_game_setting("beforeLaunchScriptPath", &serde_json::json!("/a.sh"))
+            .is_none()
+    );
+    assert_eq!(
+        sanitize_syncable_game_setting("launcherArgs", &serde_json::json!("-dx11")),
+        Some(serde_json::json!("-dx11"))
+    );
+    let envs = serde_json::json!([
+        {"key": "PROTON_ENABLE_NVAPI", "value": "1"},
+        {"key": "SDL_GAMECONTROLLERCONFIG_FILE", "value": "/home/alice/pad.txt"},
+        {"key": "CUSTOM_DIR", "value": "C:\\Games\\Mod"},
+        {"key": "HOME_TOOL", "value": "~/bin/tool"},
+        {"key": "OLD_VAR", "iroriRemoved": true}
+    ]);
+    assert_eq!(
+        sanitize_syncable_game_setting("enviromentOptions", &envs),
+        Some(serde_json::json!([
+            {"key": "PROTON_ENABLE_NVAPI", "value": "1"},
+            {"key": "OLD_VAR", "iroriRemoved": true}
+        ]))
+    );
+    let only_paths = serde_json::json!([
+        {"key": "LOCAL_ONLY", "value": "/tmp/file"}
+    ]);
+    assert!(sanitize_syncable_game_setting("enviromentOptions", &only_paths).is_none());
 }

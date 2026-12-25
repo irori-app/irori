@@ -6,7 +6,7 @@ use std::path::Path;
 
 use futures::StreamExt as _;
 use reqwest::StatusCode;
-use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, CONTENT_TYPE};
+use reqwest::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE};
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 
@@ -24,11 +24,16 @@ pub struct DownloadProgress {
 }
 
 /// Summary returned when [`Client::download_file`] completes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadOutcome {
     pub bytes_written: u64,
     pub total_bytes: Option<u64>,
     pub resumed: bool,
+    /// File name from the response's `Content-Disposition`, without any
+    /// folder part. RomM puts the served file's real name there, which can
+    /// differ from `fs_name` (a folder holding one file). `None` when no
+    /// request was needed or the header is missing.
+    pub file_name: Option<String>,
 }
 
 /// Cover image payload returned by [`Client::fetch_cover`].
@@ -70,6 +75,7 @@ impl Client {
                             bytes_written: len,
                             total_bytes: Some(expected_bytes),
                             resumed: true,
+                            file_name: None,
                         });
                     }
                     if expected_bytes > 0 && len > expected_bytes {
@@ -107,6 +113,7 @@ impl Client {
                     bytes_written: resume_offset,
                     total_bytes: total,
                     resumed: true,
+                    file_name: content_disposition_file_name(response.headers()),
                 });
             }
             // Partial file does not match server length; restart cleanly from 0.
@@ -125,6 +132,7 @@ impl Client {
         let response = self.check_status(response).await?;
         let status = response.status();
         let resumed = status == StatusCode::PARTIAL_CONTENT && resume_offset > 0;
+        let file_name = content_disposition_file_name(response.headers());
 
         let total_bytes = if resumed {
             parse_content_range_total(response.headers())
@@ -204,6 +212,7 @@ impl Client {
             bytes_written: downloaded,
             total_bytes,
             resumed,
+            file_name,
         })
     }
 
@@ -257,6 +266,61 @@ impl Client {
             extension,
         })
     }
+}
+
+/// File name from a `Content-Disposition` header, preferring the RFC 6266
+/// `filename*=UTF-8''…` form. Percent-escapes are decoded in both forms
+/// because RomM percent-encodes `filename` too. Any folder part is dropped.
+pub(crate) fn content_disposition_file_name(
+    headers: &reqwest::header::HeaderMap,
+) -> Option<String> {
+    let raw = headers.get(CONTENT_DISPOSITION)?.to_str().ok()?;
+    let mut plain = None;
+    let mut extended = None;
+    for param in raw.split(';').map(str::trim) {
+        let Some((key, value)) = param.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim().to_ascii_lowercase().as_str() {
+            "filename*" => {
+                extended = value
+                    .split_once("''")
+                    .filter(|(charset, _)| charset.eq_ignore_ascii_case("utf-8"))
+                    .map(|(_, encoded)| encoded);
+            }
+            "filename" => plain = Some(value.trim_matches('"')),
+            _ => {}
+        }
+    }
+    let decoded = percent_decode(extended.or(plain)?);
+    let name = decoded.rsplit(['/', '\\']).next()?.trim();
+    (!name.is_empty() && name != "." && name != "..").then(|| name.to_string())
+}
+
+/// Decode `%XX` escapes as UTF-8, leaving malformed escapes as they are.
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (b, hex) {
+            (b'%', Some(value)) => {
+                out.push(value);
+                i += 3;
+            }
+            _ => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn parse_content_range_start(headers: &reqwest::header::HeaderMap) -> Option<u64> {
@@ -323,4 +387,46 @@ fn detect_image_extension(
     }
 
     "jpg"
+}
+
+#[cfg(test)]
+mod disposition_tests {
+    use reqwest::header::{CONTENT_DISPOSITION, HeaderMap, HeaderValue};
+
+    use super::content_disposition_file_name;
+
+    fn name(value: &str) -> Option<String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_DISPOSITION, HeaderValue::from_str(value).unwrap());
+        content_disposition_file_name(&headers)
+    }
+
+    #[test]
+    fn reads_romm_and_plain_content_disposition_names() {
+        // RomM's own format: both forms, both percent-encoded.
+        assert_eq!(
+            name("attachment; filename=\"Mario%20Kart%20World.nup\"; filename*=UTF-8''Mario%20Kart%20World.nup")
+                .as_deref(),
+            Some("Mario Kart World.nup")
+        );
+        assert_eq!(
+            name("attachment; filename*=UTF-8''Pok%C3%A9mon%20(100%25).nsp").as_deref(),
+            Some("Pokémon (100%).nsp")
+        );
+        assert_eq!(
+            name("attachment; filename=\"game.sfc\"").as_deref(),
+            Some("game.sfc")
+        );
+        assert_eq!(
+            name("attachment; filename=\"50%+1.bin\"").as_deref(),
+            Some("50%+1.bin")
+        );
+        assert_eq!(
+            name("attachment; filename=\"../../evil.exe\"").as_deref(),
+            Some("evil.exe")
+        );
+        assert_eq!(name("attachment; filename=\"..\""), None);
+        assert_eq!(name("attachment"), None);
+        assert_eq!(content_disposition_file_name(&HeaderMap::new()), None);
+    }
 }

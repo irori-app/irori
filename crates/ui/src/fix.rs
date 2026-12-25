@@ -457,9 +457,12 @@ pub fn run_fix(
                     let gid = id.clone();
                     let handle = window.window_handle();
                     let task = crate::run(cx, async move {
-                        let report = b
-                            .apply_prefix_profile(&gid, PROFILE_GAMING_ID, CancellationToken::new())
-                            .await?;
+                        let report = Box::pin(b.apply_prefix_profile(
+                            &gid,
+                            PROFILE_GAMING_ID,
+                            CancellationToken::new(),
+                        ))
+                        .await?;
                         if report.has_failures() && report.installed_count() == 0 {
                             anyhow::bail!(
                                 "Failed to install Gaming profile components: {}",
@@ -481,11 +484,9 @@ pub fn run_fix(
                     let verb_list: Vec<String> = verbs.iter().map(|v| (*v).to_string()).collect();
                     let gid = id.clone();
                     let handle = window.window_handle();
-                    let task =
-                        crate::run(
-                            cx,
-                            async move { b.install_prefix_verbs(&gid, verb_list).await },
-                        );
+                    let task = crate::run(cx, async move {
+                        Box::pin(b.install_prefix_verbs(&gid, verb_list)).await
+                    });
                     cx.spawn(async move |cx| {
                         task.await?;
                         let _ = handle.update(cx, |_, window, cx| {

@@ -40,6 +40,13 @@ const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum stdout/stderr captured from `aurelia --json capabilities`.
 const CAPABILITIES_CAPTURE_LIMIT: usize = 64 * 1024;
 
+/// Maximum time allowed for `aurelia daemon stop` before replacing the binary.
+const DAEMON_STOP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Extra async retry delays (in ms) after stopping the daemon so an exiting
+/// `aurelia.exe` process on Windows has time to release its image handle.
+const DAEMON_EXIT_RETRY_DELAYS_MS: [u64; 5] = [200, 300, 500, 700, 1000];
+
 /// Serializes concurrent downloads so staging directories never collide.
 static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -552,11 +559,11 @@ pub async fn install_from_api(
                     "The downloaded Aurelia binary doesn't match SHA256SUMS, so it wasn't installed"
                 ))
             } else {
-                let src = staged_file.clone();
-                let dst = program.clone();
-                irori_core::task::spawn_blocking(move || finalize_binary(&src, &dst))
-                    .await
-                    .context("Aurelia install task failed")?
+                let replacing_existing = is_executable(&program);
+                if replacing_existing {
+                    stop_managed_daemon(&program).await;
+                }
+                finalize_binary_async(&staged_file, &program, replacing_existing).await
             }
         }
         Err(err) => Err(err),
@@ -607,32 +614,142 @@ async fn fetch_checksums_file(url: &str, cancel: &CancellationToken) -> Result<S
     String::from_utf8(buf).context("Aurelia SHA256SUMS is not valid UTF-8")
 }
 
-fn finalize_binary(staged: &Path, program: &Path) -> Result<()> {
+/// Ask an existing managed Aurelia executable to stop its background daemon
+/// before replacing the binary in-place (avoids Windows `ERROR_ACCESS_DENIED`
+/// os error 5 and prevents an outdated daemon from lingering on Unix).
+async fn stop_managed_daemon(program: &Path) {
+    let spec = CommandSpec::new(program).arg("daemon").arg("stop");
+    let opts = RunOptions {
+        capture_limit: Some(CAPABILITIES_CAPTURE_LIMIT),
+        ..Default::default()
+    };
+    match process::run_with_timeout(&spec, opts, DAEMON_STOP_TIMEOUT).await {
+        Ok((output, timed_out)) => {
+            if timed_out {
+                tracing::warn!(
+                    path = %program.display(),
+                    "timed out waiting for `aurelia daemon stop` before update"
+                );
+            } else if output.code != Some(0) {
+                // `daemon stop` may exit non-zero when no daemon is running.
+                tracing::debug!(
+                    path = %program.display(),
+                    code = ?output.code,
+                    stderr = %output.stderr.trim(),
+                    "aurelia daemon stop returned non-zero before update"
+                );
+            } else {
+                tracing::debug!(
+                    path = %program.display(),
+                    "stopped Aurelia background daemon before binary update"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(
+                path = %program.display(),
+                "failed to invoke `aurelia daemon stop` before update: {err:#}"
+            );
+        }
+    }
+}
+
+/// True when `err` indicates the destination executable is still locked by a
+/// running process (Windows `ERROR_ACCESS_DENIED` 5, `ERROR_SHARING_VIOLATION`
+/// 32, `ERROR_LOCK_VIOLATION` 33, or Unix `ETXTBSY` 26).
+pub(crate) fn is_binary_locked_error(err: &std::io::Error) -> bool {
+    if err.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        matches!(err.raw_os_error(), Some(5 | 32 | 33))
+    }
+    #[cfg(unix)]
+    {
+        err.raw_os_error() == Some(26)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        false
+    }
+}
+
+fn format_finalize_error(err: std::io::Error, replacing_existing: bool) -> anyhow::Error {
+    if replacing_existing && is_binary_locked_error(&err) {
+        anyhow::Error::new(err).context(
+            "Aurelia daemon is still running and locked the binary; stop it with `aurelia daemon stop` and retry the update",
+        )
+    } else {
+        anyhow::Error::new(err).context("Couldn't save Aurelia binary")
+    }
+}
+
+async fn finalize_binary_async(
+    staged: &Path,
+    program: &Path,
+    replacing_existing: bool,
+) -> Result<()> {
     if let Some(dir) = program.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        tokio::fs::create_dir_all(dir)
+            .await
+            .with_context(|| format!("creating {}", dir.display()))?;
     }
     let mut part_name = program.as_os_str().to_os_string();
     part_name.push(".part");
     let partial = PathBuf::from(part_name);
 
-    std::fs::copy(staged, &partial)
+    tokio::fs::copy(staged, &partial)
+        .await
         .with_context(|| format!("copying Aurelia binary to {}", partial.display()))?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        if let Err(err) = std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o755))
+        if let Err(err) =
+            tokio::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o755)).await
         {
-            let _ = std::fs::remove_file(&partial);
+            if let Err(rm_err) = tokio::fs::remove_file(&partial).await
+                && rm_err.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("cleaning Aurelia part file {}: {rm_err}", partial.display());
+            }
             return Err(err).context("Couldn't make Aurelia executable");
         }
     }
 
-    if let Err(err) = irori_core::fs_part::finalize_part(&partial, program) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err).context("Couldn't save Aurelia binary");
+    let mut last_err = match irori_core::fs_part::finalize_part_async(&partial, program).await {
+        Ok(()) => return Ok(()),
+        Err(err) => err,
+    };
+
+    if replacing_existing && is_binary_locked_error(&last_err) {
+        for (attempt, delay_ms) in DAEMON_EXIT_RETRY_DELAYS_MS.iter().copied().enumerate() {
+            tracing::debug!(
+                path = %program.display(),
+                attempt = attempt + 1,
+                delay_ms,
+                "waiting for Aurelia daemon to release executable lock: {last_err}"
+            );
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            match irori_core::fs_part::finalize_part_async(&partial, program).await {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = err;
+                    if !is_binary_locked_error(&last_err) {
+                        break;
+                    }
+                }
+            }
+        }
     }
-    Ok(())
+
+    if let Err(rm_err) = tokio::fs::remove_file(&partial).await
+        && rm_err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("cleaning Aurelia part file {}: {rm_err}", partial.display());
+    }
+    Err(format_finalize_error(last_err, replacing_existing))
 }
 
 #[cfg(test)]

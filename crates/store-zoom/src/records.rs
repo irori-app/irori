@@ -165,6 +165,7 @@ impl InstalledRecord {
             sdl: Vec::new(),
             store_prefix: None,
             scummvm_target: None,
+            remote_path_hint: None,
         }
     }
 }

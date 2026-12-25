@@ -7,10 +7,10 @@
 //! fields this version doesn't know stay in it (`extra` maps, unknown rules,
 //! and the whole entry when it can't be read at all), so saving it again or
 //! syncing it never strips what a newer Irori wrote. What this version can't
-//! read counts as *unknown* when the category is evaluated ([`eval`]).
+//! read counts as *unknown* when the category is evaluated (`eval`).
 
 mod achievements;
-pub mod eval;
+pub(crate) mod eval;
 #[cfg(test)]
 mod tests;
 
@@ -22,9 +22,12 @@ use serde_json::{Map, Value};
 
 use crate::play_status::EffectiveStatus;
 
-pub use achievements::{AchievementStatus, is_retroachievements_supported_system};
+pub use achievements::AchievementStatus;
+use achievements::is_retroachievements_supported_system;
+#[cfg(test)]
+use eval::days_ago;
 pub use eval::{
-    CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, days_ago, matches_rules_only,
+    CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, matches_rules_only,
     rule_matches,
 };
 
@@ -53,6 +56,9 @@ pub struct CategoryLook {
     /// falls back to the category kind's default icon.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Local audio file or folder played while browsing this collection (never synced).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<String>,
     /// Fields a newer Irori wrote.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -60,7 +66,11 @@ pub struct CategoryLook {
 
 impl CategoryLook {
     pub fn is_empty(&self) -> bool {
-        !self.pinned && self.colour.is_none() && self.icon.is_none() && self.extra.is_empty()
+        !self.pinned
+            && self.colour.is_none()
+            && self.icon.is_none()
+            && self.music.is_none()
+            && self.extra.is_empty()
     }
 }
 
@@ -537,6 +547,8 @@ struct Stored {
     colour: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    music: Option<String>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -554,6 +566,7 @@ impl Default for Stored {
             pinned: false,
             colour: None,
             icon: None,
+            music: None,
             extra: Map::new(),
         }
     }
@@ -577,6 +590,7 @@ impl Serialize for SmartCategory {
             pinned: self.look.pinned,
             colour: self.look.colour.clone(),
             icon: self.look.icon.clone(),
+            music: self.look.music.clone(),
             extra,
         }
         .serialize(s)
@@ -599,6 +613,7 @@ impl<'de> Deserialize<'de> for SmartCategory {
                     pinned: s.pinned,
                     colour: s.colour,
                     icon: s.icon,
+                    music: s.music,
                     extra: Map::new(),
                 },
                 extra: s.extra,
@@ -617,6 +632,10 @@ impl<'de> Deserialize<'de> for SmartCategory {
                         .and_then(Value::as_str)
                         .map(str::to_owned),
                     icon: value.get("icon").and_then(Value::as_str).map(str::to_owned),
+                    music: value
+                        .get("music")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     extra: Map::new(),
                 },
                 unreadable: Some(value),
@@ -658,7 +677,7 @@ impl SmartCategory {
     }
 
     /// This category with the pin, colour and icon of `look`, keeping the rest.
-    pub fn with_look(&self, look: CategoryLook) -> Self {
+    pub(crate) fn with_look(&self, look: CategoryLook) -> Self {
         let mut next = self.clone();
         if let Some(Value::Object(raw)) = &mut next.unreadable {
             // Even an entry this version can't read keeps its look in step.

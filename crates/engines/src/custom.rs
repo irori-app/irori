@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::json_store;
 
-use crate::manifest::{Arg, EngineKind, EngineManifest, LaunchTemplate};
+use crate::manifest::{Arg, EngineKind, EngineManifest, LaunchTemplate, PerOs, Source};
+use crate::portable::PortableLayout;
 
 /// Ids of emulators the user adds start with this, so they never take the
 /// id of an engine a later Irori ships.
@@ -31,16 +32,31 @@ pub const PLACEHOLDERS: &[&str] = &[
 /// Longest name kept.
 const NAME_MAX: usize = 80;
 
-/// What the user enters for an emulator of their own.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What the user enters for an emulator of their own — either a local program
+/// or an Obtainium-style remote forge source (GitHub / GitLab / Forgejo).
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CustomEngine {
     pub name: String,
+    /// Optional local executable path (may be empty when `source` is set).
     pub program: PathBuf,
     /// The arguments as typed, split by this system's rules. `{rom}` stands
     /// for the game; without it the game goes last.
     pub args: String,
     /// System ids.
     pub systems: Vec<String>,
+    /// Optional managed forge source (GitHub / GitLab / Forgejo) for 1-click
+    /// installs and updates.
+    pub source: Option<Source>,
+    /// Optional homepage URL.
+    pub homepage: String,
+    /// Optional binary names per OS (empty uses automatic fallback lookup).
+    pub binaries: PerOs<Vec<String>>,
+    /// Optional portable user-data layout to preserve BIOS/saves/configs.
+    pub portable_layout: Option<PortableLayout>,
+    /// Additional relative folders/files to preserve during updates.
+    pub preserve_paths: Vec<String>,
+    /// Track upstream releases without running 1-click downloads.
+    pub track_only: bool,
 }
 
 /// Split an argument line into arguments, refusing placeholders Irori does
@@ -131,15 +147,16 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
     }
     ensure!(!systems.is_empty(), "Choose at least one system");
     let args = parse_args(&def.args)?;
+    let sources = def.source.clone().into_iter().collect();
     let manifest = EngineManifest {
         id: id.to_string(),
         name,
         license: String::new(),
-        homepage: String::new(),
+        homepage: def.homepage.trim().to_string(),
         kind: EngineKind::Standalone,
         systems,
-        sources: Vec::new(),
-        binaries: Default::default(),
+        sources,
+        binaries: def.binaries.clone(),
         launch: LaunchTemplate {
             args: args.into_iter().map(Arg::Plain).collect(),
             env: Default::default(),
@@ -149,11 +166,12 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
         flatpak_bios_dir: None,
         bios_layout: Default::default(),
         portable_marker: Default::default(),
-        portable_layout: None,
+        portable_layout: def.portable_layout.clone(),
+        preserve_paths: def.preserve_paths.clone(),
         exit_hotkey: String::new(),
         experimental: false,
         closed_source: false,
-        track_only: false,
+        track_only: def.track_only,
         cpu_features: Vec::new(),
         cores: Vec::new(),
         custom: true,
@@ -165,11 +183,18 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
 /// Save the emulator the user described: a new one when `id` is `None`,
 /// else the custom emulator `id`. Returns its id. Blocking.
 pub fn save(id: Option<&str>, def: &CustomEngine) -> Result<String> {
+    let has_program = !def.program.as_os_str().is_empty();
     ensure!(
-        def.program.exists(),
-        "{} does not exist",
-        def.program.display()
+        has_program || def.source.is_some(),
+        "Choose a program or configure a GitHub/GitLab/Forgejo release source"
     );
+    if has_program {
+        ensure!(
+            def.program.exists(),
+            "{} does not exist",
+            def.program.display()
+        );
+    }
     let id = match id {
         Some(id) => {
             ensure!(
@@ -185,9 +210,14 @@ pub fn save(id: Option<&str>, def: &CustomEngine) -> Result<String> {
     let manifest = manifest(&id, def)?;
     json_store::write(&file(&id), &manifest)
         .with_context(|| format!("saving the emulator {}", manifest.name))?;
-    let program = def.program.clone();
-    crate::state::update(|s| {
-        s.custom.insert(id.clone(), program);
+    let program = has_program.then(|| def.program.clone());
+    crate::state::update(|s| match program {
+        Some(p) => {
+            s.custom.insert(id.clone(), p);
+        }
+        None => {
+            s.custom.remove(&id);
+        }
     })?;
     crate::reload();
     Ok(id)
@@ -239,6 +269,7 @@ mod tests {
             program: PathBuf::from("/opt/emu/emu"),
             args: args.into(),
             systems: vec!["snes".into(), "nes".into(), "snes".into()],
+            ..Default::default()
         }
     }
 

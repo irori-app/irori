@@ -15,18 +15,16 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Entity, Global, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div,
+    AnyElement, App, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::{GameId, Runner};
-use irori_recomp::{
-    ByodState, InstalledPcGame, RecompExecutableMissing, RecompFilesMissing, RecompStatus,
-    RecompStore, RomCandidate,
-};
-use irori_recomp_api::FileMode;
 use irori_services::LaunchParams;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, Pill, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::{
+    ByodState, FileMode, InstalledPcGame, RecompLaunchError, RecompPort, RecompStatus, RomCandidate,
+};
 use irori_ui::surface::{surface, surface_inset};
 use irori_ui::theme::UiColors;
 use irori_ui::{BackendTask, models};
@@ -37,16 +35,13 @@ use crate::ops::{notify_error, notify_success, play_with_direct};
 pub(crate) use byod::open_byod_dialog;
 pub(crate) use guides::{open_exe_picker_dialog, open_first_run_dialog};
 
-struct RecompHandle(Arc<RecompStore>);
-impl Global for RecompHandle {}
-
-/// Give the game screens the concrete [`RecompStore`] handle.
-pub fn install_recomp_store(store: Arc<RecompStore>, cx: &mut App) {
-    cx.set_global(RecompHandle(store));
+/// Give the game screens the [`RecompPort`] handle.
+pub fn install_recomp_store(store: Arc<dyn RecompPort>, cx: &mut App) {
+    irori_ui::store_ports::install_recomp_port(Some(store), cx);
 }
 
-pub(crate) fn recomp_store(cx: &App) -> Option<Arc<RecompStore>> {
-    cx.try_global::<RecompHandle>().map(|h| h.0.clone())
+pub(crate) fn recomp_store(cx: &App) -> Option<Arc<dyn RecompPort>> {
+    irori_ui::store_ports::recomp_port(cx)
 }
 
 fn recomp_status(id: &GameId, cx: &App) -> Option<RecompStatus> {
@@ -99,7 +94,7 @@ pub(super) fn run_recomp_save<V: 'static, T: 'static>(
                     on_err(this);
                     cx.notify();
                 });
-                notify_error(w, cx, err_msg, &e);
+                notify_error(err_msg, &e, w, cx);
             }
         });
     })
@@ -117,7 +112,7 @@ pub(super) fn finish_or_launch(
     if let Some(params) = launch_after {
         play_with_direct(id, params, window, cx).detach();
     } else if let Some(msg) = ok_msg {
-        notify_success(window, cx, msg);
+        notify_success(msg, window, cx);
     }
 }
 
@@ -222,18 +217,23 @@ pub fn resolve_launch_error(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
+    let Some(store) = recomp_store(cx) else {
+        return false;
+    };
     let Some(status) = recomp_status(id, cx) else {
         return false;
     };
-    if RecompFilesMissing::of(error).is_some() {
-        open_byod_dialog(id.clone(), status, Some(params), window, cx);
-        return true;
+    match store.classify_launch_error(error) {
+        Some(RecompLaunchError::FilesMissing) => {
+            open_byod_dialog(id.clone(), status, Some(params), window, cx);
+            true
+        }
+        Some(RecompLaunchError::ExecutableMissing) => {
+            open_exe_picker_dialog(id.clone(), status, Some(params), window, cx);
+            true
+        }
+        None => false,
     }
-    if RecompExecutableMissing::of(error).is_some() {
-        open_exe_picker_dialog(id.clone(), status, Some(params), window, cx);
-        return true;
-    }
-    false
 }
 
 /// Enrich `info` with IGDB score/link and Steam Deck handheld reports cached

@@ -18,6 +18,9 @@ use crate::state::EngineState;
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
     Managed,
+    /// User-adopted external portable folder updated in-place while preserving
+    /// BIOS, saves, configs, and portable folders.
+    ExternalPortable,
     Flatpak,
     /// On `PATH` (a distribution package or a manual install).
     System,
@@ -33,6 +36,7 @@ impl Origin {
     pub fn as_str(self) -> &'static str {
         match self {
             Origin::Managed => "managed",
+            Origin::ExternalPortable => "external-portable",
             Origin::Flatpak => "flatpak",
             Origin::System => "system",
             Origin::App => "app",
@@ -127,6 +131,15 @@ pub(crate) fn find_with(
             dir: Some(m.dir.clone()),
             size: m.size,
             ..base(Origin::Managed, m.program.clone())
+        });
+    }
+    if let Some(ext) = state.external_portables.get(&manifest.id)
+        && ext.program.exists()
+    {
+        out.push(Installation {
+            version: ext.version.clone(),
+            dir: Some(ext.dir.clone()),
+            ..base(Origin::ExternalPortable, ext.program.clone())
         });
     }
     let mut probe_buf = PathBuf::with_capacity(128);
@@ -320,7 +333,86 @@ pub fn locate_program(dir: &Path, names: &[String]) -> Option<PathBuf> {
             .filter(|e| e.path().is_dir() && e.path().extension().is_none_or(|x| x != "app"))
             .find_map(|e| walk(&e.path(), pattern, depth - 1))
     }
-    names.iter().find_map(|n| walk(dir, n, 2))
+    if let Some(found) = names.iter().find_map(|n| walk(dir, n, 2)) {
+        return Some(found);
+    }
+    if names.is_empty() {
+        return locate_fallback_program(dir);
+    }
+    None
+}
+
+/// Deterministic executable fallback when a user-added remote manifest omits
+/// explicit `binaries`: looks for an `.app` bundle (macOS), `.AppImage` / `+x`
+/// binary (Linux), or non-helper `.exe` (Windows) up to two levels deep.
+fn locate_fallback_program(dir: &Path) -> Option<PathBuf> {
+    fn is_helper_exe(lower: &str) -> bool {
+        lower.starts_with("unins")
+            || lower.contains("crashpad")
+            || lower.contains("vc_redist")
+            || lower.contains("updater")
+            || lower.contains("dxsetup")
+    }
+    fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
+        for e in &entries {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            if cfg!(target_os = "macos") && path.is_dir() && lower.ends_with(".app") {
+                out.push(path);
+                continue;
+            }
+            if path.is_dir() {
+                if depth > 0 && !lower.ends_with(".app") {
+                    collect(&path, depth - 1, out);
+                }
+                continue;
+            }
+            if cfg!(windows) {
+                if lower.ends_with(".exe") && !is_helper_exe(&lower) {
+                    out.push(path);
+                }
+            } else if cfg!(target_os = "linux") {
+                if lower.ends_with(".appimage") {
+                    out.push(path);
+                } else {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt as _;
+                        let is_exec = path
+                            .metadata()
+                            .is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0);
+                        let skip_ext = lower.ends_with(".so")
+                            || lower.contains(".so.")
+                            || lower.ends_with(".sh")
+                            || lower.ends_with(".txt")
+                            || lower.ends_with(".md");
+                        if is_exec && !skip_ext {
+                            out.push(path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut candidates = Vec::new();
+    collect(dir, 2, &mut candidates);
+    // Prefer AppImage on Linux, then shallower depth, then lexicographic order.
+    irori_core::util::sort_by_key(&mut candidates, |p| {
+        let is_appimage = p.file_name().is_some_and(|n| {
+            n.to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(".appimage")
+        });
+        let depth = p.components().count();
+        (!is_appimage, depth, p.clone())
+    });
+    candidates.into_iter().next()
 }
 
 #[cfg(test)]

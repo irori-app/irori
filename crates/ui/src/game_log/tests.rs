@@ -201,7 +201,16 @@ fn hides_header_and_wine_fixme_noise_and_builds_issue_bundle() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].entry_idx, 3);
 
+    let env = irori_services::DiagnosticEnv {
+        version: "1.8.0",
+        install_format: "AppImage",
+        os: "CachyOS Linux".into(),
+        arch: "x86_64",
+        kernel: Some("6.14.2".into()),
+        desktop: Some("KDE (wayland)".into()),
+    };
     let bundle = build_issue_bundle(
+        &env,
         Some("Dead Island 2"),
         summary.runtime.as_deref(),
         &["Missing MSVCP140.dll (vcrun2022)".into()],
@@ -209,7 +218,38 @@ fn hides_header_and_wine_fixme_noise_and_builds_issue_bundle() {
         &rows,
         Some(Path::new("/home/edward")),
     );
+    assert!(bundle.contains("- Irori: 1.8.0 (AppImage)"));
+    assert!(bundle.contains("- OS: CachyOS Linux (x86_64, kernel 6.14.2)"));
+    assert!(bundle.contains("- Desktop: KDE (wayland)"));
     assert!(bundle.contains("Dead Island 2"));
     assert!(bundle.contains("GE-Proton9-22"));
     assert!(bundle.contains("MSVCP140.dll"));
+}
+
+#[test]
+fn upload_env_header_prepends_only_when_missing_or_truncated() {
+    let env = irori_services::DiagnosticEnv {
+        version: "1.8.0",
+        install_format: "Flatpak",
+        os: "Fedora Linux 42".into(),
+        arch: "x86_64",
+        kernel: Some("6.14.2".into()),
+        desktop: Some("GNOME (wayland)".into()),
+    };
+
+    let launcher_log = "2026-12-23T13:00:00Z  INFO irori: Irori 1.7.0 (Flatpak) starting\n";
+    assert_eq!(env.ensure_upload_header(launcher_log, false), launcher_log);
+
+    let game_log = "Irori 1.8.0 (Flatpak) — Hades II (legendary:hades2)\nStarted: now\n";
+    assert_eq!(env.ensure_upload_header(game_log, false), game_log);
+
+    let install_log = "downloading chunk 1/10\nerr: checksum mismatch\n";
+    let stamped = env.ensure_upload_header(install_log, false);
+    assert!(stamped.starts_with("# Irori 1.8.0 (Flatpak)\n# OS: Fedora Linux 42"));
+    assert!(stamped.contains("# Desktop: GNOME (wayland)\n\n"));
+    assert!(stamped.ends_with(install_log));
+
+    let truncated_log = "INFO irori: Irori 1.8.0 mentioned mid-tail\n";
+    let stamped_trunc = env.ensure_upload_header(truncated_log, true);
+    assert!(stamped_trunc.starts_with("# Irori 1.8.0 (Flatpak)\n"));
 }

@@ -1,6 +1,14 @@
 //! The Epic Games Launcher's install records (`*.item` files in
 //! `ProgramData/Epic/EpicGamesLauncher/Data/Manifests`), for syncing
-//! installs with an EGL in a Wine prefix.
+//! installs with an EGL in a Wine prefix or on Windows. The second launcher
+//! (EGL 2) keeps its installs elsewhere: see the `v2` module.
+
+mod v2;
+
+pub use v2::{
+    V2_DATA_DIR, V2_INSTALLATIONS, V2Install, parse_v2_installations, read_v2_installations,
+    v2_installations_file,
+};
 
 use std::path::{Path, PathBuf};
 

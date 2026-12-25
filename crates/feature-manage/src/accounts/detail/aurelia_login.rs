@@ -21,12 +21,13 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_core::process::CancellationToken;
-use irori_steam::aurelia::{AureliaClient, AureliaQrEvent, AureliaSessionState};
+use irori_runtime::aurelia::LocatedAurelia;
 use irori_ui::backend;
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::{AureliaQrEvent, AureliaSessionState, SteamPort};
 use irori_ui::theme::UiColors;
 
 use crate::common::notify_success;
@@ -80,7 +81,8 @@ enum QrLoginState {
 }
 
 struct AureliaLoginDialog {
-    client: AureliaClient,
+    steam: Arc<dyn SteamPort>,
+    fallback: Option<LocatedAurelia>,
     state: QrLoginState,
     retired: Option<Arc<RenderImage>>,
     cancel: CancellationToken,
@@ -89,9 +91,15 @@ struct AureliaLoginDialog {
 }
 
 impl AureliaLoginDialog {
-    fn new(client: AureliaClient, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        steam: Arc<dyn SteamPort>,
+        fallback: Option<LocatedAurelia>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
-            client,
+            steam,
+            fallback,
             state: QrLoginState::Starting,
             retired: None,
             cancel: CancellationToken::new(),
@@ -140,14 +148,16 @@ impl AureliaLoginDialog {
         cx.notify();
 
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<AureliaQrEvent>();
-        let client = self.client.clone();
+        let steam = self.steam.clone();
+        let fallback = self.fallback.clone();
         let cancel = self.cancel.clone();
         let task = irori_ui::run(cx, async move {
-            client
-                .login_qr(
-                    move |event| {
+            steam
+                .aurelia_login_qr(
+                    fallback,
+                    Box::new(move |event| {
                         let _ = tx.unbounded_send(event);
-                    },
+                    }),
                     cancel,
                 )
                 .await
@@ -349,21 +359,14 @@ impl Render for AureliaLoginDialog {
 /// available, navigates to `Stores > Steam` instead so the user can configure it.
 pub fn open_aurelia_login_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
-    let client = crate::steam_library::steam_store(cx)
-        .and_then(|s| s.aurelia_client())
-        .or_else(|| {
-            aurelia_ops(cx)
-                .read(cx)
-                .located
-                .as_ref()
-                .map(AureliaClient::from_located)
-        });
-    let Some(client) = client else {
+    let steam = crate::steam_library::steam_store(cx);
+    let fallback = aurelia_ops(cx).read(cx).located.clone();
+    let Some(steam) = steam.filter(|s| s.has_aurelia_client() || fallback.is_some()) else {
         crate::request_store_runner(Runner::Steam, cx);
         irori_ui::navigate(irori_ui::Route::Stores, cx);
         return;
     };
-    let dialog = cx.new(|cx| AureliaLoginDialog::new(client, window, cx));
+    let dialog = cx.new(|cx| AureliaLoginDialog::new(steam, fallback, window, cx));
     let on_close_dialog = dialog.clone();
     let spec = ModalShellSpec {
         on_close: Some(Rc::new(move |_, cx| {

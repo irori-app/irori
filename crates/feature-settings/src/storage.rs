@@ -106,6 +106,7 @@ pub(crate) struct StoragePanel {
     expanded_all: HashSet<CleanupKind>,
     highlighted_cleanup: Option<CleanupKind>,
     images: Entity<LruImageCache>,
+    downloaded_media: Entity<crate::screenscraper::DownloadedMediaCard>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -149,6 +150,7 @@ impl StoragePanel {
             expanded_all: HashSet::new(),
             highlighted_cleanup: None,
             images: LruImageCache::new(STORAGE_IMAGE_CACHE_CAPACITY, cx),
+            downloaded_media: cx.new(crate::screenscraper::DownloadedMediaCard::new),
             language: LanguageStamp::new(),
             _subscriptions: vec![
                 search_sub,
@@ -455,6 +457,9 @@ impl Render for StoragePanel {
                 )
             })
             .child(self.render_tabs(&report, cx))
+            .when(self.active_tab == StorageTab::Cleanup, |v| {
+                v.child(self.downloaded_media.clone())
+            })
             .child(tab_body)
             .into_any_element()
     }

@@ -139,6 +139,7 @@ impl Backend {
                 .release_date(game)
                 .and_then(|d| d.get(..4))
                 .and_then(|y| y.parse().ok()),
+            steam_app_id: self.steam_links.linked(game).app_id(),
             chosen: Some(chosen.trim().to_string()).filter(|c| !c.is_empty()),
         }
     }
@@ -168,15 +169,26 @@ impl Backend {
             .set_game_value(id, "iroriIgdbId", igdb_id.map(serde_json::Value::String));
     }
 
-    /// Fill `info`'s gaps with IGDB's record of `id`'s game. IGDB being
-    /// unreachable never fails the store's page.
-    pub(crate) async fn fill_from_igdb(&self, id: &GameId, info: &mut ExtraInfo) {
+    /// Fill `info`'s gaps with IGDB's record of `id`'s game. When `pinned_only`
+    /// is true, runs only for games with an explicit `iroriIgdbId` pin.
+    pub(crate) async fn fill_from_igdb_mode(
+        &self,
+        id: &GameId,
+        info: &mut ExtraInfo,
+        pinned_only: bool,
+    ) {
         if !self.settings.app().igdb {
             return;
         }
         let Some(game) = self.library().get(id).cloned() else {
             return;
         };
+        let chosen = self.settings.game(id).igdb_id;
+        let chosen = chosen.trim();
+        let explicitly_pinned = !chosen.is_empty() && chosen != irori_extras::igdb::IGDB_NONE;
+        if explicitly_pinned != pinned_only {
+            return;
+        }
         match self.igdb_game(&game).await {
             Ok(Some(found)) => {
                 igdb::fill_extra(info, &found);

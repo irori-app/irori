@@ -1,0 +1,213 @@
+//! Large 10-foot Performance Studio modal (`Overlay::PerfStudio`) giving
+//! controller-first access to MangoHud, Frame Generation (LSFG-VK / MAKO /
+//! AFMF), vkBasalt / ReShade Post-FX, Upscaling (Gamescope / OptiScaler), and
+//! System / Background rules with a live contextual preview pane.
+
+pub mod actions;
+pub(crate) mod apply;
+pub(crate) mod descriptors;
+pub mod hud_customizer;
+pub(crate) mod preview;
+pub(crate) mod render;
+pub(crate) mod rows;
+pub mod scope_picker;
+pub mod steam_sync;
+
+use gpui_kit::{ScrollHandle, SharedString, Task};
+use irori_core::{AfmfSettings, GameId, GameSettings, LsfgSettings};
+use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
+use irori_services::steam_launch_compose::SteamGameLaunchExtras;
+use irori_services_media_tuning::vkbasalt_packs::{ShaderPackId, VkBasaltStatus};
+pub(crate) use irori_ui::perf::perf_domain::{
+    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
+    HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
+    LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
+    active_opti_fsr4, apply_opti_fsr4, fps_cap_options, step_bg_alpha, step_flow_scale,
+    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
+    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
+    step_perf_fps_limit as step_studio_fps_limit, step_slice, step_str_slice, step_vsync,
+};
+#[cfg(test)]
+pub(crate) use irori_ui::perf::perf_domain::{OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS};
+pub(crate) use irori_ui::perf::{PerfConflict, PerfScope, detect_conflicts};
+pub(crate) use irori_ui_bigpicture::types::{
+    PerfRow, PerfTab, active_frame_gen_method, apply_frame_gen_method, frame_gen_method_label,
+    has_gamescope_bin, has_mangohud_bin, has_mesa_anti_lag_layer, hud_preset_desc,
+    hud_preset_label, visible_frame_gen_methods,
+};
+
+pub fn perf_conflicts(snap: &actions::PerfSnapshot, st: &PerfStudioState) -> Vec<PerfConflict> {
+    detect_conflicts(snap, &st.frame_gen_status)
+}
+
+/// Live state for `Overlay::PerfStudio`.
+pub struct PerfStudioState {
+    pub tab: PerfTab,
+    pub ix: usize,
+    pub scope: PerfScope,
+    /// Running or focused game that `Y` can switch scope to.
+    pub candidate_game: Option<(GameId, String)>,
+    /// Loaded effective per-game settings when editing a game scope.
+    pub game_settings: Option<GameSettings>,
+    /// Whether OptiScaler is installed in the scoped game (`None` in Global scope or unknown).
+    pub optiscaler_installed: Option<bool>,
+    /// Whether an installed OptiScaler is currently enabled (not renamed `.disabled`).
+    pub optiscaler_enabled: Option<bool>,
+    /// Installed OptiScaler version tag when managed by Irori (e.g. `v0.9.5` or `nightly-20261213`).
+    pub optiscaler_version: Option<SharedString>,
+    /// Whether the installed OptiScaler manifest enables Apex Neural Rendering FG.
+    pub optiscaler_anr_fg: bool,
+    /// Unmanaged/manual OptiScaler detected on disk without an Irori manifest.
+    pub optiscaler_unmanaged: Option<irori_services_media_tuning::ExistingDllKind>,
+    /// True while installing, toggling, or removing OptiScaler for the scoped game.
+    pub opti_busy: bool,
+    /// Cached real per-game Steam Launch Options extras (DLL overrides, OptiScaler env, GPU).
+    pub steam_extras: SteamGameLaunchExtras,
+    /// Cached Steam `localconfig.vdf` probe for the scoped Steam game.
+    pub steam_probe: Option<steam_sync::SteamProbeCache>,
+    /// Effective Steam Launch Options sync status for the active scope.
+    pub steam_sync: steam_sync::SteamSyncStatus,
+    /// Inline 10-foot confirmation when closing Steam (`Some(0)` = Confirm, `Some(1)` = Cancel).
+    pub steam_confirm: Option<usize>,
+    /// Inline 10-foot Scope / Game picker opened with `Y` or by clicking the scope pill.
+    pub scope_picker: Option<scope_picker::ScopePickerState>,
+    /// Scroll handle keeping the controller-focused row inside the viewport.
+    pub scroll: ScrollHandle,
+    pub vkbasalt_status: VkBasaltStatus,
+    pub frame_gen_status: FrameGenToolStatus,
+    pub rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot,
+    pub has_nvidia_gpu: bool,
+    /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
+    pub mesa_anti_lag_available: bool,
+    /// Whether Feral GameMode's `gamemoderun` binary exists on `$PATH` on this Linux host.
+    pub gamemode_available: bool,
+    pub busy_label: Option<SharedString>,
+    pub busy_pack: Option<ShaderPackId>,
+    pub busy_fg: Option<FrameGenInstallKind>,
+    pub status_msg: Option<(SharedString, bool)>,
+    pub pending_toast: Option<(SharedString, bool)>,
+    pub(crate) _load_task: Option<Task<()>>,
+    pub(crate) _steam_probe_task: Option<Task<()>>,
+    pub(crate) _opti_probe_task: Option<Task<()>>,
+    pub(crate) _install_task: Option<Task<()>>,
+}
+
+impl PerfStudioState {
+    pub(crate) fn new(
+        tab: PerfTab,
+        scope: PerfScope,
+        candidate_game: Option<(GameId, String)>,
+        game_settings: Option<GameSettings>,
+    ) -> Self {
+        Self {
+            tab,
+            ix: 0,
+            scope,
+            candidate_game,
+            game_settings,
+            optiscaler_installed: None,
+            optiscaler_enabled: None,
+            optiscaler_version: None,
+            optiscaler_anr_fg: false,
+            optiscaler_unmanaged: None,
+            opti_busy: false,
+            steam_extras: SteamGameLaunchExtras::default(),
+            steam_probe: None,
+            steam_sync: steam_sync::SteamSyncStatus::NotSteam,
+            steam_confirm: None,
+            scope_picker: None,
+            scroll: ScrollHandle::new(),
+            vkbasalt_status: VkBasaltStatus::default(),
+            frame_gen_status: FrameGenToolStatus::default(),
+            rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot {
+                installed: irori_ui_bigpicture::is_test_mode(),
+                ..Default::default()
+            },
+            has_nvidia_gpu: false,
+            mesa_anti_lag_available: has_mesa_anti_lag_layer(),
+            gamemode_available: irori_ui::perf::perf_probes::cached_has_gamemode_bin(),
+            busy_label: None,
+            busy_pack: None,
+            busy_fg: None,
+            status_msg: None,
+            pending_toast: None,
+            _load_task: None,
+            _steam_probe_task: None,
+            _opti_probe_task: None,
+            _install_task: None,
+        }
+    }
+
+    pub(super) fn set_toast(&mut self, msg: SharedString, is_err: bool) {
+        let pair = (msg, is_err);
+        self.status_msg = Some(pair.clone());
+        self.pending_toast = Some(pair);
+    }
+}
+
+pub(crate) const LSFG_MODELS: [&str; 3] =
+    ["", irori_core::LSFG_MODEL_4_0, irori_core::LSFG_MODEL_3_1];
+
+pub(crate) const LSFG_COLOR_SPACES: [&str; 4] = [
+    "",
+    irori_core::LSFG_COLOR_SPACE_SCRGB,
+    irori_core::LSFG_COLOR_SPACE_HDR10,
+    irori_core::LSFG_COLOR_SPACE_DCIP3,
+];
+
+/// Build the visible rows for `PerfTab::FrameGen` given current settings and
+/// detected tool installation status.
+pub(crate) fn frame_gen_rows(
+    lsfg: &LsfgSettings,
+    afmf: &AfmfSettings,
+    status: &FrameGenToolStatus,
+) -> Vec<PerfRow> {
+    let method = active_frame_gen_method(lsfg, afmf);
+    let mut rows = vec![PerfRow::FgMethod];
+    match method {
+        FrameGenMethod::Off | FrameGenMethod::SmoothMotion => {}
+        FrameGenMethod::LsfgVk => {
+            if !status.lsfg_vk_installed || status.lsfg_vk_update_available.is_some() {
+                rows.push(PerfRow::FgInstall(FrameGenInstallKind::LsfgVk));
+            }
+            rows.extend([
+                PerfRow::LsfgModel,
+                PerfRow::LsfgMultiplier,
+                PerfRow::LsfgFlowScale,
+                PerfRow::LsfgHdr,
+            ]);
+            if lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0 {
+                rows.push(PerfRow::LsfgPerfMode);
+            }
+        }
+        FrameGenMethod::Mako => {
+            rows.push(PerfRow::MakoAdaptive);
+            if lsfg.adaptive_mode {
+                rows.push(PerfRow::MakoTargetFps);
+            } else {
+                rows.push(PerfRow::LsfgMultiplier);
+            }
+            rows.extend([PerfRow::LsfgFlowScale, PerfRow::MakoScalingMethod]);
+            if !lsfg.scaling_method.trim().is_empty() {
+                rows.push(PerfRow::MakoScalingSharpness);
+            }
+            rows.push(PerfRow::MakoUltraPerf);
+        }
+        FrameGenMethod::Afmf => {
+            if !status.afmf_installed || status.afmf_update_available.is_some() {
+                rows.push(PerfRow::FgInstall(FrameGenInstallKind::Afmf));
+            }
+            rows.extend([
+                PerfRow::AfmfMode,
+                PerfRow::AfmfSearch,
+                PerfRow::AfmfPacing,
+                PerfRow::AfmfMinFps,
+                PerfRow::AfmfHudDetect,
+            ]);
+        }
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests;

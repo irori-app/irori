@@ -16,9 +16,9 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, navigate};
 
-pub(crate) use crate::choice::{
-    match_save_fn, muted_sm, muted_xs, open_entity_modal, open_entity_sheet,
-};
+pub(crate) use crate::choice::{match_save_fn, open_entity_modal, open_entity_sheet};
+pub(crate) use irori_ui::components::{muted_sm, muted_xs};
+pub(crate) use irori_ui::toast::{notify_error, notify_success};
 
 /// Run a backend future; on failure show `failure` with the error. Resolves
 /// to whether it succeeded, after `on_ok` ran.
@@ -43,36 +43,12 @@ where
                 true
             }
             Err(e) => {
-                notify_error(window, cx, failure, &e);
+                notify_error(failure, &e, window, cx);
                 false
             }
         })
         .unwrap_or(false)
     })
-}
-
-/// Show an error notification titled `title` with the error chain as message.
-pub(crate) fn notify_error(
-    window: &mut Window,
-    cx: &mut App,
-    title: impl Into<SharedString>,
-    error: &anyhow::Error,
-) {
-    let title = title.into();
-    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
-        return;
-    }
-    if irori_ui::aurelia_auth_problem::resolve_with_title(title.clone(), error, window, cx) {
-        return;
-    }
-    window.push_notification(
-        Toast::error(format!("{error:#}")).title(title).build(cx),
-        cx,
-    );
-}
-
-pub(crate) fn notify_success(window: &mut Window, cx: &mut App, message: impl Into<SharedString>) {
-    window.push_notification(Toast::success(message.into()).build(cx), cx);
 }
 
 pub(crate) fn title_of(id: &GameId, cx: &App) -> String {
@@ -151,6 +127,7 @@ pub(crate) fn play_with_direct(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
     let b = backend(cx);
     let failure = t_args("game.ops.start_failed", &[("title", &title_of(id, cx))]);
     let id = id.clone();
@@ -167,7 +144,7 @@ pub(crate) fn play_with_direct(
                 if !crate::recomp_setup::resolve_launch_error(&id, params.clone(), &e, window, cx)
                     && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
-                    notify_error(window, cx, failure, &e);
+                    notify_error(failure, &e, window, cx);
                 }
                 false
             }
@@ -215,13 +192,13 @@ where
                         cx,
                     );
                 } else {
-                    notify_success(window, cx, ready);
+                    notify_success(ready, window, cx);
                 }
                 true
             }
             Err(e) if irori_services::LaunchCancelled::of(&e) => false,
             Err(e) => {
-                notify_error(window, cx, failure, &e);
+                notify_error(failure, &e, window, cx);
                 false
             }
         })
@@ -384,17 +361,7 @@ fn reveals_instead(path: &Path) -> bool {
 /// application bundle on macOS is shown in Finder rather than started.
 pub(crate) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let opened = if reveals_instead(&path) {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|mut child| {
-                // `open` returns at once; reap it so no zombie stays behind.
-                std::thread::spawn(move || child.wait());
-            })
+        irori_ui::file_picker::reveal_in_finder(&path)
     } else {
         open::that_detached(&path)
     };
@@ -403,7 +370,7 @@ pub(crate) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
             "game.ops.opening_path",
             &[("path", &path.display().to_string())],
         ));
-        notify_error(window, cx, t("game.ops.open_failed"), &e);
+        notify_error(t("game.ops.open_failed"), &e, window, cx);
     }
 }
 
@@ -412,10 +379,10 @@ pub fn open_install_folder(id: &GameId, window: &mut Window, cx: &mut App) {
     match backend(cx).game(id).and_then(|g| g.install_path()) {
         Some(path) => open_path(path, window, cx),
         None => notify_error(
-            window,
-            cx,
             t("game.ops.open_install_folder_failed"),
             &anyhow::anyhow!(t("game.ops.no_install_location")),
+            window,
+            cx,
         ),
     }
 }
@@ -499,7 +466,7 @@ pub fn add_shortcuts(id: &GameId, steam: bool, window: &mut Window, cx: &mut App
             } else {
                 done
             };
-            notify_success(window, cx, t_args(key, &[("title", &title)]))
+            notify_success(t_args(key, &[("title", &title)]), window, cx)
         },
     )
 }
@@ -521,9 +488,9 @@ pub fn remove_shortcuts(id: &GameId, window: &mut Window, cx: &mut App) -> Task<
         async move { shortcuts::remove(&game, &b.settings.app()).await },
         move |_, window, cx| {
             notify_success(
+                t_args("game.ops.shortcuts_removed", &[("title", &title)]),
                 window,
                 cx,
-                t_args("game.ops.shortcuts_removed", &[("title", &title)]),
             )
         },
     )
@@ -554,7 +521,7 @@ pub fn remove_from_steam(id: &GameId, window: &mut Window, cx: &mut App) -> Task
             } else {
                 "game.ops.steam_shortcut_absent"
             };
-            notify_success(window, cx, t_args(key, &[("title", &title)]))
+            notify_success(t_args(key, &[("title", &title)]), window, cx)
         },
     )
 }
@@ -577,7 +544,7 @@ pub(crate) fn pick_path(
         Ok(Ok(None)) | Err(_) => None,
         Ok(Err(e)) => {
             let _ = cx.update(|window, cx| {
-                notify_error(window, cx, t("game.ops.file_chooser_failed"), &e)
+                notify_error(t("game.ops.file_chooser_failed"), &e, window, cx)
             });
             None
         }
@@ -595,7 +562,7 @@ pub fn run_exe_in_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let Ok(Some(exe)) = pick.await.inspect_err(|e| {
                 let _ =
-                    cx.update(|w, cx| notify_error(w, cx, t("game.ops.file_chooser_failed"), e));
+                    cx.update(|w, cx| notify_error(t("game.ops.file_chooser_failed"), e, w, cx));
             }) else {
                 return;
             };

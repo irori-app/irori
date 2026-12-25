@@ -497,7 +497,7 @@ fn backup_of(path: &Path) -> PathBuf {
 /// The folder of `Plugins.txt`: the one of the game's folders that exists,
 /// else the one whose name ends with the store's edition suffix
 /// (`GOG`, `EPIC`), else the usual one.
-fn local_dir(game: Game, local_app_data: &Path, edition: Option<&str>) -> PathBuf {
+pub(crate) fn local_dir(game: Game, local_app_data: &Path, edition: Option<&str>) -> PathBuf {
     let spec = game.spec();
     let existing = spec
         .local_dirs

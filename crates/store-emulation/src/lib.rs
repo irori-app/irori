@@ -51,8 +51,8 @@ pub use irori_romm_api::RommError;
 pub use launchbox::LaunchBoxStatus;
 pub use names::{RomName, parse as parse_name};
 pub use romm::{
-    ROMM_APP_PREFIX, RommConnectInput, RommMeta, RommPlatformConfig, RommStatusSnapshot,
-    RommSyncReport, is_romm_app_name,
+    ROMM_APP_PREFIX, RommConnectInput, RommExcludedGame, RommMeta, RommPlatformConfig,
+    RommStatusSnapshot, RommSyncReport, is_romm_app_name,
 };
 pub use scan::{FolderScanSummary, RomEntry, UnrecognizedReason, dos_program};
 pub use scummvm::{ScummvmMeta, ScummvmUpsertItem, ScummvmUpsertReport};
@@ -86,6 +86,10 @@ pub(crate) struct State {
     pub(crate) games: Vec<Arc<GameInfo>>,
 }
 
+/// Callback returning the per-game pinned LaunchBox ID (`iroriLaunchBoxId`)
+/// for a ROM `app_name`, or `None` when unpinned.
+pub type LaunchBoxPinFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// The ROM library store.
 pub struct EmulationStore {
     me: Weak<EmulationStore>,
@@ -103,6 +107,9 @@ pub struct EmulationStore {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     retro: retro::Retro,
     launchbox: launchbox::Covers,
+    libretro_cache: PathBuf,
+    libretro_endpoints: Mutex<Option<irori_extras::libretro_thumbs::probe::ProbeEndpoints>>,
+    probed_media: RwLock<HashMap<String, irori_extras::libretro_thumbs::probe::ProbedMedia>>,
     pub(crate) romm: romm::RommState,
 }
 
@@ -139,11 +146,17 @@ impl EmulationStore {
         launchbox_url: Option<String>,
     ) -> Arc<Self> {
         let retro = retro::Retro::new(&config_dir, &cache_dir, Default::default());
+        let online = launchbox_url.is_some();
         let launchbox = launchbox::Covers::new(cache_dir.join("launchbox"), launchbox_url);
         let romm = romm::RommState::new(&config_dir, &cache_dir);
+        let libretro_endpoints =
+            online.then(irori_extras::libretro_thumbs::probe::ProbeEndpoints::default);
         Arc::new_cyclic(|me| Self {
             retro,
             launchbox,
+            libretro_cache: cache_dir.join("libretro-media"),
+            libretro_endpoints: Mutex::new(libretro_endpoints),
+            probed_media: RwLock::new(HashMap::new()),
             romm,
             me: me.clone(),
             bus,
@@ -158,6 +171,25 @@ impl EmulationStore {
             watcher: Mutex::new(None),
             runtime: Mutex::new(None),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_libretro_endpoints(
+        &self,
+        ep: irori_extras::libretro_thumbs::probe::ProbeEndpoints,
+    ) {
+        *self.libretro_endpoints.lock() = Some(ep);
+    }
+
+    /// Register a callback returning each ROM's pinned `iroriLaunchBoxId` so
+    /// LaunchBox Layer 1 art and Layer 2 details honor per-game pins.
+    pub fn set_launchbox_pin_lookup(&self, lookup: LaunchBoxPinFn) {
+        self.launchbox.set_pin_lookup(lookup);
+    }
+
+    fn build_game_info(&self, entry: &RomEntry) -> Arc<GameInfo> {
+        let probed = self.probed_media.read().get(&entry.app_name).cloned();
+        Arc::new(self.launchbox.game_info(entry, probed.as_ref()))
     }
 
     /// Whether a scan is running.
@@ -325,6 +357,40 @@ impl EmulationStore {
         Ok(id)
     }
 
+    /// Add multiple already-scanned ROM entries in one atomic state mutation,
+    /// disk save, and cover refresh (used by `Scan folder` for large ROM folders).
+    pub async fn add_games_batch(&self, entries: Vec<RomEntry>) -> Result<Vec<irori_core::GameId>> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::with_capacity(entries.len());
+        let mut changed = false;
+        self.mutate_state(|s| {
+            for entry in entries {
+                let id = irori_core::GameId::new(Runner::Emulation, entry.app_name.as_str());
+                ids.push(id);
+                if s.removed.remove(&entry.path) {
+                    changed = true;
+                }
+                if !s
+                    .entries
+                    .iter()
+                    .chain(&s.added)
+                    .any(|e| e.app_name == entry.app_name)
+                {
+                    s.added.push(entry);
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            self.save().await?;
+            self.update_covers().await;
+            self.launchbox_when_due();
+        }
+        Ok(ids)
+    }
+
     /// Add or update a single ScummVM game with an explicit target or game id
     /// (for example from Lutris import).
     pub async fn add_scummvm_game(
@@ -432,9 +498,7 @@ impl EmulationStore {
         {
             let mut state = self.state.write();
             edit(&mut state);
-            library_file::rebuild_games(&mut state, &romm_entries, |e| {
-                Arc::new(self.launchbox.game_info(e))
-            });
+            library_file::rebuild_games(&mut state, &romm_entries, |e| self.build_game_info(e));
         }
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
@@ -446,7 +510,7 @@ impl EmulationStore {
             Vec::new()
         };
         library_file::apply(file, &romm_entries, &mut self.state.write(), merge, |e| {
-            Arc::new(self.launchbox.game_info(e))
+            self.build_game_info(e)
         });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
@@ -600,6 +664,66 @@ impl EmulationStore {
             |c| irori_engines::plays_now(c, &state),
         )
     }
+}
+
+pub(crate) fn configured_bios_roots(
+    app: &irori_core::AppSettings,
+    system_id: &str,
+) -> (Vec<PathBuf>, Option<PathBuf>) {
+    let mut roots = Vec::new();
+    if !app.bios_folder.trim().is_empty() {
+        roots.push(irori_core::paths::expand_home(&app.bios_folder));
+    }
+    for folder in app.system_bios_folders.values() {
+        if !folder.trim().is_empty() {
+            let p = irori_core::paths::expand_home(folder);
+            if !roots.contains(&p) {
+                roots.push(p);
+            }
+        }
+    }
+    let preferred = app
+        .system_bios_folders
+        .get(system_id)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| irori_core::paths::expand_home(s));
+    (roots, preferred)
+}
+
+pub(crate) fn precheck_missing_bios(
+    manifest: &irori_engines::EngineManifest,
+    system_id: &str,
+    bios_roots: &[PathBuf],
+    preferred_root: Option<&Path>,
+    own_settings: bool,
+    host: irori_engines::Host,
+) -> Result<(), irori_engines::BiosMissing> {
+    let will_need_bios = !own_settings
+        && !manifest.custom
+        && (manifest.kind == irori_engines::EngineKind::Retroarch
+            || manifest.bios_dir.get(host.os).is_some());
+    if !will_need_bios {
+        return Ok(());
+    }
+    let Some(sys) = systems::get(system_id) else {
+        return Ok(());
+    };
+    let mut index = irori_engines::bios::cached_index();
+    let current_roots: Vec<PathBuf> = index
+        .all_roots()
+        .into_iter()
+        .map(Path::to_path_buf)
+        .collect();
+    if !bios_roots.is_empty()
+        && (current_roots != bios_roots || index.is_stale())
+        && let Ok(fresh) = irori_engines::bios::scan_roots(bios_roots, &index)
+    {
+        index = fresh;
+    }
+    if let Some(pref) = preferred_root {
+        irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
+    }
+    irori_engines::BiosMissing::check_for_engine(sys, manifest, &index)
 }
 
 #[cfg(test)]

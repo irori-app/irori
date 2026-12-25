@@ -122,10 +122,25 @@ impl Opener {
     }
 
     /// Hand `url` to Steam: through the system's opener, else Steam's own
-    /// program for `steam_dir`.
-    pub(crate) async fn open_link(&self, steam_dir: &Path, url: &str) -> Result<()> {
-        let commands = link_commands(url, steam_program(steam_dir).await);
-        self.hand_over(commands).await.map(drop)
+    /// program for `steam_dir`. When `client_args` is non-empty and Steam's
+    /// program is found, the program is tried first so the flags reach Steam.
+    pub(crate) async fn open_link(
+        &self,
+        steam_dir: &Path,
+        url: &str,
+        client_args: &[String],
+    ) -> Result<()> {
+        let steam = steam_program(steam_dir).await;
+        let has_steam = steam.is_some();
+        let commands = link_commands(url, steam, client_args);
+        self.hand_over(commands).await.map(drop).inspect_err(|_| {
+            if !has_steam {
+                tracing::warn!(
+                    steam_dir = %steam_dir.display(),
+                    "no Steam executable found for fallback after link handover failed"
+                );
+            }
+        })
     }
 
     /// What a test store was asked to open, in order.
@@ -219,6 +234,17 @@ pub(crate) async fn steam_program(steam_dir: &Path) -> Option<CommandSpec> {
     })
 }
 
+/// Parse configured extra Steam client flags using the host OS quoting rules.
+#[cfg(test)]
+pub(crate) fn client_args(raw: &str) -> Vec<String> {
+    irori_core::process::split_args(raw)
+}
+
+/// Whether `args` already contains `flag` (case-insensitive).
+pub(crate) fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a.eq_ignore_ascii_case(flag))
+}
+
 /// The arguments a Steam game gets: the game's launch options in Irori, then
 /// `extra`. They are split by the rules of the program that reads them
 /// (`split_program_args`): a Windows build, which every game is on Windows
@@ -235,19 +261,31 @@ pub(crate) fn game_args(
 }
 
 /// The commands that can start `app_id` with `args`, in the order to try
-/// them. When `silent` is on and Steam's program is found, `-silent` precedes
-/// `-applaunch` so Steam starts directly in the system tray without opening its
-/// main window, falling back to `steam://` links if the binary fails or is
-/// missing. When `silent` is off, launches without arguments prefer Steam's
-/// `rungameid` link ([`link_commands`]) and launches with arguments use
-/// `-applaunch` with the `steam://run` link as fallback.
+/// them. When `client_args` is non-empty and Steam's program is found, Steam is
+/// invoked directly first so flags like `-steamchina` reach the client instead
+/// of being dropped by the OS `steam://` handler. When `silent` is on and
+/// Steam's program is found, `-silent` precedes `-applaunch` (unless already
+/// present in `client_args`) so Steam starts in the system tray without opening
+/// its main window, falling back to `steam://` links if the binary fails or is
+/// missing. When `silent` and `client_args` are both empty, launches without
+/// arguments prefer Steam's `rungameid` link ([`link_commands`]) and launches
+/// with arguments use `-applaunch` with the `steam://run` link as fallback.
 pub(crate) async fn launch_commands(
     steam_dir: &Path,
     app_id: &str,
     args: &[String],
     silent: bool,
+    client_args: &[String],
 ) -> Vec<HandoverCommand> {
-    launch_commands_with(steam_program(steam_dir).await, app_id, args, silent)
+    let standalone_linux =
+        cfg!(target_os = "linux") && irori_core::platform::in_standalone_session();
+    launch_commands_with(
+        steam_program(steam_dir).await,
+        app_id,
+        args,
+        silent || standalone_linux,
+        client_args,
+    )
 }
 
 /// [`launch_commands`], given Steam's program when found.
@@ -256,47 +294,61 @@ fn launch_commands_with(
     app_id: &str,
     args: &[String],
     silent: bool,
+    client_args: &[String],
 ) -> Vec<HandoverCommand> {
-    if silent {
-        let fallback = if args.is_empty() {
-            HandoverCommand::opener(open_url(&format!("steam://rungameid/{app_id}")))
-        } else {
-            HandoverCommand::opener(open_url(&run_link(app_id, args)))
-        };
-        return match steam {
-            Some(steam) => vec![
-                HandoverCommand::direct(
-                    steam
-                        .arg("-silent")
-                        .arg("-applaunch")
-                        .arg(app_id)
-                        .args(args.iter()),
-                ),
-                fallback,
-            ],
-            None => vec![fallback],
-        };
+    if !silent && args.is_empty() && client_args.is_empty() {
+        return link_commands(&format!("steam://rungameid/{app_id}"), steam, &[]);
     }
-    if args.is_empty() {
-        return link_commands(&format!("steam://rungameid/{app_id}"), steam);
-    }
-    let link = HandoverCommand::opener(open_url(&run_link(app_id, args)));
+    let fallback = if args.is_empty() {
+        HandoverCommand::opener(open_url(&format!("steam://rungameid/{app_id}")))
+    } else {
+        HandoverCommand::opener(open_url(&run_link(app_id, args)))
+    };
     match steam {
-        Some(steam) => vec![
-            HandoverCommand::direct(steam.arg("-applaunch").arg(app_id).args(args.iter())),
-            link,
-        ],
-        None => vec![link],
+        Some(steam) => {
+            let mut cmd = steam.args(client_args.iter());
+            if silent && !has_flag(client_args, "-silent") {
+                cmd = cmd.arg("-silent");
+            }
+            vec![
+                HandoverCommand::direct(cmd.arg("-applaunch").arg(app_id).args(args.iter())),
+                fallback,
+            ]
+        }
+        None => vec![fallback],
     }
 }
 
-/// The commands that can hand `url` to Steam, in the order to try them: the
-/// system's opener, then Steam's own program with the link, which is what
-/// Steam's desktop entry runs. The second is for systems whose opener
-/// can't open `steam://` links (a default handler that is missing or names
-/// a program that is gone).
-pub(crate) fn link_commands(url: &str, steam: Option<CommandSpec>) -> Vec<HandoverCommand> {
-    let mut commands = vec![HandoverCommand::opener(open_url(url))];
+/// Build the command to relaunch Steam silently in the background with any
+/// configured `client_args`, avoiding a duplicate `-silent` flag.
+pub(crate) fn relaunch_silent_command(steam: CommandSpec, client_args: &[String]) -> CommandSpec {
+    let mut cmd = steam.args(client_args.iter());
+    if !has_flag(client_args, "-silent") {
+        cmd = cmd.arg("-silent");
+    }
+    cmd
+}
+
+/// The commands that can hand `url` to Steam, in the order to try them.
+/// Without `client_args`, tries the system's opener first, then Steam's own
+/// program with the link, which is what Steam's desktop entry runs (fallback
+/// for systems whose opener cannot open `steam://` links). With `client_args`,
+/// tries Steam's own program first so flags like `-steamchina` are preserved.
+pub(crate) fn link_commands(
+    url: &str,
+    steam: Option<CommandSpec>,
+    client_args: &[String],
+) -> Vec<HandoverCommand> {
+    let opener = HandoverCommand::opener(open_url(url));
+    if !client_args.is_empty()
+        && let Some(steam) = steam
+    {
+        return vec![
+            HandoverCommand::direct(steam.args(client_args.iter()).arg(url)),
+            opener,
+        ];
+    }
+    let mut commands = vec![opener];
     commands.extend(steam.map(|steam| HandoverCommand::direct(steam.arg(url))));
     commands
 }
@@ -367,6 +419,36 @@ pub(crate) fn bottle_link_commands(
     )])
 }
 
+impl crate::SteamStore {
+    /// Effective extra arguments configured for the Steam client executable,
+    /// combining the dedicated Steam China toggle and freeform launch flags.
+    pub(crate) fn steam_client_args(&self) -> Vec<String> {
+        (self.settings)().effective_steam_client_args(cfg!(windows))
+    }
+
+    /// Start the Steam client silently in the background (`-silent`) so it
+    /// returns to the system tray without opening a window or stealing focus.
+    pub async fn relaunch_steam_silent(&self) -> Result<()> {
+        let Some(steam) = steam_program(&self.steam_dir()).await else {
+            return Ok(());
+        };
+        let cmd = relaunch_silent_command(steam, &self.steam_client_args());
+        self.opener.open_direct(&cmd).await
+    }
+
+    /// Open a `steam://` URL in the Steam client, honoring configured client
+    /// launch arguments (such as `-steamchina`) when Steam's executable is found.
+    pub async fn open_client_url(&self, url: &str) -> Result<()> {
+        anyhow::ensure!(
+            url.starts_with("steam://"),
+            "refusing non-steam:// URL: {url}"
+        );
+        self.opener
+            .open_link(&self.steam_dir(), url, &self.steam_client_args())
+            .await
+    }
+}
+
 /// A request to the Steam client about one game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClientLink {
@@ -388,262 +470,4 @@ impl ClientLink {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn argv(spec: &CommandSpec) -> Vec<String> {
-        spec.args
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn launches_through_links_or_the_program() {
-        let dir = tempfile::tempdir().unwrap();
-        let plain = launch_commands(dir.path(), "620", &[], false).await;
-        assert_eq!(
-            argv(&plain[0].spec).last().unwrap(),
-            "steam://rungameid/620"
-        );
-        assert!(!plain[0].direct);
-
-        let silent_plain = launch_commands(dir.path(), "620", &[], true).await;
-        let v = argv(&silent_plain[0].spec);
-        if steam_program(dir.path()).await.is_some() {
-            assert!(silent_plain[0].direct);
-            assert_eq!(&v[v.len() - 3..], ["-silent", "-applaunch", "620"]);
-            assert!(!silent_plain[1].direct);
-            assert_eq!(
-                argv(&silent_plain[1].spec).last().unwrap(),
-                "steam://rungameid/620"
-            );
-        } else {
-            assert!(!silent_plain[0].direct);
-            assert_eq!(v.last().unwrap(), "steam://rungameid/620");
-        }
-
-        let args = vec!["-novid".to_string(), "+map test".to_string()];
-        let with_args = launch_commands(dir.path(), "620", &args, false).await;
-        let v = argv(&with_args[0].spec);
-        if steam_program(dir.path()).await.is_some() {
-            assert!(with_args[0].direct);
-            assert_eq!(
-                &v[v.len() - 4..],
-                ["-applaunch", "620", "-novid", "+map test"]
-            );
-        } else {
-            assert_eq!(
-                v.last().unwrap(),
-                "steam://run/620//-novid%20%22%2Bmap%20test%22/"
-            );
-        }
-
-        let silent_with_args = launch_commands(dir.path(), "620", &args, true).await;
-        let v = argv(&silent_with_args[0].spec);
-        if steam_program(dir.path()).await.is_some() {
-            assert!(silent_with_args[0].direct);
-            assert_eq!(
-                &v[v.len() - 5..],
-                ["-silent", "-applaunch", "620", "-novid", "+map test"]
-            );
-        } else {
-            assert_eq!(
-                v.last().unwrap(),
-                "steam://run/620//-novid%20%22%2Bmap%20test%22/"
-            );
-        }
-    }
-
-    /// An opener that can't open `steam://` links (Zorin OS with a broken
-    /// default handler: `xdg-open` exits 4) leaves the link to Steam's own
-    /// program, as Steam's desktop entry would run it.
-    #[tokio::test]
-    async fn a_link_the_opener_refuses_goes_to_steams_program() {
-        let steam = CommandSpec::new("/usr/bin/steam");
-        let opener = open_url("steam://x").program;
-        let tried = std::sync::Arc::new(Mutex::new(Vec::new()));
-        // A fake opener refusing every command of `refused`, noting each.
-        let refusing = |refused: std::path::PathBuf| {
-            let tried = tried.clone();
-            move |command: HandoverCommand| -> BoxFuture<'static, Result<()>> {
-                tried.lock().push(command.clone());
-                let refuses = command.spec.program == refused;
-                Box::pin(async move {
-                    if refuses {
-                        anyhow::bail!("it couldn't open it (exit status: 4)")
-                    }
-                    Ok(())
-                })
-            }
-        };
-
-        let commands = launch_commands_with(Some(steam.clone()), "620", &[], false);
-        let used = hand_over(refusing(opener.clone()), commands).await.unwrap();
-        assert_eq!(used.program, steam.program);
-        assert_eq!(argv(&used), ["steam://rungameid/620"]);
-        assert_eq!(tried.lock().len(), 2);
-
-        // A working opener is the only one asked when silent is off.
-        tried.lock().clear();
-        let commands = launch_commands_with(Some(steam.clone()), "620", &[], false);
-        let used = hand_over(refusing("nothing".into()), commands)
-            .await
-            .unwrap();
-        assert_eq!(used.program, opener);
-        assert_eq!(tried.lock().len(), 1);
-
-        // Silent mode tries Steam directly with `-silent -applaunch` first, and
-        // falls back to `steam://rungameid/<id>` when Steam's program refuses.
-        tried.lock().clear();
-        let commands = launch_commands_with(Some(steam.clone()), "620", &[], true);
-        let used = hand_over(refusing("nothing".into()), commands)
-            .await
-            .unwrap();
-        assert_eq!(used.program, steam.program);
-        assert_eq!(argv(&used), ["-silent", "-applaunch", "620"]);
-        assert_eq!(tried.lock().len(), 1);
-        assert!(tried.lock()[0].direct);
-
-        tried.lock().clear();
-        let commands = launch_commands_with(Some(steam.clone()), "620", &[], true);
-        let used = hand_over(refusing(steam.program.clone()), commands)
-            .await
-            .unwrap();
-        assert_eq!(used.program, opener);
-        assert_eq!(argv(&used).last().unwrap(), "steam://rungameid/620");
-        assert_eq!(tried.lock().len(), 2);
-        assert!(!tried.lock()[1].direct);
-
-        // Without Steam's program the opener's refusal is the error.
-        let commands = launch_commands_with(None, "620", &[], false);
-        let e = hand_over(refusing(opener.clone()), commands)
-            .await
-            .unwrap_err();
-        assert!(format!("{e:#}").contains("exit status: 4"), "{e:#}");
-
-        // `-applaunch` that fails falls back to the `run` link (silent on and off).
-        let args = ["-novid".to_string()];
-        for silent in [false, true] {
-            let commands = launch_commands_with(Some(steam.clone()), "620", &args, silent);
-            let used = hand_over(refusing(steam.program.clone()), commands)
-                .await
-                .unwrap();
-            assert_eq!(argv(&used).last().unwrap(), "steam://run/620//-novid/");
-        }
-
-        // Every link has the same fallback.
-        let link = link_commands("steam://validate/70", Some(steam.clone()));
-        assert_eq!(link.len(), 2);
-        assert!(!link[0].direct);
-        assert!(link[1].direct);
-        assert_eq!(argv(&link[1].spec), ["steam://validate/70"]);
-    }
-
-    #[test]
-    fn snap_steam_dir_detection_matches_only_snap_steam() {
-        assert!(is_snap_steam_dir(Path::new(
-            "/home/u/snap/steam/common/.local/share/Steam"
-        )));
-        assert!(!is_snap_steam_dir(Path::new("/home/u/.local/share/Steam")));
-        assert!(!is_snap_steam_dir(Path::new(
-            "/home/u/.var/app/com.valvesoftware.Steam/data/Steam"
-        )));
-    }
-
-    /// Launch options with a Windows path and a quoted value, as a user
-    /// types them for a Windows build.
-    const OPTIONS: &str = r#"-savedir C:\Users\me\saves "+connect 10.0.0.2:27015""#;
-
-    fn expected() -> Vec<String> {
-        [
-            "-savedir",
-            r"C:\Users\me\saves",
-            "+connect 10.0.0.2:27015",
-            "-novid",
-        ]
-        .map(String::from)
-        .to_vec()
-    }
-
-    #[test]
-    fn windows_builds_get_their_launch_options_as_written_everywhere() {
-        let extra = ["-novid".to_string()];
-        let args = game_args(OPTIONS, &extra, true);
-        assert_eq!(args, expected());
-        // The command line steam.exe gets on Windows, and the one Steam's
-        // program gets elsewhere, carry the same arguments (with `-silent`
-        // placed before `-applaunch` so it stays a Steam client flag).
-        let windows = launch_commands_with(
-            Some(CommandSpec::new(r"C:\Program Files (x86)\Steam\steam.exe")),
-            "620",
-            &args,
-            true,
-        )
-        .remove(0)
-        .spec;
-        let linux =
-            launch_commands_with(Some(CommandSpec::new("/usr/bin/steam")), "620", &args, true)
-                .remove(0)
-                .spec;
-        assert_eq!(
-            windows.program,
-            std::path::PathBuf::from(r"C:\Program Files (x86)\Steam\steam.exe")
-        );
-        let mut want = vec![
-            "-silent".to_string(),
-            "-applaunch".to_string(),
-            "620".to_string(),
-        ];
-        want.extend(expected());
-        assert_eq!(argv(&windows), want);
-        assert_eq!(argv(&linux), want);
-        // Quoted the way Windows programs read their command line, each
-        // argument comes back whole.
-        let command_line = argv(&windows)
-            .iter()
-            .map(|a| irori_core::process::windows_arg(a))
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert_eq!(
-            irori_core::process::split_program_args(true, &command_line),
-            want
-        );
-        // A native build reads this system's quoting.
-        if !cfg!(windows) {
-            assert_eq!(game_args("-x 'two words'", &[], false), ["-x", "two words"]);
-        }
-    }
-
-    #[test]
-    fn the_link_keeps_each_argument_whole() {
-        let link = launch_commands_with(None, "620", &expected(), true)
-            .remove(0)
-            .spec;
-        let link = argv(&link).last().unwrap().clone();
-        let encoded = link
-            .strip_prefix("steam://run/620//")
-            .and_then(|l| l.strip_suffix('/'))
-            .unwrap();
-        let joined: String = url::form_urlencoded::parse(format!("a={encoded}").as_bytes())
-            .next()
-            .unwrap()
-            .1
-            .into_owned();
-        assert_eq!(
-            irori_core::process::split_program_args(true, &joined),
-            expected()
-        );
-    }
-
-    #[test]
-    fn links_name_the_app() {
-        assert_eq!(ClientLink::Install.url("70"), "steam://install/70");
-        assert_eq!(ClientLink::Uninstall.url("70"), "steam://uninstall/70");
-        assert_eq!(ClientLink::Verify.url("70"), "steam://validate/70");
-        assert_eq!(
-            ClientLink::Details.url("70"),
-            "steam://nav/games/details/70"
-        );
-    }
-}
+mod tests;

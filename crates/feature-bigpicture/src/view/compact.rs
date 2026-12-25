@@ -20,10 +20,10 @@ use super::glyphs::{active_kind, glyph};
 use super::home::{InfoStyle, spring_scroll_y};
 use super::tile::CoverSlot;
 use super::{BigPictureView, Colors};
-use crate::gamepad::GamepadInput;
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
 use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
 use crate::theme::CoverShape;
+use irori_ui::gamepad::GamepadInput;
 
 /// Shelf chips shown before the focused one when there are many.
 const CHIPS_BEFORE: usize = 2;
@@ -57,8 +57,56 @@ impl BigPictureView {
             .children(art.map(|img| {
                 img.image_cache(&self.image_cache)
                     .size_full()
+                    .rounded(radius)
                     .object_fit(ObjectFit::Cover)
             }))
+    }
+
+    fn render_compact_detail(
+        &self,
+        game: &std::sync::Arc<GameInfo>,
+        shape: CoverShape,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let layout = m.compact_layout();
+        let side = (m.width - layout.list_w - 3.0 * m.gutter).max(12.0);
+        let style = InfoStyle {
+            title: 2.0,
+            logo: 0.0,
+            lines: if m.compact { 2 } else { 4 },
+            centered: false,
+            max_w: side,
+        };
+        let media = self
+            .render_preview_box(
+                &game.id(),
+                side,
+                layout.list_h * 0.52,
+                c.radius_lg,
+                c.foreground.opacity(0.16),
+                cx,
+            )
+            .unwrap_or_else(|| {
+                self.cover_art_box(
+                    game,
+                    shape,
+                    (layout.cover_w, layout.cover_w * shape.ratio(), c.radius_lg),
+                    c,
+                    window,
+                    cx,
+                )
+                .shadow_lg()
+                .into_any_element()
+            });
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_4()
+            .child(media)
+            .child(self.game_info(game, style, c, window, cx))
     }
 
     pub(super) fn render_compact(
@@ -206,31 +254,9 @@ impl BigPictureView {
             }
         }
 
-        let detail = game.as_ref().map(|game| {
-            let style = InfoStyle {
-                title: 2.0,
-                logo: 0.0,
-                lines: if m.compact { 2 } else { 4 },
-                centered: false,
-                max_w: m.width - layout.list_w - 3.0 * m.gutter,
-            };
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_4()
-                .child(
-                    self.cover_art_box(
-                        game,
-                        shape,
-                        (layout.cover_w, layout.cover_w * shape.ratio(), c.radius_lg),
-                        c,
-                        window,
-                        cx,
-                    )
-                    .shadow_lg(),
-                )
-                .child(self.game_info(game, style, c, window, cx))
-        });
+        let detail = game
+            .as_ref()
+            .map(|game| self.render_compact_detail(game, shape, c, m, window, cx));
 
         v_flex()
             .size_full()

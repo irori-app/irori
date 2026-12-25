@@ -203,6 +203,11 @@ pub(crate) fn supported_defaults_tabs() -> Vec<SubTab> {
         .iter()
         .copied()
         .filter(|tab| {
+            // On Windows, RTSS frame limiting lives inside `FPS overlay` and
+            // Windows GPU preference lives inside `Launch`.
+            if cfg!(windows) && tab.id == "performance" {
+                return false;
+            }
             let sections = defaults_sections_for_tab(tab.id);
             crate::registry::FIELDS.iter().any(|f| {
                 sections.contains(&f.section)
@@ -210,12 +215,6 @@ pub(crate) fn supported_defaults_tabs() -> Vec<SubTab> {
                     && f.supported_on_host()
                     && subtab_of(f) == Some(tab.id)
             })
-        })
-        .map(|mut tab| {
-            if tab.id == "performance" && cfg!(windows) {
-                tab.label_key = "settings.game.section.display_gpu";
-            }
-            tab
         })
         .collect()
 }

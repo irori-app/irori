@@ -45,8 +45,22 @@ pub enum CustomKind {
     TrayIcon,
     /// Per-game controller remap profile selector (follow global / off / named profile).
     ControllerProfile,
+    /// Optional Linux SC Controller (`scc-daemon`) per-game profile selector.
+    ScControllerProfile,
+    /// Per-game override for Linux `/dev/uinput` virtual Xbox 360 controller.
+    VirtualXboxPad,
     /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
     PrefixProfile,
+    /// Visual miniature wireframe cards for Big Picture Home layout.
+    BigPictureLayout,
+    /// Visual cover-shape silhouette cards for Big Picture (`Original`, `Portrait`, `Square`, `Landscape`).
+    BigPictureCoverShape,
+    /// Visual theme palette cards for Big Picture.
+    BigPictureTheme,
+    /// Circular tactile accent swatches + `Auto (Artwork)` gradient swatch for Big Picture.
+    BigPictureAccent,
+    /// Custom UI navigation sound pack folder picker for Big Picture.
+    BigPictureSoundPack,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of
@@ -83,6 +97,10 @@ pub enum PanelKind {
     Igdb,
     /// LaunchBox's stored game list: its size, and removing it while off.
     LaunchBox,
+    /// Inline 1-click backlog fill row beneath `Fill missing artwork`.
+    ArtworkBacklog,
+    /// Optional ScreenScraper account and download settings.
+    ScreenScraper,
     /// A Steam game's launch options in Steam itself.
     SteamLaunchOptions,
     /// How a game's next launch starts: command, wrappers, variables.
@@ -145,6 +163,8 @@ impl PanelKind {
             | Self::UserActions
             | Self::Igdb
             | Self::LaunchBox
+            | Self::ArtworkBacklog
+            | Self::ScreenScraper
             | Self::WebDebrid => PanelLayoutMode::Inline,
             Self::PerformanceHud | Self::Optiscaler => PanelLayoutMode::Standalone,
             Self::SaveSync
@@ -553,6 +573,7 @@ impl FieldSpec {
             return true;
         }
         if self.path.starts_with("gamescope.")
+            || self.path.starts_with("iroriLsfg.")
             || matches!(
                 self.path,
                 "useGameMode"
@@ -561,6 +582,8 @@ impl FieldSpec {
                     | "iroriFpsLimiter"
                     | "iroriFpsLimitMethod"
                     | "iroriVsync"
+                    | "iroriNvidiaReflex"
+                    | "iroriSmoothMotion"
                     | "nvidiaPrime"
                     | "enableFsync"
                     | "iroriNtsync"
@@ -599,17 +622,19 @@ impl FieldSpec {
         host != HostPlatform::Windows
             || (self.section != FieldSection::Wine
                 && self.path != "iroriCompatToolsPath"
-                && self.path != "defaultWinePrefixDir"
-                && !matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
+                && self.path != "defaultWinePrefixDir")
     }
 
     /// Whether the field applies to a Steam game. On Linux, Performance,
     /// Gamescope, Frame Rate/VSync, GameMode, GPU selection, and Proton
     /// Display/Upscaler options are composed into Steam Launch Options
     /// alongside MangoHud, Frame Generation, vkBasalt, ReShade, OptiScaler,
-    /// and Mods. Wine runner/prefix settings and Irori's process log stay
-    /// exclusive to non-Steam games.
+    /// and Mods. On Windows, RTSS frame rate limits apply automatically to
+    /// Steam games too. Wine runner/prefix settings and Irori's process log
+    /// stay exclusive to non-Steam games.
     pub fn applies_to_steam(&self) -> bool {
+        let windows_steam_perf =
+            cfg!(target_os = "windows") && matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap");
         let linux_steam_perf = cfg!(target_os = "linux")
             && (self.path.starts_with("gamescope.")
                 || matches!(
@@ -632,7 +657,8 @@ impl FieldSpec {
                         | "iroriFsr4Upgrade"
                         | "iroriXessUpgrade"
                 ));
-        linux_steam_perf
+        windows_steam_perf
+            || linux_steam_perf
             || self.path.starts_with("iroriReplay.")
             || matches!(
                 self.path,
@@ -653,6 +679,8 @@ impl FieldSpec {
                     | "panel.artwork"
                     | "panel.steamLaunchOptions"
                     | "iroriControllerProfile"
+                    | "iroriScControllerProfile"
+                    | "iroriVirtualXboxPad"
             )
     }
 

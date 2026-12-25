@@ -56,6 +56,12 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "user"
+    ]
+  },
   "exitHotkey": "Esc",
   "experimental": true
 }

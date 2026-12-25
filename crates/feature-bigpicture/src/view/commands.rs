@@ -1,6 +1,7 @@
 //! What Big Picture asks the backend to do: game commands, favourites and
 //! hidden games, and the quick menu's entries. Failures become notifications.
 
+use irori_services_mods::ModsServiceExt as _;
 mod menu;
 
 use std::sync::Arc;
@@ -21,6 +22,35 @@ use crate::model::{
 use crate::text::store_name;
 
 impl BigPictureView {
+    pub(super) fn cleanup_on_release(
+        &mut self,
+        window_handle: gpui_kit::AnyWindowHandle,
+        cx: &mut App,
+    ) {
+        crate::session::save(
+            crate::session::BigPictureSession {
+                tab: self.tab,
+                grid: self.grid.clone(),
+                home_focus: self.home_focus,
+                library_filter: self.library.filter.clone(),
+                library_ix: self.library.ix,
+                page_id: self.page.as_ref().map(|p| p.id.clone()),
+                show_log: self.show_log,
+            },
+            cx,
+        );
+        if let Some(img) = self.active_picture.take() {
+            irori_ui::art::drop_image_asset_in(img, window_handle, cx);
+        }
+        if let Some(tuning) = self.tuning.as_ref() {
+            tuning.cleanup_on_release(cx);
+        }
+        if let Some(intro) = self.intro.take() {
+            intro.cleanup(cx);
+        }
+        super::restore_minimized_on_blur(cx);
+    }
+
     pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
         let m = models(cx);
         let id = game.id();
@@ -71,7 +101,7 @@ impl BigPictureView {
                 });
             if let Some(running) = other_running {
                 self.open_picker(
-                    super::picker::PickerKind::SwitchRunningGame {
+                    super::PickerKind::SwitchRunningGame {
                         running,
                         next: id,
                         platform,
@@ -157,11 +187,16 @@ impl BigPictureView {
                 if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
                     return;
                 }
+                irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
                 let with_log = action == GameAction::PlayWithLog;
                 if with_log {
                     self.show_log = true;
                 } else {
                     self.emit_cue(crate::nav_sound::Cue::Launch, cx);
+                    // The log the user chose to watch stays in view instead.
+                    if !self.show_log {
+                        self.open_launch_splash(game.clone(), cx);
+                    }
                 }
                 let id = id.clone();
                 let params = retry.clone();
@@ -405,6 +440,7 @@ impl BigPictureView {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.pending.remove(&id);
+                this.launch_task_finished(&id, result.is_ok(), cx);
                 match result {
                     Ok(()) => {}
                     Err(e) if irori_core::ExecutableChoiceRequired::of(&e).is_some() => {
@@ -535,5 +571,58 @@ impl BigPictureView {
     pub(super) fn set_hidden(&mut self, id: GameId, on: bool, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) }).detach();
+    }
+
+    pub(super) fn apply_pending_ingame_return(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.intro = None;
+        self.menu_guard_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
+        if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
+            self.close_all_modals(cx);
+            self.open_game_osk_modal(cx);
+            self.focus.focus(window, cx);
+            return;
+        }
+        #[cfg(any(target_os = "linux", test))]
+        match irori_ui_bigpicture::overlay_state::take_pending_bp_dest(cx) {
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Home) => {
+                self.page = None;
+                self.close_all_modals(cx);
+                self.set_tab(super::Tab::Home, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Library) => {
+                self.page = None;
+                self.close_all_modals(cx);
+                self.set_tab(super::Tab::Library, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Mods) => {
+                self.page = None;
+                self.close_all_modals(cx);
+                self.open_mod_store(None, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
+        }
+        if let Some(running_id) = irori_ui_bigpicture::overlay_state::running_game(cx)
+            .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
+        {
+            self.return_home_for_running_game(running_id, cx);
+        } else {
+            self.page = None;
+            self.close_all_modals(cx);
+            self.tab = super::Tab::Home;
+            self.home_focus = super::HomeFocus::Games;
+            self.after_focus_change(cx);
+        }
+        self.focus.focus(window, cx);
     }
 }

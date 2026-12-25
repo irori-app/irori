@@ -247,13 +247,13 @@ fn graphics_and_artwork_tabs_draw_and_store_nested_values(cx: &mut TestAppContex
     let backend = cx.update(|cx| irori_ui::backend(cx));
     cx.update(|cx| {
         form.update(cx, |f, cx| f.set_sections(vec![FieldSection::Gpu], cx));
-        // GPU/Display options show on Linux and Windows (frame generation moved
-        // to its dedicated panel for per-game settings; macOS has no per-game
-        // GPU selector fields).
-        if cfg!(target_os = "macos") {
-            assert_eq!(form.read(cx).visible_count(), 0);
-        } else {
+        // GPU/Display options show on Linux only (frame generation moved to its
+        // dedicated panel; Windows per-game GPU fields live under Launch; macOS
+        // has no per-game GPU selector fields).
+        if cfg!(target_os = "linux") {
             assert!(form.read(cx).visible_count() >= 2);
+        } else {
+            assert_eq!(form.read(cx).visible_count(), 0);
         }
         form.update(cx, |f, cx| f.set_query("cover background logo", cx));
         assert_eq!(form.read(cx).visible_count(), 1);
@@ -381,13 +381,13 @@ fn steam_launch_panel_shows_the_games_line(cx: &mut TestAppContext) {
     let (handle, panel) = open(cx, move |window, cx| {
         let backend = irori_ui::backend(cx);
         let settings = backend.settings.clone();
-        let store = irori_steam::SteamStore::with_layout(
+        let store = crate::stores::test_steam_port(irori_steam::SteamStore::with_layout(
             backend.bus.clone(),
             std::sync::Arc::new(move || settings.app()),
             steam,
             &data,
             irori_steam_api::Endpoints::default(),
-        );
+        ));
         crate::steam_launch::SteamLaunchPanel::new(id, store, window, cx)
     });
     for _ in 0..200 {
@@ -431,10 +431,8 @@ fn steam_game_settings_show_only_what_applies(cx: &mut TestAppContext) {
     .unwrap();
     let expected_perf = if cfg!(target_os = "linux") {
         GameSection::DisplayPerformance
-    } else if cfg!(target_os = "macos") {
-        GameSection::PerformanceHud
     } else {
-        first
+        GameSection::PerformanceHud
     };
     cx.update(|cx| assert_eq!(view.read(cx).section(), expected_perf, "frame-rate"));
     cx.update_window(handle, |_, window, cx| {
@@ -663,83 +661,6 @@ fn renodx_links_map_to_the_dedicated_reshade_section(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_renodx_panel_draws_for_a_game_it_cannot_change(cx: &mut TestAppContext) {
-    let id = GameId::new(Runner::Sideload, "renodx-panel-test");
-    let (handle, panel) = open(cx, move |window, cx| {
-        crate::renodx::RenodxPanel::new(id, window, cx)
-    });
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| p.activate(window, cx));
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
-#[gpui_kit::test]
-fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext) {
-    use irori_services::ShortcutState;
-    use irori_services::replay::bindings::{Binding, Compositor, Program};
-
-    use crate::replay::ReplayPanel;
-
-    let (handle, panel) = open(cx, |window, cx| ReplayPanel::new(None, window, cx));
-    let sway = Binding::new(Some(Compositor::Sway), &Program(vec!["irori".into()]));
-    let states = [
-        ShortcutState::Off,
-        ShortcutState::Portal {
-            clip: Some("Alt+F10".into()),
-            screenshot: None,
-        },
-        ShortcutState::Portal {
-            clip: Some(String::new()),
-            screenshot: Some("Alt+F12".into()),
-        },
-        ShortcutState::Grabbed {
-            clip: "Alt+F10".into(),
-            screenshot: "Alt+F12".into(),
-        },
-        ShortcutState::Commands(sway.clone()),
-        ShortcutState::Commands(Binding::new(None, &Program(vec!["irori".into()]))),
-        ShortcutState::Unavailable,
-    ];
-    for state in states {
-        cx.update_window(handle, |_, window, cx| {
-            panel.update(cx, |p, cx| p.set_shortcut(state, cx));
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
-    }
-    // Even while the replay buffer is off and shortcuts are Off, the setup
-    // section is still rendered so Alt+F12 screenshots can be configured.
-    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
-    vcx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| p.set_shortcut(ShortcutState::Off, cx));
-        window.refresh();
-        let _ = window.draw(cx);
-        assert!(!irori_ui::backend(cx).settings.app().game.replay.enabled);
-    })
-    .unwrap();
-    assert!(
-        vcx.debug_bounds("replay-shortcut-setup").is_some(),
-        "shortcuts section must stay visible when replay buffer is disabled"
-    );
-    // Copy puts the exact lines for Sway's configuration on the clipboard.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| p.copy_binding(sway.lines.clone(), window, cx))
-    })
-    .unwrap();
-    assert_eq!(
-        cx.read_from_clipboard().and_then(|c| c.text()),
-        Some(
-            "bindsym Mod1+F10 exec irori --save-clip\nbindsym Mod1+F12 exec irori --screenshot"
-                .to_string()
-        )
-    );
-}
-
-#[gpui_kit::test]
 fn settings_subtabs_switch_and_draw(cx: &mut TestAppContext) {
     use crate::backup::BackupTab;
 
@@ -816,8 +737,8 @@ fn settings_subtabs_switch_and_draw(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_quick_launcher_row_shows_each_way_to_open_it(cx: &mut TestAppContext) {
-    use irori_services::QuickLaunchShortcut;
-    use irori_services::replay::bindings::{Binding, Compositor, Program};
+    use irori_services_media_tuning::QuickLaunchShortcut;
+    use irori_services_media_tuning::replay::bindings::{Binding, Compositor, Program};
 
     use crate::quick_launch::QuickLaunchPanel;
 
@@ -2705,154 +2626,6 @@ fn field_row_help_wraps_within_card_without_overlapping_control(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext) {
-    use std::sync::Arc;
-
-    use gpui_kit::{
-        Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, VisualTestContext,
-        Window, div, rems,
-    };
-    use irori_reshade::renodx::{Catalog, DOWNLOADS_URL};
-    use irori_services::RenodxStatus;
-
-    let index = serde_json::json!({"games": [{"title": "Hades II", "mods": [
-        {"id": "hades2", "title": "Hades II",
-         "artifacts": [{"name": "renodx-hades2.addon64", "arch": "x64"}]}
-    ]}]});
-    let release = serde_json::json!({"assets": [{
-        "name": "renodx-hades2.addon64",
-        "digest": format!("sha256:{}", "a".repeat(64)),
-        "updated_at": "2026-11-10T00:00:00Z",
-        "browser_download_url": format!("{DOWNLOADS_URL}renodx-hades2.addon64"),
-    }]});
-    let catalog = Arc::new(
-        Catalog::parse(
-            index.to_string().as_bytes(),
-            release.to_string().as_bytes(),
-            DOWNLOADS_URL,
-        )
-        .expect("catalog"),
-    );
-
-    struct Host {
-        width: f32,
-        panel: Entity<crate::renodx::RenodxPanel>,
-    }
-    impl Render for Host {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(rems(self.width)).child(self.panel.clone())
-        }
-    }
-
-    // 1. Matched 1-click hero card (Exact + Engine) keeps CTA and footer inside card bounds.
-    for (width, match_kind) in [
-        (48.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
-        (
-            32.0_f32,
-            Some(irori_services::RenodxMatchKind::Engine(
-                irori_services::RenodxDetectedEngine::Unreal,
-            )),
-        ),
-        (26.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
-    ] {
-        let status = RenodxStatus {
-            catalog: Some(catalog.clone()),
-            suggested: vec!["hades2".into()],
-            match_kind,
-            ..Default::default()
-        };
-        let (handle, _) = open(cx, move |window, cx| {
-            let id = GameId::new(Runner::Sideload, "renodx-layout-test");
-            let panel = cx.new(|cx| {
-                let mut p = crate::renodx::RenodxPanel::new(id, window, cx);
-                p.set_status_for_test(status, window, cx);
-                p
-            });
-            Host { width, panel }
-        });
-        let mut vcx = VisualTestContext::from_window(handle, cx);
-        vcx.update(|w, cx| {
-            w.refresh();
-            let _ = w.draw(cx);
-        });
-        let card = vcx.debug_bounds("renodx-panel-card").expect("card bounds");
-        let actions = vcx.debug_bounds("renodx-actions").expect("actions bounds");
-        let install = vcx.debug_bounds("renodx-install").expect("renodx-install");
-        let choose = vcx.debug_bounds("renodx-choose").expect("renodx-choose");
-        let list = vcx.debug_bounds("renodx-list").expect("renodx-list");
-        for (btn_id, btn) in [
-            ("renodx-install", install),
-            ("renodx-choose", choose),
-            ("renodx-list", list),
-            ("renodx-actions", actions),
-        ] {
-            assert!(
-                btn.left() >= card.left()
-                    && btn.right() <= card.right()
-                    && btn.top() >= card.top()
-                    && btn.bottom() <= card.bottom(),
-                "width={width}rem: {btn_id} {btn:?} escaped card {card:?}"
-            );
-        }
-        assert!(
-            actions.top() >= install.bottom(),
-            "width={width}rem: footer actions {actions:?} overlapped hero install CTA {install:?}"
-        );
-    }
-
-    // 2. Manual no-match state shows the searchable select + install button + footer inside card bounds.
-    for width in [48.0_f32, 32.0_f32, 26.0_f32] {
-        let status = RenodxStatus {
-            catalog: Some(catalog.clone()),
-            suggested: Vec::new(),
-            match_kind: None,
-            ..Default::default()
-        };
-        let (handle, _) = open(cx, move |window, cx| {
-            let id = GameId::new(Runner::Sideload, "renodx-nomatch-layout-test");
-            let panel = cx.new(|cx| {
-                let mut p = crate::renodx::RenodxPanel::new(id, window, cx);
-                p.set_status_for_test(status, window, cx);
-                p
-            });
-            Host { width, panel }
-        });
-        let mut vcx = VisualTestContext::from_window(handle, cx);
-        vcx.update(|w, cx| {
-            w.refresh();
-            let _ = w.draw(cx);
-        });
-        let card = vcx.debug_bounds("renodx-panel-card").expect("card bounds");
-        let select = vcx
-            .debug_bounds("renodx-select-wrap")
-            .expect("select bounds");
-        let actions = vcx.debug_bounds("renodx-actions").expect("actions bounds");
-        let install = vcx.debug_bounds("renodx-install").expect("renodx-install");
-        let choose = vcx.debug_bounds("renodx-choose").expect("renodx-choose");
-        let list = vcx.debug_bounds("renodx-list").expect("renodx-list");
-        for (btn_id, btn) in [
-            ("renodx-select-wrap", select),
-            ("renodx-install", install),
-            ("renodx-choose", choose),
-            ("renodx-list", list),
-            ("renodx-actions", actions),
-        ] {
-            assert!(
-                btn.left() >= card.left()
-                    && btn.right() <= card.right()
-                    && btn.top() >= card.top()
-                    && btn.bottom() <= card.bottom(),
-                "no-match width={width}rem: {btn_id} {btn:?} escaped card {card:?}"
-            );
-        }
-        assert!(
-            actions.top() >= select.bottom(),
-            "no-match width={width}rem: actions {actions:?} overlapped select {select:?}"
-        );
-    }
-}
-
-#[gpui_kit::test]
 fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppContext) {
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("general".into(), window, cx)
@@ -3230,135 +3003,6 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
 }
 
 #[gpui_kit::test]
-fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext) {
-    let id = GameId::new(Runner::Sideload, "reshade-config-ui-test");
-    let (handle, panel) = open(cx, move |window, cx| {
-        crate::reshade::ReshadePanel::new(id, window, cx)
-    });
-    let manifest: irori_reshade::Manifest = serde_json::from_value(serde_json::json!({
-        "version": "6.8.0",
-        "exe": "/tmp/game/Game.exe",
-        "machine": "x64",
-        "api": "dxgi",
-        "dll": "dxgi.dll",
-        "dir": "/tmp/game",
-        "enabled": true,
-        "complete": true,
-        "overrides": ["dxgi", "d3dcompiler_47"],
-        "files": []
-    }))
-    .expect("manifest");
-    let status = irori_services::ReshadeStatus {
-        manifest: Some(manifest),
-        latest: Some("6.8.0".to_string()),
-        anticheat: Vec::new(),
-        renodx: None,
-        config: Some(irori_reshade::ReshadeConfig {
-            overlay_key: irori_reshade::ReshadeKey::from_gpui_key("insert", false, false, false),
-            effects_key: irori_reshade::ReshadeKey::from_gpui_key("f2", false, true, false),
-            preset_path: Some("ReShadePreset.ini".to_string()),
-            performance_mode: true,
-            skip_tutorial: true,
-            show_fps: false,
-            show_clock: true,
-        }),
-        presets: vec!["ReShadePreset.ini".to_string(), "Vivid.ini".to_string()],
-        target_exe: Some("Game.exe".to_string()),
-    };
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn hex_patches_panel_renders_custom_and_restore_button(cx: &mut TestAppContext) {
-    use irori_services::hex_patch::{
-        HexBackupState, HexCandidateBinary, HexFileEntry, HexFileStatus, HexGameStatus,
-        HexPatchMode, HexPatchRecord,
-    };
-    let id = GameId::new(Runner::Steam, "hex-ui-test");
-    let (handle, panel) = open(cx, move |window, cx| {
-        crate::hex_patches::HexPatchesPanel::new(id, window, cx)
-    });
-    let exe = std::path::PathBuf::from("/tmp/game/Binaries/Win64/Game-Win64-Shipping.exe");
-    let status = HexGameStatus {
-        game_root: std::path::PathBuf::from("/tmp/game"),
-        candidates: vec![HexCandidateBinary {
-            path: exe.clone(),
-            rel_path: "Binaries/Win64/Game-Win64-Shipping.exe".into(),
-            size_bytes: 64 * 1024 * 1024,
-            recommended: true,
-        }],
-        entries: vec![HexFileStatus {
-            entry: HexFileEntry {
-                rel_path: "Binaries/Win64/Game-Win64-Shipping.exe".into(),
-                abs_path: exe,
-                backup_file: "0123456789abcdef-Game-Win64-Shipping.exe".into(),
-                original_sha256: "0123456789abcdef0123456789abcdef".into(),
-                patched_sha256: "fedcba9876543210fedcba9876543210".into(),
-                patches: vec![HexPatchRecord {
-                    id: "p1".into(),
-                    label: "Aspect ratio 3440×1440".into(),
-                    mode: HexPatchMode::FindReplace {
-                        find: "39 8E E3 3F".into(),
-                        replace: "8E E3 18 40".into(),
-                    },
-                    offsets: vec![0x24B810],
-                    applied_at: "2026-12-07T00:00:00Z".into(),
-                }],
-            },
-            state: HexBackupState::BackedUp,
-            backup_exists: true,
-        }],
-        anticheat: Vec::new(),
-    };
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn frame_gen_and_vkbasalt_panels_render_cleanly(cx: &mut TestAppContext) {
-    let id = GameId::new(Runner::Steam, "framegen-vkbasalt-ui-test");
-    let id_vk = id.clone();
-    let (h1, _fg) = open(cx, move |_, _| crate::frame_gen::FrameGenPanel::new(id));
-    let mut vcx = gpui_kit::VisualTestContext::from_window(h1, cx);
-    vcx.update(|window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    if cfg!(target_os = "linux") {
-        assert!(vcx.debug_bounds("fg-method-none").is_some());
-        assert!(vcx.debug_bounds("fg-method-lsfg").is_some());
-        assert!(vcx.debug_bounds("fg-method-mako").is_some());
-        let lsfg_center = vcx.debug_bounds("fg-method-lsfg").unwrap().center();
-        vcx.simulate_click(lsfg_center, gpui_kit::Modifiers::default());
-        vcx.run_until_parked();
-        vcx.update(|window, cx| {
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-        assert!(vcx.debug_bounds("fg-lsfg-mult-0").is_some());
-    }
-    drop(vcx);
-
-    let (h2, _vk) = open(cx, move |window, cx| {
-        crate::vkbasalt_panel::VkBasaltPanel::new(id_vk, window, cx)
-    });
-    cx.update_window(h2, |_, window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn github_api_token_field_renders_and_deep_links_on_advanced_compat(cx: &mut TestAppContext) {
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("field:githubApiToken".into(), window, cx)
@@ -3693,6 +3337,393 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
         // Clean up shared test settings for sibling tests.
         irori_ui::backend(cx)
             .settings
-            .replace_app(irori_core::AppSettings::default());
+            .update_app(|s| s.game.wine_prefix.clear());
     });
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn game_defaults_prefix_mode_switches_between_per_game_and_shared(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("game-defaults".into(), window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.game.wine_prefix.clear());
+        view.update(cx, |v, cx| v.set_subtab_for_test("wine", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("row-defaults-prefix-mode").is_some());
+    assert!(vcx.debug_bounds("defaults-prefix-mode-per-game").is_some());
+    assert!(vcx.debug_bounds("defaults-prefix-mode-shared").is_some());
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("row-winePrefix").is_none());
+
+    // Switching to Shared populates `<prefixes_root>/Default` and reveals `row-winePrefix`.
+    let shared_btn = vcx
+        .debug_bounds("defaults-prefix-mode-shared")
+        .expect("Shared segment button");
+    vcx.simulate_click(shared_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        let app = irori_ui::backend(cx).settings.app();
+        assert_eq!(
+            app.game.wine_prefix,
+            irori_runtime::suggested_shared_prefix(&app)
+                .to_string_lossy()
+                .as_ref()
+        );
+    });
+    assert!(vcx.debug_bounds("row-winePrefix").is_some());
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_none()
+    );
+
+    // Switching back to Per game clears `app.game.wine_prefix` and restores the root shortcut.
+    let per_game_btn = vcx
+        .debug_bounds("defaults-prefix-mode-per-game")
+        .expect("Per game segment button");
+    vcx.simulate_click(per_game_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .game
+                .wine_prefix
+                .is_empty()
+        );
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.game.wine_prefix.clear());
+    });
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("row-winePrefix").is_none());
+}
+
+#[gpui_kit::test]
+fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mut TestAppContext) {
+    use crate::game_view::{GameSection, GameSettingsView};
+    use gpui_kit::{Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use std::path::Path;
+    use std::sync::Arc;
+
+    struct HighlightTestStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for HighlightTestStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let win_dir = tmp.path().join("hl-game-win");
+    std::fs::create_dir_all(&win_dir).expect("win dir");
+    let win_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "hl-game-win".into(),
+            title: "Highlight Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: win_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let win_id = win_game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(HighlightTestStore {
+            games: vec![win_game],
+        }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.game(&win_id).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&win_id).is_some());
+
+    backend
+        .settings
+        .replace_app(irori_core::AppSettings::default());
+    backend.settings.set_game_value(
+        &win_id,
+        "launcherArgs",
+        Some(serde_json::json!("--skip-intro")),
+    );
+    backend
+        .settings
+        .set_game_value(&win_id, "enableDXVKFpsLimit", Some(serde_json::json!(true)));
+    backend.settings.set_game_value(
+        &win_id,
+        "gamescope",
+        Some(serde_json::json!({ "iroriEnabled": true, "enableHdr": true })),
+    );
+    backend.settings.set_game_value(
+        &win_id,
+        "iroriGameHud",
+        Some(serde_json::json!({ "mode": "custom" })),
+    );
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let open_id = win_id.clone();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| GameSettingsView::new(open_id, "display-performance".into(), window, cx))
+        })
+        .expect("open window")
+    });
+    cx.run_until_parked();
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Off by default: footer button exists, changed_index is None, no sub-tab dots.
+    assert!(
+        vcx.debug_bounds("game-settings-highlight-changed")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
+            .is_none()
+    );
+    assert!(
+        vcx.debug_bounds("game-subtab-changed-dot-gamescope")
+            .is_none()
+    );
+    vcx.read(|cx| assert!(view.read(cx).changed_index_for_test().is_none()));
+
+    // Toggle ON via the game sidebar footer button.
+    let toggle_bounds = vcx
+        .debug_bounds("game-settings-highlight-changed")
+        .expect("game highlight toggle");
+    vcx.simulate_click(toggle_bounds.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .highlight_changed_settings
+        );
+        let idx = view
+            .read(cx)
+            .changed_index_for_test()
+            .expect("game changed index populated");
+        assert!(idx.has_section(GameSection::Launch));
+        assert!(idx.has_section(GameSection::PerformanceHud));
+        assert!(idx.has_section(GameSection::DisplayPerformance));
+        assert!(idx.has_subtab(GameSection::DisplayPerformance, "gamescope"));
+        if !cfg!(windows) {
+            assert!(idx.has_subtab(GameSection::DisplayPerformance, "display-gpu"));
+        }
+        assert_eq!(idx.total_count(), 4);
+    });
+    if cfg!(target_os = "linux") {
+        assert!(
+            vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("game-subtab-changed-dot-gamescope")
+                .is_some()
+        );
+    }
+
+    // Searching "highlight" surfaces the direct Highlight changed toggle chip.
+    vcx.update_window(handle, |_, w, cx| {
+        let search = view.read(cx).search_input();
+        search.read(cx).focus_handle(cx).focus(w, cx);
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.simulate_input("highlight");
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-game-page-highlight-changed")
+            .is_some(),
+        "searching 'highlight' in game settings must surface Highlight changed"
+    );
+
+    // Clear search and open Changed: Display & GPU and Gamescope are split into 1:1 cards.
+    vcx.update_window(handle, |_, w, cx| {
+        view.update(cx, |v, cx| v.set_section("changed", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("changed-open-sec-launch").is_some());
+    if cfg!(target_os = "linux") {
+        let gs_open = vcx
+            .debug_bounds("changed-open-sec-gamescope")
+            .expect("dedicated Gamescope Open button in Changed");
+        vcx.simulate_click(gs_open.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.section(), GameSection::DisplayPerformance);
+            assert_eq!(v.active_subtab_for_test(), Some("gamescope"));
+        });
+    }
+
+    // Reset global preference cleanly for sibling tests.
+    backend
+        .settings
+        .update_app(|s| s.ui.highlight_changed_settings = false);
 }

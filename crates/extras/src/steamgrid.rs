@@ -6,18 +6,36 @@
 //! into error messages.
 
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::{ExtraInfo, Runner};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::util;
+use crate::{title_match, util};
 
 const BASE: &str = "https://www.steamgriddb.com/api/v2";
 const TIMEOUT: Duration = Duration::from_secs(20);
+const AUTO_HIT_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+const AUTO_MISS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Prefix of keys Heroic encrypted with Electron's safeStorage.
 const HEROIC_ENCRYPTED_PREFIX: &str = "sgdb:v1:";
+
+/// Overridable SteamGridDB base URL for deterministic offline tests.
+#[derive(Debug, Clone)]
+pub struct Endpoints {
+    pub base: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Self {
+            base: BASE.to_owned(),
+        }
+    }
+}
 
 /// A SteamGridDB API key.
 #[derive(Clone, PartialEq, Eq)]
@@ -138,9 +156,14 @@ fn unwrap_envelope<T: DeserializeOwned>(body: &[u8], what: &str) -> Result<T> {
         .with_context(|| format!("SteamGridDB: {what} returned no data"))
 }
 
-async fn get<T: DeserializeOwned>(key: &ApiKey, path: &str, what: &str) -> Result<T> {
+async fn get_at<T: DeserializeOwned>(
+    base: &str,
+    key: &ApiKey,
+    path: &str,
+    what: &str,
+) -> Result<T> {
     let resp = irori_core::http::client()
-        .get(format!("{BASE}{path}"))
+        .get(format!("{}{path}", base.trim_end_matches('/')))
         .bearer_auth(&key.0)
         .timeout(TIMEOUT)
         .send()
@@ -163,6 +186,354 @@ async fn get<T: DeserializeOwned>(key: &ApiKey, path: &str, what: &str) -> Resul
         bail!("SteamGridDB {what} failed (HTTP {status})");
     }
     unwrap_envelope(&body, what)
+}
+
+async fn get<T: DeserializeOwned>(key: &ApiKey, path: &str, what: &str) -> Result<T> {
+    get_at(BASE, key, path, what).await
+}
+
+/// Look up a SteamGridDB game by its exact Steam App ID.
+pub async fn game_by_steam_id(key: &ApiKey, steam_app_id: u32) -> Result<Option<SgdbGame>> {
+    game_by_steam_id_at(BASE, key, steam_app_id).await
+}
+
+const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+/// Look up a SteamGridDB game by Steam App ID against a custom base URL.
+pub async fn game_by_steam_id_at(
+    base: &str,
+    key: &ApiKey,
+    steam_app_id: u32,
+) -> Result<Option<SgdbGame>> {
+    let resp = irori_core::http::client()
+        .get(format!(
+            "{}/games/steam/{steam_app_id}",
+            base.trim_end_matches('/')
+        ))
+        .bearer_auth(&key.0)
+        .timeout(TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| anyhow::anyhow!("SteamGridDB steam lookup failed: {}", e.without_url()))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        bail!("SteamGridDB returned HTTP {}", status.as_u16());
+    }
+    let body = util::read_bounded_bytes(resp, MAX_BODY_BYTES, "SteamGridDB").await?;
+    Ok(unwrap_envelope::<SgdbGame>(&body, "game").ok())
+}
+
+/// Which library artwork slots still need filling via personal-key SteamGridDB.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NeededArt {
+    pub cover: bool,
+    pub square: bool,
+    pub wide: bool,
+    pub background: bool,
+    pub logo: bool,
+    pub icon: bool,
+}
+
+impl NeededArt {
+    pub fn any(self) -> bool {
+        self.cover || self.square || self.wide || self.background || self.logo || self.icon
+    }
+}
+
+/// Input for automatic personal-key SteamGridDB artwork gap-fill.
+#[derive(Debug, Clone)]
+pub struct AutoLookup {
+    pub runner: Runner,
+    pub app_name: String,
+    pub title: String,
+    pub release_year: Option<u32>,
+    pub steam_app_id: Option<u32>,
+}
+
+/// Disk cache folder for automatic SteamGridDB game-ID matches.
+pub fn auto_cache_dir() -> PathBuf {
+    util::cache_dir("steamgriddb")
+}
+
+fn auto_cache_file(dir: &Path, lookup: &AutoLookup) -> PathBuf {
+    dir.join(format!(
+        "{}-{}.json",
+        lookup.runner.id(),
+        irori_core::paths::sanitize(&lookup.app_name)
+    ))
+}
+
+/// Forget the cached SteamGridDB auto-match for `lookup`.
+pub async fn forget_auto(dir: &Path, lookup: &AutoLookup) {
+    let path = auto_cache_file(dir, lookup);
+    if let Err(e) = tokio::fs::remove_file(&path).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("forgetting SteamGridDB auto match: {e}");
+    }
+}
+
+fn pick_https_url(images: Vec<SgdbImage>) -> Option<String> {
+    images
+        .into_iter()
+        .find_map(|i| util::validated_https_url(&i.url, &["steamgriddb.com"]))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct CachedSlot {
+    url: Option<String>,
+    fetched_at: u64,
+}
+
+impl CachedSlot {
+    fn is_fresh(&self, now: u64) -> bool {
+        let ttl = if self.url.is_some() {
+            AUTO_HIT_TTL.as_secs()
+        } else {
+            AUTO_MISS_TTL.as_secs()
+        };
+        now.saturating_sub(self.fetched_at) <= ttl
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct AutoArtCache {
+    game_id: Option<u64>,
+    matched_at: u64,
+    cover: Option<CachedSlot>,
+    square: Option<CachedSlot>,
+    wide: Option<CachedSlot>,
+    background: Option<CachedSlot>,
+    logo: Option<CachedSlot>,
+    icon: Option<CachedSlot>,
+}
+
+impl AutoArtCache {
+    fn id_is_fresh(&self, now: u64) -> bool {
+        if self.matched_at == 0 {
+            return false;
+        }
+        let ttl = if self.game_id.is_some() {
+            AUTO_HIT_TTL.as_secs()
+        } else {
+            AUTO_MISS_TTL.as_secs()
+        };
+        now.saturating_sub(self.matched_at) <= ttl
+    }
+}
+
+struct SlotCtx<'a> {
+    base: &'a str,
+    key: &'a ApiKey,
+    now: u64,
+    dirty: bool,
+}
+
+async fn resolve_slot(
+    ctx: &mut SlotCtx<'_>,
+    route: &str,
+    kind: &str,
+    slot_cache: &mut Option<CachedSlot>,
+    target: &mut Option<String>,
+) -> bool {
+    if target.is_some() {
+        return false;
+    }
+    if let Some(cached) = slot_cache.as_ref()
+        && cached.is_fresh(ctx.now)
+    {
+        if let Some(url) = cached
+            .url
+            .as_deref()
+            .and_then(|u| util::validated_https_url(u, &["steamgriddb.com"]))
+        {
+            *target = Some(url);
+            return true;
+        }
+        return false;
+    }
+    if let Ok(imgs) = get_at::<Vec<SgdbImage>>(ctx.base, ctx.key, route, kind).await {
+        let picked = pick_https_url(imgs);
+        *slot_cache = Some(CachedSlot {
+            url: picked.clone(),
+            fetched_at: ctx.now,
+        });
+        ctx.dirty = true;
+        if let Some(url) = picked {
+            *target = Some(url);
+            return true;
+        }
+    }
+    false
+}
+
+/// Fill only the empty artwork slots in `info` from the user's personal
+/// SteamGridDB API key. Matches by Steam App ID first, else strict folded exact
+/// title (+ year slack); caches both game ID and per-slot hits/misses; never
+/// overwrites existing art.
+pub async fn resolve_missing_art(
+    endpoints: &Endpoints,
+    dir: &Path,
+    key: &ApiKey,
+    lookup: &AutoLookup,
+    needed: NeededArt,
+    info: &mut ExtraInfo,
+) -> Result<bool> {
+    if !needed.any() {
+        return Ok(false);
+    }
+    irori_core::net::ensure_online()?;
+
+    let now = irori_core::util::unix_now();
+    let path = auto_cache_file(dir, lookup);
+    let mut cache = util::cache_read_entry::<AutoArtCache>(&path)
+        .await
+        .map(|(c, _)| c)
+        .unwrap_or_default();
+    let mut dirty = false;
+
+    if !cache.id_is_fresh(now) {
+        let found = if let Some(app_id) = lookup.steam_app_id {
+            game_by_steam_id_at(&endpoints.base, key, app_id)
+                .await?
+                .map(|g| g.id)
+        } else {
+            None
+        };
+        let found = match found {
+            Some(id) => Some(id),
+            None => {
+                let wanted = title_match::fold_words(&lookup.title);
+                if wanted.is_empty() {
+                    None
+                } else {
+                    let hits: Vec<SgdbGame> = get_at(
+                        &endpoints.base,
+                        key,
+                        &format!(
+                            "/search/autocomplete/{}",
+                            util::encode_component(lookup.title.trim())
+                        ),
+                        "search",
+                    )
+                    .await?;
+                    hits.into_iter()
+                        .find(|g| {
+                            title_match::fold_words(&g.name) == wanted
+                                && match (lookup.release_year, g.release_year()) {
+                                    (Some(a), Some(b)) => a.abs_diff(b) <= title_match::YEAR_SLACK,
+                                    _ => true,
+                                }
+                        })
+                        .map(|g| g.id)
+                }
+            }
+        };
+        cache = AutoArtCache {
+            game_id: found,
+            matched_at: now,
+            ..Default::default()
+        };
+        dirty = true;
+    }
+
+    let Some(game_id) = cache.game_id else {
+        if dirty && let Err(e) = util::cache_write(&path, &cache).await {
+            tracing::debug!("saving SteamGridDB auto-match cache: {e:#}");
+        }
+        return Ok(false);
+    };
+
+    let mut ctx = SlotCtx {
+        base: &endpoints.base,
+        key,
+        now,
+        dirty,
+    };
+    let mut filled = false;
+    if needed.cover {
+        let filter = ImageFilter {
+            dimensions: vec!["600x900".into(), "342x482".into()],
+            ..Default::default()
+        };
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/grids/game/{game_id}{}", filter.query()),
+            "grids",
+            &mut cache.cover,
+            &mut info.art_cover,
+        )
+        .await;
+    }
+    if needed.square {
+        let filter = ImageFilter {
+            dimensions: vec!["512x512".into(), "1024x1024".into()],
+            ..Default::default()
+        };
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/grids/game/{game_id}{}", filter.query()),
+            "grids",
+            &mut cache.square,
+            &mut info.art_square,
+        )
+        .await;
+    }
+    if needed.wide {
+        let filter = ImageFilter {
+            dimensions: vec!["920x430".into(), "460x215".into()],
+            ..Default::default()
+        };
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/grids/game/{game_id}{}", filter.query()),
+            "grids",
+            &mut cache.wide,
+            &mut info.art_wide,
+        )
+        .await;
+    }
+    if needed.background {
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/heroes/game/{game_id}"),
+            "heroes",
+            &mut cache.background,
+            &mut info.art_background,
+        )
+        .await;
+    }
+    if needed.logo {
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/logos/game/{game_id}"),
+            "logos",
+            &mut cache.logo,
+            &mut info.art_logo,
+        )
+        .await;
+    }
+    if needed.icon {
+        filled |= resolve_slot(
+            &mut ctx,
+            &format!("/icons/game/{game_id}"),
+            "icons",
+            &mut cache.icon,
+            &mut info.art_icon,
+        )
+        .await;
+    }
+    if ctx.dirty
+        && let Err(e) = util::cache_write(&path, &cache).await
+    {
+        tracing::debug!("saving SteamGridDB auto-match cache: {e:#}");
+    }
+    Ok(filled)
 }
 
 /// Search games by name (autocomplete).
@@ -220,64 +591,4 @@ pub async fn icons(key: &ApiKey, game_id: u64, filter: &ImageFilter) -> Result<V
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn key_handling() {
-        assert!(ApiKey::new("  ").is_none());
-        assert!(ApiKey::new("sgdb:v1:abcd").is_none());
-        let k = ApiKey::new(" secret ").unwrap();
-        assert_eq!(format!("{k:?}"), "ApiKey(***)");
-        assert_eq!(k.0, "secret");
-    }
-
-    #[test]
-    fn filter_query() {
-        assert_eq!(ImageFilter::default().query(), "");
-        let f = ImageFilter {
-            dimensions: vec!["600x900".into(), "342x482".into()],
-            styles: vec!["alternate".into()],
-        };
-        assert_eq!(f.query(), "?dimensions=600x900%2C342x482&styles=alternate");
-    }
-
-    #[test]
-    fn envelopes() {
-        let games: Vec<SgdbGame> = unwrap_envelope(
-            br#"{"success":true,"data":[{"id":1,"name":"Doom","release_date":755481600,"types":["steam"],"verified":true}]}"#,
-            "search",
-        )
-        .unwrap();
-        assert_eq!(
-            games,
-            [SgdbGame {
-                id: 1,
-                name: "Doom".into(),
-                release_date: Some(755481600),
-            }]
-        );
-        assert_eq!(games[0].release_year(), Some(1993));
-        let imgs: Vec<SgdbImage> = unwrap_envelope(
-            br#"{"success":true,"data":[{"id":5,"url":"https://x/a.png","thumb":"https://x/t.png","style":"alternate"}]}"#,
-            "grids",
-        )
-        .unwrap();
-        assert_eq!(imgs[0].thumb, "https://x/t.png");
-        assert_eq!(imgs[0].size(), None);
-        let sized: Vec<SgdbImage> = unwrap_envelope(
-            br#"{"success":true,"data":[{"id":6,"url":"u","thumb":"t","width":600,"height":900}]}"#,
-            "grids",
-        )
-        .unwrap();
-        assert_eq!(sized[0].size(), Some((600, 900)));
-        let err = unwrap_envelope::<Vec<SgdbGame>>(
-            br#"{"success":false,"errors":["Game not found"]}"#,
-            "grids",
-        )
-        .unwrap_err();
-        assert_eq!(err.to_string(), "SteamGridDB: Game not found");
-        let err = unwrap_envelope::<Vec<SgdbGame>>(br#"{"success":false}"#, "heroes").unwrap_err();
-        assert_eq!(err.to_string(), "SteamGridDB: heroes failed");
-    }
-}
+mod tests;

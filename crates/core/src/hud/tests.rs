@@ -516,3 +516,106 @@ fn resolve_effective_hud_runs_headless_mangohud_for_disabled_game_with_fps_or_vs
         other => panic!("expected headless MangoHudProfile for VSync, got {other:?}"),
     }
 }
+
+#[test]
+fn resolve_effective_hud_handles_rtss_modes_and_headless_fps_cap() {
+    let mut global = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    global.mangohud.fps_limit = Some(120);
+
+    let inherit = GameHudSettings::default();
+    match resolve_effective_hud(&global, &inherit, false, false, HudBackend::Rtss) {
+        ResolvedHud::RtssProfile(p) => assert_eq!(p.fps_limit, Some(120)),
+        other => panic!("expected RtssProfile, got {other:?}"),
+    }
+
+    // Off or MangoHudUserConfig resolves to Off on Windows RTSS.
+    let off = GlobalHudSettings {
+        mode: GlobalHudMode::MangoHudUserConfig,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(&off, &inherit, true, true, HudBackend::Rtss),
+        ResolvedHud::Off
+    );
+
+    // Disabled with no FPS cap returns Disabled.
+    let plain_disabled = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        custom_mangohud: Some(MangoHudProfile::default()),
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(&global, &plain_disabled, false, false, HudBackend::Rtss),
+        ResolvedHud::Disabled
+    );
+
+    // Disabled with per-game FPS cap resolves to headless RtssProfile.
+    let disabled_capped = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        custom_mangohud: Some(MangoHudProfile {
+            fps_limit: Some(60),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    match resolve_effective_hud(&global, &disabled_capped, false, false, HudBackend::Rtss) {
+        ResolvedHud::RtssProfile(p) => {
+            assert!(p.no_display);
+            assert_eq!(p.fps_limit, Some(60));
+        }
+        other => panic!("expected headless RtssProfile, got {other:?}"),
+    }
+
+    // Custom mode hydrates global custom snapshots cleanly.
+    let mut custom = GameHudSettings {
+        mode: GameHudMode::Custom,
+        custom_mangohud: Some(MangoHudProfile::from_preset(HudPreset::MinimalFps)),
+        ..Default::default()
+    };
+    custom.ensure_custom_from(&global);
+    match resolve_effective_hud(&global, &custom, false, false, HudBackend::Rtss) {
+        ResolvedHud::RtssProfile(p) => assert_eq!(p.preset, HudPreset::MinimalFps),
+        other => panic!("expected custom RtssProfile, got {other:?}"),
+    }
+}
+
+#[test]
+fn built_in_presets_match_expected_metric_sets() {
+    let min = MangoHudProfile::from_preset(HudPreset::MinimalFps);
+    assert!(min.fps && min.frametime);
+    assert!(!min.is_minimal_fps_only());
+    assert!(min.is_minimal_fps_frametime());
+    assert!(!min.gpu_stats && !min.cpu_stats && !min.ram && !min.vram);
+    assert_eq!(min.orientation, HudOrientation::Vertical);
+    assert!(min.hud_compact);
+
+    let mut min_no_ft = min.clone();
+    min_no_ft.frametime = false;
+    assert!(min_no_ft.is_minimal_fps_only());
+    assert!(!min_no_ft.is_minimal_fps_frametime());
+
+    let mut custom_same = min.clone();
+    custom_same.mark_custom();
+    assert!(!custom_same.is_minimal_fps_frametime());
+
+    let bar = MangoHudProfile::from_preset(HudPreset::HorizontalCompact);
+    assert!(bar.gpu_stats && bar.gpu_junction_temp && !bar.gpu_temp);
+    assert!(bar.vram && bar.cpu_stats && bar.cpu_temp && bar.ram);
+    assert!(bar.fps && bar.frametime);
+    assert_eq!(bar.orientation, HudOrientation::Horizontal);
+    assert!(bar.hud_compact);
+
+    let bal = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+    assert!(bal.gpu_stats && bal.gpu_junction_temp && !bal.gpu_temp && bal.gpu_power);
+    assert!(bal.vram && bal.cpu_stats && bal.cpu_temp && bal.ram);
+    assert!(bal.fps && bal.fps_1_low && bal.frametime && bal.frame_timing);
+    assert_eq!(bal.orientation, HudOrientation::Vertical);
+    assert!(!bal.hud_compact);
+
+    let full = MangoHudProfile::from_preset(HudPreset::FullDiagnostics);
+    assert!(!full.refresh_rate && !full.fps_0_1_low && !full.resolution);
+    assert!(!full.core_load && !full.histogram);
+}

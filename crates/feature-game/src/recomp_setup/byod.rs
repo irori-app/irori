@@ -12,11 +12,11 @@ use gpui_kit::{
     Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
-use irori_recomp::{RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
 use irori_ui::backend;
 use irori_ui::components::close_modal_button;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::{RecompStatus, RomCandidate};
 use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{surface, surface_box};
 use irori_ui::theme::UiColors;

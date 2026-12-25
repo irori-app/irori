@@ -2,7 +2,7 @@
 param([string]$Destination = (Join-Path $env:LOCALAPPDATA 'Programs\Irori'))
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori.ico', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
+foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori.ico', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
     $source = Join-Path $PSScriptRoot $name
     # Arm64 packages have no vcruntime140_1.dll: only x64 programs import it.
     if ($name -eq 'vcruntime140_1.dll' -and !(Test-Path -LiteralPath $source)) { continue }

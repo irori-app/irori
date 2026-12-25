@@ -104,6 +104,38 @@ pub fn is_executable(path: &std::path::Path) -> bool {
     }
 }
 
+/// Whether `path` has a `.svg` extension (ASCII case-insensitive).
+pub fn is_svg_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// Validate off the UI thread that a local `.svg` file exists, stays within
+/// `max_bytes`, and contains an `<svg` element header within its leading 4 KiB.
+pub fn validate_local_svg(path: &std::path::Path, max_bytes: u64) -> bool {
+    use std::io::Read as _;
+
+    const SVG_SNIFF_BYTES: u64 = 4096;
+    if !is_svg_path(path) {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 || meta.len() > max_bytes {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buf = Vec::with_capacity(SVG_SNIFF_BYTES.min(meta.len()) as usize);
+    if file.take(SVG_SNIFF_BYTES).read_to_end(&mut buf).is_err() {
+        return false;
+    }
+    buf.windows(4).any(|w| w.eq_ignore_ascii_case(b"<svg"))
+}
+
 /// Whether `path` is a readable directory the current user can write to.
 ///
 /// On Unix, uses `access(W_OK)` so root-owned `0755` mounts (such as `/srv` or
@@ -433,5 +465,36 @@ mod tests {
         let mut words = vec!["c", "a", "b", "a"];
         sort_slice(&mut words);
         assert_eq!(words, vec!["a", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn validates_small_local_svg_and_rejects_oversized_or_non_svg() {
+        const MAX: u64 = 512 * 1024;
+        let tmp = tempfile::tempdir().unwrap();
+        let ok_svg = tmp.path().join("icon.svg");
+        std::fs::write(
+            &ok_svg,
+            "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+        )
+        .unwrap();
+        assert!(validate_local_svg(&ok_svg, MAX));
+
+        let empty = tmp.path().join("empty.svg");
+        std::fs::write(&empty, b"").unwrap();
+        assert!(!validate_local_svg(&empty, MAX));
+
+        let not_svg = tmp.path().join("fake.svg");
+        std::fs::write(&not_svg, b"not an svg document").unwrap();
+        assert!(!validate_local_svg(&not_svg, MAX));
+
+        let huge = tmp.path().join("huge.svg");
+        let mut bytes = b"<svg>".to_vec();
+        bytes.resize((MAX + 1) as usize, b' ');
+        std::fs::write(&huge, &bytes).unwrap();
+        assert!(!validate_local_svg(&huge, MAX));
+
+        let png = tmp.path().join("icon.png");
+        std::fs::write(&png, b"<svg></svg>").unwrap();
+        assert!(!validate_local_svg(&png, MAX));
     }
 }

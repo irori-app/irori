@@ -806,6 +806,30 @@ pub enum DetectionOutcome {
 const INSTALL_SCAN_DEPTH: usize = 6;
 
 impl PrefixSnapshot {
+    /// Construct a snapshot from its raw path sets (used by store-port adapters).
+    pub fn from_parts(
+        shortcuts: std::collections::HashSet<PathBuf>,
+        executables: std::collections::HashSet<PathBuf>,
+        reg_dirs: std::collections::HashSet<PathBuf>,
+    ) -> Self {
+        Self {
+            shortcuts,
+            executables,
+            reg_dirs,
+        }
+    }
+
+    /// Borrow the raw path sets captured in this snapshot.
+    pub fn parts(
+        &self,
+    ) -> (
+        &std::collections::HashSet<PathBuf>,
+        &std::collections::HashSet<PathBuf>,
+        &std::collections::HashSet<PathBuf>,
+    ) {
+        (&self.shortcuts, &self.executables, &self.reg_dirs)
+    }
+
     /// Record the shortcuts, executables and registry install directories
     /// currently in `prefix` (and `extra_dir` when given). Reads the disk:
     /// call it off the async runtime.

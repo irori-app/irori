@@ -642,3 +642,290 @@ async fn editing_executable_directory_reconciles_stale_install_folder() {
         Some(custom_root)
     );
 }
+
+#[tokio::test]
+async fn flatpak_apps_launch_ignoring_target_exe_attach_watch_and_never_delete_files() {
+    let f = fixture();
+    f.store.init().await.unwrap();
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Prism Launcher".into(),
+            platform: SideloadPlatform::Linux,
+            flatpak_id: Some("org.prismlauncher.PrismLauncher".into()),
+            launcher_args: "--launch Survival".into(),
+            track: SessionTrack::Process {
+                query: "java".into(),
+            },
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let game = f.store.game(&id.app_name).unwrap();
+    assert_eq!(
+        game.flatpak_app_id.as_deref(),
+        Some("org.prismlauncher.PrismLauncher")
+    );
+    assert!(
+        f.store
+            .executable_candidates(&id.app_name)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    if cfg!(target_os = "linux") && !irori_core::host::is_flatpak() {
+        let mut req = request();
+        req.settings.target_exe = "/bin/false".into();
+        req.environment.env.insert("MANGOHUD".into(), "1".into());
+        let plan = f
+            .store
+            .launch(&id.app_name, &req, OpContext::detached())
+            .await
+            .unwrap();
+        assert_eq!(plan.command.program, PathBuf::from("flatpak"));
+        let args: Vec<String> = plan
+            .command
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let app_idx = args
+            .iter()
+            .position(|a| a == "org.prismlauncher.PrismLauncher")
+            .unwrap();
+        assert!(args[..app_idx].iter().any(|a| a == "--env=MANGOHUD=1"));
+        assert_eq!(args[app_idx + 1], "--launch");
+        assert_eq!(args[app_idx + 2], "Survival");
+        assert!(plan.watch.is_some());
+    }
+
+    // Even with delete_files = true, removal only forgets the library entry.
+    f.store
+        .uninstall(
+            &id.app_name,
+            RemoveArgs {
+                delete_files: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(f.store.game(&id.app_name).is_none());
+}
+
+#[tokio::test]
+async fn command_only_app_without_folder_is_installed_and_launches() {
+    let f = fixture();
+    f.store.init().await.unwrap();
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Custom Command".into(),
+            platform: if cfg!(target_os = "macos") {
+                SideloadPlatform::Mac
+            } else {
+                SideloadPlatform::Linux
+            },
+            command: Some("env FOO=1".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(f.store.game(&id.app_name).unwrap().is_installed);
+    assert!(f.store.is_available(&id.app_name).await);
+    if cfg!(unix) {
+        let plan = f
+            .store
+            .launch(&id.app_name, &request(), OpContext::detached())
+            .await
+            .unwrap();
+        assert_eq!(plan.command.program, PathBuf::from("env"));
+        assert_eq!(plan.command.args, vec![OsString::from("FOO=1")]);
+    }
+}
+
+#[tokio::test]
+async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
+    let f = fixture();
+
+    // Reject unsafe ids.
+    assert!(
+        f.store
+            .add_synced_app(
+                "../evil".into(),
+                SideloadApp {
+                    title: "Bad".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err()
+    );
+
+    // Non-browser synced entry strips any remote executable/command/link/flatpak/ms_store and
+    // stays uninstalled with `remote_path_hint` preserved.
+    let id = f
+        .store
+        .add_synced_app(
+            "abc123XYZ".into(),
+            SideloadApp {
+                title: "Hollow Knight".into(),
+                platform: SideloadPlatform::Windows,
+                executable: Some(PathBuf::from("/remote/game.exe")),
+                install_folder: Some(PathBuf::from("/remote")),
+                command: Some("flatpak run org.example.Game".into()),
+                launch_link: Some("playnite://playnite/start/1".into()),
+                flatpak_id: Some("org.example.Game".into()),
+                ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
+                track: SessionTrack::Process {
+                    query: "game".into(),
+                },
+                launcher_args: "--evil".into(),
+                cover_art: Some("https://cdn.example/cover.png".into()),
+                remote_path_hint: Some("~/Games/HollowKnight/hollow_knight.exe".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(id, GameId::new(Runner::Sideload, "abc123XYZ"));
+
+    let game = f.store.game("abc123XYZ").unwrap();
+    assert!(!game.is_installed);
+    assert_eq!(game.flatpak_app_id, None);
+    assert_eq!(game.ms_store_aumid, None);
+    assert_eq!(
+        game.art_cover.as_deref(),
+        Some("https://cdn.example/cover.png")
+    );
+    let install = game.install.as_ref().unwrap();
+    assert!(install.executable.is_empty());
+    assert!(install.install_path.is_empty());
+    assert_eq!(
+        install.remote_path_hint.as_deref(),
+        Some("~/Games/HollowKnight/hollow_knight.exe")
+    );
+    assert!(!f.store.is_available("abc123XYZ").await);
+
+    // Editing metadata while still unlinked succeeds and keeps the hint.
+    let mut edited = f.store.app("abc123XYZ").unwrap();
+    assert_eq!(edited.flatpak_id, None);
+    assert_eq!(edited.ms_store_aumid, None);
+    assert_eq!(edited.track, SessionTrack::Auto);
+    edited.title = "Hollow Knight: Voidheart".into();
+    f.store.edit_synced_app("abc123XYZ", edited).await.unwrap();
+    let updated = f.store.game("abc123XYZ").unwrap();
+    assert_eq!(updated.title, "Hollow Knight: Voidheart");
+    assert!(!updated.is_installed);
+    assert_eq!(
+        updated
+            .install
+            .as_ref()
+            .unwrap()
+            .remote_path_hint
+            .as_deref(),
+        Some("~/Games/HollowKnight/hollow_knight.exe")
+    );
+
+    // Locating the local executable installs the game and clears the hint.
+    let local_exe = f.root.join("hk/hollow_knight.exe");
+    touch(&local_exe);
+    f.store
+        .import("abc123XYZ", &local_exe, InstallPlatform::Windows)
+        .await
+        .unwrap();
+    let linked = f.store.game("abc123XYZ").unwrap();
+    assert!(linked.is_installed);
+    assert_eq!(
+        linked.install.as_ref().unwrap().executable,
+        local_exe.to_string_lossy()
+    );
+    assert_eq!(linked.install.as_ref().unwrap().remote_path_hint, None);
+    assert!(f.store.is_available("abc123XYZ").await);
+
+    // Browser synced entry validates URL and rejects non-http schemes.
+    assert!(
+        f.store
+            .add_synced_app(
+                "badweb".into(),
+                SideloadApp {
+                    title: "Bad Web".into(),
+                    platform: SideloadPlatform::Browser,
+                    browser_url: Some("file:///etc/passwd".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err()
+    );
+    let web_id = f
+        .store
+        .add_synced_app(
+            "goodweb1".into(),
+            SideloadApp {
+                title: "GeForce NOW".into(),
+                platform: SideloadPlatform::Browser,
+                browser_url: Some("play.geforcenow.com".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let web = f.store.game(&web_id.app_name).unwrap();
+    assert!(web.is_installed);
+    assert_eq!(
+        web.browser_url.as_deref(),
+        Some("https://play.geforcenow.com/")
+    );
+}
+
+#[tokio::test]
+async fn ms_store_apps_stay_installed_never_delete_files_and_build_auto_watch() {
+    let f = fixture();
+    let pkg_dir = f.root.join("WindowsApps/Minecraft");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let marker = pkg_dir.join("Minecraft.Windows.exe");
+    std::fs::write(&marker, b"bin").unwrap();
+
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Minecraft for Windows".into(),
+            platform: SideloadPlatform::Windows,
+            ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
+            install_folder: Some(pkg_dir.clone()),
+            executable: Some(PathBuf::from("Minecraft.Windows.exe")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let info = f.store.game(&id.app_name).unwrap();
+    assert!(info.is_installed);
+    assert_eq!(
+        info.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    assert!(f.store.is_available(&id.app_name).await);
+
+    // Auto-watch resolves folder first, then falls back to non-helper exe name.
+    assert!(ms_store::auto_watch(Some(&pkg_dir), None).is_some());
+    assert!(ms_store::auto_watch(None, Some(Path::new("Minecraft.Windows.exe"))).is_some());
+    assert!(ms_store::auto_watch(None, Some(Path::new("gamelaunchhelper.exe"))).is_none());
+
+    if !cfg!(windows) {
+        assert!(
+            f.store
+                .launch(&id.app_name, &request(), OpContext::detached())
+                .await
+                .is_err()
+        );
+    }
+
+    // Removing with `delete_files: true` must never delete Microsoft Store files.
+    f.store.remove_app(&id.app_name, true).await.unwrap();
+    assert!(marker.is_file(), "Microsoft Store files must stay on disk");
+    assert!(f.store.game(&id.app_name).is_none());
+}

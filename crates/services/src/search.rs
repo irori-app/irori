@@ -378,7 +378,7 @@ impl ParsedQuery {
 
     /// Whether a game whose copies have `keys` passes every `category:`
     /// term of `user`'s manual categories.
-    pub fn categories_match(&self, user: &crate::UserData, keys: &[String]) -> bool {
+    pub(crate) fn categories_match(&self, user: &crate::UserData, keys: &[String]) -> bool {
         self.categories.iter().all(|any| {
             any.iter().any(|part| {
                 named(
@@ -422,14 +422,15 @@ impl ParsedQuery {
     }
 
     /// Whether a game with `store_tags` passes every `tag:` and `-tag:` term.
-    pub fn tags_match<S: AsRef<str>>(&self, store_tags: &[S]) -> bool {
+    #[cfg(test)]
+    pub(crate) fn tags_match<S: AsRef<str>>(&self, store_tags: &[S]) -> bool {
         self.tags_match_with_genres(store_tags, &[])
     }
 
     /// Whether a game with `store_tags` and `genres` passes every `tag:` and
     /// `-tag:` term. Keys match by prefix so typing `tag:rp` filters live as
     /// the user types.
-    pub fn tags_match_with_genres<S: AsRef<str>>(
+    pub(crate) fn tags_match_with_genres<S: AsRef<str>>(
         &self,
         store_tags: &[S],
         genres: &[String],
@@ -453,7 +454,7 @@ impl ParsedQuery {
 
     /// Whether a game with `exo_collection` passes every `exo:` and `-exo:` term
     /// (prefix match so typing `exo:exod` narrows live).
-    pub fn exo_match(&self, exo_collection: Option<&str>) -> bool {
+    pub(crate) fn exo_match(&self, exo_collection: Option<&str>) -> bool {
         if self.exo.is_empty() && self.excluded_exo.is_empty() {
             return true;
         }
@@ -470,7 +471,7 @@ impl ParsedQuery {
     }
 
     /// Whether a game with `game_modes` passes every `mode:` term.
-    pub fn modes_match(&self, game_modes: &[GameMode]) -> bool {
+    pub(crate) fn modes_match(&self, game_modes: &[GameMode]) -> bool {
         self.modes
             .iter()
             .all(|any| any.iter().any(|m| game_modes.contains(m)))

@@ -10,10 +10,10 @@ use super::{
     extract_launch_summary, parse_line, parse_structured_tail, parse_tail, verdict,
 };
 
-/// Build a sanitized, paste-ready bug report bundle containing host OS,
-/// optional game title, diagnostic findings, and the relevant tail lines with
-/// home paths always redacted.
+/// Build a sanitized, paste-ready bug report bundle with environment metadata,
+/// optional game title, diagnostic findings, and redacted tail lines.
 pub fn build_issue_bundle(
+    env: &irori_services::DiagnosticEnv,
     title: Option<&str>,
     runtime: Option<&str>,
     findings_summary: &[String],
@@ -21,21 +21,7 @@ pub fn build_issue_bundle(
     rows: &[DisplayRow],
     home_dir: Option<&Path>,
 ) -> String {
-    let mut out = String::new();
-    out.push_str("### Irori diagnostic report\n");
-    out.push_str(&format!("- OS: {}\n", std::env::consts::OS));
-    if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
-        out.push_str(&format!("- Game: {t}\n"));
-    }
-    if let Some(rt) = runtime.filter(|s| !s.trim().is_empty()) {
-        out.push_str(&format!("- Runtime: {rt}\n"));
-    }
-    if !findings_summary.is_empty() {
-        out.push_str("- Detected issues:\n");
-        for item in findings_summary {
-            out.push_str(&format!("  - {item}\n"));
-        }
-    }
+    let mut out = env.format_issue_header(title, runtime, findings_summary);
     out.push_str("\n```text\n");
     let start = rows.len().saturating_sub(80);
     for row in &rows[start..] {
@@ -222,20 +208,20 @@ pub struct LogSeveritySummary {
 /// Count real lines, warnings and errors in the tail of `path` (ignoring
 /// launch headers, Wine `fixme:` noise, and [`super::known_harmless`] lines so
 /// sidebar badges match the top verdict).
-pub fn summarize_log_file(path: &Path) -> LogSeveritySummary {
-    use std::io::{Read as _, Seek as _, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(path) else {
+pub async fn summarize_log_file(path: &Path) -> LogSeveritySummary {
+    use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, SeekFrom};
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
         return LogSeveritySummary::default();
     };
-    let Ok(meta) = file.metadata() else {
+    let Ok(meta) = file.metadata().await else {
         return LogSeveritySummary::default();
     };
     let start = meta.len().saturating_sub(TAIL_BYTES);
-    if file.seek(SeekFrom::Start(start)).is_err() {
+    if file.seek(SeekFrom::Start(start)).await.is_err() {
         return LogSeveritySummary::default();
     }
     let mut buf = Vec::with_capacity((meta.len() - start).min(TAIL_BYTES) as usize);
-    if file.read_to_end(&mut buf).is_err() {
+    if file.read_to_end(&mut buf).await.is_err() {
         return LogSeveritySummary::default();
     }
     let text = decode_tail(&buf, start > 0);

@@ -101,19 +101,14 @@ pub(crate) struct Files {
 }
 
 fn read_from(config_dirs: &[PathBuf], data_dirs: &[PathBuf]) -> Option<Files> {
-    let globals: Vec<String> = config_dirs
-        .iter()
-        .filter_map(|dir| std::fs::read_to_string(dir.join(GLOBALS)).ok())
-        .collect();
+    let globals = irori_platform::desktop_theme::read_all_in_dirs(config_dirs, GLOBALS);
     let configs: Vec<Config> = globals.iter().map(|text| parse_config(text)).collect();
     let name = configs
         .iter()
         .find_map(|config| config.get("General")?.get("ColorScheme"))
         .map_or_else(|| DEFAULT_SCHEME.to_string(), |name| sanitize(name));
     let file = Path::new("color-schemes").join(format!("{name}.colors"));
-    let scheme = data_dirs
-        .iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join(&file)).ok());
+    let scheme = irori_platform::desktop_theme::read_first_in_dirs(data_dirs, &file);
     (!globals.is_empty() || scheme.is_some()).then_some(Files { globals, scheme })
 }
 

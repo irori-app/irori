@@ -36,8 +36,11 @@ pub fn game_event(
     match event {
         GamePageEvent::TitleChanged(_) => {}
         GamePageEvent::RequestEdit(id) => irori_library::open_edit_game_dialog(id, window, cx),
+        GamePageEvent::RequestMetadataFetch(id) => {
+            irori_import_dialogs::open_metadata_fetch_dialog(id, window, cx)
+        }
         GamePageEvent::RequestPlayAsPcGame(id) => {
-            irori_library::open_play_as_pc_game_dialog(id, window, cx)
+            irori_import_dialogs::open_play_as_pc_game_dialog(id, window, cx)
         }
         GamePageEvent::RequestCategories => {
             let id = page.read(cx).game_id().clone();

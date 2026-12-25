@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::windows_sandbox::FirewallCleanupAction;
 
 type FirewallHook = Arc<dyn Fn(FirewallCleanupAction) + Send + Sync>;
+pub type WineVersionHook = Arc<dyn Fn(GameId) + Send + Sync>;
 
 fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
     let mut defaults = app.game.clone();
@@ -52,7 +53,10 @@ pub struct SettingsService {
     network_policy: std::sync::atomic::AtomicBool,
     /// Loaded lazily per game; absent key = not loaded yet.
     overrides: RwLock<HashMap<GameId, GameSettingsOverrides>>,
+    /// Bumped whenever any per-game override changes so sync detects edits in O(1).
+    game_settings_rev: std::sync::atomic::AtomicU64,
     firewall_reconcile: Mutex<Option<FirewallHook>>,
+    wine_version_changed: Mutex<Option<WineVersionHook>>,
     bus: EventBus,
 }
 
@@ -68,17 +72,27 @@ fn legacy_steam_was_hidden(raw: &Value) -> bool {
             == Some(false)
 }
 
+/// Migrate legacy fields in a loaded `config.json` that predate their current
+/// dedicated `AppSettings` flags.
+fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
+    if legacy_steam_was_hidden(raw) {
+        app.steam_local = false;
+    }
+    if raw.get("iroriSteamChina").is_none() {
+        app.migrate_legacy_steam_china();
+    }
+}
+
 impl SettingsService {
-    pub fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus) -> Self {
         let path = Paths::get().settings_file();
         let onboarding_done = Paths::get().state_dir().join("onboarding-done");
         let fresh_install = !path.exists() && !onboarding_done.exists();
         let mut app: AppSettings = json_store::read_or_default(&path);
         if path.exists()
             && let Ok(Some(raw)) = json_store::read::<Value>(&path)
-            && legacy_steam_was_hidden(&raw)
         {
-            app.steam_local = false;
+            apply_legacy_migrations(&raw, &mut app);
         }
         // Before any game's settings are read: lists written before they
         // merged with the defaults keep what they left out.
@@ -92,13 +106,26 @@ impl SettingsService {
             network_policy: std::sync::atomic::AtomicBool::new(false),
             app: RwLock::new(Arc::new(app)),
             overrides: RwLock::new(HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: Mutex::new(None),
+            wine_version_changed: Mutex::new(None),
             bus,
         }
     }
 
     pub(crate) fn set_firewall_reconcile(&self, hook: FirewallHook) {
         *self.firewall_reconcile.lock() = Some(hook);
+    }
+
+    pub fn set_wine_version_changed(&self, hook: WineVersionHook) {
+        *self.wine_version_changed.lock() = Some(hook);
+    }
+
+    fn notify_wine_version_changed(&self, id: GameId) {
+        let hook = self.wine_version_changed.lock().clone();
+        if let Some(hook) = hook {
+            hook(id);
+        }
     }
 
     fn notify_firewall_reconcile(&self, action: FirewallCleanupAction) {
@@ -115,7 +142,7 @@ impl SettingsService {
     }
 
     /// Make these settings drive the process-wide network policy from now on.
-    pub fn drive_network_policy(&self) {
+    pub(crate) fn drive_network_policy(&self) {
         self.network_policy
             .store(true, std::sync::atomic::Ordering::Relaxed);
         self.apply_network_policy(&self.app());
@@ -232,7 +259,7 @@ impl SettingsService {
 
     /// Drop the game's own prefix after that prefix was deleted, so a
     /// reinstall offers the defaults' prefix instead of a missing folder.
-    pub fn forget_prefix(&self, id: &GameId) {
+    pub(crate) fn forget_prefix(&self, id: &GameId) {
         if self.overrides(id).is_overridden("winePrefix") {
             self.set_game_value(id, "winePrefix", None);
         }
@@ -247,13 +274,72 @@ impl SettingsService {
     }
 
     pub fn replace_overrides(&self, id: &GameId, overrides: GameSettingsOverrides) {
-        self.store_overrides(id, overrides);
+        self.store_overrides_inner(id, overrides, true);
+    }
+
+    /// Replace `id`'s overrides without firing automatic prefix-snapshot hooks
+    /// (used by backup restores, prefix reattachment, settings import, and Undo).
+    pub fn replace_overrides_silent(&self, id: &GameId, overrides: GameSettingsOverrides) {
+        self.store_overrides_inner(id, overrides, false);
+    }
+
+    /// Monotonic revision bumped on every per-game override write, reset, or
+    /// removal. Used by Library Sync to skip disk scans when nothing changed.
+    pub fn game_settings_revision(&self) -> u64 {
+        self.game_settings_rev
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Game IDs whose overrides are currently cached in memory.
+    pub fn cached_game_ids(&self) -> Vec<GameId> {
+        self.overrides.read().keys().cloned().collect()
+    }
+
+    /// Read all persisted per-game settings files under `<config>/games/`
+    /// (merging cached in-memory overrides). Call off the UI thread.
+    pub fn disk_game_overrides(&self) -> std::collections::BTreeMap<GameId, GameSettingsOverrides> {
+        let mut out = std::collections::BTreeMap::new();
+        let root = Paths::get().config.join("games");
+        if let Ok(runners) = std::fs::read_dir(&root) {
+            for runner_entry in runners.flatten() {
+                let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+                let Some(runner) = Runner::from_id(&runner_name) else {
+                    continue;
+                };
+                let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+                    continue;
+                };
+                for file_entry in files.flatten() {
+                    let path = file_entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                        continue;
+                    };
+                    let loaded: GameSettingsOverrides = json_store::read_or_default(&path);
+                    if !loaded.0.is_empty() {
+                        out.insert(GameId::new(runner, stem), loaded);
+                    }
+                }
+            }
+        }
+        for (id, cached) in self.overrides.read().iter() {
+            if cached.0.is_empty() {
+                out.remove(id);
+            } else {
+                out.insert(id.clone(), cached.clone());
+            }
+        }
+        out
     }
 
     /// Forget a game's overrides (uninstall with settings removal).
     pub fn remove_game(&self, id: &GameId) {
         self.overrides.write().remove(id);
         let _ = std::fs::remove_file(Paths::get().game_settings_file(id));
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
 
@@ -266,6 +352,8 @@ impl SettingsService {
         {
             tracing::error!("resetting game settings: {e}");
         }
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for id in ids {
             self.bus.emit(Event::GameSettingsChanged(id));
         }
@@ -336,10 +424,21 @@ impl SettingsService {
     }
 
     fn store_overrides(&self, id: &GameId, o: GameSettingsOverrides) {
+        self.store_overrides_inner(id, o, true);
+    }
+
+    fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
-        let prev_no_network = {
+        let defaults = defaults_for_game(&app, id.runner);
+        let (prev_no_network, wine_changed) = {
             let prev = self.overrides(id);
-            effective_no_network(&app, id.runner, &prev)
+            let prev_eff = prev.apply(&defaults);
+            let next_eff = o.apply(&defaults);
+            let changed = fire_wine_hook
+                && (prev_eff.wine_version.bin != next_eff.wine_version.bin
+                    || prev_eff.wine_version.name != next_eff.wine_version.name
+                    || prev_eff.wine_version.kind != next_eff.wine_version.kind);
+            (effective_no_network(&app, id.runner, &prev), changed)
         };
         let next_no_network = effective_no_network(&app, id.runner, &o);
         let path = Paths::get().game_settings_file(id);
@@ -355,10 +454,15 @@ impl SettingsService {
             tracing::error!("saving settings of {id}: {e:#}");
         }
         self.overrides.write().insert(id.clone(), o);
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if prev_no_network && !next_no_network {
             self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
                 game_key: id.key(),
             });
+        }
+        if wine_changed {
+            self.notify_wine_version_changed(id.clone());
         }
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
@@ -399,7 +503,9 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let id = irori_core::GameId::new(
@@ -421,7 +527,9 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -479,7 +587,9 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let store_sb = irori_core::SandboxSettings {
@@ -513,5 +623,40 @@ mod tests {
         svc.set_game(&id, &back);
         assert!(!svc.overrides(&id).is_overridden("iroriSandbox"));
         assert_eq!(svc.game(&id).sandbox, store_sb);
+    }
+
+    #[test]
+    fn legacy_steam_china_migration_promotes_flag_and_stays_off_after_disable() {
+        let raw: serde_json::Value = serde_json::json!({
+            "iroriSteamClientArgs": "-steamchina -nochatui"
+        });
+        let mut app: irori_core::settings::AppSettings =
+            serde_json::from_value(raw.clone()).expect("parses legacy config");
+        super::apply_legacy_migrations(&raw, &mut app);
+        assert!(app.steam_china);
+        assert_eq!(app.steam_client_args, "-nochatui");
+
+        // Disabling Steam China and persisting drops both `iroriSteamChina`
+        // and the legacy `-steamchina` token so reload does not re-enable it.
+        app.steam_china = false;
+        let saved: serde_json::Value = serde_json::to_value(&app).expect("serializes");
+        assert!(saved.get("iroriSteamChina").is_none());
+        let mut reloaded: irori_core::settings::AppSettings =
+            serde_json::from_value(saved.clone()).expect("reloads");
+        super::apply_legacy_migrations(&saved, &mut reloaded);
+        assert!(!reloaded.steam_china);
+        assert_eq!(reloaded.steam_client_args, "-nochatui");
+
+        // Explicit `iroriSteamChina: false` suppresses legacy migration even
+        // if the user deliberately keeps `-steamchina` in freeform flags.
+        let explicit_false: serde_json::Value = serde_json::json!({
+            "iroriSteamChina": false,
+            "iroriSteamClientArgs": "-steamchina"
+        });
+        let mut kept: irori_core::settings::AppSettings =
+            serde_json::from_value(explicit_false.clone()).expect("parses explicit false");
+        super::apply_legacy_migrations(&explicit_false, &mut kept);
+        assert!(!kept.steam_china);
+        assert_eq!(kept.steam_client_args, "-steamchina");
     }
 }

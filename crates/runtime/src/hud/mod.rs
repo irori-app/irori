@@ -7,6 +7,10 @@ pub mod keysym;
 pub mod launch_env;
 pub mod mangohud_conf;
 pub mod plan;
+pub mod rtss_cfg;
+pub mod rtss_csv;
+pub mod rtss_manifest;
+pub mod rtss_osd;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

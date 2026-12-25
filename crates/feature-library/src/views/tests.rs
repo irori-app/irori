@@ -164,6 +164,8 @@ fn trims_untouched_retired_builtins_once() {
         hidden_tabs: BTreeSet::new(),
         tab_prefs: BTreeMap::new(),
         active_tab: None,
+        pinned_presets: Vec::new(),
+        pinned_sidebar_order: Vec::new(),
     };
     let mut raw = serde_json::to_value(&old).unwrap();
     raw.as_object_mut().unwrap().remove("trimmed");
@@ -366,4 +368,26 @@ fn a_tab_sort_from_a_newer_irori_reads_as_none() {
     assert_eq!(prefs.sort, Some(LibrarySort::RecentActivity));
     let prefs: TabViewPrefs = serde_json::from_str(r#"{"sort": null}"#).unwrap();
     assert_eq!(prefs.sort, None);
+}
+
+#[test]
+fn pinned_presets_dedup_unpin_and_reject_non_presets() {
+    let mut views = SavedViews::default();
+    assert!(!views.is_preset_pinned(&TabKey::Installed));
+    assert!(views.set_preset_pinned(&TabKey::Installed, true));
+    assert!(views.is_preset_pinned(&TabKey::Installed));
+    // Re-pinning is a no-op.
+    assert!(!views.set_preset_pinned(&TabKey::Installed, true));
+    assert!(views.set_preset_pinned(&TabKey::All, true));
+    assert_eq!(views.pinned_presets, vec![TabKey::Installed, TabKey::All]);
+
+    // Collections and legacy views are ignored here (collections use CategoryLook.pinned).
+    assert!(!views.set_preset_pinned(&TabKey::Collection("smart-1".into()), true));
+    assert!(!views.set_preset_pinned(&TabKey::ManualCollection("RPG".into()), true));
+    assert!(!views.set_preset_pinned(&TabKey::View(1), true));
+
+    // Unpinning removes only the requested preset.
+    assert!(views.set_preset_pinned(&TabKey::Installed, false));
+    assert!(!views.is_preset_pinned(&TabKey::Installed));
+    assert_eq!(views.pinned_presets, vec![TabKey::All]);
 }

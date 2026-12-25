@@ -128,6 +128,7 @@ impl OptiscalerConfig {
     pub fn ini_differs_from(&self, other: &Self) -> bool {
         self.gpu_driver != other.gpu_driver
             || self.enable_optipatcher != other.enable_optipatcher
+            || self.enable_anr_fg != other.enable_anr_fg
             || self.shortcut_key != other.shortcut_key
             || self.dx12_upscaler != other.dx12_upscaler
             || self.dx11_upscaler != other.dx11_upscaler
@@ -140,6 +141,38 @@ impl OptiscalerConfig {
             || self.effective_force_latency_flex() != other.effective_force_latency_flex()
             || self.latency_flex_mode != other.latency_flex_mode
             || self.effective_fsr4_mode() != other.effective_fsr4_mode()
+    }
+
+    /// Whether any key managed in `nr_fg.ini` differs from `other`.
+    pub fn anr_fg_ini_differs_from(&self, other: &Self) -> bool {
+        self.anr_fg_max_generated != other.anr_fg_max_generated
+            || self.anr_fg_scene_cut != other.anr_fg_scene_cut
+    }
+
+    /// Whether all user-editable options match `other` (ignoring installer-managed
+    /// companion metadata such as `anr_fg_version`).
+    pub fn user_options_eq(&self, other: &Self) -> bool {
+        self.channel == other.channel
+            && self.gpu_driver == other.gpu_driver
+            && self.proxy_dll == other.proxy_dll
+            && self.enable_optipatcher == other.enable_optipatcher
+            && self.enable_anr_fg == other.enable_anr_fg
+            && self.anr_fg_max_generated == other.anr_fg_max_generated
+            && self.anr_fg_scene_cut == other.anr_fg_scene_cut
+            && self.shortcut_key == other.shortcut_key
+            && self.dx12_upscaler == other.dx12_upscaler
+            && self.dx11_upscaler == other.dx11_upscaler
+            && self.spoof_dxgi == other.spoof_dxgi
+            && self.streamline_spoofing == other.streamline_spoofing
+            && self.fsr4_upgrade == other.fsr4_upgrade
+            && self.fg_input == other.fg_input
+            && self.fg_output == other.fg_output
+            && self.force_reflex == other.force_reflex
+            && self.effective_low_latency() == other.effective_low_latency()
+            && self.effective_force_latency_flex() == other.effective_force_latency_flex()
+            && self.latency_flex_mode == other.latency_flex_mode
+            && self.effective_fsr4_mode() == other.effective_fsr4_mode()
+            && self.force_mlfg_rdna3 == other.force_mlfg_rdna3
     }
 
     /// Effective `[fakenvapi] LowLatencyOutput`, respecting legacy
@@ -310,7 +343,7 @@ pub fn patch_ini(input: &str, updates: &[(&str, &str, &str)]) -> String {
     result
 }
 
-fn parse_section_header(trimmed_start: &str) -> Option<&str> {
+pub(super) fn parse_section_header(trimmed_start: &str) -> Option<&str> {
     let (name, after) = trimmed_start.strip_prefix('[')?.split_once(']')?;
     let after = after.trim();
     if after.is_empty() || after.starts_with(';') || after.starts_with('#') {
@@ -323,7 +356,7 @@ fn parse_section_header(trimmed_start: &str) -> Option<&str> {
 
 /// Replace the value portion of `lhs=rhs` while preserving whitespace around
 /// `=` and any trailing inline comment (`;...` or `#...`).
-fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
+pub(super) fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
     let after_ws = rhs.trim_start();
     let leading_ws = rhs.strip_suffix(after_ws).unwrap_or_default();
 
@@ -550,7 +583,26 @@ pub(super) fn patch_optiscaler_ini_with_options(
             opt_bool_ini_value(config.streamline_spoofing),
         ));
     }
-    if should_write(
+    if config.enable_anr_fg {
+        let anr_changed =
+            previous.is_none_or(|p| !p.enable_anr_fg || p.fg_input != FgInput::NvngxFg);
+        if anr_changed {
+            updates.push(("FrameGen", "FGInput", FgInput::NvngxFg.as_ini_value()));
+            updates.push(("FrameGen", "FGNvngxReplacement", ANR_FG_PROVIDER_NAME));
+            updates.push(("FrameGen", "DisableHudless", "false"));
+            // OptiScaler Nightly reads legacy `[NvngxFG] DisableHudless` after
+            // `[FrameGen] DisableHudless` when `FGInput=nvngxfg`; neutralize it
+            // if an older INI explicitly set it to true.
+            if read_ini_value(input, "NvngxFG", "DisableHudless")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1")
+            {
+                updates.push(("NvngxFG", "DisableHudless", "false"));
+            }
+        }
+    } else if previous.is_some_and(|p| p.enable_anr_fg) {
+        updates.push(("FrameGen", "FGNvngxReplacement", "auto"));
+        updates.push(("FrameGen", "FGInput", config.fg_input.as_ini_value()));
+    } else if should_write(
         previous.is_some_and(|p| p.fg_input != config.fg_input),
         config.fg_input != FgInput::Auto,
     ) {

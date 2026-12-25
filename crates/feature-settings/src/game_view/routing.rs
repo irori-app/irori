@@ -1,15 +1,19 @@
 //! Section applicability, dynamic sub-tab resolution, `LB`/`RB` stepping, and
 //! page-level search matching for `GameSettingsView`.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Selectable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, Window,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::{InstallPlatform, Runner};
+use irori_services_emulation::EmulationServiceExt as _;
 use irori_ui::backend;
-use irori_ui::i18n::t;
+use irori_ui::components::EmptyState;
+use irori_ui::i18n::{t, t_args};
 
 use crate::i18n::english;
 use crate::layout::{GAME_DISPLAY_PERF_TABS, GAME_WINE_TABS, SubTab};
@@ -100,7 +104,7 @@ impl GameSettingsView {
     pub(super) fn supports_graphics_mods(&self, cx: &Context<Self>) -> bool {
         backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::supports_reshade(&g))
+            .is_some_and(|g| irori_services_media_tuning::supports_reshade(&g))
     }
 
     fn linux_graphics(&self, cx: &Context<Self>) -> bool {
@@ -110,7 +114,7 @@ impl GameSettingsView {
     }
 
     fn supports_frame_gen(&self, cx: &Context<Self>) -> bool {
-        self.frame_gen.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
@@ -164,6 +168,11 @@ impl GameSettingsView {
     }
 
     pub(super) fn display_perf_tabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
+        // On Windows, RTSS frame limiting lives inside `FPS overlay` and
+        // Windows GPU options live inside `Launch`.
+        if cfg!(windows) {
+            return Vec::new();
+        }
         GAME_DISPLAY_PERF_TABS
             .iter()
             .copied()
@@ -179,7 +188,7 @@ impl GameSettingsView {
     }
 
     pub(super) fn supports_vkbasalt(&self, cx: &Context<Self>) -> bool {
-        self.vkbasalt.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     pub(super) fn active_subtabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
@@ -216,10 +225,12 @@ impl GameSettingsView {
         }
         let supports_mods = backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::supports_mods(&g));
+            .is_some_and(|g| irori_services_mods::supports_mods(&g));
         let supports_hex = backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
+            .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
+        let supports_cheats = backend(cx).supports_emu_cheats(&self.id);
+        let supports_textures = backend(cx).supports_emu_textures(&self.id);
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
         let has_hud = self.has_subtab_fields("hud", cx);
         let has_optiscaler = self.supports_graphics_mods(cx);
@@ -257,6 +268,8 @@ impl GameSettingsView {
                 GameSection::Replay => has_replay,
                 GameSection::Mods => supports_mods,
                 GameSection::HexPatches => supports_hex,
+                GameSection::Cheats => self.emu_cheats.is_some() && supports_cheats,
+                GameSection::Textures => self.emu_textures.is_some() && supports_textures,
                 GameSection::Log => !is_steam,
             })
             .collect()
@@ -366,7 +379,7 @@ impl GameSettingsView {
             (
                 "optiscaler",
                 GameSection::OptiScaler,
-                "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell",
+                "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher anr apex neural rendering reflex latencyflex antilag anti-lag xell",
             ),
             (
                 "frame-gen",
@@ -466,6 +479,9 @@ impl GameSettingsView {
                 Some("hud") => (GameSection::PerformanceHud, None),
                 Some("optiscaler") => (GameSection::OptiScaler, None),
                 Some("replay") => (GameSection::Replay, None),
+                _ if cfg!(windows) && matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") => {
+                    (GameSection::PerformanceHud, None)
+                }
                 _ => (GameSection::DisplayPerformance, Some("display-gpu")),
             },
             FieldSection::CloudSaves => (GameSection::CloudSaves, None),
@@ -475,6 +491,23 @@ impl GameSettingsView {
         self.open_with_subtab(section, subtab, window, cx);
         self.form
             .update(cx, |f, cx| f.reveal_field(spec, window, cx));
+    }
+
+    pub(super) fn search_matches_highlight_changed(&self) -> bool {
+        let q = irori_services::search::fold(&self.query);
+        if q.is_empty() {
+            return false;
+        }
+        let hay = irori_services::search::fold(&format!(
+            "{} {} {} {} highlight changed modified diff override default",
+            t("settings.nav.highlight_changed"),
+            english("settings.nav.highlight_changed"),
+            t("settings.game.highlight_changed_tip"),
+            english("settings.game.highlight_changed_tip"),
+        ));
+        q.split(' ')
+            .filter(|tok| !tok.is_empty())
+            .all(|tok| hay.contains(tok))
     }
 
     /// Open the first search destination on `Enter` in the Game Settings search box.
@@ -490,6 +523,10 @@ impl GameSettingsView {
                 self.form
                     .update(cx, |f, cx| f.reveal_field(spec, window, cx));
             }
+            return;
+        }
+        if self.search_matches_highlight_changed() {
+            self.toggle_highlight_changed(cx);
             return;
         }
         if let Some(spec) = self.form.read(cx).first_visible_field() {
@@ -509,8 +546,10 @@ impl GameSettingsView {
     pub(super) fn render_search_with_pages(
         &self,
         pages: Vec<PageMatch>,
+        highlight_match: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let highlight_on = self.changed_index.is_some();
         v_flex()
             .w_full()
             .gap_2()
@@ -519,6 +558,20 @@ impl GameSettingsView {
                 h_flex()
                     .gap_2()
                     .flex_wrap()
+                    .when(highlight_match, |row| {
+                        row.child(
+                            Button::new("search-game-page-highlight-changed")
+                                .debug_selector(|| "search-game-page-highlight-changed".into())
+                                .outline()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Settings)
+                                .label(t("settings.nav.highlight_changed"))
+                                .selected(highlight_on)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_highlight_changed(cx);
+                                })),
+                        )
+                    })
                     .children(pages.into_iter().map(|m| {
                         let pid = m.id;
                         let sec = m.section;
@@ -560,6 +613,63 @@ impl GameSettingsView {
             GameSection::Launch
         } else {
             sections.get(1).copied().unwrap_or(GameSection::Changed)
+        }
+    }
+
+    pub(super) fn render_section_body(
+        &self,
+        (searching, highlight_match, no_results): (bool, bool, bool),
+        overridden: usize,
+        pages: Vec<PageMatch>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !searching && self.section == GameSection::Mods {
+            self.mods_quick
+                .as_ref()
+                .map(|m| m.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::HexPatches {
+            self.hex_patches
+                .as_ref()
+                .map(|h| h.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::Cheats {
+            self.emu_cheats
+                .as_ref()
+                .map(|c| c.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::Textures {
+            self.emu_textures
+                .as_ref()
+                .map(|t| t.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::FrameGen {
+            self.frame_gen
+                .as_ref()
+                .map(|fg| fg.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::ShadersHdr {
+            self.render_reshade(window, cx)
+        } else if !searching && self.section == GameSection::Wine && self.wine_tab == "tools" {
+            self.render_tools(window, cx)
+        } else if !searching && self.section == GameSection::Changed && overridden == 0 {
+            EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
+                .description(t("settings.game.changed.none"))
+                .into_any_element()
+        } else if !searching && self.section == GameSection::Changed {
+            self.render_changed(window, cx)
+        } else if no_results {
+            EmptyState::new(
+                IconName::Search,
+                t_args("settings.common.no_match", &[("query", self.query.trim())]),
+            )
+            .description(t("settings.search.empty_hint_game"))
+            .into_any_element()
+        } else if searching && (!pages.is_empty() || highlight_match) {
+            self.render_search_with_pages(pages, highlight_match, cx)
+        } else {
+            self.form.clone().into_any_element()
         }
     }
 }
