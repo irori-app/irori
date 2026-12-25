@@ -186,9 +186,12 @@ pub trait SideloadPort: Send + Sync {
     fn games(&self) -> Vec<Arc<GameInfo>>;
     fn validate_app(&self, app: &SideloadApp) -> Result<()>;
     fn validate_synced_app(&self, app: &SideloadApp) -> Result<()>;
+    fn validate_uninstalled_app(&self, app: &SideloadApp) -> Result<()>;
     async fn add_app(&self, app: SideloadApp) -> Result<GameId>;
+    async fn add_uninstalled_app(&self, app: SideloadApp) -> Result<GameId>;
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;
     async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;
+    async fn edit_uninstalled_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;
     async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()>;
 
     fn reconcile_install_folder(

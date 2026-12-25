@@ -529,6 +529,7 @@ impl LibraryView {
             installed: game.is_installed,
             installable: game.installable,
             sideload: id.runner == Runner::Sideload,
+            recomp: id.runner == Runner::Recomp,
             browser: game.browser_url.is_some()
                 || game.installed_platform() == Some(InstallPlatform::Browser),
             external: !id.runner.manages_installs(),

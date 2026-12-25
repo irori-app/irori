@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} игра",
   "library.year.genres.games_other": "{count} игр",
   "library.year.captures.clips_one": "{count} клип",
-  "library.year.captures.clips_other": "{count} клипов"
+  "library.year.captures.clips_other": "{count} клипов",
+  "library.sideload.not_installed": "Сейчас не установлено",
+  "library.sideload.not_installed_help": "Добавьте игру без исполняемого файла и укажите его позже."
 }

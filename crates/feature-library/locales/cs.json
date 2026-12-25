@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} hra",
   "library.year.genres.games_other": "{count} her",
   "library.year.captures.clips_one": "{count} klip",
-  "library.year.captures.clips_other": "{count} klipů"
+  "library.year.captures.clips_other": "{count} klipů",
+  "library.sideload.not_installed": "Momentálně nenainstalováno",
+  "library.sideload.not_installed_help": "Sledujte tuto hru bez spustitelného souboru a vyhledejte jej později."
 }

@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} juego",
   "library.year.genres.games_other": "{count} juegos",
   "library.year.captures.clips_one": "{count} clip",
-  "library.year.captures.clips_other": "{count} clips"
+  "library.year.captures.clips_other": "{count} clips",
+  "library.sideload.not_installed": "No instalado actualmente",
+  "library.sideload.not_installed_help": "Registra este juego sin ejecutable ahora y ubícalo más adelante."
 }

@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} joc",
   "library.year.genres.games_other": "{count} jocuri",
   "library.year.captures.clips_one": "{count} clip",
-  "library.year.captures.clips_other": "{count} clipuri"
+  "library.year.captures.clips_other": "{count} clipuri",
+  "library.sideload.not_installed": "Neinstalat momentan",
+  "library.sideload.not_installed_help": "Urmărește acest joc fără executabil acum și localizează-l mai târziu."
 }

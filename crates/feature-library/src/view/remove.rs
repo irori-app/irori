@@ -99,13 +99,11 @@ pub(crate) async fn remove_games(
     let mut outcome = RemovalOutcome::default();
     for game in games {
         let args = RemoveArgs {
-            remove_prefix: false,
             delete_files: delete_files
                 && game.runner() == Runner::Sideload
                 && game.flatpak_app_id.is_none()
                 && game.ms_store_aumid.is_none(),
-            remove_settings: false,
-            remove_user_data: false,
+            ..Default::default()
         };
         match b.uninstall(&game.id(), args).await {
             Ok(()) => outcome.removed += 1,

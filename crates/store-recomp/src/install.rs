@@ -512,6 +512,7 @@ impl RecompStore {
         let player_note =
             manifest_note.or_else(|| entry.boot.as_ref().and_then(|b| b.player_note.clone()));
         let record = InstalledRecord {
+            installed: true,
             title: title.to_string(),
             origin: entry.origin.clone(),
             repo: entry.repo.clone(),

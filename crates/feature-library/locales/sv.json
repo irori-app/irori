@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} spel",
   "library.year.genres.games_other": "{count} spel",
   "library.year.captures.clips_one": "{count} klipp",
-  "library.year.captures.clips_other": "{count} klipp"
+  "library.year.captures.clips_other": "{count} klipp",
+  "library.sideload.not_installed": "Inte installerat just nu",
+  "library.sideload.not_installed_help": "Följ spelet utan körbar fil nu och ange den senare."
 }

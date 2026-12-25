@@ -204,10 +204,8 @@ impl Backend {
             .uninstall(
                 &other.app_name,
                 RemoveArgs {
-                    delete_files: false,
-                    remove_prefix: false,
                     remove_settings: true,
-                    remove_user_data: false,
+                    ..Default::default()
                 },
             )
             .await?;

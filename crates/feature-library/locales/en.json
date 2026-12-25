@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} game",
   "library.year.genres.games_other": "{count} games",
   "library.year.captures.clips_one": "{count} clip",
-  "library.year.captures.clips_other": "{count} clips"
+  "library.year.captures.clips_other": "{count} clips",
+  "library.sideload.not_installed": "Not currently installed",
+  "library.sideload.not_installed_help": "Track this game without an executable now and locate it later."
 }

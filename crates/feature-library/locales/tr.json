@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} oyun",
   "library.year.genres.games_other": "{count} oyun",
   "library.year.captures.clips_one": "{count} klip",
-  "library.year.captures.clips_other": "{count} klip"
+  "library.year.captures.clips_other": "{count} klip",
+  "library.sideload.not_installed": "Şu anda yüklü değil",
+  "library.sideload.not_installed_help": "Bu oyunu şimdilik çalıştırılabilir dosya olmadan takip et ve daha sonra konumunu göster."
 }

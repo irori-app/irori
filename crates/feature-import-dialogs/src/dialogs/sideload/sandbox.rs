@@ -57,6 +57,7 @@ impl SideloadDialog {
         self.platform != SideloadPlatform::Browser
             && !self.s.flatpak_mode
             && !self.s.ms_store_mode
+            && !self.is_not_installed_mode()
             && irori_runtime::sandbox::applies_to(&Runner::Sideload)
     }
 

@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count}개 게임",
   "library.year.genres.games_other": "{count}개 게임",
   "library.year.captures.clips_one": "클립 {count}개",
-  "library.year.captures.clips_other": "클립 {count}개"
+  "library.year.captures.clips_other": "클립 {count}개",
+  "library.sideload.not_installed": "현재 설치되지 않음",
+  "library.sideload.not_installed_help": "실행 파일 없이 먼저 게임을 기록해 두고 나중에 위치를 지정할 수 있습니다."
 }

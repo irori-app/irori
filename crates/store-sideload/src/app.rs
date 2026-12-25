@@ -165,23 +165,29 @@ impl SideloadApp {
             .or_else(|| self.executable.as_deref().and_then(default_install_dir))
     }
 
-    /// Trim and validate the user's input. Browser apps get a complete URL and
-    /// lose executable fields; other apps need an absolute executable path and
-    /// lose browser fields.
-    pub fn normalized(mut self) -> Result<Self> {
+    fn normalize_common(&mut self) -> Result<()> {
         self.title = self.title.trim().to_string();
         if self.title.is_empty() {
             bail!("Enter a title for the app");
         }
-        self.cover_art = non_empty(self.cover_art);
-        self.background_art = non_empty(self.background_art);
-        self.icon_art = non_empty(self.icon_art);
-        self.description = non_empty(self.description);
-        self.developer = non_empty(self.developer);
-        self.release_date = non_empty(self.release_date);
-        self.genres = (self.genres.into_iter())
+        self.cover_art = non_empty(self.cover_art.take());
+        self.background_art = non_empty(self.background_art.take());
+        self.icon_art = non_empty(self.icon_art.take());
+        self.description = non_empty(self.description.take());
+        self.developer = non_empty(self.developer.take());
+        self.release_date = non_empty(self.release_date.take());
+        self.genres = std::mem::take(&mut self.genres)
+            .into_iter()
             .filter_map(|g| non_empty(Some(g)))
             .collect();
+        Ok(())
+    }
+
+    /// Trim and validate the user's input. Browser apps get a complete URL and
+    /// lose executable fields; other apps need an absolute executable path and
+    /// lose browser fields.
+    pub fn normalized(mut self) -> Result<Self> {
+        self.normalize_common()?;
         self.launcher_args = self.launcher_args.replace('\0', "").trim().to_string();
         self.launch_link = non_empty(self.launch_link);
         self.command = non_empty(self.command);
@@ -307,19 +313,7 @@ impl SideloadApp {
     /// command, or launch link: they stay unlinked until the user points them
     /// at a local program on this computer.
     pub fn normalized_synced(mut self) -> Result<Self> {
-        self.title = self.title.trim().to_string();
-        if self.title.is_empty() {
-            bail!("Enter a title for the app");
-        }
-        self.cover_art = non_empty(self.cover_art);
-        self.background_art = non_empty(self.background_art);
-        self.icon_art = non_empty(self.icon_art);
-        self.description = non_empty(self.description);
-        self.developer = non_empty(self.developer);
-        self.release_date = non_empty(self.release_date);
-        self.genres = (self.genres.into_iter())
-            .filter_map(|g| non_empty(Some(g)))
-            .collect();
+        self.normalize_common()?;
         self.remote_path_hint = non_empty(self.remote_path_hint);
         self.executable = None;
         self.install_folder = None;
@@ -343,6 +337,28 @@ impl SideloadApp {
                 self.launch_fullscreen = false;
             }
         }
+        Ok(self)
+    }
+
+    /// Trim and validate a manually tracked app saved without a local
+    /// executable yet. Web apps cannot be saved as uninstalled.
+    pub fn normalized_uninstalled(mut self) -> Result<Self> {
+        self.normalize_common()?;
+        if self.platform == SideloadPlatform::Browser {
+            bail!("Web apps cannot be saved as uninstalled");
+        }
+        self.remote_path_hint = None;
+        self.executable = None;
+        self.install_folder = None;
+        self.command = None;
+        self.launch_link = None;
+        self.flatpak_id = None;
+        self.ms_store_aumid = None;
+        self.track = SessionTrack::Auto;
+        self.launcher_args.clear();
+        self.browser_url = None;
+        self.custom_user_agent = None;
+        self.launch_fullscreen = false;
         Ok(self)
     }
 }

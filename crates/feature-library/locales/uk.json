@@ -1738,5 +1738,7 @@
   "library.year.genres.games_one": "{count} гра",
   "library.year.genres.games_other": "{count} ігор",
   "library.year.captures.clips_one": "{count} кліп",
-  "library.year.captures.clips_other": "{count} кліпів"
+  "library.year.captures.clips_other": "{count} кліпів",
+  "library.sideload.not_installed": "Наразі не встановлено",
+  "library.sideload.not_installed_help": "Додайте гру без виконуваного файлу зараз і вкажіть його пізніше."
 }

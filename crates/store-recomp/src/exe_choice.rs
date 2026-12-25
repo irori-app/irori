@@ -56,6 +56,7 @@ impl RecompStore {
             _ => ByodState::NotNeeded,
         };
         let rec = InstalledRecord {
+            installed: true,
             title: entry
                 .as_ref()
                 .map(|e| e.name.clone())
@@ -122,6 +123,7 @@ impl RecompStore {
     ) -> Result<Vec<ExecutableCandidate>> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         let dir = PathBuf::from(&rec.install_path);
         Ok(
@@ -138,6 +140,7 @@ impl RecompStore {
     ) -> Result<()> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         if let Some(chosen) = executable
             .map(|s| s.trim().to_string())
