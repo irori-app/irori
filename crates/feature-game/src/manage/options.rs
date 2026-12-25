@@ -1,6 +1,7 @@
 //! Keyboard and mouse controls for uninstall options.
 use super::*;
 
+type ChangeHandler = fn(&mut UninstallOptions, bool);
 impl UninstallOptions {
     pub(super) fn checkbox_renderer(
         window: &mut Window,
@@ -12,7 +13,7 @@ impl UninstallOptions {
         SharedString,
         bool,
         bool,
-        fn(&mut Self, bool),
+        ChangeHandler,
         &mut Context<Self>,
     ) -> AnyElement
     + '_ {
@@ -21,7 +22,7 @@ impl UninstallOptions {
               help: SharedString,
               checked: bool,
               disabled: bool,
-              on_change: fn(&mut Self, bool),
+              on_change: ChangeHandler,
               cx: &mut Context<Self>|
               -> AnyElement {
             if port {

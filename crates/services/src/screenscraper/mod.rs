@@ -438,6 +438,54 @@ impl Backend {
     }
 }
 
+/// Scoped to a single folder submission. Dropping a failed import releases
+/// its reservation without changing preferences or persisted exclusions.
+pub struct RomImport {
+    backend: Backend,
+    ids: Vec<GameId>,
+}
+impl RomImport {
+    pub fn finish(&self, added: &[GameId], find_art: bool, videos: Option<bool>) {
+        let added: HashSet<_> = added.iter().collect();
+        let ids: Vec<_> = self
+            .ids
+            .iter()
+            .filter(|id| added.contains(id))
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(seen) = self.backend.screenscraper.seen_emulated.lock().as_mut() {
+            seen.extend(ids.iter().cloned());
+        }
+        match (find_art, videos) {
+            (false, _) => self.backend.skip_import_media(&ids),
+            (true, Some(videos))
+                if self.backend.settings.app().screenscraper.enabled && !self.backend.isolated =>
+            {
+                self.backend.schedule_media(
+                    ids,
+                    ScrapeOptions {
+                        videos,
+                        ..Default::default()
+                    },
+                    false,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+impl Drop for RomImport {
+    fn drop(&mut self) {
+        let mut importing = self.backend.screenscraper.importing.lock();
+        for id in &self.ids {
+            importing.remove(id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,53 +564,5 @@ mod tests {
         assert_eq!(order, vec![d, a, b, c]);
         assert_eq!(q.try_finish(false), Some(true));
         assert!(!q.running);
-    }
-}
-
-/// Scoped to a single folder submission. Dropping a failed import releases
-/// its reservation without changing preferences or persisted exclusions.
-pub struct RomImport {
-    backend: Backend,
-    ids: Vec<GameId>,
-}
-impl RomImport {
-    pub fn finish(&self, added: &[GameId], find_art: bool, videos: Option<bool>) {
-        let added: HashSet<_> = added.iter().collect();
-        let ids: Vec<_> = self
-            .ids
-            .iter()
-            .filter(|id| added.contains(id))
-            .cloned()
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        if let Some(seen) = self.backend.screenscraper.seen_emulated.lock().as_mut() {
-            seen.extend(ids.iter().cloned());
-        }
-        match (find_art, videos) {
-            (false, _) => self.backend.skip_import_media(&ids),
-            (true, Some(videos))
-                if self.backend.settings.app().screenscraper.enabled && !self.backend.isolated =>
-            {
-                self.backend.schedule_media(
-                    ids,
-                    ScrapeOptions {
-                        videos,
-                        ..Default::default()
-                    },
-                    false,
-                );
-            }
-            _ => {}
-        }
-    }
-}
-impl Drop for RomImport {
-    fn drop(&mut self) {
-        let mut importing = self.backend.screenscraper.importing.lock();
-        for id in &self.ids {
-            importing.remove(id);
-        }
     }
 }
