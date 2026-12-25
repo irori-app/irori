@@ -554,13 +554,13 @@ class MacPackagingTests(unittest.TestCase):
             package.package("macos", binaries, output)
 
         root = Path(package.__file__).resolve().parent.parent
-        ext_calls = [c for c in codesign_calls if c[-1].endswith("/irori-ext-host")]
+        ext_calls = [c for c in codesign_calls if Path(c[-1]).name == "irori-ext-host"]
         self.assertEqual(len(ext_calls), 1)
         self.assertEqual(
             ext_calls[0][ext_calls[0].index("--entitlements") + 1],
             str(root / "packaging/macos-ext-host.entitlements"),
         )
-        sign_in_calls = [c for c in codesign_calls if c[-1].endswith("/irori-sign-in")]
+        sign_in_calls = [c for c in codesign_calls if Path(c[-1]).name == "irori-sign-in"]
         self.assertEqual(len(sign_in_calls), 1)
         self.assertEqual(
             sign_in_calls[0][sign_in_calls[0].index("--entitlements") + 1],

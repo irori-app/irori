@@ -208,3 +208,66 @@ async fn spawn_sandboxed_worker_falls_back_to_process_hardening_when_bwrap_fails
         "expected hardened fallback child to have NoNewPrivs: 1, got:\n{stdout}"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn factory_falls_back_when_linux_wrapper_exits_after_spawn_before_ping() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    // Simulate Ubuntu 24.04 AppArmor bwrap refusal occurring shortly after spawn
+    // (past synchronous `try_wait()`, before the worker can answer `"ping"`).
+    let failing_bwrap = tmp.path().join("fake-bwrap");
+    std::fs::write(
+        &failing_bwrap,
+        "#!/bin/sh\nsleep 0.02\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&failing_bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Self-contained stub worker that replies to the first JSON-RPC "ping"
+    // ("id":"h:1") and records that the hardened fallback process ran.
+    let marker = tmp.path().join("fallback-ran");
+    let fake_worker = tmp.path().join("fake-ext-host");
+    std::fs::write(
+        &fake_worker,
+        format!(
+            "#!/bin/sh\nprintf 'ok' > '{}'\nbody='{{\"jsonrpc\":\"2.0\",\"id\":\"h:1\",\"result\":{{\"ok\":true}}}}'\nprintf 'Content-Length: %d\\r\\n\\r\\n%s' \"${{#body}}\" \"$body\"\ncat >/dev/null\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_worker, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let probe = SandboxProbe {
+        target_os: SandboxOs::Linux,
+        in_flatpak: false,
+        bwrap_path: Some(failing_bwrap),
+        bwrap_supports_disable_userns: false,
+        flatpak_spawn_path: None,
+        linux_root_entries: Vec::new(),
+    };
+
+    let worker = crate::ext_host::factory::spawn_worker_for_probe(&fake_worker, &probe)
+        .await
+        .expect("factory must fall back to hardened worker after wrapper EOF");
+    let ping = worker
+        .client
+        .call(
+            "ping",
+            serde_json::json!({}),
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("fallback worker must respond to ping");
+    assert_eq!(ping["ok"], serde_json::json!(true));
+    assert!(
+        marker.is_file(),
+        "hardened fallback worker must have executed"
+    );
+
+    worker.client.close();
+    if let Some(child) = worker.child {
+        crate::ext_host::factory::shutdown_sandboxed_process(child).await;
+    }
+}
