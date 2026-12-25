@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "今はしない",
   "settings.media.configure": "設定",
   "settings.media.move_up": "上へ移動",
-  "settings.media.move_down": "下へ移動"
+  "settings.media.move_down": "下へ移動",
+  "settings.media.progress": "メタデータ · {done} / {total}",
+  "settings.scores.refresh": "スコアを更新",
+  "settings.media.loading_any_progress": "スコアを読み込み中 ({fetched} / {total})"
 }

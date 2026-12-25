@@ -23,11 +23,7 @@ use crate::view::{BigPictureView, Colors};
 use irori_ui::gamepad::GamepadInput;
 
 fn fmt_hours(hours: f32) -> String {
-    if hours >= 10.0 || (hours - hours.round()).abs() < 0.05 {
-        format!("{} h", hours.round() as u32)
-    } else {
-        format!("{hours:.1} h")
-    }
+    text::playtime((hours * 60.).round() as u64).to_string()
 }
 
 pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Option<AnyElement> {

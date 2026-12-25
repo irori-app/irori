@@ -25,12 +25,9 @@ async fn load_sc_controller_status(
         .unwrap_or_default()
 }
 
-fn resolve_hltb(
-    wiki_hours: Option<(u32, u32, u32)>,
-    fallback: Option<u32>,
-) -> Option<page::HltbSummary> {
+fn resolve_hltb(wiki_hours: Option<[f32; 3]>, fallback: Option<u32>) -> Option<page::HltbSummary> {
     wiki_hours
-        .and_then(|(m, me, c)| page::HltbSummary::from_hours(m, me, c))
+        .and_then(page::HltbSummary::from_durations)
         .or_else(|| {
             fallback
                 .filter(|&h| h > 0)
@@ -230,7 +227,7 @@ impl BigPictureView {
             let hltb = resolve_hltb(
                 wiki.as_ref()
                     .and_then(|w| w.howlongtobeat.as_ref())
-                    .map(|h| (h.main_story, h.main_extra, h.completionist)),
+                    .map(|h| h.durations()),
                 b_fast.hltb_times().hours.get(&key_fast).copied(),
             );
             let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
@@ -346,13 +343,11 @@ impl BigPictureView {
                     cx.clone(),
                     |this, w, _| {
                         if let Some(page) = &mut this.page {
-                            if let Some(h) = w.howlongtobeat.as_ref().and_then(|h| {
-                                page::HltbSummary::from_hours(
-                                    h.main_story,
-                                    h.main_extra,
-                                    h.completionist,
-                                )
-                            }) {
+                            if let Some(h) = w
+                                .howlongtobeat
+                                .as_ref()
+                                .and_then(|h| page::HltbSummary::from_durations(h.durations()))
+                            {
                                 page.extras.hltb = Some(h);
                             }
                             if page.extras.compat.is_none()

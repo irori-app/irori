@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "나중에",
   "settings.media.configure": "구성",
   "settings.media.move_up": "위로 이동",
-  "settings.media.move_down": "아래로 이동"
+  "settings.media.move_down": "아래로 이동",
+  "settings.media.progress": "메타데이터 · {done} / {total}",
+  "settings.scores.refresh": "평점 업데이트",
+  "settings.media.loading_any_progress": "점수 불러오는 중 ({fetched} / {total})"
 }

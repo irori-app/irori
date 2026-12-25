@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "暂不",
   "settings.media.configure": "配置",
   "settings.media.move_up": "上移",
-  "settings.media.move_down": "下移"
+  "settings.media.move_down": "下移",
+  "settings.media.progress": "元数据 · {done} / {total}",
+  "settings.scores.refresh": "更新评分",
+  "settings.media.loading_any_progress": "正在加载评分 ({fetched} / {total})"
 }

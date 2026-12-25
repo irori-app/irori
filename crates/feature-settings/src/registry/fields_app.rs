@@ -342,6 +342,13 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .keywords(&["artwork", "missing", "find", "backlog", "covers", "bulk"]),
     adv(
+        "panel.score-refresh",
+        "settings.scores.refresh",
+        G_ART,
+        Panel(PanelKind::ScoreRefresh),
+    )
+    .keywords(&["scores", "reviews", "metacritic", "opencritic", "igdb"]),
+    adv(
         "steamGridDbApiKey",
         "settings.field.steam_grid_db_api_key.label",
         G_ART,

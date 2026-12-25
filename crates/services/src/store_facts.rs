@@ -9,6 +9,7 @@
 
 mod gap_fill;
 mod priority;
+mod score_queue;
 mod review_scores;
 pub use gap_fill::FetchedApply;
 pub(crate) use gap_fill::{
@@ -126,6 +127,7 @@ pub struct Learned {
 }
 
 pub struct StoreFactsService {
+    queue: score_queue::Queue,
     /// Facts by game key (`runner:app`).
     known: RwLock<HashMap<String, Learned>>,
     /// The main-story times of `known` alone, so rules read one number per
@@ -229,6 +231,7 @@ impl StoreFactsService {
         };
         Self {
             known: RwLock::new(known),
+            queue: Default::default(),
             hltb: RwLock::new(hltb),
             harvested: RwLock::new(HashSet::new()),
         }
@@ -251,6 +254,7 @@ impl StoreFactsService {
     /// Add what was learned to a library entry: ratings of boards its own
     /// data doesn't name, game modes when its data has none (the store
     /// page's, else the wiki's), and a critics' score when it has none.
+    #[cfg(test)]
     pub(crate) fn complete(&self, game: &mut GameInfo) {
         let known = self.known.read();
         let Some(learned) = known.get(&game.id().key()) else {
@@ -554,7 +558,16 @@ impl Backend {
     pub async fn wiki_info(&self, game: &GameInfo) -> Result<Arc<WikiInfo>> {
         let ids = self.wiki_ids(game);
         let chosen = ids.hltb_id.clone().unwrap_or_default();
-        let info = wiki::game_info(&game.title, &ids).await?;
+        let info = if self.working_offline() {
+            wiki::cached(&ids)
+                .await
+                .ok_or_else(|| anyhow::anyhow!("No cached game information"))?
+        } else {
+            wiki::game_info(&game.title, &ids).await?
+        };
+        if self.settings.game(&game.id()).hltb_id.trim() != chosen {
+            anyhow::bail!("Game match changed");
+        }
         self.note_wiki_steam_app(game, info.found_steam_app_id());
         let modes = info
             .pcgamingwiki
@@ -609,10 +622,9 @@ impl Backend {
             self.store_facts.clear_user_applied(&id.key());
             self.forget_metadata_caches(&game).await;
             let store = self.extra_info_inner(id, false).await;
-            // ROMs are console games: the PC wikis would name another.
-            let wiki = (id.runner != irori_core::Runner::Emulation)
-                .then_some(self.wiki_info(&game).await.map(|_| ()));
-            let read = store.is_ok() || wiki.as_ref().is_some_and(Result::is_ok);
+            // The shared lookup only requests completion times for ROMs.
+            let wiki = self.wiki_info(&game).await;
+            let read = store.is_ok() || wiki.is_ok();
             if read {
                 report.refreshed += 1;
             } else {
@@ -631,6 +643,14 @@ impl Backend {
     /// Which entry the wikis look up for `game`, with the user's choices.
     pub(crate) fn wiki_ids(&self, game: &GameInfo) -> StoreIds {
         let mut ids = StoreIds::of(game);
+        ids.platform = if game.runner() == irori_core::Runner::Emulation {
+            game.system
+                .as_deref()
+                .and_then(irori_engines::systems::get)
+                .map(|s| s.name.to_string())
+        } else {
+            Some("PC".to_owned())
+        };
         if ids.release_year.is_none() {
             ids.release_year = self
                 .library()
@@ -664,18 +684,10 @@ impl Backend {
     pub fn set_hltb_match(&self, id: &GameId, hltb_id: Option<String>) {
         self.settings
             .set_game_value(id, "iroriHltbId", hltb_id.map(serde_json::Value::String));
+        self.store_facts.learn_hltb(id.key(), None, true);
     }
 
-    /// A game's modes as stores and PCGamingWiki tell them, without the
-    /// user's own choice: what the Modify dialog starts from.
-    pub fn known_game_modes(&self, id: &GameId) -> Vec<GameMode> {
-        let Some(game) = self.store(id.runner).and_then(|s| s.game(&id.app_name)) else {
-            return Vec::new();
-        };
-        let mut game = (*game).clone();
-        self.store_facts.complete(&mut game);
-        game.game_modes
-    }
+
 }
 
 #[cfg(test)]

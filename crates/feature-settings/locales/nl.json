@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Niet nu",
   "settings.media.configure": "Configureren",
   "settings.media.move_up": "Omhoog verplaatsen",
-  "settings.media.move_down": "Omlaag verplaatsen"
+  "settings.media.move_down": "Omlaag verplaatsen",
+  "settings.media.progress": "Metagegevens · {done} / {total}",
+  "settings.scores.refresh": "Scores bijwerken",
+  "settings.media.loading_any_progress": "Scores laden ({fetched} / {total})"
 }

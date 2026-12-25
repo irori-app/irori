@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Nu acum",
   "settings.media.configure": "Configurează",
   "settings.media.move_up": "Mută în sus",
-  "settings.media.move_down": "Mută în jos"
+  "settings.media.move_down": "Mută în jos",
+  "settings.media.progress": "Metadate · {done} / {total}",
+  "settings.scores.refresh": "Actualizează scorurile",
+  "settings.media.loading_any_progress": "Se încarcă scorurile ({fetched} / {total})"
 }

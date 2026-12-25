@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Nie teraz",
   "settings.media.configure": "Konfiguruj",
   "settings.media.move_up": "Przesuń w górę",
-  "settings.media.move_down": "Przesuń w dół"
+  "settings.media.move_down": "Przesuń w dół",
+  "settings.media.progress": "Metadane · {done} / {total}",
+  "settings.scores.refresh": "Odśwież oceny",
+  "settings.media.loading_any_progress": "Pobieranie ocen ({fetched} / {total})"
 }

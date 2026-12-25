@@ -1055,6 +1055,9 @@ impl Backend {
             },
         };
         if self.online.swap(ok, Ordering::Relaxed) != ok {
+            if ok {
+                self.queue_scores(false);
+            }
             self.bus.emit(Event::Connectivity(ok));
         }
         ok

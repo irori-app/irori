@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Nicht jetzt",
   "settings.media.configure": "Konfigurieren",
   "settings.media.move_up": "Nach oben",
-  "settings.media.move_down": "Nach unten"
+  "settings.media.move_down": "Nach unten",
+  "settings.media.progress": "Metadaten · {done} / {total}",
+  "settings.scores.refresh": "Bewertungen aktualisieren",
+  "settings.media.loading_any_progress": "Bewertungen werden geladen ({fetched} / {total})"
 }

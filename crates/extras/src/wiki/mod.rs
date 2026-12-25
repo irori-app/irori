@@ -42,6 +42,7 @@ static STEAM_SEARCH_SEM: Lazy<tokio::sync::Semaphore> =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreIds {
     pub runner: Runner,
+    pub platform: Option<String>,
     pub app_name: String,
     /// Store product page; used for GOG's HowLongToBeat box.
     pub store_url: Option<String>,
@@ -69,6 +70,7 @@ impl StoreIds {
     pub fn of(game: &GameInfo) -> Self {
         Self {
             runner: game.runner(),
+            platform: None,
             app_name: game.app_name.clone(),
             store_url: game
                 .store_url
@@ -396,10 +398,34 @@ fn known_steam_id(ids: &StoreIds) -> Option<String> {
 /// Look a game up in every source (cached for 30 days). Fails only when
 /// every source was unreachable.
 pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
-    if let Some(info) = cached(ids).await {
-        return Ok(info);
+    if let Some((info, age)) = util::cache_read_entry::<WikiInfo>(&cache_file(ids)).await
+        && age <= WIKI_TTL
+        && is_current(&info)
+        && (ids.runner != Runner::Emulation || info.pcgamingwiki.is_none() || ids.hltb_id.is_some())
+        && (info.howlongtobeat.is_some()
+            || ids.hltb_id.as_deref() == Some(HLTB_NONE)
+            || age < Duration::from_secs(86400))
+    {
+        return Ok(Arc::new(info));
     }
     let title = clean_title(title);
+    if ids.runner == Runner::Emulation
+        || (ids.runner == Runner::Sideload && known_steam_id(ids).is_none())
+    {
+        let howlongtobeat = match ids.hltb_id.as_deref() {
+            Some(HLTB_NONE) => None,
+            Some(id) => hltb::fetch_by_id(id).await?,
+            None => find_hltb(&title, ids, None).await?,
+        };
+        let info = WikiInfo {
+            howlongtobeat,
+            ..Default::default()
+        };
+        if let Err(e) = util::cache_write(&cache_file(ids), &info).await {
+            tracing::warn!("Caching game times: {e:#}");
+        }
+        return Ok(Arc::new(info));
+    }
     let gog_id = (ids.runner == Runner::Gog).then_some(ids.app_name.as_str());
     let cached_steam = cached_compat(ids).await;
     let known_steam = known_steam_id(ids);
@@ -544,11 +570,24 @@ async fn find_hltb(
     } else {
         None
     };
-    if found.is_some() {
-        return Ok(found);
+    if let Some(h) = found
+        && h.durations().iter().any(|v| *v > 0.)
+        && (ids.runner == Runner::Gog
+            || h.platforms.is_empty()
+            || h.platforms.iter().any(|p| p.eq_ignore_ascii_case("PC")))
+    {
+        return Ok(Some(h));
     }
-    let results = hltb::search(title).await?;
-    Ok(hltb::best_match(&results, title, ids.release_year).cloned())
+    let mut results = hltb::search(title).await?;
+    if !results.iter().any(|r| {
+        r.game_name
+            .as_deref()
+            .is_some_and(|name| hltb::fold(name) == hltb::fold(title))
+    }) && let Some(short) = hltb::alternate_query(title)
+    {
+        results = hltb::search(short).await?;
+    }
+    Ok(hltb::match_platform(&results, title, ids.release_year, ids.platform.as_deref()).cloned())
 }
 
 /// Unwrap a source result, recording a failure.

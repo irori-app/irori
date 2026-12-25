@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Inte nu",
   "settings.media.configure": "Konfigurera",
   "settings.media.move_up": "Flytta upp",
-  "settings.media.move_down": "Flytta ned"
+  "settings.media.move_down": "Flytta ned",
+  "settings.media.progress": "Metadata · {done} / {total}",
+  "settings.scores.refresh": "Uppdatera betyg",
+  "settings.media.loading_any_progress": "Hämtar betyg ({fetched} / {total})"
 }

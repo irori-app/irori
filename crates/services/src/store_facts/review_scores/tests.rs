@@ -210,6 +210,7 @@ async fn bulk_fetch_respects_cancellation_and_offline_guard() {
 fn store_facts_persists_all_provider_scores_from_store_page_igdb_and_wiki() {
     crate::tests::isolate_paths();
     let service = crate::store_facts::StoreFactsService {
+        queue: Default::default(),
         known: parking_lot::RwLock::new(std::collections::HashMap::new()),
         hltb: parking_lot::RwLock::new(crate::HltbTimes::default()),
         harvested: parking_lot::RwLock::new(std::collections::HashSet::new()),

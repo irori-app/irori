@@ -85,7 +85,7 @@ impl Backend {
     ///
     /// Performs zero network requests and works while offline. Repeated calls
     /// skip games already harvested in this session.
-    pub async fn harvest_cached_scores(&self) -> usize {
+    pub(crate) async fn harvest_cached_scores(&self) -> usize {
         let library = self.library();
         let candidates: Vec<(Arc<GameInfo>, ReviewScores)> = {
             let harvested = self.store_facts.harvested.read();
@@ -147,7 +147,11 @@ impl Backend {
                 scores.update_from(scores_from_pcgamingwiki(pcgw));
             }
         }
-        if scores.igdb.is_none() && existing.igdb.is_none() {
+        if (game.runner() != Runner::Emulation
+            || !self.settings.game(&game.id()).igdb_id.is_empty())
+            && scores.igdb.is_none()
+            && existing.igdb.is_none()
+        {
             let lookup = self.igdb_lookup(game);
             if let Some(Some(record)) = igdb::cached(igdb_dir, &lookup).await
                 && let Some(rating) = record.critic_rating.and_then(ReviewScores::normalize)
@@ -155,7 +159,10 @@ impl Backend {
                 scores.igdb = Some(rating);
             }
         }
-        if scores.metacritic.is_none() && existing.metacritic.is_none() {
+        if game.runner() != Runner::Emulation
+            && scores.metacritic.is_none()
+            && existing.metacritic.is_none()
+        {
             let steam_app = if game.runner() == Runner::Steam {
                 game.app_name.parse::<u32>().ok()
             } else {

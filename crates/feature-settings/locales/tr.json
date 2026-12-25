@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Şimdi değil",
   "settings.media.configure": "Yapılandır",
   "settings.media.move_up": "Yukarı taşı",
-  "settings.media.move_down": "Aşağı taşı"
+  "settings.media.move_down": "Aşağı taşı",
+  "settings.media.progress": "Üst veriler · {done} / {total}",
+  "settings.scores.refresh": "Puanları güncelle",
+  "settings.media.loading_any_progress": "Puanlar yükleniyor ({fetched} / {total})"
 }

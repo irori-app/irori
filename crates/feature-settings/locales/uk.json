@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Не зараз",
   "settings.media.configure": "Налаштувати",
   "settings.media.move_up": "Перемістити вгору",
-  "settings.media.move_down": "Перемістити вниз"
+  "settings.media.move_down": "Перемістити вниз",
+  "settings.media.progress": "Метадані · {done} / {total}",
+  "settings.scores.refresh": "Оновити оцінки",
+  "settings.media.loading_any_progress": "Завантаження оцінок ({fetched} / {total})"
 }

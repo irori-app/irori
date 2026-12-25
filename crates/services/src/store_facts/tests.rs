@@ -7,6 +7,7 @@ fn service() -> StoreFactsService {
     StoreFactsService {
         known: RwLock::new(HashMap::new()),
         hltb: RwLock::new(HltbTimes::default()),
+        queue: Default::default(),
         harvested: RwLock::new(HashSet::new()),
     }
 }
@@ -176,6 +177,51 @@ fn store_page_modes_come_before_the_wiki_s() {
     let json = serde_json::to_string(&*service.known.read()).unwrap();
     let back: HashMap<String, Learned> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, *service.known.read());
+}
+
+#[tokio::test]
+async fn hltb_nds_and_unlinked_cache() {
+    crate::tests::isolate_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    for runner in [Runner::Emulation, Runner::Sideload] {
+        let game = GameInfo {
+            runner: Some(runner),
+            app_name: "bleach-cached-test".into(),
+            system: (runner == Runner::Emulation).then(|| "nds".into()),
+            title: "Bleach: The 3rd Phantom".into(),
+            ..Default::default()
+        };
+        let ids = backend.wiki_ids(&game);
+        if runner == Runner::Emulation {
+            assert_eq!(ids.platform.as_deref(), Some("Nintendo DS"));
+        }
+        let path =
+            Paths::get()
+                .cache
+                .join("wiki")
+                .join(format!("{}-{}.json", runner.id(), game.app_name));
+        let payload = serde_json::json!({"saved_at":irori_core::util::unix_now(),"value":{"howlongtobeat":{"main_story":47,"main_extra":49,"completionist":59}}});
+        json_store::write(&path, &payload).unwrap();
+        let cached = backend.cached_wiki_info(&game).await.unwrap();
+        let full = backend.wiki_info(&game).await.unwrap();
+        for info in [cached, full] {
+            assert_eq!(
+                info.howlongtobeat.as_ref().unwrap().durations(),
+                [47., 49., 59.]
+            );
+            assert!(info.pcgamingwiki.is_none());
+        }
+        backend.set_hltb_match(&game.id(), Some("none".into()));
+        assert!(
+            backend
+                .wiki_info(&game)
+                .await
+                .unwrap()
+                .howlongtobeat
+                .is_none()
+        );
+        assert!(!backend.hltb_times().hours.contains_key(&game.id().key()));
+    }
 }
 
 #[tokio::test]

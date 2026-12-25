@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Teď ne",
   "settings.media.configure": "Nastavit",
   "settings.media.move_up": "Posunout nahoru",
-  "settings.media.move_down": "Posunout dolů"
+  "settings.media.move_down": "Posunout dolů",
+  "settings.media.progress": "Metadata · {done} / {total}",
+  "settings.scores.refresh": "Aktualizovat hodnocení",
+  "settings.media.loading_any_progress": "Načítání hodnocení ({fetched} / {total})"
 }

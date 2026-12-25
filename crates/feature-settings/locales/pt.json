@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Agora não",
   "settings.media.configure": "Configurar",
   "settings.media.move_up": "Mover para cima",
-  "settings.media.move_down": "Mover para baixo"
+  "settings.media.move_down": "Mover para baixo",
+  "settings.media.progress": "Metadados · {done} / {total}",
+  "settings.scores.refresh": "Atualizar pontuações",
+  "settings.media.loading_any_progress": "A carregar pontuações ({fetched} / {total})"
 }

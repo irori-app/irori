@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Not now",
   "settings.media.configure": "Configure",
   "settings.media.move_up": "Move up",
-  "settings.media.move_down": "Move down"
+  "settings.media.move_down": "Move down",
+  "settings.media.progress": "Metadata · {done} / {total}",
+  "settings.scores.refresh": "Update scores",
+  "settings.media.loading_any_progress": "Loading scores ({fetched} / {total})"
 }

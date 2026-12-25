@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Не сейчас",
   "settings.media.configure": "Настроить",
   "settings.media.move_up": "Переместить вверх",
-  "settings.media.move_down": "Переместить вниз"
+  "settings.media.move_down": "Переместить вниз",
+  "settings.media.progress": "Метаданные · {done} / {total}",
+  "settings.scores.refresh": "Обновить оценки",
+  "settings.media.loading_any_progress": "Загрузка оценок ({fetched} / {total})"
 }

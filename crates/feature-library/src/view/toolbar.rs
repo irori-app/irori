@@ -92,6 +92,7 @@ impl LibraryView {
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
             }))
+            .children(super::score_fetch::progress(cx))
             .child(parts.search_box)
             .child(display)
             .children(trailing)
@@ -127,7 +128,6 @@ impl LibraryView {
         };
 
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
-        let score_banner = self.render_score_fetch_banner(filter, cx);
         let art_banner = self.render_art_fetch_banner(cx);
         let scrape_banner = crate::dialogs::scrape::render_scrape_banner(cx);
         v_flex()
@@ -136,7 +136,6 @@ impl LibraryView {
             .child(top_bar)
             .children(emulated_bar)
             .children(parts.chips_row)
-            .children(score_banner)
             .children(art_banner)
             .children(scrape_banner)
             .into_any_element()

@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Pas maintenant",
   "settings.media.configure": "Configurer",
   "settings.media.move_up": "Monter",
-  "settings.media.move_down": "Descendre"
+  "settings.media.move_down": "Descendre",
+  "settings.media.progress": "Métadonnées · {done} / {total}",
+  "settings.scores.refresh": "Actualiser les notes",
+  "settings.media.loading_any_progress": "Chargement des notes ({fetched} / {total})"
 }

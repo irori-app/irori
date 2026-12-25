@@ -3633,5 +3633,8 @@
   "settings.media.dismiss": "Non ora",
   "settings.media.configure": "Configura",
   "settings.media.move_up": "Sposta su",
-  "settings.media.move_down": "Sposta giù"
+  "settings.media.move_down": "Sposta giù",
+  "settings.media.progress": "Metadati · {done} / {total}",
+  "settings.scores.refresh": "Aggiorna valutazioni",
+  "settings.media.loading_any_progress": "Caricamento voti ({fetched} / {total})"
 }
