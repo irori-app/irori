@@ -20,9 +20,9 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
-use wry::{PageLoadEvent, WebViewBuilder};
+use wry::PageLoadEvent;
 
-use crate::{CANCELLED, RECHECK};
+use crate::{CANCELLED, RECHECK, context};
 
 /// The first argument that makes `irori-sign-in` (or Irori in its sign-in
 /// mode) show the official Steam web sign-in page.
@@ -151,7 +151,7 @@ fn read_steam_payload(webview: &wry::WebView) -> Option<String> {
 
 #[derive(Debug)]
 enum PageEvent {
-    Loaded,
+    Loaded(String),
 }
 
 /// Run the official Steam web sign-in window with its arguments (after
@@ -180,17 +180,18 @@ fn run(args: Args) -> Result<()> {
         .with_title(&args.title)
         .with_inner_size(LogicalSize::new(560., 760.))
         .with_min_inner_size(LogicalSize::new(400., 520.))
+        .with_visible(false)
         .build(&event_loop)
         .context("opening the Steam sign-in window")?;
 
     let loaded = event_loop.create_proxy();
     // Use the system webview's genuine user agent and fresh incognito storage.
-    let builder = WebViewBuilder::new()
+    let mut web_context = context::ephemeral_web_context("steam");
+    let builder = context::incognito_builder(&mut web_context)
         .with_url(&args.url)
-        .with_incognito(true)
-        .with_on_page_load_handler(move |event, _| {
+        .with_on_page_load_handler(move |event, address| {
             if matches!(event, PageLoadEvent::Finished) {
-                let _ = loaded.send_event(PageEvent::Loaded);
+                let _ = loaded.send_event(PageEvent::Loaded(address));
             }
         })
         .with_new_window_req_handler(crate::popups::handler());
@@ -206,14 +207,26 @@ fn run(args: Args) -> Result<()> {
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window)?;
+    window.set_visible(true);
 
+    let mut loaded_any_http = false;
     event_loop.run(move |event, _, control_flow| {
+        let _keep_context = &web_context;
         *control_flow = ControlFlow::WaitUntil(Instant::now() + RECHECK);
-        let check = matches!(
-            event,
-            Event::NewEvents(StartCause::ResumeTimeReached { .. })
-                | Event::UserEvent(PageEvent::Loaded)
-        );
+        let check = match &event {
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => true,
+            Event::UserEvent(PageEvent::Loaded(address)) => {
+                if context::initial_load_failed(loaded_any_http, address) {
+                    eprintln!("irori-sign-in: Steam sign-in page failed to load ({address})");
+                    std::process::exit(1);
+                }
+                if context::is_http_url(address) {
+                    loaded_any_http = true;
+                }
+                true
+            }
+            _ => false,
+        };
         if check && let Some(payload) = read_steam_payload(&webview) {
             let line = json!({ "text": payload }).to_string();
             let mut out = std::io::stdout().lock();
