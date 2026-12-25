@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "Registros detallados",
   "ui.settings_transfer.key.vkd3d_version": "Versión de VKD3D",
   "ui.settings_transfer.key.windows_gpu": "GPU de Windows",
+  "ui.settings_transfer.key.wine_dpi": "Escalado DPI de Wine",
   "ui.settings_transfer.key.wine_prefix": "Prefijo Wine",
   "ui.settings_transfer.key.wine_version": "Versión de Wine",
   "ui.settings_transfer.key.wrappers": "Envoltorios",

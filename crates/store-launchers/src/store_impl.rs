@@ -344,6 +344,8 @@ impl Store for LaunchersStore {
                     )?;
                 if let Some(ref s) = setup {
                     self.ensure_launcher_umu(s).await;
+                    self.apply_launcher_wine_dpi(Launcher::Ubisoft, s, &OpContext::detached())
+                        .await?;
                 }
                 let cmd = self.command(
                     Launcher::Ubisoft,
@@ -388,7 +390,7 @@ impl Store for LaunchersStore {
         &self,
         app_name: &str,
         request: &LaunchRequest,
-        _ctx: OpContext,
+        ctx: OpContext,
     ) -> Result<LaunchPlan> {
         if let Some(game) = self.xbox_game(app_name) {
             // Packaged games take no arguments from the shell.
@@ -426,6 +428,7 @@ impl Store for LaunchersStore {
             })?;
         if let Some(ref s) = setup {
             self.ensure_launcher_umu(s).await;
+            self.apply_launcher_wine_dpi(game.launcher, s, &ctx).await?;
         }
         let (target_program, mut args) = match &game.launch {
             LaunchSpec::GameExe { executable, args } => (

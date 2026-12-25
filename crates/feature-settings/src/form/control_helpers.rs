@@ -239,6 +239,7 @@ fn is_proton_only_gpu_field(path: &str) -> bool {
         path,
         "enableWineWayland"
             | "enableHDR"
+            | "iroriWineDpi"
             | "enableFSR"
             | "maxSharpness"
             | "iroriDlssUpgrade"

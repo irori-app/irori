@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "详细日志",
   "ui.settings_transfer.key.vkd3d_version": "VKD3D 版本",
   "ui.settings_transfer.key.windows_gpu": "Windows 显卡",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI 缩放",
   "ui.settings_transfer.key.wine_prefix": "Wine 前缀",
   "ui.settings_transfer.key.wine_version": "Wine 版本",
   "ui.settings_transfer.key.wrappers": "包装命令",

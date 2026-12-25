@@ -1778,3 +1778,28 @@ fn sanitize_syncable_game_setting_drops_local_keys_and_host_path_env_vars() {
     ]);
     assert!(sanitize_syncable_game_setting("enviromentOptions", &only_paths).is_none());
 }
+
+#[test]
+fn wine_dpi_defaults_zero_and_round_trips() {
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.wine_dpi, 0);
+
+    let legacy: GameSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(legacy.wine_dpi, 0);
+
+    let configured: GameSettings = serde_json::from_str(r#"{"iroriWineDpi": 144}"#).unwrap();
+    assert_eq!(configured.wine_dpi, 144);
+    let json = serde_json::to_value(&configured).unwrap();
+    assert_eq!(json["iroriWineDpi"], 144);
+
+    let mut overrides = GameSettingsOverrides::default();
+    overrides.set("iroriWineDpi", serde_json::json!(192));
+    let merged = overrides.apply(&defaults);
+    assert_eq!(merged.wine_dpi, 192);
+
+    assert!(!is_syncable_game_setting_key("iroriWineDpi"));
+    assert!(sanitize_syncable_game_setting("iroriWineDpi", &serde_json::json!(144)).is_none());
+    let policy = setting_key_policy("iroriWineDpi");
+    assert!(policy.wine_only);
+    assert!(!policy.game_instance_only);
+}

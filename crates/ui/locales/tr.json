@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "Ayrıntılı günlükler",
   "ui.settings_transfer.key.vkd3d_version": "VKD3D sürümü",
   "ui.settings_transfer.key.windows_gpu": "Windows GPU",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI ölçekleme",
   "ui.settings_transfer.key.wine_prefix": "Wine öneki",
   "ui.settings_transfer.key.wine_version": "Wine sürümü",
   "ui.settings_transfer.key.wrappers": "Sarmalayıcılar",

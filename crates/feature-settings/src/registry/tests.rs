@@ -148,6 +148,7 @@ fn gpu_options_live_in_the_graphics_section() {
     for path in [
         "enableWineWayland",
         "enableHDR",
+        "iroriWineDpi",
         "enableFSR",
         "maxSharpness",
         "iroriGpu",
@@ -208,6 +209,12 @@ fn gpu_options_live_in_the_graphics_section() {
         !cfg!(windows)
     );
     assert!(!windows.applies_to_steam());
+    let wine_dpi = find("iroriWineDpi").unwrap();
+    assert_eq!(wine_dpi.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(!wine_dpi.applies_to_steam());
+    assert!(wine_dpi.matches("dpi"));
+    assert!(wine_dpi.matches("small"));
+    assert!(wine_dpi.matches("scaling"));
     assert!(paths("steamgriddb").contains(&"panel.artwork"));
     assert!(paths("cover").contains(&"panel.artwork"));
 }

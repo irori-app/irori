@@ -196,13 +196,20 @@ pub async fn prepare_in_prefix(
     if argv.is_empty() {
         bail!("nothing to run");
     }
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
+    let wc = Box::pin(prefix::wine_context_for_target(
+        app, settings, target, &ctx, false,
+    ))
+    .await?;
     let effective = with_wine(settings, &wc.wine);
     let cmd = build_prefix_command(target, argv, false, &wc);
     ACTIVE
         .lock()
         .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
-    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
+    let command = Box::pin(prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx)).await?;
+    Box::pin(prefix::dpi::apply_wine_dpi_best_effort(
+        app, &effective, &wc, &ctx,
+    ))
+    .await?;
     Ok(PreparedPrefixCommand {
         command,
         wine: wc.wine,
@@ -222,7 +229,7 @@ pub async fn prepare_uri_in_prefix(
     if !windows_uri::is_forwarded_uri(uri) {
         bail!("Irori doesn't open this kind of link in a Wine prefix");
     }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = Box::pin(wine_context(app, settings, target.game, &ctx, false)).await?;
     let effective = with_wine(settings, &wc.wine);
     let mut cmd = windows_uri::wine_command(&wc, uri);
     let mut env = env::wrapper_env(target.id);
@@ -234,7 +241,11 @@ pub async fn prepare_uri_in_prefix(
     ACTIVE
         .lock()
         .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
-    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
+    let command = Box::pin(prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx)).await?;
+    Box::pin(prefix::dpi::apply_wine_dpi_best_effort(
+        app, &effective, &wc, &ctx,
+    ))
+    .await?;
     Ok(PreparedPrefixCommand {
         command,
         wine: wc.wine,
@@ -255,10 +266,19 @@ pub async fn run_in_prefix(
     if argv.is_empty() {
         bail!("nothing to run");
     }
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
+    let wc = Box::pin(prefix::wine_context_for_target(
+        app, settings, target, &ctx, false,
+    ))
+    .await?;
     let effective = with_wine(settings, &wc.wine);
+    if prefix::prefix_complete(&wc) {
+        Box::pin(prefix::dpi::apply_wine_dpi_best_effort(
+            app, &effective, &wc, &ctx,
+        ))
+        .await?;
+    }
     let cmd = build_prefix_command(target, argv, wait, &wc);
-    prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
+    Box::pin(prefix::run_wine(app, &effective, &wc, cmd, &ctx)).await
 }
 
 /// Open a link of another program's scheme in the game's prefix with
@@ -274,7 +294,7 @@ pub async fn open_uri_in_prefix(
     if !windows_uri::is_forwarded_uri(uri) {
         bail!("Irori doesn't open this kind of link in a Wine prefix");
     }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = Box::pin(wine_context(app, settings, target.game, &ctx, false)).await?;
     let effective = with_wine(settings, &wc.wine);
     let mut cmd = windows_uri::wine_command(&wc, uri);
     let mut env = env::wrapper_env(target.id);
@@ -394,7 +414,10 @@ pub async fn winetricks(
     verbs: Vec<String>,
     ctx: OpContext,
 ) -> Result<ExecResult> {
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
+    let wc = Box::pin(prefix::wine_context_for_target(
+        app, settings, target, &ctx, false,
+    ))
+    .await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     tools::run_winetricks(app, &effective, &wc, &target.id.app_name, &verbs, &ctx).await
@@ -410,7 +433,10 @@ pub async fn apply_prefix_profile(
     profile_id: &str,
     ctx: OpContext,
 ) -> Result<PrefixProfileReport> {
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
+    let wc = Box::pin(prefix::wine_context_for_target(
+        app, settings, target, &ctx, false,
+    ))
+    .await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     Box::pin(tools::apply_prefix_profile_to_prefix(
@@ -566,7 +592,10 @@ pub async fn set_dx_tool(
         cfg!(target_os = "linux"),
         "DXVK management is available on Linux. macOS runtimes manage their own graphics libraries."
     );
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
+    let wc = Box::pin(prefix::wine_context_for_target(
+        app, settings, target, &ctx, false,
+    ))
+    .await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     if enabled {

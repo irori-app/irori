@@ -1765,6 +1765,117 @@ fn launcher_game_settings_does_not_inherit_wine_wayland() {
     assert!(!effective.enable_wine_wayland);
 }
 
+#[test]
+fn launcher_game_settings_preserves_wine_dpi_defaults_and_overrides() {
+    let defaults = GameSettings {
+        enable_wine_wayland: true,
+        wine_dpi: 144,
+        ..Default::default()
+    };
+    let setup = Setup {
+        prefix: "/p".into(),
+        wine: WineInstallation {
+            bin: "/opt/proton/proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    let inherited = game_settings(&defaults, &setup);
+    assert_eq!(inherited.wine_dpi, 144);
+    assert!(!inherited.enable_wine_wayland);
+
+    let mut per_launcher = setup;
+    per_launcher
+        .settings
+        .insert("iroriWineDpi".into(), serde_json::json!(192));
+    let overridden = game_settings(&defaults, &per_launcher);
+    assert_eq!(overridden.wine_dpi, 192);
+    assert!(!overridden.enable_wine_wayland);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn battlenet_command_appends_chromium_scale_factor_only_when_dpi_configured() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+    std::fs::create_dir_all(&prefix).unwrap();
+    let exe = prefix.join("drive_c/Program Files (x86)/Battle.net/Battle.net.exe");
+    let setup = Setup {
+        prefix,
+        wine: WineInstallation {
+            bin: "/usr/bin/wine".into(),
+            name: "Wine".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    let make_store = |dpi: u32| {
+        let app = Arc::new(AppSettings {
+            game: GameSettings {
+                wine_dpi: dpi,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        LaunchersStore::with_dirs(
+            EventBus::new(),
+            Arc::new(move || app.clone()),
+            dir.path().join("config"),
+            dir.path().join("cache"),
+        )
+    };
+
+    let off = make_store(0)
+        .command(Launcher::BattleNet, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(!off.args.iter().any(|a| {
+        a.to_string_lossy()
+            .starts_with("--force-device-scale-factor")
+    }));
+
+    let scaled = make_store(144)
+        .command(Launcher::BattleNet, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(
+        scaled
+            .args
+            .iter()
+            .any(|a| a == "--force-device-scale-factor=1.5")
+    );
+
+    let manual = make_store(144)
+        .command(
+            Launcher::BattleNet,
+            Some(&setup),
+            &exe,
+            vec!["--force-device-scale-factor=2".into()],
+        )
+        .unwrap();
+    assert_eq!(
+        manual
+            .args
+            .iter()
+            .filter(|a| a
+                .to_string_lossy()
+                .starts_with("--force-device-scale-factor"))
+            .count(),
+        1
+    );
+
+    // Non-Battle.net launchers do not get Chromium CLI flags injected blindly.
+    let ubi = make_store(144)
+        .command(Launcher::Ubisoft, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(!ubi.args.iter().any(|a| {
+        a.to_string_lossy()
+            .starts_with("--force-device-scale-factor")
+    }));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn open_writes_launcher_log_and_warns_on_quick_failure() {
