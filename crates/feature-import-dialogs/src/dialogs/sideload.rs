@@ -434,6 +434,7 @@ impl SideloadDialog {
 
     pub(super) fn collect_pending_extra(&self, cx: &App) -> irori_services::FetchedApply {
         let mut extra = self.s.pending_extra.clone();
+        extra.vndb_id = self.s.pending_links.vndb_id.clone();
         extra.publisher = optional_text(&self.publisher, cx);
         extra.series = optional_text(&self.series, cx);
         let themes: Vec<String> = text(&self.themes, cx)
