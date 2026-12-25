@@ -283,7 +283,7 @@ export async function handleSubmissionUpload(
     }
   ).FixedLengthStream;
   const uploadBody =
-    contentLengthHeader === null && typeof FixedLenCtor === "function"
+    typeof FixedLenCtor === "function"
       ? limitedBody.pipeThrough(new FixedLenCtor(token.declared_size_bytes))
       : limitedBody;
 
@@ -309,7 +309,7 @@ export async function handleSubmissionUpload(
         { max_bytes: maxBytes },
       );
     }
-    if (contentLengthHeader === null && bytesSeen !== token.declared_size_bytes) {
+    if (bytesSeen !== token.declared_size_bytes) {
       return errorResponse(
         422,
         "size_mismatch",

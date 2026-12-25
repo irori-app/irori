@@ -646,4 +646,126 @@ describe("Zero-git OAuth submission (init, streaming R2 upload, finalize)", () =
 
     db.close();
   });
+
+  test("wraps both Content-Length and chunked R2 uploads in FixedLengthStream when available", async () => {
+    const db = new MockD1Database();
+    const bucket = new MockR2Bucket();
+    const ctx = new MockExecutionContext();
+    const nowMs = Date.UTC(2026, 3, 12, 15, 0, 0);
+    const nowSec = Math.floor(nowMs / 1000);
+    const env = createTestEnv(db, bucket);
+    const { fetchImpl } = createMockFetch(async () => new Response("unexpected", { status: 500 }));
+    const app = createApp({ fetchImpl, nowMs: () => nowMs });
+
+    const jwt = await signAuthJwt(
+      {
+        provider: "github",
+        sub: "fixed-len-user",
+        account_created_at: nowSec - 90 * 86400,
+        token_type: "access",
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      env.JWT_SIGNING_KEY,
+    );
+
+    const payload = new TextEncoder().encode("fixed-length-stream-payload");
+    const sha = await sha256Hex(payload);
+    const initRes = await app.fetch(
+      new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addon_id: "org.example.fixedlen",
+          version: "1.0.0",
+          kind: "pack",
+          name: "FixedLen Pack",
+          description: "Tests FixedLengthStream wrapping",
+          sha256: sha,
+          size_bytes: payload.byteLength,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(initRes.status).toBe(201);
+    const { upload_url } = (await initRes.json()) as { upload_url: string };
+
+    const seenLengths: number[] = [];
+    const globalHolder = globalThis as unknown as { FixedLengthStream?: unknown };
+    const prevFixedLen = globalHolder.FixedLengthStream;
+    class StubFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(expectedLength: number) {
+        seenLengths.push(expectedLength);
+        let total = 0;
+        super({
+          transform(chunk, controller) {
+            total += chunk.byteLength;
+            if (total > expectedLength) {
+              controller.error(new TypeError("FixedLengthStream overflow"));
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+          flush(controller) {
+            if (total !== expectedLength) {
+              controller.error(new TypeError("FixedLengthStream short write"));
+            }
+          },
+        });
+      }
+    }
+    globalHolder.FixedLengthStream = StubFixedLengthStream;
+
+    try {
+      // 1. Normal upload WITH Content-Length header must still wrap in FixedLengthStream.
+      const withHeader = await app.fetch(
+        new Request(`https://addons.irori.app${upload_url}`, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${jwt}`,
+            "Content-Length": String(payload.byteLength),
+          },
+          body: makeChunkedStream([payload]),
+        }),
+        env,
+        ctx,
+      );
+      expect(withHeader.status).toBe(200);
+
+      // 2. Chunked upload WITHOUT Content-Length header must also wrap in FixedLengthStream.
+      const withoutHeader = await app.fetch(
+        new Request(`https://addons.irori.app${upload_url}`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${jwt}` },
+          body: makeChunkedStream([payload]),
+        }),
+        env,
+        ctx,
+      );
+      expect(withoutHeader.status).toBe(200);
+
+      // 3. Mismatched stream length rejected cleanly with 422 size_mismatch.
+      const shortBody = await app.fetch(
+        new Request(`https://addons.irori.app${upload_url}`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${jwt}` },
+          body: makeChunkedStream([payload.slice(0, 5)]),
+        }),
+        env,
+        ctx,
+      );
+      expect(shortBody.status).toBe(422);
+      expect(((await shortBody.json()) as { error: string }).error).toBe("size_mismatch");
+
+      expect(seenLengths).toEqual([payload.byteLength, payload.byteLength, payload.byteLength]);
+    } finally {
+      if (prevFixedLen === undefined) {
+        delete globalHolder.FixedLengthStream;
+      } else {
+        globalHolder.FixedLengthStream = prevFixedLen;
+      }
+      db.close();
+    }
+  });
 });
