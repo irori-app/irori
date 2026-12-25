@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "Zoek componenten, lettertypen en instellingen",
   "settings.winetricks.showing": "{shown} van {total} getoond. Zoek om de lijst te verfijnen.",
   "settings.winetricks.verb_installed": "{verb} geïnstalleerd",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "Grafische verbeteringen",
+  "settings.big_screen.during": "In het spel"
 }

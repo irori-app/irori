@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "Rechercher des composants, polices et paramètres",
   "settings.winetricks.showing": "{shown} sur {total} affichés. Lancez une recherche pour affiner la liste.",
   "settings.winetricks.verb_installed": "{verb} installé",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "Améliorations graphiques",
+  "settings.big_screen.during": "En jeu"
 }

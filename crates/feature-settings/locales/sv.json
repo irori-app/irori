@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "Sök bland komponenter, teckensnitt och inställningar",
   "settings.winetricks.showing": "Visar {shown} av {total}. Sök för att begränsa listan.",
   "settings.winetricks.verb_installed": "{verb} har installerats",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "Grafikförbättringar",
+  "settings.big_screen.during": "I spelet"
 }

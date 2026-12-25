@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "구성 요소, 글꼴 및 설정 검색",
   "settings.winetricks.showing": "{total}개 중 {shown}개를 표시하고 있습니다. 검색하여 목록을 좁히세요.",
   "settings.winetricks.verb_installed": "{verb}을(를) 설치했습니다",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "그래픽 개선",
+  "settings.big_screen.during": "게임 중"
 }

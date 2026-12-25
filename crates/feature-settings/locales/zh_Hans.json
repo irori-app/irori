@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "搜索组件、字体和设置",
   "settings.winetricks.showing": "显示 {shown} / {total} 项。搜索可缩小范围。",
   "settings.winetricks.verb_installed": "{verb} 已安装",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "图形增强",
+  "settings.big_screen.during": "游戏中"
 }

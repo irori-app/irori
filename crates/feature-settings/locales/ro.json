@@ -3612,5 +3612,6 @@
   "settings.winetricks.search_placeholder": "Caută componente, fonturi și setări",
   "settings.winetricks.showing": "Se afișează {shown} din {total}. Caută pentru a restrânge lista.",
   "settings.winetricks.verb_installed": "{verb} a fost instalat",
-  "settings.visual.enhancements": "Graphics enhancements"
+  "settings.visual.enhancements": "Îmbunătățiri grafice",
+  "settings.big_screen.during": "În joc"
 }
