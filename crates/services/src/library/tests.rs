@@ -662,6 +662,12 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     let backend =
         crate::Backend::start_for_tests(move |_, _| vec![Arc::new(StubStore(store_games))])
             .expect("backend");
+    // The startup snapshot must finish before the test publishes its own revision.
+    assert!(
+        backend
+            .runtime()
+            .block_on(backend.wait_until_stores_ready(std::time::Duration::from_secs(5)))
+    );
     backend.userdata.set_field_rule(
         crate::field_rules::Field::Genre,
         "Rogue-lite",

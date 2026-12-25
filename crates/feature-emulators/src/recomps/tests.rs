@@ -138,6 +138,7 @@ fn wait_for_selector(cx: &mut VisualTestContext, selector: &'static str) {
 #[gpui_kit::test]
 fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppContext) {
     crate::ui_tests::setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let _settings_guard = crate::ui_tests::write_settings_lock();
     let (_tmp, store) = seed_cached_store();
     cx.update(|cx| install_recomp_store(crate::test_ports::recomp_port(store), cx));
