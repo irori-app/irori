@@ -7,7 +7,7 @@
 
 /// A rectangle in fractions of the treemap's width and height.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Rect {
+pub struct Rect {
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -17,7 +17,7 @@ pub(crate) struct Rect {
 /// Lay out `values` (largest first gives the best result) in a `width` by
 /// `height` area, returning one rectangle per value in fractions of that area,
 /// in the same order. Values of zero or less get an empty rectangle.
-pub(crate) fn squarify(values: &[f64], width: f64, height: f64) -> Vec<Rect> {
+pub fn squarify(values: &[f64], width: f64, height: f64) -> Vec<Rect> {
     let zero = Rect {
         x: 0.,
         y: 0.,
