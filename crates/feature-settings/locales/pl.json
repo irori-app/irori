@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Nawigacja",
   "settings.big_screen.access": "Dostęp i uruchamianie",
   "settings.big_screen.controls": "Kontroler i skróty",
-  "settings.big_screen.more_controls": "Ustawienia kontrolera"
+  "settings.big_screen.more_controls": "Ustawienia kontrolera",
+  "settings.big_screen.open_overlay": "Otwórz nakładkę w grze"
 }

@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "導覽",
   "settings.big_screen.access": "存取與啟動",
   "settings.big_screen.controls": "控制器與快捷鍵",
-  "settings.big_screen.more_controls": "控制器設定"
+  "settings.big_screen.more_controls": "控制器設定",
+  "settings.big_screen.open_overlay": "開啟遊戲內覆蓋介面"
 }

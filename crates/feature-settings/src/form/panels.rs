@@ -70,7 +70,15 @@ impl SettingsForm {
         };
         let view: Option<AnyView> = match kind {
             PanelKind::Controllers => controllers_panel(window, cx),
-            PanelKind::ButtonMap => button_map_panel(ButtonMapMode::Overview, window, cx),
+            PanelKind::ButtonMap => button_map_panel(
+                if spec.path == "panel.big-screen-navigation" {
+                    ButtonMapMode::Navigation
+                } else {
+                    ButtonMapMode::Devices
+                },
+                window,
+                cx,
+            ),
             PanelKind::GameRemaps => button_map_panel(ButtonMapMode::Games, window, cx),
             PanelKind::ControllerTest => controller_test_panel(window, cx).map(|handle| {
                 let view = handle.view.clone();

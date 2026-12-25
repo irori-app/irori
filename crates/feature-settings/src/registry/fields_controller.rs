@@ -80,9 +80,24 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "triggers",
     ]),
     app(
+        "panel.big-screen-navigation",
+        "settings.big_screen.navigation",
+        super::types::FieldSection::General,
+        "settings.group.big_picture",
+        Panel(PanelKind::ButtonMap),
+    )
+    .keywords(&[
+        "navigation",
+        "rebind",
+        "remap",
+        "big screen",
+        "navegação",
+        "remapear",
+    ]),
+    app(
         "panel.overlay",
-        "settings.overlay.shortcuts_title",
-        Controller,
+        "settings.big_screen.during",
+        super::types::FieldSection::General,
         "settings.group.overlay",
         Panel(PanelKind::Overlay),
     )
@@ -96,9 +111,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "big screen",
         "big picture",
         "console",
-        "hold",
-        "start",
-        "select",
         "switch",
         "screenshot",
         "clip",

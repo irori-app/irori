@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Navegação",
   "settings.big_screen.access": "Acesso e arranque",
   "settings.big_screen.controls": "Comando e atalhos",
-  "settings.big_screen.more_controls": "Definições do comando"
+  "settings.big_screen.more_controls": "Definições do comando",
+  "settings.big_screen.open_overlay": "Abrir sobreposição no jogo"
 }

@@ -111,6 +111,32 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "steam deck",
     ]),
     bp(
+        "iroriUi.bigPictureHoldButton",
+        "settings.overlay.open_with",
+        Choice(super::options::BIG_SCREEN_TRIGGER),
+    )
+    .tooltip("settings.overlay.open_with_tip")
+    .keywords(&[
+        "controller",
+        "gamepad",
+        "shortcut",
+        "big screen",
+        "guide",
+        "menu",
+        "hold",
+        "start",
+        "select",
+        "segurar",
+        "atalho",
+        "controle",
+    ]),
+    bp(
+        "iroriOverlay.toggleTrigger",
+        "settings.big_screen.open_overlay",
+        Choice(super::options::OVERLAY_TRIGGER),
+    )
+    .keywords(&["overlay", "guide", "big screen", "atalho", "sobreposição"]),
+    bp(
         "startInConsoleMode",
         "settings.field.start_in_console_mode.label",
         Toggle,
@@ -253,6 +279,8 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.game_previews.tip")
     .keywords(&[
         "video",
+        "preview videos",
+        "vídeos de prévia",
         "preview",
         "hover",
         "autoplay",

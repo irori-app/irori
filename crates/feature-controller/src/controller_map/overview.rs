@@ -412,7 +412,7 @@ impl ButtonMapPanel {
                 ))
                 .child(ctrl)
         };
-        let reset_btn = (!prefs.buttons.is_empty()).then(|| {
+        let reset_btn = (!self.devices_only && !prefs.buttons.is_empty()).then(|| {
             btn_ic(
                 "overview-nav-reset",
                 CapsuleBtnVariant::Outline,
@@ -543,7 +543,26 @@ impl ButtonMapPanel {
             .border_color(c.hairline)
             .bg(c.muted_bg.opacity(0.65))
             .when(has_controller, |r| r.child(dot(0.5, c.success)))
-            .child(txt_xs(footer_text, c.muted).flex_1().min_w_0());
+            .child(txt_xs(footer_text, c.muted).flex_1().min_w_0())
+            .when(
+                self.navigation_only && !Self::prefs(cx).buttons.is_empty(),
+                |d| {
+                    d.child(
+                        btn_ic(
+                            "overview-nav-reset",
+                            CapsuleBtnVariant::Outline,
+                            Size::XSmall,
+                            IconName::RotateCcw,
+                            Some(t("settings.controller_map.reset")),
+                            cx.listener(|this, _, _, cx| {
+                                Self::save(ButtonMap::reset(&Self::prefs(cx)), cx);
+                                this.stop_editing(cx);
+                            }),
+                        )
+                        .dbg("overview-nav-reset"),
+                    )
+                },
+            );
 
         col().children(edit_dock).child(footer).into_any_element()
     }
@@ -554,6 +573,12 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (avail_w_rem, vis_h_rem) = stage_viewport_rems(window, 0.0);
+        // The embedded Big Screen card has a narrower content column than Controller.
+        let avail_w_rem = if self.navigation_only {
+            (avail_w_rem - 2.0).min(59.0)
+        } else {
+            avail_w_rem
+        };
         let compact_stage = avail_w_rem < MIN_STAGE_W_REM;
         let metrics = StageMetrics::compute(avail_w_rem, vis_h_rem);
         let app_settings = models(cx).settings.read(cx).app.clone();
@@ -566,7 +591,38 @@ impl ButtonMapPanel {
             .map(|m| m.read(cx).telemetry().clone())
             .unwrap_or_default();
 
-        let top_card = self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx);
+        let top_card = (!self.navigation_only)
+            .then(|| self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx));
+        if self.devices_only {
+            use irori_ui::components::CapsuleBtnExt as _;
+            return col()
+                .gap_3()
+                .children(top_card)
+                .child(
+                    row().child(
+                        irori_ui::components::CapsuleBtn::ghost(
+                            "open-big-screen-settings",
+                            format!(
+                                "{} · {}",
+                                t("settings.group.big_picture"),
+                                t("settings.big_screen.controls")
+                            )
+                            .into(),
+                        )
+                        .with_debug("open-big-screen-settings")
+                        .with_icon(IconName::ChevronRight)
+                        .on_click_fn(|_, _, cx| {
+                            irori_ui::navigate(
+                                irori_ui::Route::Settings(
+                                    "field:panel.big-screen-navigation".into(),
+                                ),
+                                cx,
+                            )
+                        }),
+                    ),
+                )
+                .into_any_element();
+        }
         let stage_el = self.render_nav_diagram(
             &map,
             (actual, shown),
@@ -591,7 +647,7 @@ impl ButtonMapPanel {
             .when(editing, |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .child(top_card)
+            .children(top_card)
             .child(hero_card)
             .into_any_element()
     }

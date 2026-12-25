@@ -23,16 +23,15 @@ use irori_core::overlay_support::{Os, Support};
 use irori_core::settings::{OverlayChordAction, OverlayPrefs};
 use irori_services_media_tuning::{MediaTuningServiceExt as _, ShortcutState};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard, label_with_tooltip};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard};
 use irori_ui::controller_ui::overlay_shortcuts::{
-    chord_action_label, open_big_picture_description, overlay_trigger_description,
-    render_open_big_picture_dropdown, render_overlay_trigger_dropdown,
+    chord_action_label, overlay_trigger_description, render_overlay_trigger_dropdown,
     render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
     render_volume_indicator_toggle, render_volume_step_pills,
 };
 use irori_ui::controller_ui::{
-    CONTROLLER_MAX_WIDTH_REM, ControllerStripSpec, RefreshCallback, active_controller,
-    connected_controllers, render_controller_strip, render_text_keycap, selected_controller_model,
+    ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
+    render_controller_strip, render_text_keycap, selected_controller_model,
 };
 use irori_ui::gamepad::bindings::ButtonMap;
 use irori_ui::gamepad::drawing::{Colours, Shape};
@@ -99,14 +98,16 @@ fn col_header(widths: (Rems, Rems), c: UiColors) -> AnyElement {
             widths.0,
             t("settings.controller_map.overview.col_controller"),
         ))
-        .child(fixed(
-            widths.1,
-            t("settings.controller_map.overview.col_keyboard"),
-        ))
+        .when(widths.1 != rems(0.), |d| {
+            d.child(fixed(
+                widths.1,
+                t("settings.controller_map.overview.col_keyboard"),
+            ))
+        })
         .into_any_element()
 }
 
-/// Renders the `BIG PICTURE` and `IN-GAME SHORTCUTS` cards, following
+/// Renders the in-game shortcuts, following
 /// connected controllers and settings live.
 pub(crate) struct OverlayPanel {
     shortcut: ShortcutState,
@@ -370,7 +371,7 @@ impl OverlayPanel {
             }))
             .child(div().flex_1().min_w_0().child(cells.0))
             .child(col(widths.0, cells.1))
-            .child(col(widths.1, cells.2))
+            .when(widths.1 != rems(0.), |d| d.child(col(widths.1, cells.2)))
             .into_any_element()
     }
 
@@ -414,72 +415,6 @@ impl OverlayPanel {
         )
     }
 
-    fn render_big_picture_card(
-        &mut self,
-        os: Os,
-        app: &irori_core::AppSettings,
-        shown: ControllerKind,
-        widths: (Rems, Rems),
-        c: UiColors,
-        cx: &mut Context<Self>,
-    ) -> SectionCard {
-        let hold_button = app.ui.big_picture_hold_button;
-        let overlay = &app.overlay;
-        let with_desc = |title: AnyElement, desc: SharedString| {
-            v_flex()
-                .min_w_0()
-                .gap_0p5()
-                .child(title)
-                .child(div().text_xs().text_color(c.muted).child(desc))
-                .into_any_element()
-        };
-        let open_with = with_desc(
-            label_with_tooltip(
-                t("settings.overlay.open_with"),
-                Some((
-                    SharedString::new_static("overlay-open-with-tip"),
-                    t("settings.overlay.open_with_tip"),
-                )),
-                cx,
-            ),
-            open_big_picture_description(hold_button, shown),
-        );
-        let in_steam = irori_core::platform::in_steam_game_mode();
-        let switch_ctrl = render_overlay_trigger_dropdown(overlay, shown, in_steam, cx);
-        let switch_kb = switch_keyboard_label(os)
-            .map(|l| render_text_keycap(l, cx))
-            .unwrap_or_else(|| muted_dash(c));
-        let open_ctrl = render_open_big_picture_dropdown(hold_button, shown, cx);
-        SectionCard::new()
-            .debug_selector("overlay-big-picture-card".into())
-            .title(t("settings.group.big_picture"))
-            .first(true)
-            .rows(vec![
-                col_header(widths, c),
-                self.table_row(
-                    "overlay-row-open-with",
-                    HoveredShortcutRow::OpenWith,
-                    widths,
-                    (open_with, open_ctrl, muted_dash(c)),
-                    cx,
-                ),
-                self.table_row(
-                    "overlay-row-switch",
-                    HoveredShortcutRow::Switch,
-                    widths,
-                    (
-                        with_desc(
-                            row_label(t("settings.overlay.ingame_trigger"), c),
-                            overlay_trigger_description(overlay, shown, in_steam),
-                        ),
-                        switch_ctrl,
-                        switch_kb,
-                    ),
-                    cx,
-                ),
-            ])
-    }
-
     fn render_shortcuts_sections(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let os = Os::current();
         if os == Os::Linux && matches!(self.shortcut, ShortcutState::Off) && !self.asking_shortcuts
@@ -500,16 +435,43 @@ impl OverlayPanel {
         self.window_handle = Some(window.window_handle());
         let vis_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let avail_w_rem = (vis_rem - 25.0).clamp(0.0, CONTROLLER_MAX_WIDTH_REM - 4.5);
+        let avail_w_rem = (vis_rem - 27.0).clamp(0.0, 60.0);
         let widths = if vis_rem < 56.0 {
             (rems(8.75), rems(7.25))
         } else {
             (rems(10.5), rems(9.5))
         };
         let c = UiColors::of(cx);
-        let big_picture_card = self.render_big_picture_card(os, &app, shown, widths, c, cx);
-
-        // Card 2: IN-GAME SHORTCUTS
+        let keyboard = support.shortcut
+            || switch_keyboard_label(os).is_some()
+            || match &self.shortcut {
+                ShortcutState::Commands(_) | ShortcutState::Unavailable => false,
+                ShortcutState::Portal { clip, screenshot } => [clip, screenshot]
+                    .iter()
+                    .any(|key| key.as_deref() != Some("")),
+                _ => true,
+            };
+        let widths = if keyboard {
+            widths
+        } else {
+            (widths.0, rems(0.))
+        };
+        let in_steam = irori_core::platform::in_steam_game_mode();
+        let switch_ctrl = render_overlay_trigger_dropdown(overlay, shown, in_steam, cx);
+        let switch_kb = switch_keyboard_label(os)
+            .map(|l| render_text_keycap(l, cx))
+            .unwrap_or_else(|| muted_dash(c));
+        let trigger = v_flex()
+            .min_w_0()
+            .gap_0p5()
+            .child(row_label(t("settings.big_screen.open_overlay"), c))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(c.muted)
+                    .child(overlay_trigger_description(overlay, shown, in_steam)),
+            )
+            .into_any_element();
         let linux_setup_btn = shows_linux_shortcut_setup(os, &self.shortcut).then(|| {
             CapsuleBtn::outline(
                 "overlay-linux-kb-setup",
@@ -559,10 +521,18 @@ impl OverlayPanel {
             .flatten();
         let ingame_card = SectionCard::new()
             .debug_selector("overlay-shortcuts-table".into())
+            .first(true)
             .title(t("settings.group.overlay"))
             .opt_header_trailing(linux_setup_btn)
             .rows(vec![
                 col_header(widths, c),
+                self.table_row(
+                    "overlay-row-switch",
+                    HoveredShortcutRow::Switch,
+                    widths,
+                    (trigger, switch_ctrl, switch_kb),
+                    cx,
+                ),
                 self.single_chord_row(OverlayChordAction::Screenshot, shot_kb, row_ctx, cx),
                 self.single_chord_row(OverlayChordAction::Moment, muted_dash(c), row_ctx, cx),
                 self.table_row(
@@ -577,18 +547,14 @@ impl OverlayPanel {
             .opt_row(replay_row)
             .opt_row(commands);
 
-        let cards_col = v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(big_picture_card)
-            .child(ingame_card);
-        if avail_w_rem < 42.0 {
+        let cards_col = v_flex().flex_1().min_w_0().child(ingame_card);
+        if avail_w_rem < 22.0 {
             return cards_col.into_any_element();
         }
-        let split = avail_w_rem >= 64.0;
-        let preview_w = (avail_w_rem * 0.36).clamp(26.0, 42.0);
+        let split = avail_w_rem >= 58.0;
+        let preview_w = (avail_w_rem * 0.36).clamp(21.0, 24.0);
         let svg_w = if split {
-            (preview_w - 4.0).clamp(21.0, 36.0)
+            preview_w - 3.0
         } else {
             (avail_w_rem * 0.48).clamp(18.0, 26.0)
         };
@@ -658,37 +624,4 @@ impl Render for OverlayPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn linux_shortcut_setup_button_only_shows_on_linux_when_off() {
-        assert!(shows_linux_shortcut_setup(Os::Linux, &ShortcutState::Off));
-        assert!(!shows_linux_shortcut_setup(
-            Os::Linux,
-            &ShortcutState::Unavailable
-        ));
-        assert!(!shows_linux_shortcut_setup(
-            Os::Linux,
-            &ShortcutState::Portal {
-                clip: Some("Alt+F10".into()),
-                screenshot: Some("Alt+F12".into())
-            }
-        ));
-        assert!(!shows_linux_shortcut_setup(
-            Os::Windows,
-            &ShortcutState::Off
-        ));
-        assert!(!shows_linux_shortcut_setup(Os::MacOs, &ShortcutState::Off));
-    }
-
-    #[test]
-    fn replay_row_is_linux_only_and_switch_hotkey_matches_platform() {
-        assert!(shows_replay_shortcut_row(Os::Linux));
-        assert!(!shows_replay_shortcut_row(Os::Windows));
-        assert!(!shows_replay_shortcut_row(Os::MacOs));
-        assert_eq!(switch_keyboard_label(Os::Windows), Some("Ctrl+Shift+O"));
-        assert_eq!(switch_keyboard_label(Os::MacOs), Some("⌃⇧O"));
-        assert_eq!(switch_keyboard_label(Os::Linux), None);
-    }
-}
+mod tests;

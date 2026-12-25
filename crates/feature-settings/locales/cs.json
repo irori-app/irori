@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Navigace",
   "settings.big_screen.access": "Přístup a spuštění",
   "settings.big_screen.controls": "Ovladač a zkratky",
-  "settings.big_screen.more_controls": "Nastavení ovladače"
+  "settings.big_screen.more_controls": "Nastavení ovladače",
+  "settings.big_screen.open_overlay": "Otevřít překrytí ve hře"
 }

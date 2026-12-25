@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Navigation",
   "settings.big_screen.access": "Access and startup",
   "settings.big_screen.controls": "Controller and shortcuts",
-  "settings.big_screen.more_controls": "Controller settings"
+  "settings.big_screen.more_controls": "Controller settings",
+  "settings.big_screen.open_overlay": "Open in-game overlay"
 }

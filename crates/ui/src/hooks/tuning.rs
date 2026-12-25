@@ -65,6 +65,8 @@ pub type OpenFpsCapCb = WindowCallback;
 /// Mode for an embedded [`button_map_panel`] view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonMapMode {
+    Devices,
+    Navigation,
     Overview,
     Games,
     Test,

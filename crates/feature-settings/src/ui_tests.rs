@@ -167,8 +167,8 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         let general = app_form.read(cx).visible_count();
         app_form.update(cx, |f, cx| f.set_query("controller", cx));
         // Overview, In-game remaps, Test, connected controllers, Big Picture on
-        // controller connect, and the unified Shortcuts panel surface under "controller".
-        assert_eq!(app_form.read(cx).visible_count(), 6);
+        // controller connect, Big Screen trigger, and the unified Shortcuts panel surface under "controller".
+        assert_eq!(app_form.read(cx).visible_count(), 7);
         assert!(general > 20);
     });
 }
@@ -2706,23 +2706,21 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         vcx.debug_bounds("settings-controller-tabs").is_some(),
         "Controller sub-tabs capsule container should render"
     );
-    let overlay_pill = vcx
-        .debug_bounds("settings-controller-tabs-3")
-        .expect("Overlay capsule pill should render");
-    vcx.simulate_click(overlay_pill.center(), Default::default());
-    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-controller-tabs-3").is_none());
     vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_section("general/big-picture", w, cx));
         w.refresh();
         let _ = w.draw(cx);
     });
-    assert!(
-        vcx.debug_bounds("overlay-open-with").is_some(),
-        "Clicking the Shortcuts capsule pill should show the Open with Big Screen trigger"
-    );
-    assert!(
-        vcx.debug_bounds("overlay-vol-indicator").is_some(),
-        "Clicking the Shortcuts capsule pill should show the inline volume indicator toggle"
-    );
+    assert!(vcx.debug_bounds("overlay-open-with").is_some());
+    assert!(vcx.debug_bounds("big-screen-nav").is_some());
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_section("controller/overlay", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("overlay-vol-indicator").is_some());
 
     // Advanced contains only system settings.
     vcx.update(|w, cx| {

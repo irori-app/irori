@@ -379,11 +379,15 @@ fn controller_and_epic_rows_are_findable() {
     crate::i18n::register();
     let paths = |q: &str| search(q).map(|f| f.path).collect::<Vec<_>>();
     let pads = paths("controller");
-    for p in ["panel.controllers", "panel.button-map", "panel.overlay"] {
+    for p in ["panel.controllers", "panel.button-map"] {
         assert!(pads.contains(&p), "{p}");
         assert_eq!(find(p).unwrap().section, FieldSection::Controller);
     }
-    assert!(paths("hold").contains(&"panel.overlay"));
+    assert_eq!(
+        find("panel.overlay").unwrap().section,
+        FieldSection::General
+    );
+    assert!(paths("hold").contains(&"iroriUi.bigPictureHoldButton"));
     assert!(paths("rebind").contains(&"panel.button-map"));
     assert!(paths("discord").contains(&"discordClientId"));
     assert!(paths("sync saves").contains(&"panel.sync-saves"));

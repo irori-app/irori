@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "탐색",
   "settings.big_screen.access": "접근 및 시작",
   "settings.big_screen.controls": "컨트롤러 및 단축키",
-  "settings.big_screen.more_controls": "컨트롤러 설정"
+  "settings.big_screen.more_controls": "컨트롤러 설정",
+  "settings.big_screen.open_overlay": "게임 내 오버레이 열기"
 }

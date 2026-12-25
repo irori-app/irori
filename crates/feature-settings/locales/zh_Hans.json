@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "导航",
   "settings.big_screen.access": "访问和启动",
   "settings.big_screen.controls": "控制器和快捷键",
-  "settings.big_screen.more_controls": "控制器设置"
+  "settings.big_screen.more_controls": "控制器设置",
+  "settings.big_screen.open_overlay": "打开游戏内叠加层"
 }

@@ -38,6 +38,10 @@ pub fn controllers_panel_view(_window: &mut Window, cx: &mut App) -> AnyView {
 /// Build a [`ButtonMapPanel`] in `Overview`, `Games`, or `Test` mode.
 pub fn button_map_panel_view(mode: ButtonMapMode, window: &mut Window, cx: &mut App) -> AnyView {
     match mode {
+        ButtonMapMode::Devices => cx.new(|cx| ButtonMapPanel::new_devices(window, cx)).into(),
+        ButtonMapMode::Navigation => cx
+            .new(|cx| ButtonMapPanel::new_navigation(window, cx))
+            .into(),
         ButtonMapMode::Overview => cx.new(|cx| ButtonMapPanel::new_overview(window, cx)).into(),
         ButtonMapMode::Games => cx.new(|cx| ButtonMapPanel::new_games(window, cx)).into(),
         ButtonMapMode::Test => cx.new(|cx| ButtonMapPanel::new_test(window, cx)).into(),

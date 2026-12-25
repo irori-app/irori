@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Navigare",
   "settings.big_screen.access": "Acces și pornire",
   "settings.big_screen.controls": "Controler și scurtături",
-  "settings.big_screen.more_controls": "Setări controler"
+  "settings.big_screen.more_controls": "Setări controler",
+  "settings.big_screen.open_overlay": "Deschide suprapunerea în joc"
 }

@@ -3617,5 +3617,6 @@
   "settings.big_screen.navigation": "Gezinme",
   "settings.big_screen.access": "Erişim ve başlangıç",
   "settings.big_screen.controls": "Kontrolcü ve kısayollar",
-  "settings.big_screen.more_controls": "Kontrolcü ayarları"
+  "settings.big_screen.more_controls": "Kontrolcü ayarları",
+  "settings.big_screen.open_overlay": "Oyun içi arayüzü aç"
 }
