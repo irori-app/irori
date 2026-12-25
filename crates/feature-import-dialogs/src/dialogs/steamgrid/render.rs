@@ -153,6 +153,46 @@ impl ArtPicker {
         }
         bar.into_any_element()
     }
+
+    fn render_images_header(
+        &self,
+        name: &SharedString,
+        visible_count: usize,
+        found: &[super::Found],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let sub_filters = self.render_source_filter(found, cx);
+        let anim_filters = self.render_animation_filter(found, cx);
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .truncate()
+                            .child(name.clone()),
+                    )
+                    .child(Pill::neutral(visible_count.to_string().into()).mono()),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .children(anim_filters)
+                    .children(sub_filters),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for ArtPicker {
@@ -181,31 +221,7 @@ impl Render for ArtPicker {
         let content: AnyElement = match &self.phase {
             Phase::Images(name, found) => {
                 let visible_count = self.filtered_indices.len();
-                let sub_filters = self.render_source_filter(found, cx);
-                header = Some(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .flex_wrap()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .truncate()
-                                        .child(name.clone()),
-                                )
-                                .child(Pill::neutral(visible_count.to_string().into()).mono()),
-                        )
-                        .children(sub_filters)
-                        .into_any_element(),
-                );
+                header = Some(self.render_images_header(name, visible_count, found, cx));
                 let width = self.results_width.clone();
                 let cols = self.columns(window);
                 let row_count = visible_count.div_ceil(cols);

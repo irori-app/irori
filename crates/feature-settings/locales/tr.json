@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Oyun afişi belirginliği",
   "settings.field.ui_hero_banner_strength.tip": "Oyun sayfasındaki üst afişin görünürlüğünü ayarlar; %0 afiş görselini gizler.",
   "settings.field.ui_show_hero_logos.label": "Oyun logoları",
-  "settings.field.ui_show_hero_logos.tip": "Eylem çubuğunun üzerinde düz başlık metni yerine oyunun logo görselini gösterir."
+  "settings.field.ui_show_hero_logos.tip": "Eylem çubuğunun üzerinde düz başlık metni yerine oyunun logo görselini gösterir.",
+  "settings.field.ui_animated_artwork.label": "Hareketli kapaklar",
+  "settings.field.ui_animated_artwork.tip": "Hareketli GIF ve WebP kapak ve afişleri oynatır. Irori odakta değilken, gizliyken, bir oyun çalışırken veya Hareketi azalt açıkken otomatik duraklar.",
+  "settings.option.animated_artwork.off": "Kapalı",
+  "settings.option.animated_artwork.hover": "Üzerinde veya odakta",
+  "settings.option.animated_artwork.always": "Her zaman"
 }

@@ -99,6 +99,7 @@ fn found(source: ArtSource, id: u64) -> Found {
             thumb: String::new(),
             width: None,
             height: None,
+            mime: None,
         },
     }
 }
@@ -332,4 +333,49 @@ fn gamedb_lutris_and_launchbox_supply_expected_art_kinds() {
     assert_eq!(regional_logos.len(), 2);
     assert_eq!(regional_logos[0].1.as_ref(), "North America");
     assert_eq!(regional_logos[1].1.as_ref(), "Japan");
+}
+
+#[test]
+fn art_animation_filter_emits_sgdb_types_and_filters_found_items() {
+    assert_eq!(
+        ArtAnimationFilter::All.sgdb_types(),
+        vec!["static".to_string(), "animated".to_string()]
+    );
+    assert_eq!(
+        ArtAnimationFilter::Static.sgdb_types(),
+        vec!["static".to_string()]
+    );
+    assert_eq!(
+        ArtAnimationFilter::Animated.sgdb_types(),
+        vec!["animated".to_string()]
+    );
+
+    let static_sgdb = Found {
+        source: ArtSource::SteamGridDb,
+        image: SgdbImage {
+            id: 1,
+            url: "https://cdn2.steamgriddb.com/grid/1.png".into(),
+            thumb: String::new(),
+            width: Some(600),
+            height: Some(900),
+            mime: Some("image/png".into()),
+        },
+    };
+    let animated_sgdb = Found {
+        source: ArtSource::SteamGridDb,
+        image: SgdbImage {
+            id: 2,
+            url: "https://cdn2.steamgriddb.com/grid/2.webp".into(),
+            thumb: String::new(),
+            width: Some(600),
+            height: Some(900),
+            mime: Some("image/webp".into()),
+        },
+    };
+    assert!(ArtAnimationFilter::All.matches(&static_sgdb));
+    assert!(ArtAnimationFilter::All.matches(&animated_sgdb));
+    assert!(ArtAnimationFilter::Static.matches(&static_sgdb));
+    assert!(!ArtAnimationFilter::Static.matches(&animated_sgdb));
+    assert!(!ArtAnimationFilter::Animated.matches(&static_sgdb));
+    assert!(ArtAnimationFilter::Animated.matches(&animated_sgdb));
 }

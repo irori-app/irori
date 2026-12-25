@@ -21,6 +21,7 @@ mod port;
 mod prefs;
 mod steam;
 mod ui;
+mod ui_types;
 mod vkbasalt;
 mod web_downloads;
 
@@ -38,6 +39,7 @@ pub use port::*;
 pub use prefs::*;
 pub use steam::*;
 pub use ui::*;
+pub use ui_types::*;
 pub use vkbasalt::*;
 pub use web_downloads::*;
 

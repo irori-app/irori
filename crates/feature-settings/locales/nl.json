@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Sterkte van spelbanner",
   "settings.field.ui_hero_banner_strength.tip": "Past de zichtbaarheid van de banner op de spelpagina aan; 0% verbergt de afbeelding.",
   "settings.field.ui_show_hero_logos.label": "Spellogo's",
-  "settings.field.ui_show_hero_logos.tip": "Toont het logo van elk spel boven de actiebalk in plaats van platte titeltekst."
+  "settings.field.ui_show_hero_logos.tip": "Toont het logo van elk spel boven de actiebalk in plaats van platte titeltekst.",
+  "settings.field.ui_animated_artwork.label": "Geanimeerde illustraties",
+  "settings.field.ui_animated_artwork.tip": "Speel geanimeerde GIF- en WebP-hoezen en banners af. Pauzeert automatisch wanneer Irori op de achtergrond of verborgen is, een spel draait of Beweging verminderen aan staat.",
+  "settings.option.animated_artwork.off": "Uit",
+  "settings.option.animated_artwork.hover": "Aanwijzen of focus",
+  "settings.option.animated_artwork.always": "Altijd"
 }

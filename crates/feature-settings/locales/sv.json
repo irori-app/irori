@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Styrka på spelbanner",
   "settings.field.ui_hero_banner_strength.tip": "Justerar synligheten för toppbannern på spelsidor; 0 % döljer bilden.",
   "settings.field.ui_show_hero_logos.label": "Spellogotyper",
-  "settings.field.ui_show_hero_logos.tip": "Visar spelets logotyp ovanför åtgärdsfältet i stället för vanlig titeltext."
+  "settings.field.ui_show_hero_logos.tip": "Visar spelets logotyp ovanför åtgärdsfältet i stället för vanlig titeltext.",
+  "settings.field.ui_animated_artwork.label": "Animerade omslag",
+  "settings.field.ui_animated_artwork.tip": "Spela upp animerade GIF- och WebP-omslag och banderoller. Pausar automatiskt när Irori är i bakgrunden, dolt, kör ett spel eller Minska rörelse är på.",
+  "settings.option.animated_artwork.off": "Av",
+  "settings.option.animated_artwork.hover": "Hovra eller fokus",
+  "settings.option.animated_artwork.always": "Alltid"
 }

@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Intensité de la bannière",
   "settings.field.ui_hero_banner_strength.tip": "Ajuste la visibilité de la bannière sur la page d’un jeu ; 0 % masque l’illustration.",
   "settings.field.ui_show_hero_logos.label": "Logos des jeux",
-  "settings.field.ui_show_hero_logos.tip": "Affiche le logo du jeu au-dessus de la barre d’actions plutôt que le titre en texte."
+  "settings.field.ui_show_hero_logos.tip": "Affiche le logo du jeu au-dessus de la barre d’actions plutôt que le titre en texte.",
+  "settings.field.ui_animated_artwork.label": "Illustrations animées",
+  "settings.field.ui_animated_artwork.tip": "Lit les jaquettes et bannières animées GIF et WebP. Se met automatiquement en pause lorsqu’Irori est en arrière-plan, masqué, qu’un jeu tourne ou que Réduire les animations est activé.",
+  "settings.option.animated_artwork.off": "Désactivé",
+  "settings.option.animated_artwork.hover": "Survol ou sélection",
+  "settings.option.animated_artwork.always": "Toujours"
 }

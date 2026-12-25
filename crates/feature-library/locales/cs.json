@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Rozmazání",
   "library.look.bg_blur_soft": "Jemné",
   "library.look.bg_blur_standard": "Standardní",
-  "library.look.bg_blur_sharp": "Ostré"
+  "library.look.bg_blur_sharp": "Ostré",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Vše",
+  "library.art.filter_static": "Statické",
+  "library.art.filter_animated": "Animované"
 }

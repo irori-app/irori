@@ -16,6 +16,7 @@ irori-core.workspace = true
 irori-depot.workspace = true
 irori-extras.workspace = true
 irori-gamepad = { workspace = true, optional = true }
+irori-packs.workspace = true
 irori-platform.workspace = true
 irori-reshade.workspace = true
 irori-rtss.workspace = true

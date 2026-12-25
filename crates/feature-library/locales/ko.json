@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "흐림",
   "library.look.bg_blur_soft": "부드럽게",
   "library.look.bg_blur_standard": "표준",
-  "library.look.bg_blur_sharp": "선명하게"
+  "library.look.bg_blur_sharp": "선명하게",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "전체",
+  "library.art.filter_static": "정적",
+  "library.art.filter_animated": "애니메이션"
 }

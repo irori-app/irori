@@ -1,5 +1,5 @@
 use super::options::{
-    ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
+    ANIMATED_ARTWORK, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
     LIBRARY_BACKGROUND_BLUR, LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT,
     NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
 };
@@ -174,6 +174,23 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "disable animations",
         "transitions",
         "accessibility",
+        "motion",
+    ]),
+    ui(
+        "iroriUi.animatedArtwork",
+        "settings.field.ui_animated_artwork.label",
+        G_UI,
+        Choice(ANIMATED_ARTWORK),
+    )
+    .tooltip("settings.field.ui_animated_artwork.tip")
+    .keywords(&[
+        "animated",
+        "animation",
+        "artwork",
+        "cover",
+        "hero",
+        "gif",
+        "webp",
         "motion",
     ]),
     ui(

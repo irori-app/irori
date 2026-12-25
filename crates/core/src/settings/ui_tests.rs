@@ -282,3 +282,43 @@ fn hero_banner_logos_and_backdrop_blur_defaults_and_round_trip() {
         LibraryBackgroundBlur::Standard
     );
 }
+
+#[test]
+fn animated_artwork_defaults_off_round_trips_and_falls_back_on_unknown() {
+    use super::AnimatedArtworkMode;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.animated_artwork, AnimatedArtworkMode::Off);
+    assert!(!AnimatedArtworkMode::Off.animates(false));
+    assert!(!AnimatedArtworkMode::Off.animates(true));
+    assert!(!AnimatedArtworkMode::HoverOrSelection.animates(false));
+    assert!(AnimatedArtworkMode::HoverOrSelection.animates(true));
+    assert!(AnimatedArtworkMode::Always.animates(false));
+    assert!(AnimatedArtworkMode::Always.animates(true));
+
+    for (mode, expected) in [
+        (AnimatedArtworkMode::Off, "off"),
+        (AnimatedArtworkMode::HoverOrSelection, "hover_or_selection"),
+        (AnimatedArtworkMode::Always, "always"),
+    ] {
+        let custom = UiPrefs {
+            animated_artwork: mode,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["animatedArtwork"], Value::String(expected.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.animated_artwork, mode);
+    }
+
+    let alias: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"hover_or_focus"}}"#).unwrap();
+    assert_eq!(
+        alias.ui.animated_artwork,
+        AnimatedArtworkMode::HoverOrSelection
+    );
+
+    let future: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"future_mode"}}"#).unwrap();
+    assert_eq!(future.ui.animated_artwork, AnimatedArtworkMode::Off);
+}

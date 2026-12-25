@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Vervaging",
   "library.look.bg_blur_soft": "Zacht",
   "library.look.bg_blur_standard": "Standaard",
-  "library.look.bg_blur_sharp": "Scherp"
+  "library.look.bg_blur_sharp": "Scherp",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Alle",
+  "library.art.filter_static": "Statisch",
+  "library.art.filter_animated": "Geanimeerd"
 }

@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Stärke des Spielbanners",
   "settings.field.ui_hero_banner_strength.tip": "Passt die Sichtbarkeit des Kopfbanners auf Spielseiten an; 0 % blendet es aus.",
   "settings.field.ui_show_hero_logos.label": "Spiellogos",
-  "settings.field.ui_show_hero_logos.tip": "Zeigt das Logo eines Spiels über der Aktionsleiste statt reinem Titeltext."
+  "settings.field.ui_show_hero_logos.tip": "Zeigt das Logo eines Spiels über der Aktionsleiste statt reinem Titeltext.",
+  "settings.field.ui_animated_artwork.label": "Animierte Grafiken",
+  "settings.field.ui_animated_artwork.tip": "Animierte GIF- und WebP-Cover und -Banner abspielen. Pausiert automatisch, wenn Irori im Hintergrund oder ausgeblendet ist, ein Spiel läuft oder Bewegung reduzieren aktiv ist.",
+  "settings.option.animated_artwork.off": "Aus",
+  "settings.option.animated_artwork.hover": "Maus oder Fokus",
+  "settings.option.animated_artwork.always": "Immer"
 }

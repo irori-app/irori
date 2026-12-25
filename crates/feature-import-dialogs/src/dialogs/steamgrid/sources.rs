@@ -13,6 +13,52 @@ use irori_ui::store_ports::emulation::LaunchBoxGame;
 
 pub use irori_ui::import_dialogs::{ArtKind, ArtSource};
 
+/// Filter for static vs animated SteamGridDB artwork in [`super::ArtPicker`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArtAnimationFilter {
+    #[default]
+    All,
+    Static,
+    Animated,
+}
+
+impl ArtAnimationFilter {
+    pub const ALL: [Self; 3] = [Self::All, Self::Static, Self::Animated];
+
+    pub fn sgdb_types(self) -> Vec<String> {
+        match self {
+            Self::All => vec!["static".into(), "animated".into()],
+            Self::Static => vec!["static".into()],
+            Self::Animated => vec!["animated".into()],
+        }
+    }
+
+    pub fn matches(self, found: &Found) -> bool {
+        let animated = found.source == ArtSource::SteamGridDb && found.image.is_animated();
+        match self {
+            Self::All => true,
+            Self::Static => !animated,
+            Self::Animated => animated,
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Static => "static",
+            Self::Animated => "animated",
+        }
+    }
+
+    pub fn label(self) -> SharedString {
+        t(match self {
+            Self::All => "library.art.filter_all",
+            Self::Static => "library.art.filter_static",
+            Self::Animated => "library.art.filter_animated",
+        })
+    }
+}
+
 pub(crate) trait ArtKindExt {
     fn filter(self) -> ImageFilter;
     fn none_found(self, game: &str) -> SharedString;
@@ -32,6 +78,7 @@ impl ArtKindExt for ArtKind {
         ImageFilter {
             dimensions: dimensions.iter().map(|d| (*d).to_owned()).collect(),
             styles: Vec::new(),
+            types: Vec::new(),
         }
     }
 
@@ -165,6 +212,7 @@ fn sized_image(id: u64, url: &str, width: u32, height: u32) -> SgdbImage {
         thumb: url.to_owned(),
         width: Some(width),
         height: Some(height),
+        mime: None,
     }
 }
 
@@ -203,6 +251,7 @@ pub fn launchbox_images(kind: ArtKind, game: &LaunchBoxGame) -> Vec<(Found, Shar
             url,
             width: None,
             height: None,
+            mime: None,
         },
     };
     match kind {
@@ -258,6 +307,7 @@ pub fn gamedb_images(kind: ArtKind, game: &GameDbGame) -> Vec<SgdbImage> {
         thumb: url.to_owned(),
         width: None,
         height: None,
+        mime: None,
     };
     match kind {
         ArtKind::Cover => game
@@ -284,6 +334,7 @@ pub fn lutris_images(kind: ArtKind, id: u64, game: &LutrisGame) -> Vec<SgdbImage
         thumb: url.to_owned(),
         width: None,
         height: None,
+        mime: None,
     };
     match kind {
         ArtKind::Cover => game.cover_url.iter().map(|u| img(u)).collect(),
@@ -303,6 +354,7 @@ pub fn vndb_images(kind: ArtKind, novel: &VndbNovel) -> Vec<SgdbImage> {
         thumb: i.thumbnail.clone(),
         width: None,
         height: None,
+        mime: None,
     };
     match kind {
         ArtKind::Cover => novel.cover.iter().map(image).collect(),
@@ -362,6 +414,7 @@ pub fn igdb_images(kind: ArtKind, game: &IgdbGame) -> Vec<SgdbImage> {
             thumb: image_url(id, thumb)?,
             width: None,
             height: None,
+            mime: None,
         })
     };
     match kind {

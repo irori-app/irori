@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "ヒーローバナーの濃さ",
   "settings.field.ui_hero_banner_strength.tip": "ゲームページのヒーローバナーの見やすさを調整します。0% でバナー画像を非表示にします。",
   "settings.field.ui_show_hero_logos.label": "ゲームロゴ",
-  "settings.field.ui_show_hero_logos.tip": "アクションバーの上にタイトル文字の代わりにゲームのロゴ画像を表示します。"
+  "settings.field.ui_show_hero_logos.tip": "アクションバーの上にタイトル文字の代わりにゲームのロゴ画像を表示します。",
+  "settings.field.ui_animated_artwork.label": "アニメーションアートワーク",
+  "settings.field.ui_animated_artwork.tip": "アニメーションGIFおよびWebPのカバーとバナーを再生します。Iroriが非アクティブ・非表示・ゲーム実行中、または視差効果を減らすがオンの場合は自動一時停止します。",
+  "settings.option.animated_artwork.off": "オフ",
+  "settings.option.animated_artwork.hover": "ホバーまたは選択時",
+  "settings.option.animated_artwork.always": "常に"
 }

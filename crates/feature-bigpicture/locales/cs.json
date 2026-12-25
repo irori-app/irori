@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Vypnout",
   "bigpicture.wifi.turn_on": "Zapnout",
   "bigpicture.wifi.unavailable": "Žádný adaptér Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Nedostupné"
+  "bigpicture.wifi.unavailable_short": "Nedostupné",
+  "bigpicture.editor.animated_art": "Animovaná grafika",
+  "bigpicture.editor.animated_art_off": "Vypnuto",
+  "bigpicture.editor.animated_art_hover": "Najetí nebo výběr",
+  "bigpicture.editor.animated_art_always": "Vždy"
 }

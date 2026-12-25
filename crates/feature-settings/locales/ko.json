@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "히어로 배너 강도",
   "settings.field.ui_hero_banner_strength.tip": "게임 페이지 상단 배너의 선명도를 조절하며 0%로 설정하면 배너 아트를 숨깁니다.",
   "settings.field.ui_show_hero_logos.label": "게임 로고",
-  "settings.field.ui_show_hero_logos.tip": "작업 표시줄 위에 일반 제목 텍스트 대신 게임 로고 아트를 표시합니다."
+  "settings.field.ui_show_hero_logos.tip": "작업 표시줄 위에 일반 제목 텍스트 대신 게임 로고 아트를 표시합니다.",
+  "settings.field.ui_animated_artwork.label": "애니메이션 아트워크",
+  "settings.field.ui_animated_artwork.tip": "애니메이션 GIF 및 WebP 표지와 배너를 재생합니다. Irori가 비활성화되거나 숨겨졌을 때, 게임 실행 중일 때, 또는 동작 줄이기가 켜져 있을 때 자동으로 일시 중지됩니다.",
+  "settings.option.animated_artwork.off": "끄기",
+  "settings.option.animated_artwork.hover": "가리키기 또는 선택",
+  "settings.option.animated_artwork.always": "항상"
 }

@@ -11,9 +11,9 @@ use irori_ui::store_ports::emulation::LaunchBoxStatus;
 
 use super::super::text;
 use super::{
-    ArtKind, ArtKindExt as _, ArtPicker, ArtSource, Found, FoundCache, MAX_IMAGES, Phase,
-    SIZE_READS, SearchOutcome, gamedb_images, igdb_images, launchbox_images, lutris_images,
-    pick_game, search_outcome, steam_images, vndb_images, web_search_query,
+    ArtAnimationFilter, ArtKind, ArtKindExt as _, ArtPicker, ArtSource, Found, FoundCache,
+    MAX_IMAGES, Phase, SIZE_READS, SearchOutcome, gamedb_images, igdb_images, launchbox_images,
+    lutris_images, pick_game, search_outcome, steam_images, vndb_images, web_search_query,
 };
 
 fn named_game(id: u64, name: &str) -> SgdbGame {
@@ -69,8 +69,10 @@ async fn fetch_sgdb_images(
     key: &ApiKey,
     game_id: u64,
     kind: ArtKind,
+    anim_filter: ArtAnimationFilter,
 ) -> anyhow::Result<Vec<SgdbImage>> {
-    let filter = kind.filter();
+    let mut filter = kind.filter();
+    filter.types = anim_filter.sgdb_types();
     match kind {
         ArtKind::Background => steamgrid::heroes(key, game_id, &filter).await,
         ArtKind::Logo => steamgrid::logos(key, game_id, &filter).await,
@@ -275,6 +277,7 @@ impl ArtPicker {
                                 thumb: img.thumb_url,
                                 width: (img.width > 0).then_some(img.width),
                                 height: (img.height > 0).then_some(img.height),
+                                mime: None,
                             },
                         })
                         .collect();
@@ -358,7 +361,7 @@ impl ArtPicker {
             return;
         };
         self.found = FoundCache::default();
-        let (b, kind) = (backend(cx), self.kind);
+        let (b, kind, anim_filter) = (backend(cx), self.kind, self.anim_filter);
         let (key, steam_on, gamedb_on, igdb_on, lutris_on, launchbox_pc) = (
             self.sources.key.clone(),
             self.sources.steam_on,
@@ -413,7 +416,7 @@ impl ArtPicker {
                 let Some(game) = pick_game(&games, &query).cloned() else {
                     return anyhow::Ok(None);
                 };
-                let images = fetch_sgdb_images(&key, game.id, kind).await?;
+                let images = fetch_sgdb_images(&key, game.id, kind, anim_filter).await?;
                 Ok(Some((
                     game.name,
                     wrap_found(ArtSource::SteamGridDb, images, Some(MAX_IMAGES)),
@@ -743,12 +746,11 @@ impl ArtPicker {
                 let Some(key) = self.sources.key.clone() else {
                     return;
                 };
-                let kind = self.kind;
-                let task =
-                    irori_ui::run(
-                        cx,
-                        async move { fetch_sgdb_images(&key, game.id, kind).await },
-                    );
+                self.active_sgdb_game = Some(game.clone());
+                let (kind, anim_filter) = (self.kind, self.anim_filter);
+                let task = irori_ui::run(cx, async move {
+                    fetch_sgdb_images(&key, game.id, kind, anim_filter).await
+                });
                 self.spawn_images(name, ArtSource::SteamGridDb, Some(MAX_IMAGES), task, cx);
             }
         }

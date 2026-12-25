@@ -256,9 +256,13 @@ fn static_webp_and_static_gif_close_handles_and_schedule_zero_timers() {
             .is_none()
     );
 
-    // Single-frame GIF: detected on EOF after frame 0, closes handle, 0 further timers.
+    // Single-frame GIF: probe_backdrop immediately reports is_animated == false,
+    // and controller detects static on EOF with 0 further timers.
     let gif_path = tmp.path().join("static.gif");
     write_synthetic_gif(&gif_path, 16, 16, 1, 100, Repeat::Infinite);
+    let gif_info = probe_backdrop(&gif_path, &BackdropConfig::default()).expect("probe static gif");
+    assert_eq!(gif_info.format, BackdropFormat::Gif);
+    assert!(!gif_info.is_animated);
     let mut gif_ctrl = AnimatedBackdropController::new(gif_path);
     assert!(gif_ctrl.advance_frame().expect("frame 0").is_some());
     assert!(
@@ -641,4 +645,140 @@ fn benchmark_before_after_memory_and_idle_cpu() {
     eprintln!(
         "[BENCH linux_metrics] idle_cpu_ticks={idle_cpu_ticks} (0 ms) rss_before_kib={rss_before_kib:?} rss_after_evict_kib={rss_after_evict_kib:?}"
     );
+}
+
+#[test]
+fn target_max_extent_downscales_single_frame_without_upscaling() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("cover600x900.gif");
+    write_synthetic_gif(&path, 120, 180, 3, 40, Repeat::Infinite);
+
+    let cfg = BackdropConfig {
+        target_max_width: Some(40),
+        target_max_height: Some(60),
+        ..BackdropConfig::default()
+    };
+    let mut ctrl = AnimatedBackdropController::with_config(path.clone(), cfg);
+    let frame = ctrl.advance_frame().expect("decode").expect("frame");
+    assert_eq!((frame.width, frame.height), (40, 60));
+    assert_eq!(frame.byte_len(), 40 * 60 * 4);
+
+    // Larger target ceiling never upscales native dimensions.
+    let no_upscale = BackdropConfig {
+        target_max_width: Some(500),
+        target_max_height: Some(500),
+        ..BackdropConfig::default()
+    };
+    let mut ctrl2 = AnimatedBackdropController::with_config(path, no_upscale);
+    let frame2 = ctrl2.advance_frame().expect("decode").expect("frame");
+    assert_eq!((frame2.width, frame2.height), (120, 180));
+}
+
+#[cfg(unix)]
+#[test]
+fn allow_symlinks_flag_controls_symlink_acceptance() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let real = tmp.path().join("real.webp");
+    write_synthetic_animated_webp(&real, 16, 16, 2, 40, 0);
+    let link = tmp.path().join("linked.webp");
+    std::os::unix::fs::symlink(&real, &link).expect("symlink");
+
+    // Default strict mode rejects symlinks (for .irori-pack.zip security).
+    assert!(probe_backdrop(&link, &BackdropConfig::default()).is_err());
+
+    // Local artwork opt-in accepts valid symlinked animated artwork.
+    let local_cfg = BackdropConfig {
+        allow_symlinks: true,
+        ..BackdropConfig::default()
+    };
+    let info = probe_backdrop(&link, &local_cfg).expect("probe symlinked artwork");
+    assert!(info.is_animated);
+    assert_eq!((info.width, info.height), (16, 16));
+    let mut ctrl = AnimatedBackdropController::with_config(link, local_cfg);
+    assert!(ctrl.advance_frame().expect("decode symlinked").is_some());
+}
+
+#[test]
+fn animated_art_pool_enforces_slot_and_budget_eviction_and_idle_pause() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let a = tmp.path().join("a.gif");
+    let b = tmp.path().join("b.webp");
+    let c = tmp.path().join("c.gif");
+    write_synthetic_gif(&a, 16, 16, 3, 40, Repeat::Infinite);
+    write_synthetic_animated_webp(&b, 16, 16, 3, 40, 0);
+    write_synthetic_gif(&c, 16, 16, 3, 40, Repeat::Infinite);
+
+    let frame_bytes = 16 * 16 * 4;
+    // Cap at 2 slots and 2 frames worth of bytes.
+    let pool = AnimatedArtPool::new(2, frame_bytes * 2);
+    assert!(!pool.has_live_worker());
+
+    let r_a = pool.register_slot(
+        "a".into(),
+        a.clone(),
+        BackdropConfig::default(),
+        false,
+        frame_bytes,
+    );
+    assert!(r_a.admitted && r_a.start_step && r_a.evicted.is_empty());
+    let r_b = pool.register_slot(
+        "b".into(),
+        b.clone(),
+        BackdropConfig::default(),
+        true,
+        frame_bytes,
+    );
+    assert!(r_b.admitted && r_b.start_step && r_b.evicted.is_empty());
+    assert_eq!(pool.active_slot_count(), 2);
+
+    // Priority slot "c" evicts ambient slot "a" (preserving priority slot "b").
+    let r_c = pool.register_slot(
+        "c".into(),
+        c.clone(),
+        BackdropConfig::default(),
+        true,
+        frame_bytes,
+    );
+    assert!(r_c.admitted && r_c.start_step);
+    assert_eq!(r_c.evicted, vec!["a".to_string()]);
+    assert_eq!(pool.active_slot_count(), 2);
+
+    // Ambient overflow slot cannot evict priority slots "b" / "c".
+    let r_overflow =
+        pool.register_slot("a".into(), a, BackdropConfig::default(), false, frame_bytes);
+    assert!(!r_overflow.admitted);
+
+    // Step both active slots on the single shared worker thread.
+    assert!(matches!(
+        pool.step_slot_frame("b").expect("step b"),
+        BackdropStep::Frame { frame_index: 0, .. }
+    ));
+    assert!(matches!(
+        pool.step_slot_frame("c").expect("step c"),
+        BackdropStep::Frame { frame_index: 0, .. }
+    ));
+    assert!(pool.has_live_worker());
+
+    // Global pause immediately shuts down the shared worker thread -> 0 idle CPU.
+    assert!(!pool.set_global_pause(BackdropPauseReason::WindowBlurred, true));
+    assert!(pool.is_paused());
+    assert!(!pool.has_live_worker());
+    assert!(matches!(
+        pool.step_slot_frame("b").expect("paused"),
+        BackdropStep::Paused
+    ));
+
+    // Clearing global pause signals resume and continues from saved frame index 1.
+    assert!(pool.set_global_pause(BackdropPauseReason::WindowBlurred, false));
+    assert!(matches!(
+        pool.step_slot_frame("b").expect("resumed b"),
+        BackdropStep::Frame { frame_index: 1, .. }
+    ));
+
+    // Teardown closes all OS file handles immediately.
+    pool.teardown_and_wait();
+    assert!(!pool.has_live_worker());
+    assert_eq!(pool.active_slot_count(), 0);
+    std::fs::remove_file(&b).expect("remove b after teardown");
+    std::fs::remove_file(&c).expect("remove c after teardown");
 }

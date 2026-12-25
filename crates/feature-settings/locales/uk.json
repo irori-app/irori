@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Насиченість банера гри",
   "settings.field.ui_hero_banner_strength.tip": "Налаштовує видимість банера на сторінці гри; 0% приховує зображення.",
   "settings.field.ui_show_hero_logos.label": "Логотипи ігор",
-  "settings.field.ui_show_hero_logos.tip": "Показує логотип гри над панеллю дій замість звичайного тексту назви."
+  "settings.field.ui_show_hero_logos.tip": "Показує логотип гри над панеллю дій замість звичайного тексту назви.",
+  "settings.field.ui_animated_artwork.label": "Анімовані обкладинки",
+  "settings.field.ui_animated_artwork.tip": "Відтворювати анімовані обкладинки та банери GIF і WebP. Автоматично призупиняється, коли Irori не у фокусі, приховано, запущено гру або увімкнено зменшення руху.",
+  "settings.option.animated_artwork.off": "Вимк.",
+  "settings.option.animated_artwork.hover": "Наведення або фокус",
+  "settings.option.animated_artwork.always": "Завжди"
 }

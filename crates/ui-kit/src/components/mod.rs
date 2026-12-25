@@ -1,7 +1,9 @@
 //! Backend-free, non-generic GPUI components shared across Irori.
 
 pub mod action_button;
+pub mod animated_art;
 pub mod bp_layout_preview;
+pub mod brand;
 pub mod capsule_controls;
 pub mod capsule_tabs;
 pub mod color_wheel;
@@ -16,6 +18,7 @@ pub mod logo_backdrop;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
+pub mod protondb;
 pub mod restore_list_dialog;
 pub mod section_card;
 pub mod setting_row;
@@ -26,8 +29,16 @@ pub use action_button::{
     CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
     tonal_secondary_btn,
 };
+pub use animated_art::{
+    animated_frame_overlay, art_loading, art_missing, icon_side, missing_art_fill,
+    program_icon_cover,
+};
 pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
+};
+pub use brand::{
+    BrandMark, BrandWordmark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG, clear_wordmark_cache,
+    protondb_icon,
 };
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
@@ -61,6 +72,9 @@ pub use modal_shell::{
 };
 pub use page::{PageHeader, SectionTitle};
 pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use protondb::{
+    protondb_badge_pill, protondb_tier_accent, protondb_tier_fg, protondb_tier_label,
+};
 pub use restore_list_dialog::{
     RestoreAllFn, RestoreBatchFn, RestoreCountLabelFn, RestoreHintFn, RestoreLabelsFn,
     RestoreListDialog, RestoreListDialogSpec, RestoreListLabels, RestoreListRow,

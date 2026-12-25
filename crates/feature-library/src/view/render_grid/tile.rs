@@ -292,8 +292,7 @@ impl LibraryView {
         let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let radius = irori_ui::components::cover_radius(corners, cx);
 
-        let selecting = self.selection.is_active();
-        let picked = self.selection.contains(&id);
+        let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
         let draw_badges = show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
             copies > 1 && draw_badges && self.active_tab == Some(crate::views::TabKey::All);
@@ -458,7 +457,8 @@ impl LibraryView {
             .child(div().opacity(cover_dim).child({
                 let cover = GameCover::new(game.clone())
                     .shape(cover_shape)
-                    .radius(radius);
+                    .radius(radius)
+                    .animated_active(active || selected);
                 match shape {
                     Some((w, h)) => cover.width(rems(w)).height(rems(h)),
                     None => cover.width(width),
