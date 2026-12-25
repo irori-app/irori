@@ -33,23 +33,51 @@ fn finish_version_toast(st: &mut PerfStudioState, name: &str, res: anyhow::Resul
 }
 
 impl BpTuningView {
-    pub(crate) fn install_perf_rtss(&mut self, cx: &mut Context<Self>) {
+    /// Activate the unified Big Screen RTSS status card: opens the detected
+    /// external RTSS UI explicitly when available, or rechecks RTSS status.
+    /// Never downloads, extracts, or installs RTSS.
+    pub(crate) fn activate_perf_rtss_status(&mut self, cx: &mut Context<Self>) {
+        let has_detected = self
+            .perf_studio
+            .as_ref()
+            .is_some_and(|s| s.rtss_status.detected_path.is_some());
         let b = irori_ui::backend(cx);
+        let busy = if has_detected {
+            t("bigpicture.perf.rtss_open")
+        } else {
+            t("bigpicture.perf.rtss_recheck")
+        };
         self.spawn_perf_install(
-            t_args("bigpicture.perf.installing", &[("name", "RTSS")]),
+            busy,
             |_| {},
             async move {
-                let res = b
-                    .install_or_update_rtss(
-                        CancellationToken::new(),
-                        irori_core::install::ignore_progress(),
+                irori_core::task::spawn_blocking(move || {
+                    let res = if has_detected {
+                        b.open_rtss_ui()
+                    } else {
+                        Ok(())
+                    };
+                    (res, b.rtss_status())
+                })
+                .await
+                .unwrap_or_else(|e| {
+                    (
+                        Err(anyhow::anyhow!("RTSS status task failed: {e}")),
+                        Default::default(),
                     )
-                    .await;
-                (res, b.rtss_status())
+                })
             },
-            |_, st, (res, status), _| {
+            move |_, st, (res, status), _| {
                 st.rtss_status = status;
-                finish_version_toast(st, "RTSS", res);
+                match res {
+                    Ok(()) if !has_detected => {
+                        let (title, _, _, healthy) =
+                            super::super::rows::rtss_status_card_copy(&st.rtss_status);
+                        st.set_toast(title, !healthy);
+                    }
+                    Ok(()) => {}
+                    Err(err) => set_err_toast(st, err),
+                }
             },
             cx,
         );

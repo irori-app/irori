@@ -161,25 +161,32 @@ impl BpTuningView {
         }
         match st.tab {
             PerfTab::Hud => {
-                if cfg!(target_os = "windows") && !st.rtss_status.installed {
-                    rows.push(PerfRow::RtssInstall);
+                let show_rtss_card = cfg!(target_os = "windows") || {
+                    #[cfg(test)]
+                    {
+                        st.force_rtss_card_for_test
+                    }
+                    #[cfg(not(test))]
+                    {
+                        false
+                    }
+                };
+                if show_rtss_card {
+                    rows.push(PerfRow::RtssStatus);
                 }
                 rows.push(PerfRow::HudEnabled);
-                let has_rtss_cap = cfg!(target_os = "windows")
-                    && snap.hud_profile.fps_limit.is_some_and(|v| v > 0);
                 if !snap.hud_enabled {
-                    rows.push(PerfRow::FpsLimit);
-                    if has_rtss_cap {
-                        rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
+                    if !cfg!(target_os = "windows") {
+                        rows.push(PerfRow::FpsLimit);
                     }
                 } else {
                     rows.push(PerfRow::HudPreset);
                     if snap.hud_profile.orientation != irori_core::HudOrientation::Horizontal {
                         rows.push(PerfRow::HudPosition);
                     }
-                    rows.extend([PerfRow::HudOrientation, PerfRow::FpsLimit]);
-                    if has_rtss_cap {
-                        rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
+                    rows.push(PerfRow::HudOrientation);
+                    if !cfg!(target_os = "windows") {
+                        rows.push(PerfRow::FpsLimit);
                     }
                     // VSync requires swapchain init at launch (MangoHud on Linux).
                     if cfg!(target_os = "linux") && !has_running {
@@ -264,8 +271,10 @@ impl BpTuningView {
 
         match tab {
             OptionsTab::Performance => {
-                // 1. Frame Pacing (always visible at top, even with HUD OFF)
-                rows.push(PerfRow::FpsLimit);
+                // 1. Frame Pacing (Linux/macOS; Windows users configure FPS limits in external RTSS)
+                if !cfg!(target_os = "windows") {
+                    rows.push(PerfRow::FpsLimit);
+                }
                 // Early/Late is MangoHud-only; hide when Gamescope owns the session
                 // (DXVK/VKD3D or Gamescope caps FPS there instead of MangoHud).
                 if cfg!(target_os = "linux")
@@ -274,10 +283,6 @@ impl BpTuningView {
                     && snap.hud_profile.fps_limit.is_some_and(|v| v > 0)
                 {
                     rows.push(PerfRow::FpsLimitMethod);
-                }
-                if cfg!(target_os = "windows") && snap.hud_profile.fps_limit.is_some_and(|v| v > 0)
-                {
-                    rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
                 }
                 if cfg!(target_os = "linux") && !has_running && has_mangohud_bin() {
                     rows.push(PerfRow::Vsync);
@@ -294,10 +299,20 @@ impl BpTuningView {
                     }
                 }
 
-                // 3. Performance HUD (Preset + dedicated 2-column Customize HUD modal)
-                if cfg!(any(target_os = "linux", target_os = "windows")) {
-                    if cfg!(target_os = "windows") && !st.rtss_status.installed {
-                        rows.push(PerfRow::RtssInstall);
+                // 3. Performance HUD (unified RTSS status card on Windows + Preset/Customize)
+                let show_rtss_card = cfg!(target_os = "windows") || {
+                    #[cfg(test)]
+                    {
+                        st.force_rtss_card_for_test
+                    }
+                    #[cfg(not(test))]
+                    {
+                        false
+                    }
+                };
+                if cfg!(any(target_os = "linux", target_os = "windows")) || show_rtss_card {
+                    if show_rtss_card {
+                        rows.push(PerfRow::RtssStatus);
                     }
                     rows.push(PerfRow::HudEnabled);
                     if snap.hud_enabled {

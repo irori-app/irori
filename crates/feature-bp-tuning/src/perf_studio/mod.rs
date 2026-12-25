@@ -76,6 +76,8 @@ pub struct PerfStudioState {
     pub vkbasalt_status: VkBasaltStatus,
     pub frame_gen_status: FrameGenToolStatus,
     pub rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot,
+    #[cfg(test)]
+    pub force_rtss_card_for_test: bool,
     pub has_nvidia_gpu: bool,
     /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
     pub mesa_anti_lag_available: bool,
@@ -119,10 +121,19 @@ impl PerfStudioState {
             scroll: ScrollHandle::new(),
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
-            rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot {
-                installed: irori_ui_bigpicture::is_test_mode(),
-                ..Default::default()
+            rtss_status: if irori_ui_bigpicture::is_test_mode() {
+                irori_services_media_tuning::rtss::RtssStatusSnapshot {
+                    state: irori_services_media_tuning::rtss::RtssState::RunningStandard,
+                    installed: true,
+                    running: true,
+                    osd_writable: true,
+                    ..Default::default()
+                }
+            } else {
+                irori_services_media_tuning::rtss::RtssStatusSnapshot::default()
             },
+            #[cfg(test)]
+            force_rtss_card_for_test: false,
             has_nvidia_gpu: false,
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
             gamemode_available: irori_ui::perf::perf_probes::cached_has_gamemode_bin(),
