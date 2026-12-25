@@ -115,7 +115,11 @@ impl RenderOnce for ColorTileTrigger {
 }
 
 impl HudPanel {
-    fn render_color_tile(&self, slot: ColorSlot, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_color_tile(
+        &self,
+        slot: ColorSlot,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let c = UiColors::of(cx);
         let p = self.active_mangohud();
         let wheel = self.color_wheel.clone();
@@ -368,6 +372,157 @@ impl HudPanel {
             .into_any_element()
     }
 
+    pub(super) fn stop_color_guide(&mut self, cx: &mut Context<Self>) {
+        if self.color_guide.take().is_some() {
+            self.preview.update(cx, |p, cx| {
+                p.guide_colors = false;
+                cx.notify()
+            });
+            cx.notify();
+        }
+    }
+    fn select_palette(&mut self, palette: HudColorPalette, w: &mut Window, cx: &mut Context<Self>) {
+        self.preview.update(cx, |p, cx| p.try_palette(None, cx));
+        if self.active_mangohud().palette != palette {
+            self.edit_mangohud(w, cx, |p| p.palette = palette);
+        }
+        if palette == HudColorPalette::Custom {
+            self.palette_open = false;
+            self.preview.update(cx, |p, cx| {
+                p.guide_colors = true;
+                cx.notify();
+            });
+            self.color_guide = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(5))
+                    .await;
+                if let Some(panel) = this.upgrade() {
+                    panel.update(cx, |p, cx| p.stop_color_guide(cx));
+                }
+            }));
+        }
+        cx.notify();
+    }
+    pub(super) fn studio_colors(&self, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::component::Icon;
+        use irori_ui::style::KeyboardFocusable as _;
+        let c = UiColors::of(cx);
+        let p = self.active_mangohud();
+        let custom = p.palette == HudColorPalette::Custom;
+        let mut grid = v_flex().w_full().gap_1p5();
+        for pair in PALETTE_SPECS.chunks_exact(2) {
+            let mut line = h_flex().w_full().gap_1p5();
+            for &(id, key, palette, idx) in pair {
+                let selected = p.palette == palette;
+                let colors = self.display.palette_dots[idx];
+                let label = t(key);
+                let sample = |name: &'static str, value: &'static str, color: Hsla| {
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .text_color(color)
+                        .child(name)
+                        .child(value)
+                };
+                let tile = v_flex()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .flex_1()
+                    .min_w_0()
+                    .p_1()
+                    .gap_1()
+                    .rounded_lg()
+                    .cursor_pointer()
+                    .keyboard_focusable(cx)
+                    .border_1()
+                    .border_color(if selected { c.primary } else { c.hairline })
+                    .bg(if selected {
+                        c.primary.opacity(0.11)
+                    } else {
+                        c.bg.opacity(0.45)
+                    })
+                    .hover(move |s| s.border_color(c.primary))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .bg(c.bg)
+                            .rounded_md()
+                            .px_2()
+                            .py_1()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_xs()
+                            .font_semibold()
+                            .child(sample("GPU", "62%", colors[0]))
+                            .child(sample("CPU", "15%", colors[1])),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_center()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(if selected { c.primary } else { c.fg })
+                            .when(palette == HudColorPalette::Custom, |v| {
+                                v.child(Icon::new(IconName::Pencil).xsmall())
+                            })
+                            .child(div().min_w_0().truncate().child(label.clone()))
+                            .when(selected, |v| v.child(Icon::new(IconName::Check).xsmall())),
+                    )
+                    .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+                    .on_hover(cx.listener(move |this, hover: &bool, _, cx| {
+                        let active = *hover && this.palette_open;
+                        this.preview.update(cx, |p, cx| {
+                            if active || p.inspect_palette == Some(palette) {
+                                p.try_palette(active.then_some(palette), cx)
+                            }
+                        });
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, w, cx| this.select_palette(palette, w, cx)),
+                    );
+                line = line.child(tile);
+            }
+            grid = grid.child(line);
+        }
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .text_sm()
+                    .font_semibold()
+                    .min_h(rems(1.8))
+                    .child(t("settings.hud.palette.label"))
+                    .when(custom, |v| {
+                        v.child(reset_icon_btn(
+                            "hud-colors-reset-all",
+                            t("settings.hud.color.reset_all"),
+                            p.custom_colors == ThemeHudColors::default()
+                                && p.value_colors.is_empty(),
+                            cx.listener(|this, _, w, cx| this.reset_custom_colors(w, cx)),
+                        ))
+                    }),
+            )
+            .child(grid)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(c.muted)
+                    .child(t("settings.hud.palette.guide")),
+            )
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(c.hairline)
+                    .when(!self.next_layout(cx), |v| {
+                        v.child(self.render_fps_thresholds(cx))
+                    }),
+            )
+            .into_any_element()
+    }
     pub(super) fn render_colors_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
         let p = self.active_mangohud();
@@ -431,7 +586,10 @@ impl HudPanel {
         SectionCard::new()
             .title(t("settings.hud.group.colors"))
             .row(palette_row)
-            .opt_row((p.palette == HudColorPalette::Custom).then(|| self.render_custom_palette(cx)))
+            .opt_row(
+                (self.fps_form.is_none() && p.palette == HudColorPalette::Custom)
+                    .then(|| self.render_custom_palette(cx)),
+            )
             .row(self.render_fps_thresholds(cx))
             .into_any_element()
     }

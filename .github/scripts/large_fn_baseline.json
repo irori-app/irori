@@ -83,7 +83,6 @@
   "crates/feature-settings/src/app_update.rs::render": 338,
   "crates/feature-settings/src/appearance/preview.rs::render_preview_card": 273,
   "crates/feature-settings/src/backup/library_tab.rs::render_automatic_card": 404,
-  "crates/feature-settings/src/form/frame_rate.rs::render_frame_rate_card": 351,
   "crates/feature-settings/src/form/gamescope/features.rs::render_gamescope_features_column": 255,
   "crates/feature-settings/src/form/gamescope/scaling.rs::render_gamescope_scaling_column": 295,
   "crates/feature-settings/src/form/render_controls.rs::render_control": 417,

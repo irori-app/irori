@@ -21,12 +21,13 @@ use super::{ColorWheel, ColorWheelReset, MAX_WHEEL_DIM_OPACITY, THUMB_SIZE_PX, W
 
 impl ColorWheel {
     fn render_disc(&self, current_color: Hsla, cx: &mut Context<Self>) -> impl IntoElement {
-        let radius = WHEEL_SIZE_PX * 0.5;
+        let wheel_size = if self.compact { 126. } else { WHEEL_SIZE_PX };
+        let radius = wheel_size * 0.5;
         let (dx, dy) = hs_to_wheel_offset(self.hue, self.sat, radius);
         let thumb_left = (radius + dx - THUMB_SIZE_PX * 0.5)
-            .clamp(-THUMB_SIZE_PX * 0.25, WHEEL_SIZE_PX - THUMB_SIZE_PX * 0.75);
+            .clamp(-THUMB_SIZE_PX * 0.25, wheel_size - THUMB_SIZE_PX * 0.75);
         let thumb_top = (radius + dy - THUMB_SIZE_PX * 0.5)
-            .clamp(-THUMB_SIZE_PX * 0.25, WHEEL_SIZE_PX - THUMB_SIZE_PX * 0.75);
+            .clamp(-THUMB_SIZE_PX * 0.25, wheel_size - THUMB_SIZE_PX * 0.75);
         let dim_opacity = ((1.0 - self.value) * MAX_WHEEL_DIM_OPACITY).clamp(0.0, 1.0);
         let wheel_bounds = self.wheel_bounds.clone();
         let wheel_image = self.wheel_image.clone();
@@ -35,7 +36,7 @@ impl ColorWheel {
             .id("color-wheel-disc")
             .debug_selector(|| "color-wheel-disc".into())
             .relative()
-            .size(px(WHEEL_SIZE_PX))
+            .size(px(wheel_size))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,

@@ -18,6 +18,7 @@ mod sections_metrics;
 mod sections_rtss;
 mod sections_steam;
 mod state;
+mod studio;
 #[cfg(test)]
 mod tests;
 
@@ -124,6 +125,24 @@ pub struct HudPanel {
     scope: HudPanelScope,
     backend: HudBackend,
     pinned_preview: bool,
+    metric_search: Entity<InputState>,
+    studio_options: bool,
+    studio_zoom: bool,
+    #[cfg(target_os = "linux")]
+    next_manager: Option<Entity<irori_ui::next_hud::Panel>>,
+    inline_slot: Option<ColorSlot>,
+    undo_profile: Option<(Box<MangoHudProfile>, bool)>,
+    preview_used: bool,
+    inline_field: Option<&'static str>,
+    customizing: bool,
+    expanded_preview: bool,
+    gamescope_metrics: Option<bool>,
+    next_preview: bool,
+    palette_open: bool,
+    layout_open: bool,
+    extra_controls: bool,
+    color_guide: Option<gpui_kit::Task<()>>,
+    fps_form: Option<irori_ui::hooks::tuning::FrameRateBinding>,
     active_tab: HudTab,
     global: GlobalHudSettings,
     game: GameHudSettings,
@@ -165,37 +184,38 @@ pub struct HudPanel {
 }
 
 impl HudPanel {
-    pub fn new(
-        scope: HudPanelScope,
-        backend_override: Option<HudBackend>,
+    fn make_preview(
+        scope: &HudPanelScope,
+        hud_backend: HudBackend,
+        p: &MangoHudProfile,
+        active_metal: MetalHudSettings,
+        env: &LinuxHudEnv,
+        cx: &mut Context<Self>,
+    ) -> Entity<HudPreview> {
+        let scene = match scope {
+            HudPanelScope::PerGame { id, .. } => irori_ui::backend(cx).game(id),
+            HudPanelScope::Global => irori_ui::backend(cx)
+                .recent_games(false)
+                .into_iter()
+                .find(|g| g.hero_art().is_some() || g.wide_cover_art().is_some()),
+        };
+        cx.new(|cx| {
+            let mut preview =
+                HudPreview::new(hud_backend, p.clone(), active_metal, env.clone(), cx);
+            preview.art = scene.and_then(|g| {
+                g.hero_art()
+                    .or_else(|| g.wide_cover_art())
+                    .map(str::to_owned)
+            });
+            preview
+        })
+    }
+    fn shortcut_recorders(
+        p: &MangoHudProfile,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Self {
-        let hud_backend = backend_override.unwrap_or_else(HudBackend::current);
-        let (global, game) = read_hud_settings(&scope, cx);
-        let p = effective_mangohud_profile(&scope, &global, &game);
-        let active_metal = effective_metal_settings(&scope, &global, &game);
-        let cached_env = match hud_backend {
-            HudBackend::MangoHud => cached_linux_hud_env_effective(),
-            HudBackend::Rtss => Some(windows_env_to_hud_env(
-                &irori_ui::backend(cx).windows_hud_env(),
-            )),
-            _ => None,
-        };
-        let rtss = RtssPanelState::new(hud_backend, cx);
-        let env_loaded = hud_backend != HudBackend::MangoHud || cached_env.is_some();
-        let env = cached_env.unwrap_or_default();
-        let missing_now = env_loaded && !env.has_vulkan_layer && env.mangohud_bin_path.is_none();
-        let cached_plan = (hud_backend == HudBackend::MangoHud && missing_now)
-            .then(|| cached_install_plan().cloned())
-            .flatten();
-        let plan_needed = hud_backend == HudBackend::MangoHud
-            && (!env_loaded || (missing_now && cached_plan.is_none()));
-        let mangohud_install_plan = cached_plan.flatten();
-
-        let preview =
-            cx.new(|cx| HudPreview::new(hud_backend, p.clone(), active_metal, env.clone(), cx));
-        let [shortcut, quick_shortcut, preset_shortcut, logging_shortcut] = [
+    ) -> [Entity<ShortcutRecorder>; 4] {
+        [
             (
                 "hud-shortcut",
                 DEFAULT_TOGGLE_HUD,
@@ -221,17 +241,62 @@ impl HudPanel {
                 |p, v| p.toggle_logging = v,
             ),
         ]
-        .map(|(id, def, cur, set)| make_shortcut_recorder(id, def, cur, set, window, cx));
-
-        let gpu_items = build_gpu_options(&env, &p.gpu_selection);
-        let gpu_key = gpu_selection_key(&p.gpu_selection, &env);
-        let gpu_select = cx.new(|cx| {
+        .map(|(id, def, cur, set)| make_shortcut_recorder(id, def, cur, set, window, cx))
+    }
+    fn gpu_selector(
+        env: &LinuxHudEnv,
+        p: &MangoHudProfile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Vec<HudOption>>> {
+        let gpu_items = build_gpu_options(env, &p.gpu_selection);
+        let gpu_key = gpu_selection_key(&p.gpu_selection, env);
+        cx.new(|cx| {
             let mut s = SelectState::new(gpu_items, None, window, cx);
             s.set_selected_value(&gpu_key, window, cx);
             s
-        });
+        })
+    }
+
+    pub fn new(
+        scope: HudPanelScope,
+        backend_override: Option<HudBackend>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let hud_backend = backend_override.unwrap_or_else(HudBackend::current);
+        let (global, game) = read_hud_settings(&scope, cx);
+        let p = effective_mangohud_profile(&scope, &global, &game);
+        let active_metal = effective_metal_settings(&scope, &global, &game);
+        let cached_env = cached_environment(hud_backend, cx);
+        let rtss = RtssPanelState::new(hud_backend, cx);
+        let env_loaded = hud_backend != HudBackend::MangoHud || cached_env.is_some();
+        let env = cached_env.unwrap_or_default();
+        let missing_now = env_loaded && !env.has_vulkan_layer && env.mangohud_bin_path.is_none();
+        let cached_plan = (hud_backend == HudBackend::MangoHud && missing_now)
+            .then(|| cached_install_plan().cloned())
+            .flatten();
+        let plan_needed = hud_backend == HudBackend::MangoHud
+            && (!env_loaded || (missing_now && cached_plan.is_none()));
+        let mangohud_install_plan = cached_plan.flatten();
+
+        let preview = Self::make_preview(&scope, hud_backend, &p, active_metal, &env, cx);
+        let [shortcut, quick_shortcut, preset_shortcut, logging_shortcut] =
+            Self::shortcut_recorders(&p, window, cx);
+        let gpu_select = Self::gpu_selector(&env, &p, window, cx);
         let settings_model = models(cx).settings.clone();
+        let metric_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("settings.common.search_settings"))
+        });
         let mut subscriptions = vec![
+            cx.subscribe(
+                &metric_search,
+                |_, _, e: &gpui_kit::component::input::InputEvent, cx| {
+                    if matches!(e, gpui_kit::component::input::InputEvent::Change) {
+                        cx.notify();
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &gpu_select,
                 window,
@@ -252,6 +317,7 @@ impl HudPanel {
             }),
         ];
 
+        subscriptions.extend(Self::preview_edits(&preview, window, cx));
         let gpu_label_input = init_label_input(
             default_gpu_short_label(&p.gpu_selection, &env.gpus),
             &p,
@@ -313,6 +379,24 @@ impl HudPanel {
             scope,
             backend: hud_backend,
             pinned_preview: false,
+            metric_search,
+            studio_options: false,
+            studio_zoom: false,
+            inline_slot: None,
+            inline_field: None,
+            undo_profile: None,
+            preview_used: false,
+            #[cfg(target_os = "linux")]
+            next_manager: None,
+            customizing: false,
+            expanded_preview: false,
+            gamescope_metrics: None,
+            next_preview: false,
+            palette_open: false,
+            layout_open: false,
+            extra_controls: false,
+            color_guide: None,
+            fps_form: None,
             active_tab: HudTab::Metrics,
             global,
             game,
@@ -473,7 +557,81 @@ impl HudPanel {
         }
     }
 
+    pub(crate) fn show_overview(&mut self, cx: &mut Context<Self>) {
+        self.palette_open = false;
+        self.layout_open = false;
+        self.customizing = false;
+        self.expanded_preview = false;
+        self.inline_slot = None;
+        self.inline_field = None;
+        self.open_color_slot = None;
+        cx.notify();
+    }
+    pub(crate) fn bind_frame_rate(
+        &mut self,
+        form: irori_ui::hooks::tuning::FrameRateBinding,
+        cx: &mut Context<Self>,
+    ) {
+        self.fps_form = Some(form.clone());
+        #[cfg(target_os = "linux")]
+        if self.game.use_next.unwrap_or(self.global.use_next)
+            && irori_runtime::next_hud::supported()
+            && self.next_manager.is_none()
+        {
+            self.next_manager = Some(cx.new(irori_ui::next_hud::Panel::compact));
+        }
+        // The per-game form can still be mutably borrowed while binding its HUD.
+        let panel = cx.entity();
+        cx.defer(move |cx| {
+            panel.update(cx, |p, cx| {
+                p.sync_preview_and_display(cx);
+                cx.notify();
+            })
+        });
+        let interactive = self.is_editing_profile();
+        self.preview.update(cx, |p, cx| {
+            p.studio = true;
+            p.interactive = interactive;
+
+            p.set_scene(crate::hud::preview::PreviewScene::Mixed, cx);
+        });
+        let weak = cx.entity().downgrade();
+        self._subscriptions.extend(form.observe(
+            std::rc::Rc::new(move |cx| {
+                let Some(entity) = weak.upgrade() else { return };
+                entity.update(cx, |panel, cx| {
+                    #[cfg(target_os = "linux")]
+                    let resized = panel.preview.read(cx).monitor_size
+                        != irori_runtime::next_hud::display_size();
+                    #[cfg(not(target_os = "linux"))]
+                    let resized = false;
+                    if resized
+                        || panel.next_preview != panel.next_layout(cx)
+                        || panel.preview.read(cx).profile.fps_limit != panel.preview_cap(cx)
+                    {
+                        panel.sync_preview_and_display(cx);
+                    }
+                    cx.notify()
+                })
+            }),
+            cx,
+        ));
+    }
+
     pub(crate) fn set_tab_by_id(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.layout_open = self.fps_form.is_some() && id == "layout";
+        if self.layout_open {
+            self.close_inline(cx);
+            self.palette_open = false;
+            return;
+        }
+        if self.fps_form.is_some() && matches!(id, "appearance" | "colors") {
+            self.close_inline(cx);
+            self.palette_open = true;
+            cx.notify();
+            return;
+        }
+        self.palette_open = false;
         let next = match id {
             "layout" => HudTab::Layout,
             "appearance" | "colors" => HudTab::Appearance,
@@ -488,7 +646,8 @@ impl HudPanel {
         if next != HudTab::Appearance {
             self.open_color_slot = None;
         }
-        if self.active_tab != next {
+        if !self.customizing || self.active_tab != next {
+            self.customizing = true;
             self.active_tab = next;
             cx.notify();
         }
@@ -521,5 +680,79 @@ impl HudPanel {
         f: impl FnOnce(&mut MangoHudProfile),
     ) {
         self.edit_mangohud(window, cx, f);
+    }
+}
+
+fn cached_environment(hud_backend: HudBackend, cx: &gpui_kit::App) -> Option<LinuxHudEnv> {
+    match hud_backend {
+        HudBackend::MangoHud => cached_linux_hud_env_effective(),
+        HudBackend::Rtss => Some(windows_env_to_hud_env(
+            &irori_ui::backend(cx).windows_hud_env(),
+        )),
+        _ => None,
+    }
+}
+
+impl HudPanel {
+    fn preview_edits(
+        preview: &Entity<HudPreview>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> [Subscription; 3] {
+        [
+            cx.subscribe_in(
+                preview,
+                window,
+                |this, _, pos: &irori_core::HudPosition, w, cx| {
+                    this.preview_used = true;
+                    this.edit_mangohud(w, cx, |p| p.position = *pos);
+                },
+            ),
+            cx.subscribe_in(
+                preview,
+                window,
+                |this, _, event: &super::preview::DirectEdit, w, cx| this.direct_edit(event, w, cx),
+            ),
+            cx.subscribe_in(
+                preview,
+                window,
+                |this, _, action: &super::preview::EditLabel, w, cx| {
+                    this.edit_label(action, w, cx);
+                },
+            ),
+        ]
+    }
+
+    fn edit_label(
+        &mut self,
+        action: &super::preview::EditLabel,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::Focusable as _;
+        if self.fps_form.is_some() {
+            if !self.is_editing_profile() {
+                return;
+            }
+            self.preview_used = true;
+            self.stop_color_guide(cx);
+            self.palette_open = false;
+            self.layout_open = false;
+            let slot = match action {
+                super::preview::EditLabel::Gpu => ColorSlot::Gpu,
+                super::preview::EditLabel::Cpu => ColorSlot::Cpu,
+            };
+            self.inline_slot = Some(slot);
+            self.inline_field = None;
+            self.on_color_popover_change(slot, true, w, cx);
+        } else {
+            self.customizing = true;
+        }
+        let field = match action {
+            super::preview::EditLabel::Gpu => &self.gpu_label_input,
+            super::preview::EditLabel::Cpu => &self.cpu_label_input,
+        };
+        field.focus_handle(cx).focus(w, cx);
+        cx.notify();
     }
 }

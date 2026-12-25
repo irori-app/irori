@@ -7,6 +7,7 @@
 //! facts it fills in are the version, how Irori was installed, the system,
 //! desktop and graphics: never a path, user/account name, or log.
 
+use crate::i18n::t;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
@@ -14,7 +15,6 @@ use gpui_kit::{App, Task, Window};
 use irori_core::crash::CrashSummary;
 use irori_runtime::sysinfo::{self, SystemInfo};
 use irori_services::DiagnosticEnv;
-use irori_ui::i18n::t;
 
 /// Irori's repository, whose issues take all three kinds of feedback.
 pub const REPOSITORY: &str = "https://github.com/irori-app/irori";
@@ -305,7 +305,7 @@ pub fn open(feedback: Feedback, window: &mut Window, cx: &mut App) -> Task<()> {
         cx.open_url(&feedback.url());
         return Task::ready(());
     }
-    let task = irori_ui::run(cx, async move {
+    let task = crate::run(cx, async move {
         let info = sysinfo::get(false).await;
         let install_format =
             irori_core::task::spawn_blocking(|| DiagnosticEnv::current().install_format)
@@ -315,14 +315,16 @@ pub fn open(feedback: Feedback, window: &mut Window, cx: &mut App) -> Task<()> {
     });
     window.spawn(cx, async move |cx| {
         let url = task.await;
-        let _ = cx.update(|window, cx| match url {
+        if let Err(error) = cx.update(|window, cx| match url {
             Ok(url) => cx.open_url(&url),
             Err(e) => window.push_notification(
                 Notification::error(format!("{e:#}"))
                     .title(t("settings.about.feedback.report_failed")),
                 cx,
             ),
-        });
+        }) {
+            tracing::warn!("Feedback window closed: {error:#}");
+        }
     })
 }
 

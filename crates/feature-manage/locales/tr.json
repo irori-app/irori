@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Harici yönetim",
   "manage.wine.split": "Bölünmüş görünüm",
   "manage.wine.choose": "Sürüm seç",
-  "manage.wine.tag.auto_updates": "Otomatik güncellemeler"
+  "manage.wine.tag.auto_updates": "Otomatik güncellemeler",
+  "manage.next.reinstall": "Yeniden yükle",
+  "manage.next.test": "Vulkan penceresinde test et",
+  "manage.next.checked": "Son kontrol: {when}",
+  "manage.next.auto": "Otomatik güncellemeler",
+  "manage.next.pacing": "Otomatik kare zamanlaması",
+  "manage.next.pacing_help": "FPS sınırı etkinse Next kare aralığını otomatik ayarlar. Early ve Late yalnızca Classic için geçerlidir."
 }

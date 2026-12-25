@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Зовнішнє керування",
   "manage.wine.split": "Розділений вигляд",
   "manage.wine.choose": "Вибрати версію",
-  "manage.wine.tag.auto_updates": "Автоматичні оновлення"
+  "manage.wine.tag.auto_updates": "Автоматичні оновлення",
+  "manage.next.reinstall": "Перевстановити",
+  "manage.next.test": "Перевірити у вікні Vulkan",
+  "manage.next.checked": "Остання перевірка: {when}",
+  "manage.next.auto": "Автоматичні оновлення",
+  "manage.next.pacing": "Автоматичний ритм кадрів",
+  "manage.next.pacing_help": "З обмеженням FPS Next автоматично регулює інтервали між кадрами. Early і Late доступні лише у Classic."
 }

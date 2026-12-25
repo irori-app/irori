@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Внешнее управление",
   "manage.wine.split": "Разделённый вид",
   "manage.wine.choose": "Выбрать версию",
-  "manage.wine.tag.auto_updates": "Автообновления"
+  "manage.wine.tag.auto_updates": "Автообновления",
+  "manage.next.reinstall": "Переустановить",
+  "manage.next.test": "Проверить в окне Vulkan",
+  "manage.next.checked": "Последняя проверка: {when}",
+  "manage.next.auto": "Автоматические обновления",
+  "manage.next.pacing": "Автоматический ритм кадров",
+  "manage.next.pacing_help": "При ограничении FPS Next автоматически регулирует интервалы между кадрами. Early и Late доступны только в Classic."
 }

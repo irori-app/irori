@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Gestion externe",
   "manage.wine.split": "Vue scindée",
   "manage.wine.choose": "Choisir une version",
-  "manage.wine.tag.auto_updates": "Mises à jour automatiques"
+  "manage.wine.tag.auto_updates": "Mises à jour automatiques",
+  "manage.next.reinstall": "Réinstaller",
+  "manage.next.test": "Tester dans une fenêtre Vulkan",
+  "manage.next.checked": "Dernière vérification : {when}",
+  "manage.next.auto": "Mises à jour automatiques",
+  "manage.next.pacing": "Cadence automatique des images",
+  "manage.next.pacing_help": "Avec une limite de FPS, Next gère automatiquement l’intervalle entre les images. Early et Late sont réservés à Classic."
 }

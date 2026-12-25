@@ -38,6 +38,8 @@ pub struct DetectedGpu {
 pub struct LinuxHudEnv {
     pub has_vulkan_layer: bool,
     pub mangohud_bin_path: Option<PathBuf>,
+    /// Separate beta CLI, not a substitute for the Classic launcher or Vulkan layer.
+    pub mangohud_next_bin_path: Option<PathBuf>,
     pub vkcube_bin_path: Option<PathBuf>,
     pub cpu_label: String,
     pub cpu_vendor: HardwareVendor,
@@ -151,6 +153,7 @@ fn detect_linux_hud_env_uncached() -> LinuxHudEnv {
     LinuxHudEnv {
         has_vulkan_layer,
         mangohud_bin_path,
+        mangohud_next_bin_path: find_executable_in_path("mangohud-next"),
         vkcube_bin_path,
         cpu_label,
         cpu_vendor,
@@ -240,13 +243,20 @@ fn has_mangohud_layer_manifest(dir: &Path) -> bool {
     for entry in entries.flatten() {
         let name = entry.file_name();
         if let Some(name) = name.to_str()
-            && name.starts_with("MangoHud")
-            && name.ends_with(".json")
+            && is_classic_manifest(name)
         {
             return true;
         }
     }
     false
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn is_classic_manifest(name: &str) -> bool {
+    name.strip_suffix(".json").is_some_and(|stem| {
+        (stem == "MangoHud" || stem.starts_with("MangoHud."))
+            && !stem.to_ascii_lowercase().contains("next")
+    })
 }
 
 /// Clean a sysfs hex ID (`"0x1002\n"`) into lowercase hex digits without `0x`.

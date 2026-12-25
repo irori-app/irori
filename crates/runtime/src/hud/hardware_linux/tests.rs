@@ -1,5 +1,20 @@
 use std::io::Cursor;
 
+#[test]
+fn next_layer_does_not_enable_classic_controls() {
+    for name in ["MangoHud.json", "MangoHud.x86.json", "MangoHud.x86_64.json"] {
+        assert!(super::is_classic_manifest(name));
+    }
+    for name in [
+        "MangoHudNext.json",
+        "MangoHud-next.x86_64.json",
+        "MangoHud.next.json",
+        "MangoHud.json.old",
+    ] {
+        assert!(!super::is_classic_manifest(name));
+    }
+}
+
 use super::*;
 
 #[test]

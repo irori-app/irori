@@ -184,10 +184,7 @@ pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
 
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
-    {
-        isolate_mangohud_env();
-        isolate_appimage_portable_xdg();
-    }
+    helpers::prepare_linux_launch()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
@@ -435,6 +432,23 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
 }
 
 fn start_background_services(backend: &Backend) {
+    #[cfg(target_os = "linux")]
+    if irori_runtime::next_hud::supported() {
+        backend.spawn(async {
+            // Resolve the target for automatic HUD rows even if Settings is never opened.
+            drop(irori_services::displays::cached_displays(false).await);
+        });
+        backend.spawn(async {
+            loop {
+                if let Err(err) =
+                    irori_runtime::next_hud::run(irori_runtime::next_hud::Action::Daily, None).await
+                {
+                    tracing::warn!(%err,"MangoHud Next");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());

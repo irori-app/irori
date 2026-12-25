@@ -310,6 +310,7 @@ These stay completely idle until you enable them or click the feature:
 
 | Feature | Domains |
 | --- | --- |
+| MangoHud Next dependency | `deb.debian.org` (pinned amd64 libyaml-cpp package, SHA-256 verified before extraction for the optional managed runtime) |
 | Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `lizardbyte.dev` (keyless LizardByte GameDB PC metadata fallback, on demand, toggleable in Settings), `lutris.net` (keyless Lutris catalogue fallback, on demand, toggleable in Settings), `wikipedia.org` (last-resort localized game summary fallback when no other source has a description, on demand, toggleable in Settings), `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `api.github.com` and `raw.githubusercontent.com` (AreWeAntiCheatYet, the MAME 2003-Plus machine list when LaunchBox database is on, and `libretro-thumbnails` index/artwork lookups for emulated games) |
 | ScreenScraper media downloads (opt-in, user-triggered, account in `<config>/screenscraper.json`) | `api.screenscraper.fr`, `screenscraper.fr`, `www.screenscraper.fr` (zero startup traffic; downloads write `.part` siblings atomically into `<data>/media/screenscraper/` and never overwrite manually selected files; URLs stripped from transport errors) |
 | Art Picker web image search (manual click only) | `duckduckgo.com`, `www.bing.com`, `www.google.com` |

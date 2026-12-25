@@ -6529,6 +6529,7 @@ dependencies = [
  "tracing",
  "url",
  "which 8.0.7",
+ "x11rb",
  "xz2",
  "zstd",
 ]

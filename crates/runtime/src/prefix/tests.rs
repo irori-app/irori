@@ -182,12 +182,12 @@ async fn umu_createprefix_is_judged_by_the_files_it_leaves() {
         .await
     };
 
-    assert!(verify(wc.clone()).await.unwrap());
+    assert!(Box::pin(verify(wc.clone())).await.unwrap());
     assert!(prefix_complete(&wc));
 
     wc.prefix = dir.path().join("empty");
     std::fs::write(&umu, b"#!/bin/sh\nexit 1\n").unwrap();
-    let e = verify(wc.clone()).await.unwrap_err();
+    let e = Box::pin(verify(wc.clone())).await.unwrap_err();
     assert!(format!("{e:#}").contains("exited with code 1"), "{e:#}");
     assert!(!prefix_complete(&wc), "failed setup must remain retryable");
 }

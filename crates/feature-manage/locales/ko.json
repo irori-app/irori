@@ -2208,5 +2208,11 @@
   "manage.wine.external": "외부에서 관리",
   "manage.wine.split": "분할 보기",
   "manage.wine.choose": "버전 선택",
-  "manage.wine.tag.auto_updates": "자동 업데이트"
+  "manage.wine.tag.auto_updates": "자동 업데이트",
+  "manage.next.reinstall": "다시 설치",
+  "manage.next.test": "Vulkan 창에서 테스트",
+  "manage.next.checked": "마지막 확인: {when}",
+  "manage.next.auto": "자동 업데이트",
+  "manage.next.pacing": "자동 프레임 페이싱",
+  "manage.next.pacing_help": "FPS 제한 시 Next가 프레임 간격을 자동으로 조절합니다. Early와 Late는 Classic 전용입니다."
 }

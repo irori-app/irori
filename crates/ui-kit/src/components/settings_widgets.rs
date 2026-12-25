@@ -463,12 +463,13 @@ pub fn capsule_choice_gated(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    render_capsule_choice_gated(options.into_iter().collect(), disabled, cx)
+    render_capsule_choice_gated(options.into_iter().collect(), disabled, false, cx)
 }
 
 fn render_capsule_choice_gated(
     options: Vec<(SegmentedOption, bool)>,
     disabled: bool,
+    compact: bool,
     cx: &App,
 ) -> AnyElement {
     let t = cx.theme();
@@ -498,13 +499,15 @@ fn render_capsule_choice_gated(
             let item_disabled = disabled || opt_disabled;
             let on_click = opt.on_click;
             let debug_id = opt.debug_id;
+            let wide_cap = compact && opt.label.ends_with(" ★");
             h_flex()
                 .id(opt.id)
                 .debug_selector(move || debug_id.clone())
                 .items_center()
                 .justify_center()
                 .min_w(rems(2.5))
-                .px_3()
+                .when(!compact, |d| d.px_3())
+                .when(compact, |d| d.w(rems(if wide_cap { 5.25 } else { 2.5 })))
                 .py_1()
                 .rounded_full()
                 .border_1()
@@ -536,4 +539,12 @@ fn render_capsule_choice_gated(
                 })
         }))
         .into_any_element()
+}
+pub fn cap_choice(options: impl IntoIterator<Item = SegmentedOption>, cx: &App) -> AnyElement {
+    render_capsule_choice_gated(
+        options.into_iter().map(|opt| (opt, false)).collect(),
+        false,
+        true,
+        cx,
+    )
 }

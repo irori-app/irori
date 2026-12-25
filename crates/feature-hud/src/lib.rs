@@ -43,9 +43,21 @@ pub fn hud_panel_handle(
     });
     let view = entity.clone().into();
     let entity_work = entity.clone();
+    let binding = entity.downgrade();
+    let overview = entity.downgrade();
     let entity_tab = entity;
     HudPanelHandle {
         view,
+        bind_frame_rate: Rc::new(move |form, cx| {
+            if let Some(entity) = binding.upgrade() {
+                entity.update(cx, |p, cx| p.bind_frame_rate(form, cx));
+            }
+        }),
+        show_overview: Rc::new(move |cx| {
+            if let Some(entity) = overview.upgrade() {
+                entity.update(cx, |p, cx| p.show_overview(cx));
+            }
+        }),
         has_active_work: Rc::new(move |cx| entity_work.read(cx).has_active_work(cx)),
         set_tab_by_id: Rc::new(move |tab, cx| {
             entity_tab.update(cx, |h, cx| h.set_tab_by_id(tab, cx))

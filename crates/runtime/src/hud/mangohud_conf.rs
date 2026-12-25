@@ -308,7 +308,26 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
         out.push_str("hud_no_margin\n");
     }
 
-    // GPU block
+    for group in profile.ordered_readings() {
+        match group {
+            0 => gpu_block(out, profile),
+            1 => cpu_block(out, profile),
+            2 => fps_block(out, profile),
+            4 => {
+                if profile.vram {
+                    out.push_str("vram\n");
+                }
+            }
+            5 => {
+                if profile.ram {
+                    out.push_str("ram\n");
+                }
+            }
+            _ => runtime_block(out, profile),
+        }
+    }
+}
+fn gpu_block(out: &mut String, profile: &MangoHudProfile) {
     if profile.effective_gpu_stats() {
         out.push_str("gpu_stats\n");
         if profile.gpu_temp {
@@ -333,11 +352,8 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
             out.push_str("gpu_fan\n");
         }
     }
-    if profile.vram {
-        out.push_str("vram\n");
-    }
-
-    // CPU & RAM block
+}
+fn cpu_block(out: &mut String, profile: &MangoHudProfile) {
     if profile.effective_cpu_stats() {
         out.push_str("cpu_stats\n");
         if profile.core_load {
@@ -353,11 +369,8 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
             out.push_str("cpu_power\n");
         }
     }
-    if profile.ram {
-        out.push_str("ram\n");
-    }
-
-    // FPS & Frame Pacing block
+}
+fn fps_block(out: &mut String, profile: &MangoHudProfile) {
     if profile.fps {
         out.push_str("fps\n");
     }
@@ -389,8 +402,8 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
     if profile.present_mode {
         out.push_str("present_mode\n");
     }
-
-    // Runtime, Display & Battery block
+}
+fn runtime_block(out: &mut String, profile: &MangoHudProfile) {
     if profile.resolution {
         out.push_str("resolution\n");
     }
@@ -427,3 +440,20 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn custom_metric_order_is_stable_and_forward_compatible() {
+    let p = MangoHudProfile {
+        gpu_stats: true,
+        cpu_stats: true,
+        fps: true,
+        resolution: true,
+        metric_order: vec![2, 9, 2, 3],
+        ..Default::default()
+    };
+    let mut text = String::new();
+    render_preset_body(&mut text, &p);
+    let offsets = ["fps\n", "resolution\n", "gpu_stats\n", "cpu_stats\n"]
+        .map(|needle| text.find(needle).unwrap());
+    assert!(offsets.is_sorted());
+}

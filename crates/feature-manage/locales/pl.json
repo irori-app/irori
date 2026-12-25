@@ -2208,5 +2208,11 @@
   "manage.wine.external": "Zarządzanie zewnętrzne",
   "manage.wine.split": "Widok dzielony",
   "manage.wine.choose": "Wybierz wersję",
-  "manage.wine.tag.auto_updates": "Automatyczne aktualizacje"
+  "manage.wine.tag.auto_updates": "Automatyczne aktualizacje",
+  "manage.next.reinstall": "Zainstaluj ponownie",
+  "manage.next.test": "Testuj w oknie Vulkan",
+  "manage.next.checked": "Ostatnio sprawdzono: {when}",
+  "manage.next.auto": "Aktualizacje automatyczne",
+  "manage.next.pacing": "Automatyczne tempo klatek",
+  "manage.next.pacing_help": "Przy limicie FPS Next automatycznie reguluje odstępy między klatkami. Early i Late dotyczą tylko Classic."
 }
