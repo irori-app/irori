@@ -15,6 +15,7 @@ pub mod style;
 pub mod surface;
 pub mod toast;
 pub mod tooltip;
+pub mod treemap;
 
 /// Host-supplied predicate reporting whether reduced transparency is active.
 ///
