@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{EnvVar, OpContext, Store as _, WineInstallation};
-use irori_launchers::LaunchersStore;
+use irori_launchers::{LauncherKind as StoreKind, LaunchersStore};
 use irori_ui::store_ports::launchers::{
     LauncherKind, LauncherSetup, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,
     XboxFriend, XboxFriends, XboxOnlineState, XboxStatus,
@@ -17,21 +17,23 @@ pub(super) fn new(store: Arc<LaunchersStore>) -> Arc<dyn LaunchersPort> {
     Arc::new(LaunchersPortImpl(store))
 }
 
-fn to_store_kind(kind: LauncherKind) -> irori_launchers::LauncherKind {
+fn to_store_kind(kind: LauncherKind) -> StoreKind {
     match kind {
-        LauncherKind::BattleNet => irori_launchers::LauncherKind::BattleNet,
-        LauncherKind::EaApp => irori_launchers::LauncherKind::EaApp,
-        LauncherKind::Ubisoft => irori_launchers::LauncherKind::Ubisoft,
-        LauncherKind::Rockstar => irori_launchers::LauncherKind::Rockstar,
+        LauncherKind::BattleNet => StoreKind::BattleNet,
+        LauncherKind::EaApp => StoreKind::EaApp,
+        LauncherKind::Ubisoft => StoreKind::Ubisoft,
+        LauncherKind::Rockstar => StoreKind::Rockstar,
+        LauncherKind::TapTap => StoreKind::TapTap,
     }
 }
 
-fn from_store_kind(kind: irori_launchers::LauncherKind) -> LauncherKind {
+fn from_store_kind(kind: StoreKind) -> LauncherKind {
     match kind {
-        irori_launchers::LauncherKind::BattleNet => LauncherKind::BattleNet,
-        irori_launchers::LauncherKind::EaApp => LauncherKind::EaApp,
-        irori_launchers::LauncherKind::Ubisoft => LauncherKind::Ubisoft,
-        irori_launchers::LauncherKind::Rockstar => LauncherKind::Rockstar,
+        StoreKind::BattleNet => LauncherKind::BattleNet,
+        StoreKind::EaApp => LauncherKind::EaApp,
+        StoreKind::Ubisoft => LauncherKind::Ubisoft,
+        StoreKind::Rockstar => LauncherKind::Rockstar,
+        StoreKind::TapTap => LauncherKind::TapTap,
     }
 }
 

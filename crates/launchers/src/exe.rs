@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::{Launcher, Registry, battlenet, drive_c, registry};
+use crate::{Launcher, Registry, battlenet, drive_c, registry, taptap};
 
 /// The launcher's program on `drive` (`drive_c`, or `C:\` on Windows), matching
 /// existing path components case-insensitively like Windows and falling back to
@@ -36,6 +36,10 @@ pub(crate) fn exe_in_drive(launcher: Launcher, drive: &Path) -> PathBuf {
             );
             p.is_file().then_some(p)
         }
+        Launcher::TapTap => {
+            let p = join_path_case_insensitive(drive, "Program Files (x86)/TapTap/TapTap.exe");
+            p.is_file().then_some(p)
+        }
     };
     fallback.unwrap_or(canonical)
 }
@@ -65,7 +69,7 @@ pub fn resolve_in_drive(drive: &Path, windows_path: &str) -> Option<PathBuf> {
 /// path. Drive `C:` resolves inside `drive`; other letters resolve through
 /// `<prefix>/dosdevices/<letter>:` (or `/` for `Z:` on Unix if the symlink is
 /// absent), or directly on Windows when `prefix` is `None`.
-pub(crate) fn resolve_windows_path(
+pub fn resolve_windows_path(
     prefix: Option<&Path>,
     drive: &Path,
     windows_path: &str,
@@ -174,15 +178,48 @@ fn find_versioned_ea_exe(ea_desktop_root: &Path) -> Option<PathBuf> {
 
 fn find_exe_from_registry(launcher: Launcher, prefix: &Path, drive: &Path) -> Option<PathBuf> {
     let reg_path = prefix.join(registry::SYSTEM_REG);
-    if !reg_path.is_file() {
-        return None;
-    }
-    let reg = Registry::load(&reg_path).ok()?;
+    let reg = reg_path
+        .is_file()
+        .then(|| Registry::load(&reg_path).ok())
+        .flatten();
     let resolve_exe = |raw: &str, exe_name: &str| {
         let dir = resolve_windows_path(Some(prefix), drive, raw)?;
         let exe = join_path_case_insensitive(&dir, exe_name);
         exe.is_file().then_some(exe)
     };
+    if launcher == Launcher::TapTap {
+        if let Some(ref reg) = reg {
+            if let Some(exe) = reg
+                .machine_string(taptap::HKLM_TAPTAP_KEY, "InstallPath")
+                .and_then(|raw| resolve_exe(raw, "TapTap.exe"))
+            {
+                return Some(exe);
+            }
+            if let Some(exe) = reg
+                .machine_string(taptap::HKLM_UNINSTALL_KEY, "DisplayIcon")
+                .and_then(taptap::extract_command_exe)
+                .and_then(|raw| resolve_windows_path(Some(prefix), drive, &raw))
+                .filter(|p| p.is_file())
+            {
+                return Some(exe);
+            }
+            if let Some(exe) = reg
+                .machine_string(taptap::HKLM_UNINSTALL_KEY, "InstallLocation")
+                .and_then(|raw| resolve_exe(raw, "TapTap.exe"))
+            {
+                return Some(exe);
+            }
+        }
+        let user_path = prefix.join(registry::USER_REG);
+        return user_path
+            .is_file()
+            .then(|| Registry::load(&user_path).ok())
+            .flatten()
+            .and_then(|user_reg| taptap::exe_from_user_reg(&user_reg))
+            .and_then(|raw| resolve_windows_path(Some(prefix), drive, &raw))
+            .filter(|p| p.is_file());
+    }
+    let reg = reg?;
     match launcher {
         Launcher::EaApp => {
             for val in ["ClientPath", "DesktopAppPath"] {
@@ -238,6 +275,7 @@ fn find_exe_from_registry(launcher: Launcher, prefix: &Path, drive: &Path) -> Op
                 "InstallLocation",
             )
             .and_then(|raw| resolve_exe(raw, "Battle.net.exe")),
+        Launcher::TapTap => None,
     }
 }
 
@@ -336,6 +374,32 @@ mod tests {
                 .canonicalize()
                 .expect("rgl"),
             rgl_exe.canonicalize().expect("rgl")
+        );
+
+        let tap_exe = drive.join("Custom/TapTap/TapTap.exe");
+        write(&tap_exe, b"MZ");
+        let tap_sys = "WINE REGISTRY Version 2\n[Software\\\\TapTap] 1\n\"InstallPath\"=\"C:\\\\Custom\\\\TapTap\"\n";
+        write(&prefix.join(registry::SYSTEM_REG), tap_sys.as_bytes());
+        assert_eq!(
+            Launcher::TapTap
+                .exe_in_prefix(prefix)
+                .canonicalize()
+                .expect("taptap system.reg"),
+            tap_exe.canonicalize().expect("taptap system.reg")
+        );
+
+        // Also resolves TapTap.exe from user.reg when system.reg has no entry.
+        fs::remove_file(prefix.join(registry::SYSTEM_REG)).expect("rm system.reg");
+        let tap_user = "WINE REGISTRY Version 2\n\
+            [Software\\\\Classes\\\\taptap\\\\shell\\\\open\\\\command] 1\n\
+            @=\"\\\"C:\\\\Custom\\\\TapTap\\\\TapTap.exe\\\" \\\"--\\\" \\\"%1\\\"\"\n";
+        write(&prefix.join(registry::USER_REG), tap_user.as_bytes());
+        assert_eq!(
+            Launcher::TapTap
+                .exe_in_prefix(prefix)
+                .canonicalize()
+                .expect("taptap user.reg"),
+            tap_exe.canonicalize().expect("taptap user.reg")
         );
     }
 

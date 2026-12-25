@@ -1,7 +1,7 @@
 //! `Store` trait implementation and Xbox process watcher for `LaunchersStore`.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
@@ -12,12 +12,13 @@ use irori_core::{
     InstallRequest, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
     StoreAccount, UpdateRequest, UserInfo,
 };
-use irori_launchers_data::Launcher;
+use irori_launchers_data::{LaunchSpec, Launcher};
 
 use irori_core::{InstallInfo, InstallInfoQuery, LaunchPlan, Paths, json_store};
 use irori_launchers_data::ubisoft;
 
-use crate::setup::launcher_program;
+use crate::Setup;
+use crate::setup::{launcher_program, windows_root};
 use crate::{LaunchersStore, MANAGED_BY_LAUNCHER, StateFile, is_xbox_game, xbox_account};
 
 /// The command that hands `target` (a link, or a `shell:` address) to the
@@ -426,9 +427,15 @@ impl Store for LaunchersStore {
         if let Some(ref s) = setup {
             self.ensure_launcher_umu(s).await;
         }
-        let mut args = game.launch.launcher_args();
+        let (target_program, mut args) = match &game.launch {
+            LaunchSpec::GameExe { executable, args } => (
+                resolve_game_exe(setup.as_ref(), &game.install_dir, executable)?,
+                args.clone(),
+            ),
+            other => (program, other.launcher_args()),
+        };
         args.extend(request.extra_args.iter().cloned());
-        let mut command = self.command(game.launcher, setup.as_ref(), &program, args)?;
+        let mut command = self.command(game.launcher, setup.as_ref(), &target_program, args)?;
         self.apply_hud_with_paths(
             &mut command,
             Paths::get(),
@@ -441,4 +448,62 @@ impl Store for LaunchersStore {
             watch: None,
         })
     }
+}
+
+/// Resolves a relative game executable inside `install_dir` (within the
+/// launcher's Wine prefix on Unix, or directly on Windows), blocking `..`
+/// traversal and absolute-path escapes.
+pub(crate) fn resolve_game_exe(
+    setup: Option<&Setup>,
+    install_dir: &Path,
+    executable: &str,
+) -> Result<PathBuf> {
+    let prefix = (!cfg!(windows)).then(|| setup.map(windows_root)).flatten();
+    let drive = match &prefix {
+        Some(root) => irori_launchers_data::drive_c(root),
+        None => PathBuf::from(r"C:\"),
+    };
+    let dir_str = install_dir.to_string_lossy();
+    let base = irori_launchers_data::resolve_windows_path(prefix.as_deref(), &drive, &dir_str)
+        .with_context(|| format!("Could not resolve game folder {dir_str}"))?;
+    let trimmed = executable.trim();
+    anyhow::ensure!(
+        !trimmed.is_empty() && !trimmed.starts_with(['/', '\\']),
+        "Invalid game executable path"
+    );
+    let mut path = base;
+    for part in trimmed.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        anyhow::ensure!(part != "..", "Game executable path cannot traverse parents");
+        if part == "." {
+            continue;
+        }
+        anyhow::ensure!(
+            matches!(
+                Path::new(part).components().next(),
+                Some(Component::Normal(_))
+            ),
+            "Invalid game executable path component"
+        );
+        let exact = path.join(part);
+        if exact.exists() {
+            path = exact;
+        } else {
+            let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.file_name())
+                    .find(|n| n.to_string_lossy().eq_ignore_ascii_case(part))
+            });
+            path = match matched {
+                Some(name) => path.join(name),
+                None => exact,
+            };
+        }
+    }
+    anyhow::ensure!(
+        path.is_file(),
+        "Game executable not found at {}",
+        path.display()
+    );
+    Ok(path)
 }

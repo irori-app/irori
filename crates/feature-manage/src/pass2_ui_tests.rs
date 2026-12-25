@@ -819,6 +819,11 @@ fn pass2_accounts_pc_launchers_keep_setup_and_wine_controls(cx: &mut TestAppCont
                 "launcher-detail-rockstar",
                 "launcher-rockstar-set-up",
             ),
+            (
+                LauncherKind::TapTap,
+                "launcher-detail-taptap",
+                "launcher-taptap-set-up",
+            ),
         ] {
             vcx.update(|_, cx| view.update(cx, |this, cx| this.select_wine_launcher(kind, cx)));
             draw(&mut vcx);

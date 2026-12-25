@@ -58,6 +58,7 @@ pub(crate) fn about_launcher(launcher: Launcher) -> SharedString {
         Launcher::EaApp => t("manage.launchers.about.ea"),
         Launcher::Ubisoft => t("manage.launchers.about.ubisoft"),
         Launcher::Rockstar => t("manage.launchers.about.rockstar"),
+        Launcher::TapTap => t("manage.launchers.about.taptap"),
     }
 }
 
@@ -606,6 +607,7 @@ fn installed_only_tooltip(launcher: Launcher) -> Option<SharedString> {
         Launcher::EaApp => Some(t("manage.launchers.ea.installed_only_tooltip")),
         Launcher::BattleNet => Some(t("manage.launchers.battlenet.installed_only_tooltip")),
         Launcher::Rockstar => Some(t("manage.launchers.rockstar.installed_only_tooltip")),
+        Launcher::TapTap => Some(t("manage.launchers.taptap.installed_only_tooltip")),
         Launcher::Ubisoft => None,
     }
 }
