@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "追加するゲームを検索…",
   "library.collection.games_empty": "左側のタグを選択するか上から検索してゲームを追加、またはゲームを右クリック →「コレクション」から追加できます。",
   "library.collection.no_games_match": "「{query}」に一致するゲームがありません",
-  "library.collection.by_tag": "タグ一致",
   "library.collection.exclude_game": "コレクションから除外",
   "library.collection.add_game": "追加",
   "library.collection.added_game": "追加済み",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Microsoft Store アプリを検索…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Big Screen のホームから隠す",
-  "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Screen のホーム棚からこのゲームを非表示にします。"
+  "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Screen のホーム棚からこのゲームを非表示にします。",
+  "library.collection.duplicate": "コレクションを複製…",
+  "library.collection.origin_manual": "手動で追加",
+  "library.collection.origin_rule": "ルールにより追加",
+  "library.look.soft": "ソフト",
+  "library.look.balanced": "バランス",
+  "library.look.vivid": "鮮やか"
 }

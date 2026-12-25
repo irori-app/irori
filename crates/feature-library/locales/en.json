@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Search games to add…",
   "library.collection.games_empty": "Pick tags on the left or search above to add games.",
   "library.collection.no_games_match": "No games match “{query}”",
-  "library.collection.by_tag": "By tag",
   "library.collection.exclude_game": "Exclude from collection",
   "library.collection.add_game": "Add",
   "library.collection.added_game": "Added",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Search Microsoft Store apps…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Hide from Big Screen Home",
-  "library.edit.hide_from_home_help": "Keep this game out of Big Screen Home shelves while keeping it visible in Library."
+  "library.edit.hide_from_home_help": "Keep this game out of Big Screen Home shelves while keeping it visible in Library.",
+  "library.collection.duplicate": "Duplicate collection…",
+  "library.collection.origin_manual": "Added manually",
+  "library.collection.origin_rule": "Included by a rule",
+  "library.look.soft": "Soft",
+  "library.look.balanced": "Balanced",
+  "library.look.vivid": "Vivid"
 }

@@ -104,6 +104,7 @@ pub(crate) struct Segment {
     id: SharedString,
     label: SharedString,
     leading: Option<AnyElement>,
+    trailing: Option<AnyElement>,
     selected: bool,
     disabled: bool,
     tooltip: Option<SharedString>,
@@ -130,6 +131,7 @@ impl Segment {
             id: id.into(),
             label,
             leading: None,
+            trailing: None,
             selected,
             disabled: false,
             tooltip: None,
@@ -149,6 +151,11 @@ impl Segment {
 
     pub(crate) fn with_leading(mut self, leading: AnyElement) -> Self {
         self.leading = Some(leading);
+        self
+    }
+
+    pub(crate) fn with_trailing(mut self, trailing: Option<AnyElement>) -> Self {
+        self.trailing = trailing;
         self
     }
 
@@ -243,6 +250,7 @@ pub(crate) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &Ap
                 })
                 .when_some(seg.leading, |el, lead| el.child(lead))
                 .child(div().min_w_0().truncate().child(seg.label))
+                .children(seg.trailing)
         }))
         .into_any_element()
 }
@@ -257,7 +265,7 @@ pub(crate) struct UnderlineTab {
     pub(crate) trailing: Option<AnyElement>,
 }
 
-/// Equal-width underlined editorial tab button shared by Display and Filters popovers.
+/// Equal-width underlined editorial tab button for the Display popover.
 pub(crate) fn underline_tab(
     tab: UnderlineTab,
     on_click: impl Fn(&mut App) + 'static,
@@ -362,7 +370,24 @@ fn render_toggle_pill(
                     .text_color(glyph_color),
             )
         })
-        .child(div().min_w_0().truncate().child(spec.label))
+        .when(spec.primary_active, |el| {
+            let tip = spec.label.clone();
+            el.rounded(gpui_kit::rems(0.7))
+                .px_2()
+                .gap_1()
+                .min_h(gpui_kit::rems(1.9))
+                .when(!spec.selected, |el| el.text_color(c.fg.opacity(0.85)))
+                .tooltip(move |w, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                })
+        })
+        .child(
+            div()
+                .min_w_0()
+                .when(spec.primary_active, |d| d.flex_1().line_clamp(2))
+                .when(!spec.primary_active, |d| d.truncate())
+                .child(spec.label),
+        )
         .on_click(move |_, _, cx| on_click(cx))
         .into_any_element()
 }

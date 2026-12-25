@@ -1,7 +1,6 @@
 //! Live GPUI mini-card preview for the `Cards` tab and compact geometric rail
 //! glyphs (`Density`, `Row size`, `Focus cover size`, `Box art fit`, and
-//! `Window glass` swatches). Pure geometric `div` shapes and theme tokens with
-//! zero raster images and zero idle animations.
+//! `Window glass` swatches). Uses a library cover when one is available.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -94,42 +93,14 @@ pub(super) fn live_cover_preview(
             )
     };
 
-    let art_surface = div()
-        .relative()
-        .size_full()
-        .overflow_hidden()
-        .bg(art_bg)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .absolute()
-                .top(px(-14.))
-                .left(px(-10.))
-                .size(px(58.))
-                .rounded_full()
-                .bg(c.primary.opacity(0.28)),
-        )
-        .child(
-            div()
-                .absolute()
-                .bottom(px(-16.))
-                .right(px(-10.))
-                .size(px(54.))
-                .rounded_full()
-                .bg(c.info.opacity(0.24)),
-        )
-        .child(
-            div()
-                .size(px(20.))
-                .rounded(px(5.))
-                .border_1()
-                .border_color(c.fg.opacity(0.22))
-                .bg(c.fg.opacity(0.08)),
-        );
-
-    let cover_inner: AnyElement = if show_whole {
+    let cover_inner: AnyElement = if let Some(game) = &tab_state.sample {
+        irori_ui::components::GameCover::new(game.clone())
+            .shape(shape)
+            .width(rems(f32::from(card_w) / tab_state.rem_px))
+            .height(rems(f32::from(card_h) / tab_state.rem_px))
+            .radius(radius)
+            .into_any_element()
+    } else if show_whole {
         div()
             .size_full()
             .bg(c.bg.opacity(0.7))
@@ -143,11 +114,11 @@ pub(super) fn live_cover_preview(
                     .h(px(42.))
                     .rounded(px(3.))
                     .overflow_hidden()
-                    .child(art_surface),
+                    .child(placeholder_cover(art_bg, c)),
             )
             .into_any_element()
     } else {
-        art_surface.into_any_element()
+        placeholder_cover(art_bg, c).into_any_element()
     };
 
     let playtime_on_cover = ui.cover_playtime;
@@ -356,4 +327,41 @@ pub(super) fn panel_surface_swatch(solid: bool, selected: bool, cx: &App) -> Any
         (if selected { c.primary } else { c.muted }).opacity(0.24)
     };
     tiny_swatch(fill, selected, cx)
+}
+
+fn placeholder_cover(art_bg: Hsla, c: UiColors) -> gpui_kit::Div {
+    div()
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .bg(art_bg)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .absolute()
+                .top(px(-14.))
+                .left(px(-10.))
+                .size(px(58.))
+                .rounded_full()
+                .bg(c.primary.opacity(0.28)),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(-16.))
+                .right(px(-10.))
+                .size(px(54.))
+                .rounded_full()
+                .bg(c.info.opacity(0.24)),
+        )
+        .child(
+            div()
+                .size(px(20.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(c.fg.opacity(0.22))
+                .bg(c.fg.opacity(0.08)),
+        )
 }

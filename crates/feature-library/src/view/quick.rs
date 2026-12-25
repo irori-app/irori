@@ -496,53 +496,7 @@ impl LibraryView {
             .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), cx))
             .collect();
 
-        let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
-        self.tabs_overflow = (can_scroll_left, can_scroll_right);
-
-        let watch_scroll = self.tabs_scroll.clone();
-        let watch_view = view_weak;
-        let overflow_watch = canvas(
-            move |_, window, cx| {
-                let next = tabs_overflow_state(&watch_scroll);
-                let changed = watch_view
-                    .update(cx, |this, _| this.tabs_overflow != next)
-                    .unwrap_or(false);
-                if changed {
-                    window.defer(cx, move |_, cx| {
-                        watch_view.update(cx, |_, cx| cx.notify()).ok();
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
-
-        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, c.muted, cx));
-        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, c.muted, cx));
-
-        let tabs_strip = h_flex()
-            .relative()
-            .min_w_0()
-            .flex_shrink(1.)
-            .items_center()
-            .gap_0p5()
-            .overflow_hidden()
-            .children(scroll_left_btn)
-            .child(
-                h_flex()
-                    .id("library-view-tabs")
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tabs_scroll)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                    .items_center()
-                    .gap_0p5()
-                    .children(tabs),
-            )
-            .children(scroll_right_btn)
-            .child(overflow_watch);
+        let tabs_strip = self.tab_strip(tabs, cx);
 
         Some(
             h_flex()
@@ -720,5 +674,62 @@ impl LibraryView {
                 )
                 .into_any_element(),
         )
+    }
+}
+impl LibraryView {
+    fn tab_strip(&mut self, tabs: Vec<AnyElement>, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let c = irori_ui::theme::UiColors::of(cx);
+        let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
+        self.tabs_overflow = (can_scroll_left, can_scroll_right);
+
+        let watch_scroll = self.tabs_scroll.clone();
+        let watch_view = cx.entity().downgrade();
+        let overflow_watch = canvas(
+            move |_, window, cx| {
+                let next = tabs_overflow_state(&watch_scroll);
+                let changed = watch_view
+                    .update(cx, |this, _| this.tabs_overflow != next)
+                    .unwrap_or(false);
+                if changed {
+                    window.defer(cx, move |_, cx| {
+                        watch_view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+
+        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, c.muted, cx));
+        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, c.muted, cx));
+
+        h_flex()
+            .rounded_full()
+            .p_1()
+            .border_1()
+            .border_color(c.hairline)
+            .bg(c.bg.opacity(0.72))
+            .relative()
+            .min_w_0()
+            .flex_shrink(1.)
+            .items_center()
+            .gap_0p5()
+            .overflow_hidden()
+            .children(scroll_left_btn)
+            .child(
+                h_flex()
+                    .id("library-view-tabs")
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                    .items_center()
+                    .gap_0p5()
+                    .children(tabs),
+            )
+            .children(scroll_right_btn)
+            .child(overflow_watch)
     }
 }

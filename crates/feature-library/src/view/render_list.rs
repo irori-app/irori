@@ -68,7 +68,7 @@ impl LibraryView {
                 Item::GroupHeading(ix) => self.render_group_heading(ix, cx),
                 // The toolbar is drawn over this room (`render_list_toolbar`).
                 Item::Toolbar => div().into_any_element(),
-                Item::ListHeader => self.render_list_header(cx),
+                Item::ListHeader => div().into_any_element(),
                 Item::GridRow { start, end } => self.render_grid_row(start..end, window, cx),
                 Item::ListRow(ix) => self.render_list_row(ix, window, cx),
                 Item::FocusListRow(ix) => self.render_focus_list_row(ix, window, cx),
@@ -146,7 +146,11 @@ impl LibraryView {
                     }
                 }
                 Item::ListRow(ix) | Item::FocusListRow(ix) => {
-                    if let Some(url) = self.frame.games.get(ix).and_then(|g| g.cover_art()) {
+                    if let Some(url) =
+                        self.frame.games.get(ix).and_then(|g| {
+                            cover_art_for(g, grid::list_thumb_shape(self.list_row_size))
+                        })
+                    {
                         irori_ui::art::prefetch_thumb(url, list_w, false, cx);
                         budget -= 1;
                     }
@@ -263,7 +267,7 @@ impl LibraryView {
             .into_any_element()
     }
 
-    fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
         let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let active_fg = super::look::active_accent(cx);
@@ -366,7 +370,10 @@ impl LibraryView {
             ),
         ];
 
+        let order = super::list_columns::order(&self.ui_prefs.library_column_order);
         h_flex()
+            .id("list-header-context")
+            .bg(c.bg)
             .debug_selector(|| "library-list-header".into())
             .w_full()
             .h(rems(2.25))
@@ -386,26 +393,34 @@ impl LibraryView {
                 false,
                 false,
             ))
-            .children(COLS.iter().filter(|&&(col, ..)| shown[col]).map(
-                |&(col, key, sort, right, pad_left)| {
-                    let w = grid::LIST_COLUMNS[col];
-                    match sort {
-                        Some((id, target)) => sort_col(id, Some(w), key, target, right, pad_left),
-                        None => div()
-                            .w(rems(w))
-                            .flex_shrink_0()
-                            .truncate()
-                            .when(right, |el| el.text_right())
-                            .child(t(key))
-                            .into_any_element(),
-                    }
-                },
-            ))
+            .children(
+                order
+                    .into_iter()
+                    .filter(|&col| shown[col])
+                    .map(|col| &COLS[col])
+                    .map(|&(col, key, sort, right, pad_left)| {
+                        let w = self.frame.list_widths[col];
+                        let label = match sort {
+                            Some((id, target)) => {
+                                sort_col(id, Some(w), key, target, right, pad_left)
+                            }
+                            None => div()
+                                .w(rems(w))
+                                .flex_shrink_0()
+                                .truncate()
+                                .when(right, |el| el.text_right())
+                                .child(t(key))
+                                .into_any_element(),
+                        };
+                        super::list_columns::header_cell(col, key, w, label)
+                    }),
+            )
             .child(
                 div()
-                    .w(rems(grid::LIST_COLUMNS[grid::COL_ACTIONS]))
+                    .w(rems(self.frame.list_widths[grid::COL_ACTIONS]))
                     .flex_shrink_0(),
             )
+            .context_menu(|menu, _, cx| super::list_columns::columns_menu(menu, cx))
             .into_any_element()
     }
 
@@ -505,7 +520,8 @@ impl LibraryView {
                 .xsmall()
                 .rounded_full()
                 .icon(command.icon(&state))
-                .label(command.label(&state))
+                .tooltip(command.label(&state))
+                .accessibility_label(command.label(&state))
                 .loading(state.launching)
                 .when(command != GameCommand::Stop, |b| b.primary())
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -540,7 +556,7 @@ impl LibraryView {
                 .collect::<Vec<_>>()
                 .join(" · ");
             h_flex()
-                .w(rems(grid::LIST_COLUMNS[grid::COL_STORE]))
+                .w(rems(self.frame.list_widths[grid::COL_STORE]))
                 .flex_shrink_0()
                 .items_center()
                 .gap_1p5()
@@ -565,17 +581,90 @@ impl LibraryView {
         let snapshot = models(cx).library.read(cx).snapshot.clone();
         let row_size = self.list_row_size;
         let thumb_rem = grid::list_thumb_rem_at(row_size, self.density);
-        let subtitle = (row_size != ListRowSize::Compact && !state.hidden)
-            .then(|| {
-                let mut parts: Vec<String> = game.genres.iter().take(2).cloned().collect();
-                if let Some(year) = snapshot.release_date(&game).and_then(|d| d.get(..4))
-                    && year.bytes().all(|b| b.is_ascii_digit())
-                {
-                    parts.push(year.to_string());
-                }
-                (!parts.is_empty()).then(|| parts.join(" · "))
-            })
-            .flatten();
+        let mut cells = [
+            store_cell.map(|el| el.into_any_element()),
+            shown[grid::COL_SIZE].then(|| {
+                cell(
+                    self.frame.list_widths[grid::COL_SIZE],
+                    true,
+                    true,
+                    crate::format::install_size(&game).unwrap_or_else(dash),
+                )
+                .into_any_element()
+            }),
+            shown[grid::COL_PLAYTIME].then(|| {
+                cell(
+                    self.frame.list_widths[grid::COL_PLAYTIME],
+                    true,
+                    true,
+                    crate::format::playtime(minutes).unwrap_or_else(dash),
+                )
+                .into_any_element()
+            }),
+            shown[grid::COL_LAST_PLAYED].then(|| {
+                cell(
+                    self.frame.list_widths[grid::COL_LAST_PLAYED],
+                    false,
+                    false,
+                    crate::format::last_played(last.as_deref(), now).unwrap_or_else(dash),
+                )
+                .pl_2()
+                .into_any_element()
+            }),
+            shown[grid::COL_STATUS].then(|| {
+                div()
+                    .w(rems(self.frame.list_widths[grid::COL_STATUS]))
+                    .flex_shrink_0()
+                    .child(status_cell)
+                    .into_any_element()
+            }),
+            shown[grid::COL_COMPAT].then(|| {
+                div()
+                    .w(rems(self.frame.list_widths[grid::COL_COMPAT]))
+                    .flex_shrink_0()
+                    .child(crate::compat_badges::render_list_cell(compat_badge, cx))
+                    .into_any_element()
+            }),
+            shown[grid::COL_SCORE].then(|| {
+                let score_val = score_provider.score_in(&snapshot, &game);
+                let score_text = crate::format::format_score_in(&snapshot, &game, score_provider);
+                let score_cell: AnyElement = match (score_val, score_text) {
+                    (Some(val), Some(label)) => {
+                        let col = if val >= 75 {
+                            c.success
+                        } else if val >= 50 {
+                            c.warning
+                        } else {
+                            c.danger
+                        };
+                        h_flex()
+                            .w(rems(self.frame.list_widths[grid::COL_SCORE]))
+                            .flex_shrink_0()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_md()
+                                    .bg(col.opacity(0.14))
+                                    .border_1()
+                                    .border_color(col.opacity(0.36))
+                                    .text_xs()
+                                    .font_semibold()
+                                    .font_family(mono.clone())
+                                    .text_color(col)
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .into_any_element()
+                    }
+                    _ => cell(self.frame.list_widths[grid::COL_SCORE], true, true, dash())
+                        .into_any_element(),
+                };
+                div().flex_shrink_0().child(score_cell).into_any_element()
+            }),
+        ];
+        let subtitle = list_subtitle(&game, row_size, state.hidden, &snapshot);
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
         let row = h_flex().id(ElementId::Name(format!("row:{key}").into()));
@@ -618,8 +707,9 @@ impl LibraryView {
                     })
                     .child(
                         GameCover::new(game.clone())
+                            .shape(grid::list_thumb_shape(row_size))
                             .width(rems(thumb_rem))
-                            .radius(cx.theme().radius * 0.65),
+                            .radius(cx.theme().radius * 0.9),
                     )
                     .child(
                         v_flex()
@@ -661,93 +751,14 @@ impl LibraryView {
                                 el.child(div().text_xs().text_color(muted).truncate().child(sub))
                             }),
                     )
-                    .when_some(store_cell, |el, store| el.child(store))
-                    .when(shown[grid::COL_SIZE], |el| {
-                        el.child(cell(
-                            grid::LIST_COLUMNS[grid::COL_SIZE],
-                            true,
-                            true,
-                            crate::format::install_size(&game).unwrap_or_else(dash),
-                        ))
-                    })
-                    .when(shown[grid::COL_PLAYTIME], |el| {
-                        el.child(cell(
-                            grid::LIST_COLUMNS[grid::COL_PLAYTIME],
-                            true,
-                            true,
-                            crate::format::playtime(minutes).unwrap_or_else(dash),
-                        ))
-                    })
-                    .when(shown[grid::COL_LAST_PLAYED], |el| {
-                        el.child(
-                            cell(
-                                grid::LIST_COLUMNS[grid::COL_LAST_PLAYED],
-                                false,
-                                false,
-                                crate::format::last_played(last.as_deref(), now)
-                                    .unwrap_or_else(dash),
-                            )
-                            .pl_2(),
-                        )
-                    })
-                    .when(shown[grid::COL_STATUS], |el| {
-                        el.child(
-                            div()
-                                .w(rems(grid::LIST_COLUMNS[grid::COL_STATUS]))
-                                .flex_shrink_0()
-                                .child(status_cell),
-                        )
-                    })
-                    .when(shown[grid::COL_COMPAT], |el| {
-                        el.child(
-                            div()
-                                .w(rems(grid::LIST_COLUMNS[grid::COL_COMPAT]))
-                                .flex_shrink_0()
-                                .child(crate::compat_badges::render_list_cell(compat_badge, cx)),
-                        )
-                    })
-                    .when(shown[grid::COL_SCORE], |el| {
-                        let score_val = score_provider.score_in(&snapshot, &game);
-                        let score_text =
-                            crate::format::format_score_in(&snapshot, &game, score_provider);
-                        let score_cell: AnyElement = match (score_val, score_text) {
-                            (Some(val), Some(label)) => {
-                                let col = if val >= 75 {
-                                    c.success
-                                } else if val >= 50 {
-                                    c.warning
-                                } else {
-                                    c.danger
-                                };
-                                h_flex()
-                                    .w(rems(grid::LIST_COLUMNS[grid::COL_SCORE]))
-                                    .flex_shrink_0()
-                                    .justify_end()
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_md()
-                                            .bg(col.opacity(0.14))
-                                            .border_1()
-                                            .border_color(col.opacity(0.36))
-                                            .text_xs()
-                                            .font_semibold()
-                                            .font_family(mono.clone())
-                                            .text_color(col)
-                                            .truncate()
-                                            .child(label),
-                                    )
-                                    .into_any_element()
-                            }
-                            _ => cell(grid::LIST_COLUMNS[grid::COL_SCORE], true, true, dash())
-                                .into_any_element(),
-                        };
-                        el.child(score_cell)
-                    })
+                    .children(
+                        super::list_columns::order(&self.ui_prefs.library_column_order)
+                            .into_iter()
+                            .filter_map(|i| cells[i].take()),
+                    )
                     .child(
                         h_flex()
-                            .w(rems(grid::LIST_COLUMNS[grid::COL_ACTIONS]))
+                            .w(rems(self.frame.list_widths[grid::COL_ACTIONS]))
                             .flex_shrink_0()
                             .justify_end()
                             .gap_1()
@@ -766,25 +777,6 @@ impl LibraryView {
     }
 }
 
-/// The circle marking a game in selection mode: filled with a tick when
-/// picked, empty otherwise. Sits at the top left of a cover, or leads a row.
-pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    let mark = div()
-        .size(rems(1.6))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_2();
-    if picked {
-        mark.bg(c.primary)
-            .border_color(c.bg.opacity(0.9))
-            .text_color(cx.theme().primary_foreground)
-            .child(Icon::new(IconName::Check).small())
-    } else {
-        mark.bg(c.bg.opacity(0.72))
-            .border_color(gpui_kit::white().opacity(0.85))
-    }
-    .into_any_element()
-}
+mod row_details;
+use row_details::list_subtitle;
+pub(super) use row_details::pick_mark;

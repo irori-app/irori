@@ -2,6 +2,8 @@
 //! rails, toggle chips (capped cleanly at 6 options with searchable overflow),
 //! multi-select tag/genre/system/category pickers, and capsule range inputs.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -138,13 +140,24 @@ impl SmartEditor {
         } else {
             t("library.smart.move_to_leave_out")
         };
-        let move_btn = icon_btn(
-            id("move"),
-            IconName::ArrowDownUp,
-            move_tip,
-            cx.listener(move |this, _, _, cx| this.move_row(list, ix, cx)),
-        )
-        .with_size(Size::XSmall);
+        let editor = cx.entity().downgrade();
+        let move_btn = Button::new(id("move"))
+            .ghost()
+            .xsmall()
+            .rounded_full()
+            .icon(IconName::Ellipsis)
+            .dropdown_menu(move |menu, _, _| {
+                let editor = editor.clone();
+                menu.item(
+                    PopupMenuItem::new(move_tip.clone())
+                        .icon(IconName::ArrowDownUp)
+                        .on_click(move |_, _, cx| {
+                            editor
+                                .update(cx, |this, cx| this.move_row(list, ix, cx))
+                                .ok();
+                        }),
+                )
+            });
         let remove_btn = icon_btn(
             id("remove"),
             IconName::X,
@@ -174,18 +187,30 @@ impl SmartEditor {
             self.render_choice_value(list, row_id, rule, is_leave_out, cx)
         };
 
+        if kind.opens_multi_picker() {
+            return row_card(cx)
+                .items_center()
+                .child(kind_button)
+                .child(div().flex_1().min_w_0().child(value))
+                .child(move_btn)
+                .child(remove_btn)
+                .into_any_element();
+        }
         row_card(cx)
+            .flex_col()
             .items_start()
-            .child(kind_button)
-            .child(div().flex_1().min_w_0().pt_0p5().child(value))
             .child(
                 h_flex()
+                    .w_full()
+                    .justify_between()
+                    .child(kind_button)
                     .flex_none()
                     .items_center()
                     .gap_0p5()
                     .child(move_btn)
                     .child(remove_btn),
             )
+            .child(div().w_full().min_w_0().child(value))
             .into_any_element()
     }
 
@@ -343,13 +368,7 @@ impl SmartEditor {
                     let lib = models(cx).library.read(cx);
                     options_for_rule(rule, &lib.snapshot, &lib.user)
                 };
-                if matches!(
-                    rule,
-                    Rule::Tags { .. }
-                        | Rule::Genre { .. }
-                        | Rule::System { .. }
-                        | Rule::Category { .. }
-                ) {
+                if Kind::of(rule).opens_multi_picker() {
                     let allow_custom = matches!(rule, Rule::Tags { .. } | Rule::Genre { .. });
                     self.render_picked_chips_with_picker(rctx, allow_custom, options, cx)
                 } else {

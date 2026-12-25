@@ -178,7 +178,7 @@ pub(super) fn add_game_menu_row(
     cx: &gpui_kit::App,
 ) -> gpui_kit::Div {
     use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
-    use gpui_kit::{ParentElement as _, Styled as _, div, px, rems};
+    use gpui_kit::{ParentElement as _, Styled as _, div, rems};
     let color = irori_ui::style::legible(
         tint,
         &[cx.theme().popover],
@@ -186,20 +186,20 @@ pub(super) fn add_game_menu_row(
         cx,
     );
     h_flex()
-        .h(rems(1.75))
+        .h(rems(2.1))
         .items_center()
         .gap_2()
         .child(
             div()
-                .w(px(22.))
-                .h(px(22.))
+                .w(rems(1.6))
+                .h(rems(1.6))
                 .rounded_full()
                 .bg(tint.opacity(0.16))
                 .flex()
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
-                .child(Icon::new(icon).xsmall().text_color(color)),
+                .child(Icon::new(icon).small().text_color(color)),
         )
         .child(div().text_sm().child(label))
 }

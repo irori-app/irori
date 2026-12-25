@@ -415,6 +415,72 @@ fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElemen
 
 type ColToggle = fn(&mut ListColumns);
 
+fn grid_steps(
+    tab_state: &TabLookState,
+    ui: &UiPrefs,
+    view: &WeakEntity<LibraryView>,
+    cx: &App,
+) -> Div {
+    use crate::grid;
+    use gpui_kit::component::Disableable as _;
+    use gpui_kit::component::button::Button;
+    let width = tab_state.grid_width;
+    let metrics = |size| {
+        grid::grid_metrics_shaped(
+            width,
+            size,
+            ui.density,
+            ui.cover_caption,
+            tab_state.cover_shape,
+        )
+    };
+    let current = metrics(tab_state.tile_rem);
+    let cols = current.columns;
+    let step = |id: &'static str, label: SharedString, target: Option<usize>| {
+        let view = view.clone();
+        let gap = current.gap_rem;
+        let size = target.map_or_else(
+            || UiPrefs::default().tile_size,
+            |n| {
+                (((width + gap) / n.max(1) as f32 - gap - 0.001)
+                    / (ui.density.cover_scale() * tab_state.cover_shape.width_scale()))
+                .clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM)
+            },
+        );
+        Button::new(id)
+            .small()
+            .outline()
+            .rounded_full()
+            .label(label)
+            .disabled(target.is_some_and(|n| n == 0 || metrics(size).columns != n))
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.tile_slider_dirty = true;
+                    this.set_tile_size(size, cx);
+                })
+                .ok();
+            })
+    };
+    h_flex()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .child(control_label(t("library.look.focus_columns"), cx))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(step("grid-minus", "−".into(), Some(cols.saturating_sub(1))))
+                .child(cols.to_string())
+                .child(step("grid-plus", "+".into(), Some(cols + 1)))
+                .child(step(
+                    "grid-auto",
+                    t("library.look.focus_columns_auto"),
+                    None,
+                )),
+        )
+}
+
 /// Tab 1 (`Layout`): sizing, spacing, top section, and behavior toggles for the active layout.
 pub(super) fn build_layout_tab(
     layout: LibraryLayout,
@@ -429,17 +495,13 @@ pub(super) fn build_layout_tab(
     let theme = cx.theme();
     match layout {
         LibraryLayout::Grid => {
-            let effective_tile_rem =
-                tab_state.tile_rem * ui.density.cover_scale() * tab_state.cover_shape.width_scale();
-            let px_readout = format!(
-                "{} px",
-                (effective_tile_rem * tab_state.rem_px).round() as u32
-            );
+            let px_readout = tile_readout(tab_state, ui);
             vec![
                 surface_card(
                     [
                         v_flex()
                             .debug_selector(|| "look-section-tile-size".into())
+                            .child(grid_steps(tab_state, ui, view, cx))
                             .gap_1()
                             .child(
                                 h_flex()
@@ -627,81 +689,16 @@ pub(super) fn build_layout_tab(
     }
 }
 
-/// Tab 2 (`Cards`): live mini-card preview, cover shape, fit, corners, hover
-/// feel, and cover overlay badges.
-pub(super) fn build_cards_tab(
-    layout: LibraryLayout,
-    tab_state: &TabLookState,
-    ui: &UiPrefs,
-    view: &WeakEntity<LibraryView>,
-    cx: &App,
-) -> Vec<AnyElement> {
-    let mut style_card = vec![live_cover_preview(layout, tab_state, ui, cx)];
-    if layout == LibraryLayout::Grid {
-        let view = view.clone();
-        style_card.push(tile_picker(
-            "library.look.shape",
-            tab_state.cover_shape,
-            [
-                (
-                    CoverShape::Portrait,
-                    "look-shape-portrait",
-                    "library.look.shape_ratio_portrait",
-                ),
-                (
-                    CoverShape::Square,
-                    "look-shape-square",
-                    "library.look.shape_ratio_square",
-                ),
-                (
-                    CoverShape::Banner,
-                    "look-shape-banner",
-                    "library.look.shape_ratio_banner",
-                ),
-            ],
-            shape_glyph,
-            move |value, cx| {
-                view.update(cx, |this, cx| this.set_cover_shape(value, cx))
-                    .ok();
-            },
-            cx,
-        ));
-    }
-    let hover_picker = div().w(rems(8.2)).flex_shrink_0().child(tile_picker(
-        "library.look.hover",
-        ui.cover_hover,
-        [
-            (
-                CoverHover::Lift,
-                "look-hover-lift",
-                "library.look.hover_lift",
-            ),
-            (
-                CoverHover::Outline,
-                "look-hover-outline",
-                "library.look.hover_outline",
-            ),
-        ],
-        hover_glyph,
-        |value, cx| persist_ui(cx, move |u| u.cover_hover = value),
-        cx,
-    ));
-    style_card.push(
-        h_flex()
-            .w_full()
-            .items_start()
-            .gap_2()
-            .child(div().flex_1().min_w_0().child(corners_control(ui, cx)))
-            .child(hover_picker)
-            .into_any_element(),
-    );
-    vec![
-        surface_card(style_card, cx),
-        v_flex()
-            .w_full()
-            .gap_1p5()
-            .child(control_label(t("library.look.on_covers"), cx))
-            .child(on_covers_pills(ui, layout == LibraryLayout::Grid, cx))
-            .into_any_element(),
-    ]
+mod cards;
+pub(super) use cards::build_cards_tab;
+
+fn tile_readout(tab_state: &TabLookState, ui: &UiPrefs) -> String {
+    format!(
+        "{} px",
+        (tab_state.tile_rem
+            * ui.density.cover_scale()
+            * tab_state.cover_shape.width_scale()
+            * tab_state.rem_px)
+            .round() as u32
+    )
 }

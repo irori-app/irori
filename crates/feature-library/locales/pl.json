@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Szukaj gier do dodania…",
   "library.collection.games_empty": "Wybierz tagi po lewej lub wyszukaj powyżej, aby dodać gry, albo kliknij dowolną grę prawym przyciskiem → Kolekcje.",
   "library.collection.no_games_match": "Żadna gra nie pasuje do „{query}”",
-  "library.collection.by_tag": "Z tagu",
   "library.collection.exclude_game": "Wyklucz z kolekcji",
   "library.collection.add_game": "Dodaj",
   "library.collection.added_game": "Dodano",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Szukaj aplikacji Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Ukryj na ekranie głównym Big Screen",
-  "library.edit.hide_from_home_help": "Ukrywa tę grę na ekranie głównym Big Screen, pozostawiając ją widoczną w bibliotece."
+  "library.edit.hide_from_home_help": "Ukrywa tę grę na ekranie głównym Big Screen, pozostawiając ją widoczną w bibliotece.",
+  "library.collection.duplicate": "Duplikuj kolekcję…",
+  "library.collection.origin_manual": "Dodano ręcznie",
+  "library.collection.origin_rule": "Dodano na podstawie reguły",
+  "library.look.soft": "Łagodne",
+  "library.look.balanced": "Wyważone",
+  "library.look.vivid": "Żywe"
 }

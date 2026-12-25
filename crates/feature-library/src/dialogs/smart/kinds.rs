@@ -313,7 +313,15 @@ impl Kind {
     pub(crate) fn opens_multi_picker(self) -> bool {
         matches!(
             self,
-            Kind::Tags | Kind::Genre | Kind::System | Kind::Category
+            Kind::Tags
+                | Kind::Genre
+                | Kind::System
+                | Kind::Category
+                | Kind::Store
+                | Kind::Status
+                | Kind::Mode
+                | Kind::AchievementStatus
+                | Kind::ExoCollection
         )
     }
 

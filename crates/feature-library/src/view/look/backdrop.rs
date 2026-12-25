@@ -41,7 +41,12 @@ fn pct_bar(
 
 /// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, info panel
 /// surface (in Grid and Focus), and window glass.
-pub(super) fn build_backdrop_tab(layout: LibraryLayout, ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
+pub(super) fn build_backdrop_tab(
+    layout: LibraryLayout,
+    ui: &UiPrefs,
+    state: &super::TabLookState,
+    cx: &App,
+) -> Vec<AnyElement> {
     let theme = cx.theme();
     let bg_items = [
         (
@@ -80,20 +85,58 @@ pub(super) fn build_backdrop_tab(layout: LibraryLayout, ui: &UiPrefs, cx: &App) 
         cx,
     )];
     if ui.library_background != LibraryBackground::None {
-        bg_card.push(pct_bar(
-            IconName::Sparkles,
-            theme.warning,
-            "library.look.bg_strength",
-            ui.library_background_strength,
-            [
-                (35, "look-bg-str-35", "35%"),
-                (55, "look-bg-str-55", "55%"),
-                (70, "look-bg-str-70", "70%"),
-                (100, "look-bg-str-100", "100%"),
-            ],
-            |u, v| u.library_background_strength = v,
-            cx,
-        ));
+        if ui.library_background == LibraryBackground::GameArt
+            && let Some(game) = state.sample.as_ref()
+        {
+            use gpui_kit::{IntoElement as _, Styled as _, div, px, rems};
+            bg_card.push(labeled_tiles(
+                None,
+                t("library.look.bg_strength"),
+                [(35, "bg-soft"), (70, "bg-mid"), (100, "bg-vivid")]
+                    .into_iter()
+                    .map(|(strength, id)| {
+                        let cover = irori_ui::components::GameCover::new(game.clone())
+                            .shape(irori_core::settings::CoverShape::Banner)
+                            .width(rems(5.))
+                            .height(rems(2.8))
+                            .radius(px(6.));
+                        use gpui_kit::ParentElement as _;
+                        visual_tile(
+                            id,
+                            t(match strength {
+                                35 => "library.look.soft",
+                                70 => "library.look.balanced",
+                                _ => "library.look.vivid",
+                            }),
+                            ui.library_background_strength == strength,
+                            div()
+                                .opacity(strength as f32 / 100.)
+                                .child(cover)
+                                .into_any_element(),
+                            move |_, cx| {
+                                persist_ui(cx, move |u| u.library_background_strength = strength)
+                            },
+                            cx,
+                        )
+                    }),
+                cx,
+            ));
+        } else {
+            bg_card.push(pct_bar(
+                IconName::Sparkles,
+                theme.warning,
+                "library.look.bg_strength",
+                ui.library_background_strength,
+                [
+                    (35, "look-bg-str-35", "35%"),
+                    (55, "look-bg-str-55", "55%"),
+                    (70, "look-bg-str-70", "70%"),
+                    (100, "look-bg-str-100", "100%"),
+                ],
+                |u, v| u.library_background_strength = v,
+                cx,
+            ));
+        }
         bg_card.push(pct_bar(
             IconName::MoonStar,
             theme.info,

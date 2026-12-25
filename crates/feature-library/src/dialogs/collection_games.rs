@@ -9,11 +9,12 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    SharedString, Size, Styled as _, div, px, rems, size,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, div, px, rems, size,
 };
 use irori_core::{GameId, GameInfo};
 use irori_services::{LibrarySnapshot, UserData};
@@ -25,7 +26,7 @@ use irori_ui::theme::UiColors;
 pub(crate) const MAX_GAME_RESULTS: usize = 60;
 
 /// Height of one game row (including bottom spacing) inside `v_virtual_list`.
-pub(crate) const GAME_ROW_REMS: f32 = 2.25;
+pub(crate) const GAME_ROW_REMS: f32 = 2.65;
 
 /// Height of the excluded-games section header when rows appear above it.
 pub(crate) const EXCLUDED_HEADER_WITH_DIVIDER_REMS: f32 = 1.9;
@@ -294,18 +295,25 @@ fn row_sort_key(row: &GameRow) -> (String, String) {
 
 fn game_row_shell(
     debug_sel: String,
+    key: &str,
     title: &str,
     excluded: bool,
+    origin: Option<SharedString>,
     trailing: AnyElement,
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
+    let game = super::collection::banner::game_for_key(key, irori_ui::models(cx).library.read(cx));
     div()
         .w_full()
         .h(rems(GAME_ROW_REMS))
         .pb_1()
         .child(
             h_flex()
+                .id(SharedString::from(debug_sel.clone()))
+                .when_some(origin, |row, tip| {
+                    row.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                })
                 .debug_selector(move || debug_sel.clone())
                 .w_full()
                 .h_full()
@@ -315,6 +323,20 @@ fn game_row_shell(
                 .px_2()
                 .rounded_md()
                 .bg(c.secondary.opacity(if excluded { 0.16 } else { 0.28 }))
+                .when_some(game, |el, g| {
+                    el.child(
+                        irori_ui::components::GameCover::new(g.clone())
+                            .shape(irori_core::settings::CoverShape::Banner)
+                            .width(rems(3.15))
+                            .height(rems(1.8))
+                            .radius(px(5.)),
+                    )
+                    .child(
+                        irori_ui::components::runner_icon(g.runner(), IconName::Gamepad2)
+                            .xsmall()
+                            .text_color(c.muted),
+                    )
+                })
                 .when(excluded, |el| {
                     el.border_1().border_color(c.border.opacity(0.45))
                 })
@@ -411,8 +433,10 @@ pub(crate) fn render_game_row<T: 'static>(
             let trailing = action_wrap(format!("collection-game-remove-{primary_key}"), btn);
             game_row_shell(
                 format!("collection-game-manual-{primary_key}"),
+                primary_key,
                 title,
                 false,
+                Some(t("library.collection.origin_manual")),
                 trailing,
                 cx,
             )
@@ -422,38 +446,20 @@ pub(crate) fn render_game_row<T: 'static>(
             copy_keys,
             title,
         } => {
-            let (badge_key, excl_key, keys) =
-                (primary_key.clone(), primary_key.clone(), copy_keys.clone());
+            let (excl_key, keys) = (primary_key.clone(), copy_keys.clone());
             let btn = game_btn(format!("collection-game-excl-{ix}"), IconName::X)
                 .ghost()
                 .tooltip(t("library.collection.exclude_game"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     (actions.exclude)(this, excl_key.clone(), &keys, cx);
                 }));
-            let trailing = h_flex()
-                .items_center()
-                .gap_1()
-                .flex_shrink_0()
-                .child(
-                    div()
-                        .debug_selector(move || format!("collection-game-by-tag-badge-{badge_key}"))
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .bg(c.primary.opacity(0.14))
-                        .text_xs()
-                        .text_color(active_fg)
-                        .child(t("library.collection.by_tag")),
-                )
-                .child(action_wrap(
-                    format!("collection-game-exclude-{primary_key}"),
-                    btn,
-                ))
-                .into_any_element();
+            let trailing = action_wrap(format!("collection-game-exclude-{primary_key}"), btn);
             game_row_shell(
                 format!("collection-game-by-tag-{primary_key}"),
+                primary_key,
                 title,
                 false,
+                Some(t("library.collection.origin_rule")),
                 trailing,
                 cx,
             )
@@ -473,8 +479,10 @@ pub(crate) fn render_game_row<T: 'static>(
             let trailing = action_wrap(format!("collection-game-add-{primary_key}"), btn);
             game_row_shell(
                 format!("collection-game-add-row-{primary_key}"),
+                primary_key,
                 title,
                 false,
+                None,
                 trailing,
                 cx,
             )
@@ -492,8 +500,10 @@ pub(crate) fn render_game_row<T: 'static>(
             let trailing = action_wrap(format!("collection-game-restore-{primary_key}"), btn);
             game_row_shell(
                 format!("collection-game-excluded-{primary_key}"),
+                primary_key,
                 title,
                 true,
+                None,
                 trailing,
                 cx,
             )
@@ -502,173 +512,4 @@ pub(crate) fn render_game_row<T: 'static>(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-    use std::sync::Arc;
-
-    use irori_core::Runner;
-
-    use super::*;
-
-    fn snapshot_of(games: Vec<Arc<GameInfo>>, user: &UserData) -> LibrarySnapshot {
-        let store_priority = irori_core::settings::UiPrefs::default().effective_store_priority();
-        LibrarySnapshot::new(
-            1,
-            irori_services::copies::group(games, user, true, &store_priority),
-            HashMap::new(),
-        )
-    }
-
-    #[test]
-    fn unified_rows_list_tag_matches_manual_additions_and_exclusions() {
-        let user = UserData::default();
-        let re2 = crate::filter::tests::game(Runner::Steam, "10", "Resident Evil 2", true);
-        let l4d = crate::filter::tests::game(Runner::Steam, "20", "Left 4 Dead 2", true);
-        let hades = crate::filter::tests::game(Runner::Gog, "30", "Hades", true);
-        let celeste = crate::filter::tests::game(Runner::Gog, "40", "Celeste", true);
-        let snap = snapshot_of(vec![re2, l4d, hades, celeste], &user);
-
-        let rule_matched = HashSet::from([
-            GameId::new(Runner::Steam, "10"),
-            GameId::new(Runner::Steam, "20"),
-        ]);
-        let included = BTreeSet::from(["gog:30".to_owned()]);
-        let excluded = BTreeSet::from(["steam:20".to_owned()]);
-
-        let unified = build_unified_rows(&snap, &user, &rule_matched, &included, &excluded);
-        assert_eq!(unified.active_count, 2);
-        assert_eq!(
-            unified.rows,
-            vec![
-                GameRow::Manual {
-                    primary_key: "gog:30".into(),
-                    copy_keys: vec!["gog:30".into()],
-                    title: "Hades".into(),
-                    in_search: false,
-                },
-                GameRow::ByTag {
-                    primary_key: "steam:10".into(),
-                    copy_keys: vec!["steam:10".into()],
-                    title: "Resident Evil 2".into(),
-                },
-                GameRow::ExcludedHeader {
-                    count: 1,
-                    has_rows_above: true,
-                },
-                GameRow::Excluded {
-                    primary_key: "steam:20".into(),
-                    copy_keys: vec!["steam:20".into()],
-                    title: "Left 4 Dead 2".into(),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn unified_rows_deduplicate_combined_copies_and_filter_hidden_rule_matches() {
-        let mut user = UserData::default();
-        user.hidden.insert("gog:50".into());
-
-        let steam_hades = crate::filter::tests::game(Runner::Steam, "100", "Hades", true);
-        let epic_hades = crate::filter::tests::game(Runner::Legendary, "200", "Hades", false);
-        let hidden_game = crate::filter::tests::game(Runner::Gog, "50", "Secret Zombie", false);
-        let snap = snapshot_of(vec![steam_hades, epic_hades, hidden_game], &user);
-
-        let rule_matched = HashSet::from([
-            GameId::new(Runner::Steam, "100"),
-            GameId::new(Runner::Gog, "50"),
-        ]);
-        // Secondary copy manually included; offline key also included.
-        let included = BTreeSet::from(["legendary:200".to_owned(), "epic:offline".to_owned()]);
-        let excluded = BTreeSet::new();
-
-        let unified = build_unified_rows(&snap, &user, &rule_matched, &included, &excluded);
-        assert_eq!(unified.active_count, 2);
-        assert_eq!(
-            unified.rows,
-            vec![
-                GameRow::Manual {
-                    primary_key: "epic:offline".into(),
-                    copy_keys: vec!["epic:offline".into()],
-                    title: "epic:offline".into(),
-                    in_search: false,
-                },
-                GameRow::Manual {
-                    primary_key: "steam:100".into(),
-                    copy_keys: vec!["steam:100".into(), "legendary:200".into()],
-                    title: "Hades".into(),
-                    in_search: false,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn unified_rows_show_excluded_without_divider_when_no_active_games() {
-        let user = UserData::default();
-        let re2 = crate::filter::tests::game(Runner::Steam, "10", "Resident Evil 2", true);
-        let snap = snapshot_of(vec![re2], &user);
-        let excluded = BTreeSet::from(["steam:10".to_owned()]);
-
-        let unified =
-            build_unified_rows(&snap, &user, &HashSet::new(), &BTreeSet::new(), &excluded);
-        assert_eq!(unified.active_count, 0);
-        assert_eq!(
-            unified.rows,
-            vec![
-                GameRow::ExcludedHeader {
-                    count: 1,
-                    has_rows_above: false,
-                },
-                GameRow::Excluded {
-                    primary_key: "steam:10".into(),
-                    copy_keys: vec!["steam:10".into()],
-                    title: "Resident Evil 2".into(),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn search_rows_classify_manual_by_tag_excluded_and_addable_games() {
-        let user = UserData::default();
-        let g1 = crate::filter::tests::game(Runner::Steam, "1", "Zombie Army", true);
-        let g2 = crate::filter::tests::game(Runner::Steam, "2", "Zombie Driver", true);
-        let g3 = crate::filter::tests::game(Runner::Steam, "3", "Super Zombie", true);
-        let g4 = crate::filter::tests::game(Runner::Steam, "4", "Zombie Night", true);
-        let snap = snapshot_of(vec![g1, g2, g3, g4], &user);
-
-        let rule_matched = HashSet::from([GameId::new(Runner::Steam, "1")]);
-        let included = BTreeSet::from(["steam:2".to_owned()]);
-        let excluded = BTreeSet::from(["steam:4".to_owned()]);
-
-        let rows = build_search_rows(&snap, "zombie", &rule_matched, &included, &excluded);
-        // Prefix matches ("Zombie ...") sort before mid-string match ("Super Zombie").
-        assert_eq!(
-            rows,
-            vec![
-                GameRow::ByTag {
-                    primary_key: "steam:1".into(),
-                    copy_keys: vec!["steam:1".into()],
-                    title: "Zombie Army".into(),
-                },
-                GameRow::Manual {
-                    primary_key: "steam:2".into(),
-                    copy_keys: vec!["steam:2".into()],
-                    title: "Zombie Driver".into(),
-                    in_search: true,
-                },
-                GameRow::Excluded {
-                    primary_key: "steam:4".into(),
-                    copy_keys: vec!["steam:4".into()],
-                    title: "Zombie Night".into(),
-                },
-                GameRow::SearchAdd {
-                    primary_key: "steam:3".into(),
-                    copy_keys: vec!["steam:3".into()],
-                    title: "Super Zombie".into(),
-                },
-            ]
-        );
-    }
-}
+mod tests;

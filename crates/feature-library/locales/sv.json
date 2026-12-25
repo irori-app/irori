@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Sök spel att lägga till…",
   "library.collection.games_empty": "Välj taggar till vänster eller sök ovan för att lägga till spel, eller högerklicka på valfritt spel → Samlingar.",
   "library.collection.no_games_match": "Inga spel matchar ”{query}”",
-  "library.collection.by_tag": "Via tagg",
   "library.collection.exclude_game": "Uteslut från samling",
   "library.collection.add_game": "Lägg till",
   "library.collection.added_game": "Tillagt",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Sök Microsoft Store-appar…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Dölj från Big Screen-hemskärmen",
-  "library.edit.hide_from_home_help": "Håller spelet borta från Big Screens hemskärm men behåller det synligt i biblioteket."
+  "library.edit.hide_from_home_help": "Håller spelet borta från Big Screens hemskärm men behåller det synligt i biblioteket.",
+  "library.collection.duplicate": "Duplicera samling…",
+  "library.collection.origin_manual": "Tillagt manuellt",
+  "library.collection.origin_rule": "Tillagt via en regel",
+  "library.look.soft": "Mjuk",
+  "library.look.balanced": "Balanserad",
+  "library.look.vivid": "Livlig"
 }
