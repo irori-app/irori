@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Rozpakowywanie {version}…",
   "game.install.import_existing": "Już zainstalowana? Wskaż…",
   "game.install.info_failed": "Nie udało się wczytać opcji instalacji. {error}",
+  "game.install.choose_store": "Wybierz sklep",
   "game.install.install": "Zainstaluj",
   "game.install.install_anyway": "Zainstaluj mimo to",
   "game.install.location_heading": "Folder instalacji",

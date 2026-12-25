@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Rozbaluje se {version}…",
   "game.install.import_existing": "Už nainstalováno? Najít…",
   "game.install.info_failed": "Možnosti instalace se nepodařilo načíst. {error}",
+  "game.install.choose_store": "Vybrat obchod",
   "game.install.install": "Instalovat",
   "game.install.install_anyway": "Přesto nainstalovat",
   "game.install.location_heading": "Složka instalace",

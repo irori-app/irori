@@ -484,6 +484,7 @@ fn import_instead_transitions_from_install_to_import_dialog(cx: &mut TestAppCont
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("install-sheet").is_some());
+    assert!(vcx.debug_bounds("install-source-gog:1207658924").is_none());
     let import_btn = vcx
         .debug_bounds("import-instead")
         .expect("import button should be visible in install mode");
@@ -1633,4 +1634,93 @@ fn install_modal_shows_anticheat_badge_and_collapsible_requirements(cx: &mut Tes
         vcx.debug_bounds("install-requirements-body").is_none(),
         "clicking install-requirements-toggle again must collapse the table"
     );
+}
+
+#[gpui_kit::test]
+fn install_source_switches_only_the_current_install(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _ = test_root();
+    let game = |runner, app: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(runner),
+                app_name: app.into(),
+                title: "Multi Store Install Test".into(),
+                installable: true,
+                platforms: vec![InstallPlatform::Windows],
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let a = game(Runner::Gog, "picker-gog");
+    let b = game(Runner::Legendary, "picker-epic");
+    let steam = game(Runner::Steam, "picker-steam");
+    let external = steam.id();
+    let from = a.id();
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(FakeStore { game: a }) as DynStore,
+            Arc::new(FakeStore { game: b }) as DynStore,
+            Arc::new(FakeStore { game: steam }) as DynStore,
+        ]
+    })
+    .expect("backend");
+    for _ in 0..400 {
+        if backend.library().copies_of(&from).len() == 3 {
+            break;
+        }
+        settle();
+    }
+    assert_eq!(backend.library().copies_of(&from).len(), 3);
+    let original = backend.library().entry_of(&from).map(|g| g.id());
+    let shared = backend.clone();
+    let (handle, _page) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                irori_ui::BackendTask::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(from.clone(), window, cx))
+        })
+        .expect("window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| crate::open_install_sheet(from.clone(), window, cx));
+    settle();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("install-source-gog:picker-gog").is_some());
+    let trigger = vcx
+        .debug_bounds("install-source-gog:picker-gog")
+        .expect("source selector");
+    vcx.simulate_click(trigger.center(), gpui_kit::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("down enter");
+    settle();
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("install-source-legendary:picker-epic")
+            .is_some()
+    );
+    assert_eq!(original, backend.library().entry_of(&from).map(|g| g.id()));
+    vcx.update(|window, cx| window.close_dialog(cx));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    vcx.update(|window, cx| crate::open_install_sheet(external, window, cx));
+    vcx.run_until_parked();
+    let gog = vcx
+        .debug_bounds("install-client-gog:picker-gog")
+        .expect("choice before opening Steam");
+    vcx.simulate_click(gog.center(), gpui_kit::Modifiers::none());
+    settle();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("install-source-gog:picker-gog").is_some());
+    assert_eq!(original, backend.library().entry_of(&from).map(|g| g.id()));
 }

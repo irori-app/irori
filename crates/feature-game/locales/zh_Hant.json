@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "正在解壓縮 {version}…",
   "game.install.import_existing": "已經安裝？尋找位置…",
   "game.install.info_failed": "無法載入安裝選項。{error}",
+  "game.install.choose_store": "選擇商店",
   "game.install.install": "安裝",
   "game.install.install_anyway": "仍要安裝",
   "game.install.location_heading": "安裝資料夾",

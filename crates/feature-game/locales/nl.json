@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "{version} uitpakken…",
   "game.install.import_existing": "Al geïnstalleerd? Zoeken…",
   "game.install.info_failed": "Installatieopties konden niet worden geladen. {error}",
+  "game.install.choose_store": "Winkel kiezen",
   "game.install.install": "Installeren",
   "game.install.install_anyway": "Toch installeren",
   "game.install.location_heading": "Installatiemap",

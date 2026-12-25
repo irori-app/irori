@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Packar upp {version}…",
   "game.install.import_existing": "Redan installerat? Hitta…",
   "game.install.info_failed": "Det gick inte att läsa in installationsalternativ. {error}",
+  "game.install.choose_store": "Välj butik",
   "game.install.install": "Installera",
   "game.install.install_anyway": "Installera ändå",
   "game.install.location_heading": "Installationsmapp",

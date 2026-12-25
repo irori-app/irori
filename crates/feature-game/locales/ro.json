@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Se dezarhivează {version}…",
   "game.install.import_existing": "Deja instalat? Localizează…",
   "game.install.info_failed": "Opțiunile de instalare nu au putut fi încărcate. {error}",
+  "game.install.choose_store": "Alege un magazin",
   "game.install.install": "Instalează",
   "game.install.install_anyway": "Instalează oricum",
   "game.install.location_heading": "Dosar de instalare",

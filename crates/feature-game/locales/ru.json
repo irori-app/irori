@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Распаковка {version}…",
   "game.install.import_existing": "Уже установлена? Указать…",
   "game.install.info_failed": "Не удалось загрузить параметры установки. {error}",
+  "game.install.choose_store": "Выберите магазин",
   "game.install.install": "Установить",
   "game.install.install_anyway": "Всё равно установить",
   "game.install.location_heading": "Папка установки",
