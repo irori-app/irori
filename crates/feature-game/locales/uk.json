@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Запускається в префіксі: {programs}",
   "game.compat.hltb": "Час проходження",
   "game.compat.hltb_legend": "Сюжет · сюжет + додаткове · на 100%",
-  "game.compat.hours": "{hours} год",
   "game.compat.known_fixes": "Застосовується автоматично під час запуску",
   "game.compat.open_page": "Відкрити сторінку",
   "game.compat.path_copied": "Шлях скопійовано",

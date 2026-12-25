@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Runs in prefix: {programs}",
   "game.compat.hltb": "How long to beat",
   "game.compat.hltb_legend": "Main story · main + extras · completionist",
-  "game.compat.hours": "{hours} h",
   "game.compat.known_fixes": "Applied automatically at launch",
   "game.compat.open_page": "Open page",
   "game.compat.path_copied": "Path copied",

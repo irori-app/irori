@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Prefix içinde çalıştırılır: {programs}",
   "game.compat.hltb": "Bitirme süresi",
   "game.compat.hltb_legend": "Ana hikâye · ana hikâye + ekstralar · tamamlayıcı",
-  "game.compat.hours": "{hours} sa",
   "game.compat.known_fixes": "Başlatırken otomatik uygulanır",
   "game.compat.open_page": "Sayfayı aç",
   "game.compat.path_copied": "Yol kopyalandı",

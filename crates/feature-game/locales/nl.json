@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Wordt uitgevoerd in prefix: {programs}",
   "game.compat.hltb": "Speelduur",
   "game.compat.hltb_legend": "Hoofdverhaal · hoofdverhaal + extra’s · completionist",
-  "game.compat.hours": "{hours} u",
   "game.compat.known_fixes": "Automatisch toegepast bij het starten",
   "game.compat.open_page": "Pagina openen",
   "game.compat.path_copied": "Pad gekopieerd",

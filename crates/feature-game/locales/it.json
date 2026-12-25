@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Eseguito nel prefisso: {programs}",
   "game.compat.hltb": "Durata",
   "game.compat.hltb_legend": "Storia principale · principale + extra · completista",
-  "game.compat.hours": "{hours} h",
   "game.compat.known_fixes": "Applicato automaticamente all’avvio",
   "game.compat.open_page": "Apri pagina",
   "game.compat.path_copied": "Percorso copiato",

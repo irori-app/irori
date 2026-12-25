@@ -27,32 +27,8 @@ use crate::load::{calendar_date, format_day, parse_date};
 use crate::ops;
 use crate::saves::CloudSupport;
 
-/// Share of a row's width its label takes; labels wrap within it.
-const LABEL_SHARE: f32 = 0.38;
-
-/// A label and value row of the table.
-fn row(label: impl Into<SharedString>, value: impl IntoElement, muted: Hsla) -> AnyElement {
-    h_flex()
-        .w_full()
-        .items_start()
-        .gap_3()
-        .py_1p5()
-        .text_sm()
-        .child(
-            div()
-                .w(relative(LABEL_SHARE))
-                .flex_shrink_0()
-                .text_color(muted)
-                .child(label.into()),
-        )
-        .child(div().flex_1().min_w_0().child(value))
-        .into_any_element()
-}
-
-/// A plain text value, cut short when it doesn't fit.
-fn text(value: impl Into<SharedString>) -> AnyElement {
-    div().truncate().child(value.into()).into_any_element()
-}
+mod rows;
+use rows::{row, text};
 
 /// Chips shown before the rest collapse into a "+N" chip.
 const MAX_CHIPS: usize = 3;
@@ -693,7 +669,18 @@ impl GamePage {
                     muted,
                 ));
             }
-            if managed && shows(DetailRow::Platform) {
+            if self.id.runner == irori_core::Runner::Emulation {
+                if shows(DetailRow::Platform)
+                    && let Some(system) =
+                        game.system.as_deref().and_then(irori_engines::systems::get)
+                {
+                    add(
+                        &mut rows,
+                        t("game.common.platform"),
+                        system.name.to_string().into(),
+                    );
+                }
+            } else if managed && shows(DetailRow::Platform) {
                 add(
                     &mut rows,
                     t("game.common.platform"),

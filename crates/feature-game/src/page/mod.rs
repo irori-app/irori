@@ -230,6 +230,7 @@ pub struct GamePage {
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
     /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
+    compat_generation: u64,
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
     /// Steam reception (reviews, players now); `Ready(None)` if not on Steam.
     reception: Load<Option<irori_services::steam_reception::SteamReception>>,
@@ -314,21 +315,8 @@ impl Focusable for GamePage {
     }
 }
 
-fn lookup_game(id: &GameId, cx: &App) -> Option<Arc<GameInfo>> {
-    models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .enriched(id)
-        .or_else(|| backend(cx).game(id))
-}
-
-fn steam_link_of(game: Option<&Arc<GameInfo>>, cx: &App) -> irori_services::SteamLink {
-    game.map_or(irori_services::SteamLink::Unknown, |g| {
-        backend(cx).steam_link(g)
-    })
-}
-
+mod lookup;
+use lookup::{lookup_game, steam_link_of};
 impl GamePage {
     /// Create the page for `id` and start loading store details,
     /// achievements, launch options and compatibility data.
@@ -447,6 +435,7 @@ impl GamePage {
             selected_option: None,
             compat: Load::Idle,
             quick_compat: None,
+            compat_generation: 0,
             reception: Load::Idle,
             this_pc: None,
             pc_check: None,
