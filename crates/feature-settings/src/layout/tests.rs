@@ -134,6 +134,18 @@ fn hidden_by_parent_follows_parent_state() {
         &off
     ));
     assert!(is_hidden_by_parent(
+        find("iroriUi.libraryBackgroundBlur").unwrap(),
+        &off
+    ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.heroBannerStrength").unwrap(),
+        &off
+    ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.showHeroLogos").unwrap(),
+        &off
+    ));
+    assert!(is_hidden_by_parent(
         find("gamescope.gameWidth").unwrap(),
         &off
     ));
@@ -149,6 +161,11 @@ fn hidden_by_parent_follows_parent_state() {
         find("iroriUi.libraryBackgroundStrength").unwrap(),
         &game_art
     ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.libraryBackgroundBlur").unwrap(),
+        &game_art
+    ));
+    assert!(is_segmented_choice("iroriUi.libraryBackgroundBlur"));
 
     let picture = serde_json::json!({
         "iroriUi": { "libraryBackground": "picture", "quickLaunchShortcut": true },

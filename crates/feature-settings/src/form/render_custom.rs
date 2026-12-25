@@ -163,6 +163,7 @@ impl SettingsForm {
                     "iroriUi.libraryBackgroundStrength" => {
                         defaults.library_background_strength as f32
                     }
+                    "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
                     "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
                     "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
                     _ => defaults.library_background_dim as f32,

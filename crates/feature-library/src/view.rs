@@ -1115,9 +1115,9 @@ impl Render for LibraryView {
         let backdrop_url = (self.layout != LibraryLayout::Focus)
             .then(|| self.backdrop_url(cx))
             .flatten();
-        self.frame.muted_ink = backdrop_url
-            .as_deref()
-            .map(|url| irori_ui::components::BackdropInk::of_panel_backed(Some(url), cx).muted);
+        self.frame.muted_ink = backdrop_url.as_deref().map(|url| {
+            irori_ui::components::BackdropInk::of_library(&self.ui_prefs, Some(url), cx).muted
+        });
         let backdrop = backdrop_url.map(|url| {
             let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
                 .image_cache(&self.images);

@@ -3589,5 +3589,14 @@
   "settings.winetricks.search_label": "Cerca componenti di Winetricks",
   "settings.winetricks.search_placeholder": "Cerca componenti, font e impostazioni",
   "settings.winetricks.showing": "Visualizzati {shown} di {total}. Cerca per restringere l'elenco.",
-  "settings.winetricks.verb_installed": "{verb} installato"
+  "settings.winetricks.verb_installed": "{verb} installato",
+  "settings.field.ui_library_background_blur.label": "Sfocatura",
+  "settings.field.ui_library_background_blur.tip": "Regola la sfocatura dello sfondo della libreria; Nitida mantiene tutti i dettagli.",
+  "settings.option.library_background_blur.soft": "Morbida",
+  "settings.option.library_background_blur.standard": "Predefinita",
+  "settings.option.library_background_blur.sharp": "Nitida",
+  "settings.field.ui_hero_banner_strength.label": "Intensità del banner",
+  "settings.field.ui_hero_banner_strength.tip": "Regola la visibilità del banner nella pagina del gioco; 0% nasconde l’immagine.",
+  "settings.field.ui_show_hero_logos.label": "Loghi dei giochi",
+  "settings.field.ui_show_hero_logos.tip": "Mostra il logo del gioco sopra la barra delle azioni invece del titolo testuale."
 }

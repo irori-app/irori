@@ -124,6 +124,7 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.translucency"
             | "iroriUi.density"
             | "iroriUi.libraryBackground"
+            | "iroriUi.libraryBackgroundBlur"
             | "iroriUi.coverHover"
             | "iroriUi.libraryFocusColumns"
             | "gamescope.windowType"
@@ -266,7 +267,9 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
             get_path(snapshot, "iroriUi.libraryBackground").and_then(Value::as_str)
                 != Some("picture")
         }
-        "iroriUi.libraryBackgroundStrength" | "iroriUi.libraryBackgroundDim" => matches!(
+        "iroriUi.libraryBackgroundStrength"
+        | "iroriUi.libraryBackgroundDim"
+        | "iroriUi.libraryBackgroundBlur" => matches!(
             get_path(snapshot, "iroriUi.libraryBackground").and_then(Value::as_str),
             None | Some("" | "none")
         ),

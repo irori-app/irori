@@ -3589,5 +3589,14 @@
   "settings.winetricks.search_label": "Winetricks-componenten doorzoeken",
   "settings.winetricks.search_placeholder": "Zoek componenten, lettertypen en instellingen",
   "settings.winetricks.showing": "{shown} van {total} getoond. Zoek om de lijst te verfijnen.",
-  "settings.winetricks.verb_installed": "{verb} geïnstalleerd"
+  "settings.winetricks.verb_installed": "{verb} geïnstalleerd",
+  "settings.field.ui_library_background_blur.label": "Vervaging",
+  "settings.field.ui_library_background_blur.tip": "Bepaalt hoe sterk de bibliotheekachtergrond wordt vervaagd; Scherp behoudt alle details.",
+  "settings.option.library_background_blur.soft": "Zacht",
+  "settings.option.library_background_blur.standard": "Standaard",
+  "settings.option.library_background_blur.sharp": "Scherp",
+  "settings.field.ui_hero_banner_strength.label": "Sterkte van spelbanner",
+  "settings.field.ui_hero_banner_strength.tip": "Past de zichtbaarheid van de banner op de spelpagina aan; 0% verbergt de afbeelding.",
+  "settings.field.ui_show_hero_logos.label": "Spellogo's",
+  "settings.field.ui_show_hero_logos.tip": "Toont het logo van elk spel boven de actiebalk in plaats van platte titeltekst."
 }

@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} klip",
   "library.year.captures.clips_other": "{count} klipów",
   "library.sideload.not_installed": "Obecnie niezainstalowane",
-  "library.sideload.not_installed_help": "Dodaj tę grę bez pliku wykonywalnego i wskaż go później."
+  "library.sideload.not_installed_help": "Dodaj tę grę bez pliku wykonywalnego i wskaż go później.",
+  "library.look.bg_blur": "Rozmycie",
+  "library.look.bg_blur_soft": "Miękkie",
+  "library.look.bg_blur_standard": "Standardowe",
+  "library.look.bg_blur_sharp": "Ostre"
 }

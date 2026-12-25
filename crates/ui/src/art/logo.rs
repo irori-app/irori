@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::{Context, SharedString};
 use irori_services::art_cache::paths::{bucket, digest};
-use irori_services_media_tuning::logo_art::{self, logo_aspect_key};
+use irori_services_media_tuning::logo_art::{self, LogoTone, logo_aspect_key};
 
 use super::cache::BurstGuard;
 use super::scheduler::{ArtPriority, JobKey};
@@ -23,6 +23,7 @@ pub(super) struct LogoCache {
     pub(super) upgrade_fetch: HashSet<(SharedString, u32)>,
     pub(super) failed: HashSet<(SharedString, u32)>,
     pub(super) aspects: HashMap<SharedString, Option<f32>>,
+    pub(super) tones: HashMap<SharedString, LogoTone>,
 }
 
 impl LogoCache {
@@ -32,6 +33,7 @@ impl LogoCache {
         self.probed_miss.shrink_to_fit();
         self.failed.shrink_to_fit();
         self.aspects.shrink_to_fit();
+        self.tones.shrink_to_fit();
     }
 
     pub(super) fn forget(&mut self, urls: &HashSet<String>) {
@@ -40,6 +42,7 @@ impl LogoCache {
         self.probed_miss.retain(|k| !known(&k.0));
         self.failed.retain(|k| !known(&k.0));
         self.aspects.retain(|k, _| !known(k));
+        self.tones.retain(|k, _| !known(k));
     }
 
     pub(super) fn retry_failed(&mut self) -> bool {
@@ -54,6 +57,7 @@ impl LogoCache {
         self.probed_miss.clear();
         self.failed.clear();
         self.aspects.clear();
+        self.tones.clear();
     }
 
     pub(super) fn begin_request(&mut self, key: &(SharedString, u32), fetch: bool) -> Option<Art> {
@@ -127,10 +131,11 @@ impl ArtStore {
                     && store.physical_pending.is_empty()
                     && store.logo.pending.is_empty();
                 match result {
-                    Ok(Some((path, aspect))) => {
+                    Ok(Some((path, aspect, tone))) => {
                         store.logo.upgrade_fetch.remove(&key);
                         store.logo.probed_miss.remove(&key);
                         store.record_logo_aspect(&key.0, aspect, cx);
+                        store.logo.tones.insert(key.0.clone(), tone);
                         store.logo.ready.insert(key, path.into());
                         store.notify_batched(flush_now, cx);
                     }
@@ -163,6 +168,13 @@ impl ArtStore {
             return known;
         }
         self.aspects_by_digest.get(&logo_aspect_key(url)).copied()
+    }
+
+    /// Non-blocking lookup of a trimmed logo's dominant perceptual lightness.
+    pub fn logo_tone(&self, url: &str) -> Option<LogoTone> {
+        (!url.is_empty())
+            .then(|| self.logo.tones.get(url).copied())
+            .flatten()
     }
 
     fn record_logo_aspect(

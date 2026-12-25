@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} 個片段",
   "library.year.captures.clips_other": "{count} 個片段",
   "library.sideload.not_installed": "目前未安裝",
-  "library.sideload.not_installed_help": "先不指定執行檔即可記錄此遊戲，稍後再定位程式。"
+  "library.sideload.not_installed_help": "先不指定執行檔即可記錄此遊戲，稍後再定位程式。",
+  "library.look.bg_blur": "模糊",
+  "library.look.bg_blur_soft": "柔和",
+  "library.look.bg_blur_standard": "標準",
+  "library.look.bg_blur_sharp": "清晰"
 }

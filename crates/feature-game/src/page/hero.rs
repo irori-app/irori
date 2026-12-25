@@ -21,7 +21,8 @@ use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
 use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
-    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img, logo_with_media,
+    ArtImage, CAPSULE_RADIUS as PILL, GameCover, LogoMediaHooks, StoreLogo, art_image, art_img,
+    art_logo_image, art_logo_tone, logo_backdrop_for, logo_with_media_custom,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
@@ -88,22 +89,41 @@ impl GamePage {
         logo_h: f32,
         tight: bool,
         is_dark: bool,
+        show_hero_logos: bool,
         cx: &mut App,
     ) -> AnyElement {
-        // Store logos are drawn for dark backgrounds; light themes show text instead.
-        match game
-            .art_logo
-            .as_deref()
-            .filter(|l| !l.is_empty() && is_dark)
-            .and_then(|u| art_img(u, 720, true, cx))
-        {
-            Some(logo) => {
+        let logo_url = show_hero_logos
+            .then(|| game.art_logo.as_deref().filter(|l| !l.is_empty()))
+            .flatten();
+        let ready_logo = logo_url.and_then(|u| match art_logo_image(u, 720, true, cx) {
+            ArtImage::Ready(logo) => Some((u, logo)),
+            ArtImage::Loading | ArtImage::Missing => None,
+        });
+        match ready_logo {
+            Some((url, logo)) => {
                 let media = physical_art_for_game(game, 320, cx);
-                logo_with_media(logo, media, logo_h, 24., false, Some(&self.image_cache))
+                let backdrop = logo_backdrop_for(art_logo_tone(url, cx), is_dark);
+                div()
+                    .debug_selector(|| "game-hero-logo".into())
+                    .w_full()
+                    .child(logo_with_media_custom(
+                        logo,
+                        media,
+                        logo_h,
+                        24.,
+                        false,
+                        Some(&self.image_cache),
+                        LogoMediaHooks {
+                            backdrop,
+                            ..Default::default()
+                        },
+                    ))
+                    .into_any_element()
             }
             None => {
                 let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
                 div()
+                    .debug_selector(|| "game-hero-title".into())
                     .text_size(rems(ts))
                     .line_height(rems(lh))
                     .font_extrabold()
@@ -140,14 +160,19 @@ impl GamePage {
         } else {
             (8.75, 5.25)
         };
-        let banner_art = (!irori_ui::theme::reduce_transparency(cx))
+        let (hero_strength, show_hero_logos) = {
+            let ui = &models(cx).settings.read(cx).app.ui;
+            (ui.hero_banner_strength, ui.show_hero_logos)
+        };
+        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength);
+        let banner_art = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
             .flatten()
             .and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
                 ArtImage::Ready(i) => Some(i),
                 ArtImage::Loading | ArtImage::Missing => None,
             });
-        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, cx);
+        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
         let store = store_display_name(game);
         let top_left = match self.panel {
             Some(_) => open_page_button(&self.id),
@@ -270,12 +295,7 @@ impl GamePage {
             .relative()
             .w_full()
             .overflow_hidden();
-        if let Some(img) = banner_art {
-            let (op, t0, m0) = if is_dark {
-                (0.64, 0.22, 0.65)
-            } else {
-                (0.26, 0.46, 0.80)
-            };
+        if let (Some(img), Some(style)) = (banner_art, banner_style) {
             let im = img
                 .image_cache(&self.image_cache)
                 .absolute()
@@ -283,11 +303,11 @@ impl GamePage {
                 .left_0()
                 .size_full()
                 .object_fit(ObjectFit::Cover)
-                .opacity(op);
+                .opacity(style.opacity);
             let g1 = linear_gradient(
                 180.,
-                linear_color_stop(c.bg.opacity(t0), 0.),
-                linear_color_stop(c.bg.opacity(m0), 0.64),
+                linear_color_stop(c.bg.opacity(style.top_veil), 0.),
+                linear_color_stop(c.bg.opacity(style.mid_veil), 0.64),
             );
             let g2 = linear_gradient(
                 180.,
@@ -295,7 +315,13 @@ impl GamePage {
                 linear_color_stop(c.bg, 1.),
             );
             root = root
-                .child(im)
+                .child(
+                    div()
+                        .debug_selector(|| "game-hero-banner-art".into())
+                        .absolute()
+                        .inset_0()
+                        .child(im),
+                )
                 .child(fill_layer().bg(g1))
                 .child(fill_layer().bg(g2));
         }
@@ -641,5 +667,10 @@ impl GamePage {
 }
 
 mod actions;
+mod banner_style;
 use actions::back_button;
 pub(super) use actions::open_page_button;
+
+#[cfg(test)]
+#[path = "hero/logo_banner_tests.rs"]
+mod logo_banner_tests;

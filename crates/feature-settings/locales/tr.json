@@ -3589,5 +3589,14 @@
   "settings.winetricks.search_label": "Winetricks bileşenlerinde ara",
   "settings.winetricks.search_placeholder": "Bileşenlerde, yazı tiplerinde ve ayarlarda ara",
   "settings.winetricks.showing": "Gösterilen: {shown}/{total}. Listeyi daraltmak için arama yapın.",
-  "settings.winetricks.verb_installed": "{verb} kuruldu"
+  "settings.winetricks.verb_installed": "{verb} kuruldu",
+  "settings.field.ui_library_background_blur.label": "Bulanıklık",
+  "settings.field.ui_library_background_blur.tip": "Kütüphane arka planının ne kadar bulanıklaşacağını ayarlar; Keskin tüm ayrıntıları korur.",
+  "settings.option.library_background_blur.soft": "Yumuşak",
+  "settings.option.library_background_blur.standard": "Standart",
+  "settings.option.library_background_blur.sharp": "Keskin",
+  "settings.field.ui_hero_banner_strength.label": "Oyun afişi belirginliği",
+  "settings.field.ui_hero_banner_strength.tip": "Oyun sayfasındaki üst afişin görünürlüğünü ayarlar; %0 afiş görselini gizler.",
+  "settings.field.ui_show_hero_logos.label": "Oyun logoları",
+  "settings.field.ui_show_hero_logos.tip": "Eylem çubuğunun üzerinde düz başlık metni yerine oyunun logo görselini gösterir."
 }

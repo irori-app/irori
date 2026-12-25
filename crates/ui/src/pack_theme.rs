@@ -6,7 +6,7 @@ use std::rc::Rc;
 use anyhow::Result;
 use gpui_kit::component::{ThemeConfig, ThemeMode, try_parse_color};
 use gpui_kit::{App, Global, Hsla, Rgba, SharedString};
-use irori_core::settings::{LibraryBackground, UiPrefs};
+use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 use irori_packs::{
     DerivedDesktopTheme, DiscoveredAssets, PackManifest, PacksService, ThemeModePref,
     WallpaperSpec, parse_hex_rgba, vivaldi_derive,
@@ -168,6 +168,14 @@ fn rgb_luma(c: [u8; 3]) -> u32 {
     299 * u32::from(c[0]) + 587 * u32::from(c[1]) + 114 * u32::from(c[2])
 }
 
+fn default_blur_px(blur: LibraryBackgroundBlur) -> f32 {
+    match blur {
+        LibraryBackgroundBlur::Sharp => 0.0,
+        LibraryBackgroundBlur::Standard => 16.0,
+        LibraryBackgroundBlur::Soft => 32.0,
+    }
+}
+
 /// Resolve the active desktop pack's backdrop while enforcing `strongest_legible_weight`.
 pub fn resolve_desktop_backdrop(
     pack: &LoadedDesktopPack,
@@ -186,7 +194,7 @@ pub fn resolve_desktop_backdrop(
         return ResolvedDesktopBackdrop::Image {
             path: PathBuf::from(input.prefs.library_background_picture.trim()),
             fit: None,
-            blur_px: 16.0,
+            blur_px: default_blur_px(input.prefs.library_background_blur),
             weight,
             dim,
         };
@@ -273,7 +281,9 @@ pub fn resolve_desktop_backdrop(
             }
         }
         Some(WallpaperSpec::GameArt { blur_px, dim }) => ResolvedDesktopBackdrop::GameArt {
-            blur_px: blur_px.unwrap_or(16.0).clamp(0.0, 64.0),
+            blur_px: blur_px
+                .unwrap_or_else(|| default_blur_px(input.prefs.library_background_blur))
+                .clamp(0.0, 64.0),
             dim: dim.unwrap_or(0.45).clamp(0.0, 0.95),
         },
     }

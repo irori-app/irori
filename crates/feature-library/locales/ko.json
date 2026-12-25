@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "클립 {count}개",
   "library.year.captures.clips_other": "클립 {count}개",
   "library.sideload.not_installed": "현재 설치되지 않음",
-  "library.sideload.not_installed_help": "실행 파일 없이 먼저 게임을 기록해 두고 나중에 위치를 지정할 수 있습니다."
+  "library.sideload.not_installed_help": "실행 파일 없이 먼저 게임을 기록해 두고 나중에 위치를 지정할 수 있습니다.",
+  "library.look.bg_blur": "흐림",
+  "library.look.bg_blur_soft": "부드럽게",
+  "library.look.bg_blur_standard": "표준",
+  "library.look.bg_blur_sharp": "선명하게"
 }

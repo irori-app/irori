@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clipuri",
   "library.sideload.not_installed": "Neinstalat momentan",
-  "library.sideload.not_installed_help": "Urmărește acest joc fără executabil acum și localizează-l mai târziu."
+  "library.sideload.not_installed_help": "Urmărește acest joc fără executabil acum și localizează-l mai târziu.",
+  "library.look.bg_blur": "Estompare",
+  "library.look.bg_blur_soft": "Fină",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Clar"
 }

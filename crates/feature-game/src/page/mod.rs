@@ -955,25 +955,22 @@ impl Render for GamePage {
                 .child(self.render_drawer(&game, window, cx));
         }
         // The full page can use a screenshot; Focus follows `library_background`.
+        let focus_ui = (self.panel == Some(GamePanel::Focus))
+            .then(|| models(cx).settings.read(cx).app.ui.clone());
         let art = match self.panel {
             None => screenshots::backdrop_art(&game, self.screenshots_slice()).map(str::to_owned),
-            Some(GamePanel::Focus) => {
-                use irori_core::settings::LibraryBackground as Bg;
-                let ui = &models(cx).settings.read(cx).app.ui;
-                let on = !ui.library_info_panel_solid && ui.library_background_strength > 0;
-                match (on, ui.library_background) {
-                    (true, Bg::GameArt) => game.backdrop_art().map(str::to_owned),
-                    (true, Bg::Picture) => Some(ui.library_background_picture.trim())
-                        .filter(|p| !p.is_empty())
-                        .map(|p| format!("file://{p}")),
-                    _ => None,
-                }
-            }
+            Some(GamePanel::Focus) => focus_ui
+                .as_ref()
+                .filter(|ui| !ui.library_info_panel_solid)
+                .and_then(|ui| irori_ui::components::library_backdrop_url(ui, Some(&game), cx)),
             Some(_) => game.backdrop_art().map(str::to_owned),
         };
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        self.ink =
-            BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
+        let ink_art = (!reduce_t).then_some(art.as_deref()).flatten();
+        self.ink = match focus_ui.as_ref() {
+            Some(ui) => BackdropInk::of_library(ui, ink_art, cx),
+            None => BackdropInk::of_panel_backed(ink_art, cx),
+        };
         let backdrop = (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art, 0.95));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);

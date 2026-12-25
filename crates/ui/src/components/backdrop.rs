@@ -19,17 +19,19 @@ use gpui_kit::{
 };
 
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryBackground, UiPrefs};
+use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 
 use crate::art::{Ambient, AmbientBlur, LruImageCache, ambient, ambient_with_blur};
 use crate::glass::over;
 use crate::motion::fade_in;
 use crate::style::{TEXT_CONTRAST, contrast, legible};
 
-/// The most the art shows at the top of the page, in dark and light themes.
-/// Light themes take less: dark art over a light page reads as dirt sooner
-/// than light art over a dark one reads as glare.
+/// The most open-backdrop art shows at the top of the page, in dark and light themes.
 const MAX_WEIGHT: [f32; 2] = [0.72, 0.42];
+/// The most panel-backed art shows at the top of the page, in dark and light themes.
+/// Light themes allow stronger art here while `strongest_legible_weight` still holds
+/// foreground text to WCAG AA and `BackdropInk` lifts panel secondary text.
+const PANEL_MAX_WEIGHT: [f32; 2] = [0.76, 0.62];
 /// Step between the weights tried, from the most down to none.
 const WEIGHT_STEP: f32 = 0.02;
 /// How much of the top weight remains at the bottom of the page.
@@ -70,6 +72,14 @@ impl BackdropInk {
         Self::for_ambient(art.as_ref(), true, cx)
     }
 
+    /// Panel-backed ink matched to the library's active [`LibraryBackgroundBlur`]
+    /// so sharp/soft library backdrops reuse the same cached ambient entry.
+    pub fn of_library(prefs: &UiPrefs, url: Option<&str>, cx: &mut App) -> Self {
+        let blur = ambient_blur_for(prefs.library_background_blur);
+        let art = url.and_then(|u| ambient_with_blur(u, blur, cx));
+        Self::for_ambient(art.as_ref(), true, cx)
+    }
+
     fn for_ambient(art: Option<&Ambient>, panel_backed: bool, cx: &App) -> Self {
         let theme = cx.theme();
         let (bg, fg, muted) = (theme.background, theme.foreground, theme.muted_foreground);
@@ -99,7 +109,12 @@ impl BackdropInk {
 /// open-backdrop weight.
 fn weight_for(art: &Ambient, strength: f32, panel_backed: bool, cx: &App) -> f32 {
     let theme = cx.theme();
-    let max = MAX_WEIGHT[usize::from(!theme.mode.is_dark())];
+    let mode_ix = usize::from(!theme.mode.is_dark());
+    let max = if panel_backed {
+        PANEL_MAX_WEIGHT[mode_ix]
+    } else {
+        MAX_WEIGHT[mode_ix]
+    };
     let tones = [art.darkest, art.lightest];
     if panel_backed {
         legible_weight_at(theme.background, &[theme.foreground], tones, max, strength)
@@ -176,13 +191,23 @@ pub fn library_backdrop_url(prefs: &UiPrefs, game: Option<&GameInfo>, cx: &App) 
     }
 }
 
-/// The library's [`ArtBackdrop`] of `url`, at the strength and dim in `prefs`.
-/// Uses panel-backed legibility weight so bright game art stays recognizable on
-/// dark themes while callers pair it with [`BackdropInk::of_panel_backed`] for
+/// Map the user's [`LibraryBackgroundBlur`] preference to an [`AmbientBlur`].
+pub fn ambient_blur_for(pref: LibraryBackgroundBlur) -> AmbientBlur {
+    match pref {
+        LibraryBackgroundBlur::Soft => AmbientBlur::Soft,
+        LibraryBackgroundBlur::Standard => AmbientBlur::Standard,
+        LibraryBackgroundBlur::Sharp => AmbientBlur::Sharp,
+    }
+}
+
+/// The library's [`ArtBackdrop`] of `url`, at the blur, strength, and dim in
+/// `prefs`. Uses panel-backed legibility weight so game art stays crisp and
+/// recognizable while callers pair it with [`BackdropInk::of_library`] for
 /// legible secondary text.
 pub fn library_backdrop(prefs: &UiPrefs, url: Option<String>) -> ArtBackdrop {
     ArtBackdrop::new(url)
         .panel_backed()
+        .blur(ambient_blur_for(prefs.library_background_blur))
         .strength(prefs.library_background_strength.min(100) as f32 / 100.)
         .dim(prefs.library_background_dim.min(100) as f32 / 100.)
 }
@@ -239,6 +264,12 @@ impl ArtBackdrop {
     /// Use the softer blur radius (`4.0` sigma) suited to dense forms such as Game Settings.
     pub fn soft_blur(mut self) -> Self {
         self.blur = AmbientBlur::Soft;
+        self
+    }
+
+    /// Select the ambient blur preset (`Soft`, `Standard`, or `Sharp`).
+    pub fn blur(mut self, blur: AmbientBlur) -> Self {
+        self.blur = blur;
         self
     }
 
@@ -433,5 +464,36 @@ mod tests {
         );
         let brightest = over(srgb(tones[1]).opacity(panel_backed), bg);
         assert!(contrast(fg, brightest) >= TEXT_CONTRAST);
+    }
+
+    #[test]
+    fn light_theme_panel_backed_raises_art_visibility_while_keeping_wcag_aa() {
+        let (bg, fg) = (grey(245), grey(23));
+        let mid_tones = [[70, 80, 95], [220, 225, 235]];
+        let old_cap = strongest_legible_weight(bg, &[fg], mid_tones, MAX_WEIGHT[1]);
+        let lifted = strongest_legible_weight(bg, &[fg], mid_tones, PANEL_MAX_WEIGHT[1]);
+        assert!(
+            lifted > old_cap + 0.10,
+            "expected light panel_backed weight ({lifted}) > old cap ({old_cap})"
+        );
+        for tone in mid_tones {
+            let surface = over(srgb(tone).opacity(lifted), bg);
+            assert!(
+                contrast(fg, surface) >= TEXT_CONTRAST,
+                "WCAG AA contrast failed on light panel-backed surface"
+            );
+        }
+        assert_eq!(
+            ambient_blur_for(LibraryBackgroundBlur::Soft),
+            AmbientBlur::Soft
+        );
+        assert_eq!(
+            ambient_blur_for(LibraryBackgroundBlur::Standard),
+            AmbientBlur::Standard
+        );
+        assert_eq!(
+            ambient_blur_for(LibraryBackgroundBlur::Sharp),
+            AmbientBlur::Sharp
+        );
     }
 }

@@ -147,6 +147,15 @@ pub(super) const LIBRARY_BACKGROUND: &[ChoiceOption] = &[
     str_opt("picture", "settings.option.library_background.picture"),
 ];
 
+pub(super) const LIBRARY_BACKGROUND_BLUR: &[ChoiceOption] = &[
+    str_opt("soft", "settings.option.library_background_blur.soft"),
+    str_opt(
+        "standard",
+        "settings.option.library_background_blur.standard",
+    ),
+    str_opt("sharp", "settings.option.library_background_blur.sharp"),
+];
+
 pub(super) const STEAM_RUNTIME: &[ChoiceOption] = &[
     opt(
         ChoiceValue::False,

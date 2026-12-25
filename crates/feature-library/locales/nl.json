@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clips",
   "library.sideload.not_installed": "Momenteel niet geïnstalleerd",
-  "library.sideload.not_installed_help": "Houd dit spel nu bij zonder uitvoerbaar bestand en zoek het later op."
+  "library.sideload.not_installed_help": "Houd dit spel nu bij zonder uitvoerbaar bestand en zoek het later op.",
+  "library.look.bg_blur": "Vervaging",
+  "library.look.bg_blur_soft": "Zacht",
+  "library.look.bg_blur_standard": "Standaard",
+  "library.look.bg_blur_sharp": "Scherp"
 }

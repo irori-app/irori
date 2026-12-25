@@ -3589,5 +3589,14 @@
   "settings.winetricks.search_label": "Winetricksのコンポーネントを検索",
   "settings.winetricks.search_placeholder": "コンポーネント、フォント、設定を検索",
   "settings.winetricks.showing": "{total}件中{shown}件を表示しています。検索して絞り込んでください。",
-  "settings.winetricks.verb_installed": "{verb}をインストールしました"
+  "settings.winetricks.verb_installed": "{verb}をインストールしました",
+  "settings.field.ui_library_background_blur.label": "ぼかし",
+  "settings.field.ui_library_background_blur.tip": "ライブラリ背景のぼかし具合を調整します。「シャープ」では細部をそのまま表示します。",
+  "settings.option.library_background_blur.soft": "ソフト",
+  "settings.option.library_background_blur.standard": "標準",
+  "settings.option.library_background_blur.sharp": "シャープ",
+  "settings.field.ui_hero_banner_strength.label": "ヒーローバナーの濃さ",
+  "settings.field.ui_hero_banner_strength.tip": "ゲームページのヒーローバナーの見やすさを調整します。0% でバナー画像を非表示にします。",
+  "settings.field.ui_show_hero_logos.label": "ゲームロゴ",
+  "settings.field.ui_show_hero_logos.tip": "アクションバーの上にタイトル文字の代わりにゲームのロゴ画像を表示します。"
 }

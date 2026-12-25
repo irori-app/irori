@@ -3589,5 +3589,14 @@
   "settings.winetricks.search_label": "Search Winetricks components",
   "settings.winetricks.search_placeholder": "Search components, fonts and settings",
   "settings.winetricks.showing": "Showing {shown} of {total}. Search to narrow the list.",
-  "settings.winetricks.verb_installed": "{verb} installed"
+  "settings.winetricks.verb_installed": "{verb} installed",
+  "settings.field.ui_library_background_blur.label": "Blur",
+  "settings.field.ui_library_background_blur.tip": "Controls how softly the library backdrop is blurred; Sharp keeps full detail.",
+  "settings.option.library_background_blur.soft": "Soft",
+  "settings.option.library_background_blur.standard": "Standard",
+  "settings.option.library_background_blur.sharp": "Sharp",
+  "settings.field.ui_hero_banner_strength.label": "Hero banner strength",
+  "settings.field.ui_hero_banner_strength.tip": "Adjusts game page hero banner visibility; 0% hides the banner artwork.",
+  "settings.field.ui_show_hero_logos.label": "Game logos",
+  "settings.field.ui_show_hero_logos.tip": "Shows each game's logo artwork above the action bar instead of plain title text."
 }

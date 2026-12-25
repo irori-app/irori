@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} klipp",
   "library.year.captures.clips_other": "{count} klipp",
   "library.sideload.not_installed": "Inte installerat just nu",
-  "library.sideload.not_installed_help": "Följ spelet utan körbar fil nu och ange den senare."
+  "library.sideload.not_installed_help": "Följ spelet utan körbar fil nu och ange den senare.",
+  "library.look.bg_blur": "Oskärpa",
+  "library.look.bg_blur_soft": "Mjuk",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Skarp"
 }
