@@ -15,11 +15,15 @@ use irori_core::process::{CommandSpec, ExecResult};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 
 use crate::discovery::run_with_timeout;
 use crate::runtimes::ResolvedUmu;
 pub use crate::runtimes::UmuManager;
+
+mod vulkan;
+
+pub use vulkan::{has_probed_vulkan_details, parse_vulkan_summary, vulkan_api_version};
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CpuInfo {
@@ -72,6 +76,10 @@ pub struct VulkanInfo {
     pub loader: bool,
     /// Installable client drivers found (ICD manifest names).
     pub icds: Vec<String>,
+    /// Highest hardware ICD `api_version` parsed from Vulkan ICD JSON manifests
+    /// without spawning `vulkaninfo`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icd_api_version: Option<String>,
     pub instance_version: Option<String>,
     /// `(device name, API version)` from `vulkaninfo --summary`.
     pub devices: Vec<(String, String)>,
@@ -120,17 +128,42 @@ pub struct SystemInfo {
 }
 
 static CACHE: Mutex<Option<Arc<SystemInfo>>> = Mutex::const_new(None);
-static VULKAN_API_VERSION: OnceCell<Option<(u32, u32)>> = OnceCell::const_new();
 
 /// System information, computed once per process unless `refresh`.
+///
+/// Uses fast, zero-subprocess Vulkan ICD JSON manifest inspection by default;
+/// call [`probe_vulkan_details`] when full `vulkaninfo --summary` device
+/// details are explicitly needed.
 pub async fn get(refresh: bool) -> Arc<SystemInfo> {
     let mut guard = CACHE.lock().await;
     if !refresh && let Some(info) = guard.as_ref() {
         return info.clone();
     }
+    if refresh {
+        vulkan::clear_vulkan_probe_cache();
+    }
     let info = Arc::new(Box::pin(collect()).await);
     *guard = Some(info.clone());
     info
+}
+
+/// Run `vulkaninfo --summary` on demand (cached until the next `get(true)`
+/// refresh) and merge its instance version and device list into the cached
+/// [`SystemInfo`].
+pub async fn probe_vulkan_details() -> Arc<SystemInfo> {
+    let base = get(false).await;
+    if !cfg!(target_os = "linux") {
+        return base;
+    }
+    let (instance_version, devices) = vulkan::probe_vulkan_summary_cached().await;
+    let mut guard = CACHE.lock().await;
+    let current = guard.as_ref().cloned().unwrap_or(base);
+    let mut enriched = (*current).clone();
+    enriched.vulkan.instance_version = instance_version;
+    enriched.vulkan.devices = devices;
+    let enriched = Arc::new(enriched);
+    *guard = Some(enriched.clone());
+    enriched
 }
 
 async fn collect() -> SystemInfo {
@@ -190,12 +223,16 @@ async fn collect() -> SystemInfo {
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
         let gpus = read_gpus(Path::new("/sys/bus/pci/devices"));
-        let vulkan_files = vulkan_files();
-        (cpuinfo, meminfo, os_release, kernel, gpus, vulkan_files)
+        let vulkan = vulkan::probe_host_icds(&gpus);
+        (cpuinfo, meminfo, os_release, kernel, gpus, vulkan)
     });
-    let (summary, versions) = tokio::join!(vulkan_summary(), software_versions());
-    let (cpuinfo, meminfo, os_release, kernel, mut gpus, (loader, icds)) =
+    let versions = software_versions().await;
+    let (cpuinfo, meminfo, os_release, kernel, mut gpus, mut vulkan) =
         blocking.await.unwrap_or_default();
+    if let Some((instance_version, devices)) = vulkan::cached_vulkan_summary() {
+        vulkan.instance_version = instance_version;
+        vulkan.devices = devices;
+    }
     if gpus.iter().any(|g| g.device_name.is_none()) {
         name_gpus_with_lspci(&mut gpus).await;
     }
@@ -203,7 +240,6 @@ async fn collect() -> SystemInfo {
     let mut os = parse_os_release(os_release.as_deref());
     os.kernel = kernel;
     let steam_deck = steam_deck(&cpu, &gpus);
-    let (instance_version, devices) = summary;
     let (desktop, session_type) = irori_core::platform::detect_linux_desktop_env();
     SystemInfo {
         memory: parse_meminfo(&meminfo),
@@ -215,12 +251,7 @@ async fn collect() -> SystemInfo {
         steam_deck,
         is_flatpak: std::env::var_os("FLATPAK_ID").is_some(),
         is_appimage: std::env::var_os("APPIMAGE").is_some(),
-        vulkan: VulkanInfo {
-            loader,
-            icds,
-            instance_version,
-            devices,
-        },
+        vulkan,
         software: versions,
     }
 }
@@ -477,91 +508,6 @@ fn steam_deck(cpu: &CpuInfo, gpus: &[GpuInfo]) -> Option<(SteamDeckModel, bool)>
     Some((model, crate::locations::is_steam_deck_game_mode()))
 }
 
-fn vulkan_files() -> (bool, Vec<String>) {
-    let loader = [
-        "/usr/lib64/libvulkan.so.1",
-        "/usr/lib/libvulkan.so.1",
-        "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
-        "/usr/lib/aarch64-linux-gnu/libvulkan.so.1",
-        "/app/lib/libvulkan.so.1",
-        "/usr/lib/x86_64-linux-gnu/GL/default/lib/libvulkan.so.1",
-    ]
-    .iter()
-    .any(|p| Path::new(p).exists());
-    let mut icds: Vec<String> = [
-        "/usr/share/vulkan/icd.d",
-        "/etc/vulkan/icd.d",
-        "/usr/local/share/vulkan/icd.d",
-        "/run/host/usr/share/vulkan/icd.d",
-    ]
-    .iter()
-    .filter_map(|d| std::fs::read_dir(d).ok())
-    .flat_map(|rd| rd.flatten())
-    .map(|e| e.file_name().to_string_lossy().into_owned())
-    .filter(|n| n.ends_with(".json"))
-    .collect();
-    icds.sort();
-    icds.dedup();
-    (loader, icds)
-}
-
-/// Parse `vulkaninfo --summary`: instance version and `(deviceName,
-/// apiVersion)` pairs.
-pub fn parse_vulkan_summary(text: &str) -> (Option<String>, Vec<(String, String)>) {
-    static INSTANCE: Lazy<Regex> = lazy_regex::lazy_regex!(r"Vulkan Instance Version:\s*([\d.]+)");
-    let instance = INSTANCE.captures(text).map(|c| c[1].to_string());
-    let mut devices = Vec::new();
-    let mut api: Option<String> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(v) = line.strip_prefix("apiVersion") {
-            api = Some(
-                v.trim_start_matches([' ', '='])
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .to_string(),
-            );
-        } else if let Some(n) = line.strip_prefix("deviceName") {
-            let name = n.trim_start_matches([' ', '=']).trim().to_string();
-            devices.push((name, api.take().unwrap_or_default()));
-        }
-    }
-    (instance, devices)
-}
-
-async fn vulkan_summary() -> (Option<String>, Vec<(String, String)>) {
-    let Ok(bin) = which::which("vulkaninfo") else {
-        return Default::default();
-    };
-    let spec = CommandSpec::new(bin).arg("--summary");
-    run_with_timeout(&spec, Duration::from_secs(10))
-        .await
-        .map_or_else(Default::default, |r| parse_vulkan_summary(&r.stdout))
-}
-
-fn max_vulkan_api(devices: &[(String, String)]) -> Option<(u32, u32)> {
-    devices
-        .iter()
-        .filter(|(n, _)| !n.to_ascii_lowercase().contains("llvmpipe"))
-        .filter_map(|(_, v)| {
-            let (maj, rest) = v.split_once('.')?;
-            let min = rest.split('.').next()?;
-            Some((maj.parse().ok()?, min.parse().ok()?))
-        })
-        .max()
-}
-
-/// Highest Vulkan API version `(major, minor)` of any physical GPU (for DXVK/VKD3D builds).
-pub async fn vulkan_api_version() -> Option<(u32, u32)> {
-    if let Some(info) = CACHE.try_lock().ok().and_then(|g| g.clone()) {
-        return max_vulkan_api(&info.vulkan.devices);
-    }
-    *VULKAN_API_VERSION
-        .get_or_init(|| async { max_vulkan_api(&vulkan_summary().await.1) })
-        .await
-}
-
 fn first_version(text: &str) -> Option<String> {
     static VERSION: Lazy<Regex> =
         lazy_regex::lazy_regex!(r"v?(\d+\.\d+(?:\.\d+)*(?:[-+.][\w.]+)?)");
@@ -716,6 +662,13 @@ pub fn format(info: &SystemInfo) -> String {
         .instance_version
         .as_deref()
         .map(|v| format!(" (instance {v})"))
+        .or_else(|| {
+            info.vulkan
+                .available()
+                .then_some(info.vulkan.icd_api_version.as_deref())
+                .flatten()
+                .map(|v| format!(" (ICD {v})"))
+        })
         .unwrap_or_default();
     out.push_str(&format!("Vulkan: {vk_status}{vk_inst}\n"));
     for (name, api) in &info.vulkan.devices {
@@ -747,3 +700,5 @@ pub fn format(info: &SystemInfo) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vulkan_tests;

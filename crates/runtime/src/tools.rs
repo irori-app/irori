@@ -87,6 +87,11 @@ impl DxTool {
         }
     }
 
+    /// Whether choosing the release endpoint depends on the host Vulkan API version.
+    fn needs_vulkan_version(self) -> bool {
+        !matches!(self, DxTool::DxvkNvapi)
+    }
+
     /// Release endpoint; old Vulkan drivers (1.1/1.2) get the last builds
     /// that support them.
     fn url(self, vulkan: Option<(u32, u32)>) -> &'static str {
@@ -324,10 +329,15 @@ async fn chosen_source(tool: DxTool, tag: &str, ctx: &OpContext) -> Result<(Stri
 /// Download the newest build of `tool` unless it is already current
 /// (Heroic's `installOrUpdateTool`). Returns the installed version.
 pub async fn update_tool(tool: DxTool, ctx: &OpContext) -> Result<String> {
-    let vulkan = sysinfo::vulkan_api_version().await;
-    if vulkan.is_none() {
-        tracing::debug!("Vulkan version unknown; using the latest {}", tool.label());
-    }
+    let vulkan = if tool.needs_vulkan_version() {
+        let ver = sysinfo::vulkan_api_version().await;
+        if ver.is_none() {
+            tracing::debug!("Vulkan version unknown; using the latest {}", tool.label());
+        }
+        ver
+    } else {
+        None
+    };
     let release = fetch_tool_release(tool, tool.url(vulkan), CheckKind::Manual)
         .await
         .with_context(|| format!("could not check for {} updates", tool.label()))?;
@@ -416,7 +426,11 @@ pub async fn tool_update_with_kind(
     let Some((installed, _)) = tool_source(tool) else {
         return Ok(None);
     };
-    let vulkan = sysinfo::vulkan_api_version().await;
+    let vulkan = if tool.needs_vulkan_version() {
+        sysinfo::vulkan_api_version().await
+    } else {
+        None
+    };
     let release = fetch_tool_release(tool, tool.url(vulkan), check)
         .await
         .with_context(|| format!("could not check for {} updates", tool.label()))?;
