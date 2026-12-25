@@ -195,8 +195,14 @@ pub struct SideloadDialog {
     sandbox_default: SandboxSettings,
     had_sandbox_override: bool,
     compat_expanded: bool,
+    media_expanded: bool,
     more: bool,
     find_online_flash: Option<u64>,
+    launch_drafts: Vec<((SideloadPlatform, bool, bool, bool), [String; 8])>,
+    draft_images: [Entity<InputState>; 3],
+    original_media: Option<MediaSnapshot>,
+    // The search grid can have a usable thumbnail even when its source blocks the original.
+    icon_preview: Option<(String, String)>,
     picker: Option<Entity<ArtPicker>>,
     images: Entity<irori_ui::art::LruImageCache>,
     s: SideloadState,
@@ -204,6 +210,13 @@ pub struct SideloadDialog {
 }
 
 use media::init_wine_choice;
+
+struct MediaSnapshot {
+    icon_preview: Option<(String, String)>,
+    images: [String; 3],
+    video: Option<String>,
+    audio: Option<String>,
+}
 
 impl SideloadDialog {
     pub(super) fn set_error(&mut self, msg: SharedString, cx: &mut Context<Self>) {
@@ -316,6 +329,7 @@ impl SideloadDialog {
         let user_agent = inp(opt_ph.clone(), existing.custom_user_agent.clone(), cx);
         let cover = inp(img_ph.clone(), icov, cx);
         let background = inp(img_ph.clone(), ibg, cx);
+        let draft_images = std::array::from_fn(|_| inp(img_ph.clone(), None, cx));
         let icon = inp(img_ph, iico, cx);
         let developer = inp(opt_ph.clone(), existing.developer.clone(), cx);
         let publisher = inp(
@@ -400,8 +414,13 @@ impl SideloadDialog {
             sandbox_default,
             had_sandbox_override: loaded.had_sandbox,
             compat_expanded: false,
+            media_expanded: false,
             more,
             find_online_flash: None,
+            launch_drafts: Vec::new(),
+            draft_images,
+            original_media: None,
+            icon_preview: None,
             picker: None,
             images: irori_ui::art::LruImageCache::new(16, cx),
             s: initial_state,
@@ -409,90 +428,8 @@ impl SideloadDialog {
         };
         this.attach_subscriptions(window, cx);
         this.init_new_app_tasks(window, cx);
-        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
-            .detach();
         this.refresh_media_probes(cx);
         this
-    }
-
-    fn attach_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let art = irori_ui::art::art_store(cx);
-        let mut subs = vec![
-            cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.observe(&self.rom_system_select, |_, _, cx| cx.notify()),
-        ];
-        if let Some(wine) = &self.wine {
-            subs.push(cx.observe(wine, |_, _, cx| cx.notify()));
-            if self.editing.is_none() {
-                let wine = wine.clone();
-                subs.push(
-                    cx.subscribe_in(&self.title, window, move |t, st, ev, w, cx| {
-                        t.sync_new_app_prefix(st, ev, &wine, w, cx)
-                    }),
-                );
-            }
-        }
-        for (state, is_title) in [
-            (&self.title, true),
-            (&self.url, false),
-            (&self.env_vars, false),
-            (&self.working_dir, false),
-        ] {
-            subs.push(
-                cx.subscribe_in(state, window, move |this, _, ev, w, cx| match ev {
-                    InputEvent::Change => {
-                        this.error = None;
-                        if matches!(this.s.prefix_state, prefix::PrefixCreateState::Failed(_)) {
-                            this.s.prefix_state = prefix::PrefixCreateState::Idle;
-                        }
-                        if is_title {
-                            this.schedule_auto_match(w, cx);
-                        }
-                        cx.notify();
-                    }
-                    InputEvent::PressEnter { .. } => this.save(w, cx),
-                    _ => {}
-                }),
-            );
-        }
-        subs.push(
-            cx.subscribe_in(&self.executable, window, |this, _, ev, w, cx| match ev {
-                InputEvent::Change => {
-                    this.error = None;
-                    this.sync_install_folder_for_executable(w, cx);
-                    this.schedule_rom_detection(w, cx);
-                    cx.notify();
-                }
-                InputEvent::PressEnter { .. } => this.save(w, cx),
-                _ => {}
-            }),
-        );
-        for state in [
-            &self.cover,
-            &self.background,
-            &self.icon,
-            &self.arguments,
-            &self.command,
-            &self.flatpak_search,
-            &self.ms_store_search,
-            &self.track_process,
-            &self.track_folder,
-            &self.install_folder,
-            &self.user_agent,
-            &self.developer,
-            &self.publisher,
-            &self.release_date,
-            &self.genres,
-            &self.series,
-            &self.themes,
-        ] {
-            subs.push(cx.subscribe(state, |_, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }));
-        }
-        self._subscriptions = subs;
     }
 
     pub(super) fn collect_pending_extra(&self, cx: &App) -> irori_services::FetchedApply {
@@ -593,9 +530,13 @@ impl SideloadDialog {
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            return;
+        }
         if self.s.saving {
             return;
         }
+        self.resolve_icon_fallback(window, cx);
         if self.s.emulated {
             return self.add_as_rom(window, cx);
         }
@@ -786,3 +727,5 @@ impl SideloadDialog {
         .detach();
     }
 }
+
+mod subscriptions;

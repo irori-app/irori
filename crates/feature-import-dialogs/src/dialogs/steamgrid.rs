@@ -91,6 +91,7 @@ pub struct ArtPicker {
     kind: ArtKind,
     sources: Sources,
     source: ArtSource,
+    pub(super) selection: Option<Entity<InputState>>,
     query: Entity<InputState>,
     sgdb_key_input: Entity<InputState>,
     saving_key: bool,
@@ -344,6 +345,7 @@ impl ArtPicker {
             sources,
             source,
             query,
+            selection: None,
             sgdb_key_input,
             saving_key: false,
             key_error: None,
@@ -423,6 +425,22 @@ impl ArtPicker {
         .into_iter()
         .filter_map(|(on, s)| on.then_some(s))
         .collect()
+    }
+
+    pub(super) fn search_context(&self, cx: &App) -> (String, ArtSource) {
+        (self.query.read(cx).value().to_string(), self.source)
+    }
+
+    pub(super) fn thumbnail_for(&self, url: &str) -> Option<String> {
+        let Phase::Images(_, found) = &self.phase else {
+            return None;
+        };
+        found
+            .iter()
+            .find(|f| f.image.url == url)
+            .map(|f| &f.image.thumb)
+            .filter(|thumb| !thumb.is_empty() && *thumb != url)
+            .cloned()
     }
 
     pub fn kind(&self) -> ArtKind {

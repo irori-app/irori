@@ -1136,3 +1136,152 @@ fn sideload_ms_store_picker_populates_fields_hides_sandbox_and_collects_aumid(
         );
     });
 }
+
+#[gpui_kit::test]
+fn platform_drafts_and_art_apply_are_independent(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            let first = d.platform;
+            let other = if first == SideloadPlatform::Windows {
+                SideloadPlatform::Linux
+            } else {
+                SideloadPlatform::Windows
+            };
+            set_input(&d.arguments, "-original".into(), w, cx);
+            d.switch_launch_fields((other, false, false, false), w, cx);
+            d.platform = other;
+            assert!(d.arguments.read(cx).value().is_empty());
+            set_input(&d.arguments, "-other".into(), w, cx);
+            d.switch_launch_fields((first, false, false, false), w, cx);
+            d.platform = first;
+            assert_eq!(d.arguments.read(cx).value().as_str(), "-original");
+            use crate::dialogs::steamgrid::ArtKind;
+            d.s.preview_audio = Some("original.ogg".into());
+            d.find_art(ArtKind::Cover, w, cx);
+            set_input(&d.draft_images[0], "a".into(), w, cx);
+            d.find_art(ArtKind::Background, w, cx);
+            set_input(&d.draft_images[1], "b".into(), w, cx);
+            d.s.preview_audio = None;
+            d.s.preview_video = Some("new.mp4".into());
+            assert_eq!(text(&d.draft_images[0], cx), "a");
+            d.finish_art(false, w, cx);
+            assert_eq!(d.s.preview_audio.as_deref(), Some("original.ogg"));
+            assert!(d.s.preview_video.is_none());
+            assert!(d.cover.read(cx).value().is_empty());
+            assert!(d.background.read(cx).value().is_empty());
+            d.find_art(ArtKind::Cover, w, cx);
+            assert!(text(&d.draft_images[0], cx).is_empty());
+            set_input(&d.draft_images[0], "a".into(), w, cx);
+            set_input(&d.draft_images[1], "b".into(), w, cx);
+            set_input(&d.icon, "automatic.png".into(), w, cx);
+            d.s.preview_audio = None;
+            d.finish_art(true, w, cx);
+            assert_eq!(text(&d.icon, cx), "automatic.png");
+            assert_eq!(d.cover.read(cx).value().as_str(), "a");
+            assert_eq!(d.background.read(cx).value().as_str(), "b");
+            assert!(d.s.preview_audio.is_none());
+            assert!(d.picker.is_none());
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn sideload_web_icon_survives_apply_and_cancel(cx: &mut gpui_kit::TestAppContext) {
+    use crate::dialogs::steamgrid::{ArtKind, ArtSource, Found};
+    use gpui_kit::{AppContext as _, WindowOptions};
+    use irori_extras::steamgrid::SgdbImage;
+    struct Studio(
+        Entity<SideloadDialog>,
+        Entity<super::openers::SideloadFooter>,
+    );
+    impl Render for Studio {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .w_full()
+                .child(self.0.clone())
+                .child(self.1.clone())
+        }
+    }
+    let _backend = crate::ui_tests::start(cx);
+    let (window, root) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+                let dialog = cx.new(|cx| SideloadDialog::with_app(None, None, w, cx));
+                let footer = super::openers::make_footer(&dialog, cx);
+                cx.new(|_| Studio(dialog, footer))
+            })
+        })
+        .unwrap();
+    let dialog = cx.read(|cx| root.read(cx).0.clone());
+    let source = "/missing/tibia.png";
+    let thumbnail = "/missing/thumb.png";
+    cx.update_window(window, |_, w, cx| {
+        let picker = dialog.update(cx, |d, cx| {
+            set_input(&d.cover, "cover.png".into(), w, cx);
+            set_input(&d.background, "background.png".into(), w, cx);
+            d.find_art(ArtKind::Icon, w, cx);
+            d.picker.clone().unwrap()
+        });
+        picker.update(cx, |p, cx| {
+            p.show_for_test(
+                vec![Found {
+                    source: ArtSource::Web,
+                    image: SgdbImage {
+                        id: 1,
+                        url: source.into(),
+                        thumb: thumbnail.into(),
+                        width: Some(183),
+                        height: Some(177),
+                    },
+                }],
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    for id in ["art-result-0", "art-apply"] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        let mut v = gpui_kit::VisualTestContext::from_window(window, cx);
+        let bounds = v.debug_bounds(id).expect(id);
+        v.simulate_click(bounds.center(), Default::default());
+    }
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            assert_eq!(text(&d.draft_images[2], cx), source);
+            assert!(d.picker.is_none());
+            assert_eq!(d.collect(cx).icon_art.as_deref(), Some(source));
+            assert_eq!(d.current_art_count(cx), 3);
+            assert_eq!(d.icon_preview.as_ref().unwrap().1, thumbnail);
+            d.find_art(ArtKind::Icon, w, cx);
+            set_input(&d.draft_images[2], String::new(), w, cx);
+            d.finish_art(false, w, cx);
+            assert_eq!(d.collect(cx).icon_art.as_deref(), Some(source));
+        })
+    })
+    .unwrap();
+}

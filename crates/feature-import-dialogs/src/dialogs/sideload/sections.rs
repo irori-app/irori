@@ -8,9 +8,8 @@ use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputState, Textarea};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -25,11 +24,10 @@ use irori_ui::theme::UiColors;
 use irori_ui::wine_choice::WineChoice;
 use irori_ui::{Route, navigate};
 
-use crate::dialogs::steamgrid::ArtKindExt as _;
-use crate::dialogs::{CapsuleBtnExt as _, field_block, muted_xs, optional_text, outline_btn, text};
+use crate::dialogs::{field_block, muted_xs, optional_text, text};
 
 use super::SideloadDialog;
-use super::helpers::{active_accent, apply_pending_links, game_overrides, hero_card, set_input};
+use super::helpers::{apply_pending_links, game_overrides, hero_card, set_input};
 
 pub(super) use super::rom_systems::{RomSystemSelect, detect_emulated_path, rom_system_items};
 
@@ -291,7 +289,7 @@ impl SideloadDialog {
         .detach();
     }
 
-    pub(super) fn render_hints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn render_hints(&self, _cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         if self.s.emulated
             && let Some(system) = &self.s.rom_auto_switched
@@ -309,80 +307,52 @@ impl SideloadDialog {
                 )
                 .into_any_element(),
             );
-        } else if self.editing.is_none() {
-            let (c, active_fg) = (UiColors::of(cx), active_accent(cx));
-            let quick = |id: &'static str, lbl, icon, tip, open: fn(&mut Window, &mut App)| {
-                outline_btn(id, lbl, move |_, w, cx| {
-                    w.close_dialog(cx);
-                    open(w, cx);
-                })
-                .with_size(Size::XSmall)
-                .with_icon(icon)
-                .with_tip(tip)
-            };
-            let shortcuts = h_flex()
-                .items_center()
-                .flex_wrap()
-                .gap_1p5()
-                .min_w_0()
-                .child(
-                    muted_xs(t("library.sideload.quick_import"), cx)
-                        .font_medium()
-                        .pr_1(),
-                )
-                .child(quick(
-                    "sideload-folder",
-                    t("library.sideload.scan_folder_chip"),
-                    IconName::FolderPlus,
-                    t("library.folder.open_tooltip"),
-                    irori_ui::import_dialogs::open_add_folder_dialog,
-                ))
-                .when(cfg!(target_os = "linux"), |el| {
-                    el.child(quick(
-                        "sideload-lutris",
-                        t("library.sideload.lutris_chip"),
-                        IconName::ScrollText,
-                        t("library.sideload.lutris_script_tooltip"),
-                        |w, cx| crate::dialogs::lutris::open_lutris_installer(None, w, cx),
-                    ))
-                });
-            let accounts = Button::new("sideload-accounts")
-                .xsmall()
-                .outline()
-                .rounded_full()
-                .text_color(active_fg)
-                .label(t("library.sideload.accounts_link"))
-                .child(Icon::new(IconName::ArrowRight).xsmall())
-                .tooltip(t("library.sideload.store_hint.body"))
-                .on_click(|_, w, cx| {
-                    w.close_dialog(cx);
-                    navigate(Route::Stores, cx);
-                });
-            out.push(
-                h_flex()
-                    .id("sideload-quick-bar")
-                    .debug_selector(|| "sideload-quick-bar".into())
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .pb_2p5()
-                    .border_b_1()
-                    .border_color(c.hairline)
-                    .child(shortcuts)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .flex_shrink_0()
-                            .child(muted_xs(t("library.sideload.store_game_prompt"), cx))
-                            .child(accounts),
-                    )
-                    .into_any_element(),
-            );
         }
         out
+    }
+
+    pub(super) fn quick_import(&self) -> Option<AnyElement> {
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        self.editing.is_none().then(|| {
+            Button::new("sideload-quick-bar")
+                .debug_selector(|| "sideload-quick-bar".into())
+                .small()
+                .outline()
+                .rounded_full()
+                .label(t("library.sideload.quick_import"))
+                .child(Icon::new(IconName::ChevronDown).xsmall())
+                .dropdown_menu(|menu, _, _| {
+                    let menu = menu.item(
+                        PopupMenuItem::new(t("library.sideload.scan_folder_chip"))
+                            .icon(IconName::FolderPlus)
+                            .on_click(|_, w, cx| {
+                                w.close_dialog(cx);
+                                crate::dialogs::folder::open_add_folder_dialog(w, cx);
+                            }),
+                    );
+                    let menu = if cfg!(target_os = "linux") {
+                        menu.item(
+                            PopupMenuItem::new(t("library.sideload.lutris_chip"))
+                                .icon(IconName::ScrollText)
+                                .on_click(|_, w, cx| {
+                                    w.close_dialog(cx);
+                                    crate::dialogs::lutris::open_lutris_installer(None, w, cx);
+                                }),
+                        )
+                    } else {
+                        menu
+                    };
+                    menu.item(
+                        PopupMenuItem::new(t("library.sideload.accounts_link"))
+                            .icon(IconName::ArrowRight)
+                            .on_click(|_, w, cx| {
+                                w.close_dialog(cx);
+                                navigate(Route::Stores, cx);
+                            }),
+                    )
+                })
+                .into_any_element()
+        })
     }
 
     pub(super) fn launch_details_count(&self, cx: &App) -> usize {
@@ -729,9 +699,9 @@ impl SideloadDialog {
             .flatten()
     }
 
-    pub(super) fn dialog_title(&self, cx: &App) -> SharedString {
-        if let Some(p) = &self.picker {
-            return p.read(cx).kind().title();
+    pub(super) fn dialog_title(&self, _cx: &App) -> SharedString {
+        if self.picker.is_some() {
+            return t("library.sideload.studio");
         }
         if self.s.fetcher.is_some() {
             return t("library.meta_fetch.title");

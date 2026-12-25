@@ -2,7 +2,42 @@
 //! inline SteamGridDB API key card, LaunchBox setup card, game disambiguation
 //! rows, source sub-filter pills, and virtualized image tiles.
 
+use gpui_kit::AppContext as _;
 use gpui_kit::assets::IconName;
+
+struct ArtworkZoom {
+    url: String,
+    alpha: bool,
+    dims: Option<SharedString>,
+    ratio: f32,
+}
+impl gpui_kit::Render for ArtworkZoom {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = (18. * self.ratio).min(24.);
+        let height = width / self.ratio;
+        let image = art_img(
+            &self.url,
+            physical_width(rems(width), window),
+            self.alpha,
+            cx,
+        );
+        v_flex()
+            .rounded_lg()
+            .shadow_lg()
+            .bg(cx.theme().popover)
+            .p_2()
+            .gap_1()
+            .items_center()
+            .children(image.map(|img| {
+                img.w(rems(width))
+                    .h(rems(height))
+                    .object_fit(ObjectFit::Contain)
+                    .rounded_md()
+            }))
+            .text_xs()
+            .children(self.dims.clone())
+    }
+}
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
@@ -330,6 +365,12 @@ impl ArtPicker {
                 &[("width", &w.to_string()), ("height", &h.to_string())],
             )
         });
+        let zoom_url = image.thumb.clone();
+        let zoom_size = size.clone();
+        let ratio = dims
+            .filter(|&(x, y)| x > 0 && y > 0)
+            .map_or(w / h, |(x, y)| x as f32 / y as f32)
+            .clamp(0.4, 4.);
         let hd = dims.is_some_and(|(w, h)| is_hd_art(self.kind, w, h));
         let caption = self.captions.get(&image.url).cloned();
         let label = match &caption {
@@ -345,6 +386,10 @@ impl ArtPicker {
         let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
         let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
         let url = image.url.clone();
+        let selected = self
+            .selection
+            .as_ref()
+            .is_some_and(|v| v.read(cx).value().trim() == url);
         // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
         // `cover_bounds` doesn't leak off-screen rows below the dialog.
         let frame = div()
@@ -419,12 +464,39 @@ impl ArtPicker {
         div()
             .rounded(rems(0.75))
             .border_2()
-            .border_color(if cursor == Some(ix) {
+            .relative()
+            .border_color(if selected {
+                c.primary
+            } else if cursor == Some(ix) {
                 ring
             } else {
                 gpui_kit::transparent_black()
             })
+            .id(("art-zoom", ix))
+            .debug_selector(move || format!("art-result-{ix}"))
+            .tooltip(move |_, cx| {
+                cx.new(|_| ArtworkZoom {
+                    url: zoom_url.clone(),
+                    alpha: keep_alpha,
+                    dims: zoom_size.clone(),
+                    ratio,
+                })
+                .into()
+            })
             .child(tile)
+            .when(selected, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .right_2()
+                        .rounded_full()
+                        .bg(c.primary)
+                        .text_color(c.bg)
+                        .p_1()
+                        .child(Icon::new(IconName::Check).small()),
+                )
+            })
             .into_any_element()
     }
 

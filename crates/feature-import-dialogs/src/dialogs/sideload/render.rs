@@ -1,5 +1,6 @@
 //! Top-level Render implementation for the Add game / Sideload dialog.
 
+use gpui_kit::Focusable as _;
 use gpui_kit::{AnyElement, Hsla};
 use irori_ui::theme::UiColors;
 
@@ -149,6 +150,25 @@ impl SideloadDialog {
         v_flex()
             .w_full()
             .gap_1p5()
+            .on_drop(cx.listener(|this, paths: &gpui_kit::ExternalPaths, w, cx| {
+                if !this.installer.is_busy()
+                    && let [file] = paths.paths()
+                    && file.is_absolute()
+                    && file.extension().is_some_and(|e| {
+                        ["exe", "appimage", "x86_64", "sh"]
+                            .iter()
+                            .any(|ext| e.eq_ignore_ascii_case(ext))
+                    })
+                {
+                    this.finish_browse(
+                        |d| &d.executable,
+                        std::future::ready(Some(file.clone())),
+                        w,
+                        cx,
+                    );
+                    cx.stop_propagation();
+                }
+            }))
             .child(exec_header)
             .child(self.path_row("browse-executable", |d| &d.executable, false, window, cx))
             .when_some(hint, |col, remote| {
@@ -209,6 +229,7 @@ impl SideloadDialog {
                         || this.s.ms_store_mode
                         || this.platform != p
                     {
+                        this.switch_launch_fields((p, false, false, false), w, cx);
                         this.leave_flatpak_mode(p, w, cx);
                         this.leave_ms_store_mode();
                         (
@@ -232,7 +253,14 @@ impl SideloadDialog {
                         label: t("library.sideload.platform.ms_store"),
                         selected: !emulated && ms_store_mode,
                     },
-                    |this, w, cx| this.enter_ms_store_mode(w, cx),
+                    |this, w, cx| {
+                        this.switch_launch_fields(
+                            (SideloadPlatform::Windows, false, false, true),
+                            w,
+                            cx,
+                        );
+                        this.enter_ms_store_mode(w, cx)
+                    },
                     cx,
                 ));
             }
@@ -246,7 +274,14 @@ impl SideloadDialog {
                         label: t("library.sideload.platform.flatpak"),
                         selected: !emulated && flatpak_mode,
                     },
-                    |this, w, cx| this.enter_flatpak_mode(w, cx),
+                    |this, w, cx| {
+                        this.switch_launch_fields(
+                            (SideloadPlatform::Linux, false, true, false),
+                            w,
+                            cx,
+                        );
+                        this.enter_flatpak_mode(w, cx)
+                    },
                     cx,
                 ));
             }
@@ -263,6 +298,7 @@ impl SideloadDialog {
                 },
                 |this, w, cx| {
                     if !this.s.emulated {
+                        this.switch_launch_fields((this.platform, true, false, false), w, cx);
                         this.leave_flatpak_mode(this.platform, w, cx);
                         this.leave_ms_store_mode();
                         (this.s.emulated, this.s.rom_auto_switched, this.error) =
@@ -365,10 +401,86 @@ impl SideloadDialog {
     }
 }
 
+impl SideloadDialog {
+    pub(super) fn switch_launch_fields(
+        &mut self,
+        next: (SideloadPlatform, bool, bool, bool),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = (
+            self.platform,
+            self.s.emulated,
+            self.s.flatpak_mode,
+            self.s.ms_store_mode,
+        );
+        if current == next || self.editing.is_some() {
+            return;
+        }
+        let fields = [
+            &self.executable,
+            &self.arguments,
+            &self.env_vars,
+            &self.command,
+            &self.working_dir,
+            &self.track_process,
+            &self.track_folder,
+            &self.install_folder,
+        ];
+        let draft = fields.map(|field| field.read(cx).value().to_string());
+        self.launch_drafts.retain(|(kind, _)| *kind != current);
+        self.launch_drafts.push((current, draft));
+        let values = self
+            .launch_drafts
+            .iter()
+            .find(|(kind, _)| *kind == next)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default();
+        for (field, value) in fields.into_iter().zip(values) {
+            if field.read(cx).value().as_str() != value {
+                helpers::set_input(field, value, w, cx);
+            }
+        }
+    }
+    pub(super) fn finish_art(&mut self, apply: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(original) = self.original_media.take() else {
+            return;
+        };
+        if apply {
+            for (index, field) in [&self.cover, &self.background, &self.icon]
+                .into_iter()
+                .enumerate()
+            {
+                let value = text(&self.draft_images[index], cx);
+                // Preserve an automatic match that arrived while editing a different slot.
+                if value != original.images[index] {
+                    if index == 2 {
+                        self.s.icon_from_exe = false;
+                    }
+                    helpers::set_input(field, value, w, cx);
+                }
+            }
+            self.resolve_icon_fallback(w, cx);
+        } else {
+            self.icon_preview = original.icon_preview;
+            self.s.preview_video = original.video;
+            self.s.preview_audio = original.audio;
+            self.refresh_media_probes(cx);
+        }
+        self.media_expanded = false;
+        self.s.art_url_editor = None;
+        (self.picker, self.s._picker_subscription) = (None, None);
+        self.title.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+}
 impl Render for SideloadDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(picker) = &self.picker {
-            return v_flex().id("sideload-art").child(picker.clone());
+        if let Some(picker) = self.picker.clone() {
+            return v_flex()
+                .image_cache(self.images.clone())
+                .id("sideload-art")
+                .child(self.render_art_studio(picker, window, cx));
         }
         if let Some(fetcher) = &self.s.fetcher {
             return v_flex().id("sideload-meta-fetcher").child(fetcher.clone());
@@ -404,12 +516,7 @@ impl Render for SideloadDialog {
             )
             .when_some(auto_match_strip, |f, strip| {
                 f.child(field().label_indent(false).child(strip))
-            })
-            .child(
-                field()
-                    .label(t("library.sideload.field.platform"))
-                    .child(self.render_platform_selector(can_emulate, cx)),
-            );
+            });
 
         if emulated {
             form = self.append_emulated_fields(form, window, cx);
@@ -447,7 +554,7 @@ impl Render for SideloadDialog {
                 .items_start()
                 .gap_4()
                 .child(left)
-                .child(div().w(rems(17.5)).flex_shrink_0().child(artwork_panel))
+                .child(div().w(rems(19.5)).flex_shrink_0().child(artwork_panel))
                 .into_any_element()
         } else {
             v_flex()
@@ -461,6 +568,20 @@ impl Render for SideloadDialog {
             .image_cache(self.images.clone())
             .id("sideload-form")
             .gap_3p5()
+            .child(
+                (if split { h_flex() } else { v_flex() })
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .when(split, |v| v.flex_1().min_w_0())
+                            .when(!split, |v| v.w_full())
+                            .id("sideload-platform-group")
+                            .aria_label(t("library.sideload.field.platform"))
+                            .child(self.render_platform_selector(can_emulate, cx)),
+                    )
+                    .children(self.quick_import()),
+            )
             .children(hints)
             .child(body)
     }
