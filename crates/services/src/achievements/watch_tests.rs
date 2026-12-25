@@ -251,3 +251,153 @@ fn watcher_starts_before_achievements_dir_exists_and_works_offline() {
         .update_app(|a| a.achievement_notices = true);
     stop.cancel();
 }
+
+#[test]
+fn non_recursive_watch_ignores_unrelated_subdirs_and_rearms_nested_user_dir() {
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let install_dir = tmp.path().join("games").join("halo3");
+    let unrelated_dir = install_dir.join("assets").join("achievements");
+    std::fs::create_dir_all(&unrelated_dir).unwrap();
+    let nested_ach_dir = install_dir.join("user").join("achievements");
+
+    let app = "rexglue-nested-nonrecursive";
+    let store = Arc::new(LocalFileStore {
+        app: app.into(),
+        watch_paths: vec![nested_ach_dir.clone()],
+        achievements: Mutex::new(Vec::new()),
+    });
+    let shared: irori_core::DynStore = store.clone();
+    let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
+    backend
+        .online
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+
+    let id = GameId::new(Runner::Recomp, app);
+    let mut events = backend.subscribe();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let (watcher, game, until) = (backend.clone(), id.clone(), stop.clone());
+    backend.runtime().spawn(async move {
+        watcher
+            .watch_achievements_with_settle(
+                game,
+                "Halo 3".into(),
+                until,
+                Duration::from_millis(120),
+            )
+            .await;
+    });
+    std::thread::sleep(Duration::from_millis(250));
+
+    // Writing into an unrelated `<install>/assets/achievements` dir must NOT wake the watcher.
+    store
+        .achievements
+        .lock()
+        .push(unlocked("1", "2026-06-21T10:00:00Z"));
+    std::fs::write(unrelated_dir.join("4D5307E6.toml"), "[unlocked.1]\n").unwrap();
+    let rt = backend.runtime();
+    let spurious = rt.block_on(async {
+        tokio::time::timeout(Duration::from_millis(400), async {
+            loop {
+                match events.recv().await {
+                    Ok(Event::AchievementsUnlocked(g)) if g == id => return true,
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => return false,
+                }
+            }
+        })
+        .await
+    });
+    assert!(
+        spurious.is_err(),
+        "unrelated subdirectory named achievements must not trigger wakeup"
+    );
+
+    // Creating `user` first, then `user/achievements`, then writing the TOML
+    // file re-arms non-recursive watches step by step and detects the unlock.
+    std::fs::create_dir_all(install_dir.join("user")).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::create_dir_all(&nested_ach_dir).unwrap();
+    let file = nested_ach_dir.join("4D5307E6.toml");
+    std::fs::write(&file, "[unlocked.1]\nfiletime = 134000000000000000\n").unwrap();
+    assert!(
+        rt.block_on(wait_for_unlock_event(&mut events, &id)),
+        "re-armed non-recursive watch must detect unlock inside user/achievements"
+    );
+
+    // Subsequent edit inside the re-armed `user/achievements` dir also triggers.
+    store
+        .achievements
+        .lock()
+        .push(unlocked("2", "2026-06-21T10:05:00Z"));
+    std::fs::write(&file, "[unlocked.1]\n[unlocked.2]\n").unwrap();
+    assert!(
+        rt.block_on(wait_for_unlock_event(&mut events, &id)),
+        "subsequent write in re-armed user/achievements must trigger"
+    );
+    stop.cancel();
+}
+
+#[test]
+fn after_session_emits_ui_refresh_from_empty_baseline_with_notices_off_and_on() {
+    crate::tests::isolate_paths();
+    let app = "rexglue-exit-flush";
+    let store = Arc::new(LocalFileStore {
+        app: app.into(),
+        watch_paths: Vec::new(),
+        achievements: Mutex::new(vec![unlocked("1", "2026-06-22T12:00:00Z")]),
+    });
+    let shared: irori_core::DynStore = store.clone();
+    let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
+    backend
+        .settings
+        .update_app(|a| a.achievement_notices = false);
+    backend
+        .online
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+
+    let id = GameId::new(Runner::Recomp, app);
+    let mut events = backend.subscribe();
+    let rt = backend.runtime();
+
+    // First unlock flushed on exit with notices off: emits AchievementsUnlocked, no Notice.
+    rt.block_on(backend.after_session_achievements(&id, "ReXGlue Port"));
+    let mut saw_unlocked = false;
+    let mut saw_notice = false;
+    while let Ok(ev) = events.try_recv() {
+        match ev {
+            Event::AchievementsUnlocked(g) if g == id => saw_unlocked = true,
+            Event::Notice(_) => saw_notice = true,
+            _ => {}
+        }
+    }
+    assert!(
+        saw_unlocked,
+        "after_session_achievements must emit AchievementsUnlocked on exit flush"
+    );
+    assert!(
+        !saw_notice,
+        "after_session_achievements must not emit Notice when achievement_notices is off"
+    );
+
+    // Second unlock flushed on exit with notices on: emits both AchievementsUnlocked and Notice.
+    backend
+        .settings
+        .update_app(|a| a.achievement_notices = true);
+    store
+        .achievements
+        .lock()
+        .push(unlocked("2", "2026-06-22T12:05:00Z"));
+    rt.block_on(backend.after_session_achievements(&id, "ReXGlue Port"));
+    saw_unlocked = false;
+    saw_notice = false;
+    while let Ok(ev) = events.try_recv() {
+        match ev {
+            Event::AchievementsUnlocked(g) if g == id => saw_unlocked = true,
+            Event::Notice(_) => saw_notice = true,
+            _ => {}
+        }
+    }
+    assert!(saw_unlocked);
+    assert!(saw_notice);
+}

@@ -1,11 +1,12 @@
-//! Live session achievement watching, local file-watch setup, and post-session
-//! unlock announcements.
+//! Live session achievement watching, non-recursive local file-watch setup
+//! with intermediate-directory re-arming, and post-session unlock refresh.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 use irori_core::util::parse_rfc3339;
 use irori_core::{Achievement, AchievementSignal, Event, GameId, Runner};
 
@@ -49,7 +50,7 @@ enum Announce {
     Quietly,
     /// To the UI, which shows them over the running game.
     OverGame,
-    /// As a notice (after the session).
+    /// As a notice (after the session) plus a UI refresh event.
     Notice,
 }
 
@@ -74,12 +75,15 @@ impl Backend {
         }
     }
 
-    /// After a session: ask again (unlocks happen while playing) and, when
-    /// the setting is on, announce what the session unlocked.
+    /// After a session: ask again (unlocks happen while playing), emit a UI
+    /// refresh event when new unlocks arrive, and announce them when notices
+    /// are enabled.
     pub(crate) async fn after_session_achievements(&self, id: &GameId, title: &str) {
         // The game is gone: nothing is shown over it any more.
         self.achievement_store.live.lock().remove(&id.key());
-        self.check_unlocks(id, title, Announce::Notice, false).await;
+        let local_baseline = self.has_local_achievements(id).await;
+        self.check_unlocks(id, title, Announce::Notice, local_baseline)
+            .await;
     }
 
     /// Spawn the per-session live achievement watcher when notices are on or
@@ -166,7 +170,7 @@ impl Backend {
         };
         let (tx, mut signals) = tokio::sync::mpsc::channel::<()>(8);
         let mut poll_enabled = true;
-        let _watcher = match &signal {
+        let mut watch_state = match &signal {
             AchievementSignal::None => None,
             AchievementSignal::Events => {
                 self.forward_signals(id.clone(), tx.clone(), stop.clone());
@@ -174,14 +178,17 @@ impl Backend {
                 None
             }
             AchievementSignal::Files(files) => {
-                let watcher = watch_files(files, tx.clone());
-                if watcher.is_some() {
+                let state = watch_files(files, tx.clone());
+                if state.is_some() {
                     poll_enabled = false;
                 }
-                watcher
+                state
             }
         };
-        drop(tx);
+        let rearm_tx = watch_state
+            .as_ref()
+            .is_some_and(|w| w.has_pending)
+            .then_some(tx);
         tracing::debug!(
             "following {id}'s achievements: {}",
             match (&signal, poll_enabled) {
@@ -200,6 +207,11 @@ impl Backend {
                     // row: ask once they settle.
                     tokio::time::sleep(settle).await;
                     while signals.try_recv().is_ok() {}
+                    if let (AchievementSignal::Files(files), Some(tx)) = (&signal, &rearm_tx)
+                        && watch_state.as_ref().is_some_and(|w| w.has_pending)
+                    {
+                        watch_state = watch_files(files, tx.clone());
+                    }
                 }
             }
             let notices_on = self.settings.app().achievement_notices;
@@ -304,9 +316,6 @@ impl Backend {
             return CheckOutcome::Ok(source);
         }
         let notices_on = self.settings.app().achievement_notices;
-        if announce == Announce::Notice && !notices_on {
-            return CheckOutcome::Ok(source);
-        }
         // Without an earlier answer every unlock would look new, unless the
         // session explicitly started with an empty baseline.
         let before = match known.or(before) {
@@ -327,8 +336,11 @@ impl Backend {
                 queue.drain(..over);
             }
             self.bus.emit(Event::AchievementsUnlocked(id.clone()));
-        } else if let Some(notice) = unlock_notice(id, title, &fresh) {
-            self.bus.notice(notice);
+        } else {
+            self.bus.emit(Event::AchievementsUnlocked(id.clone()));
+            if notices_on && let Some(notice) = unlock_notice(id, title, &fresh) {
+                self.bus.notice(notice);
+            }
         }
         CheckOutcome::Ok(source)
     }
@@ -343,49 +355,52 @@ pub(super) fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement
     out
 }
 
-/// Watch files or directories in `files` and send to `tx` when any target is
-/// created or written. Supports watching directories that do not exist yet via
-/// their nearest existing ancestor (bounded by [`MAX_WATCH_ANCESTOR_DEPTH`]).
-fn watch_files(
-    files: &[PathBuf],
-    tx: tokio::sync::mpsc::Sender<()>,
-) -> Option<irori_core::fs_watch::WatchGuard> {
-    use irori_core::fs_watch::{self, RecursiveMode};
+struct FileWatchState {
+    _guard: WatchGuard,
+    has_pending: bool,
+}
 
+/// Watch files or directories in `files` using strictly non-recursive OS
+/// watches, re-arming when missing intermediate directories are created.
+fn watch_files(files: &[PathBuf], tx: tokio::sync::mpsc::Sender<()>) -> Option<FileWatchState> {
     let mut exact_names: HashSet<OsString> = HashSet::new();
-    let mut watched_dir_names: HashSet<String> = HashSet::new();
-    let mut watch_specs: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
+    let mut active_dirs: Vec<PathBuf> = Vec::new();
+    let mut pending_children: Vec<(PathBuf, String)> = Vec::new();
+    let mut watch_dirs: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut has_pending = false;
 
     for path in files {
         let is_dir_target = path.is_dir() || path.extension().is_none();
-        if is_dir_target {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                watched_dir_names.insert(name.to_ascii_lowercase());
-            }
-            if path.is_dir() {
-                insert_watch(&mut watch_specs, path.clone(), RecursiveMode::NonRecursive);
-            } else if let Some(ancestor) = find_existing_ancestor(path, MAX_WATCH_ANCESTOR_DEPTH) {
-                insert_watch(&mut watch_specs, ancestor, RecursiveMode::Recursive);
-            }
+        let anchor_target = if is_dir_target {
+            path.as_path()
         } else {
             if let Some(name) = path.file_name() {
                 exact_names.insert(name.to_os_string());
             }
-            if let Some(parent) = path.parent()
-                && parent.is_dir()
-            {
-                insert_watch(
-                    &mut watch_specs,
-                    parent.to_path_buf(),
-                    RecursiveMode::NonRecursive,
-                );
-            } else if let Some(ancestor) = find_existing_ancestor(path, MAX_WATCH_ANCESTOR_DEPTH) {
-                insert_watch(&mut watch_specs, ancestor, RecursiveMode::Recursive);
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            parent
+        };
+        match resolve_dir_anchor(anchor_target) {
+            DirAnchor::Existing(dir) => {
+                watch_dirs.insert(dir.clone());
+                if is_dir_target {
+                    active_dirs.extend(dir_variants(&dir));
+                }
             }
+            DirAnchor::Pending { parent, child } => {
+                has_pending = true;
+                watch_dirs.insert(parent.clone());
+                for variant in dir_variants(&parent) {
+                    pending_children.push((variant, child.clone()));
+                }
+            }
+            DirAnchor::None => {}
         }
     }
 
-    if watch_specs.is_empty() {
+    if watch_dirs.is_empty() {
         return None;
     }
 
@@ -395,8 +410,8 @@ fn watch_files(
         }
         let matched = event.paths.iter().any(|p| {
             p.file_name().is_some_and(|n| exact_names.contains(n))
-                || (!watched_dir_names.is_empty()
-                    && matches_watched_dir_event(p, &watched_dir_names))
+                || matches_active_dir(p, &active_dirs)
+                || matches_pending_child(p, &pending_children)
         });
         if matched {
             trigger_signal(&tx);
@@ -405,65 +420,107 @@ fn watch_files(
     .ok()?;
 
     let mut watched = false;
-    for (dir, mode) in watch_specs {
-        match watcher.watch(&dir, mode) {
+    for dir in watch_dirs {
+        match watcher.watch(&dir, RecursiveMode::NonRecursive) {
             Ok(()) => watched = true,
             Err(e) => tracing::debug!("watching {}: {e}", dir.display()),
         }
     }
-    watched.then_some(watcher)
+    watched.then_some(FileWatchState {
+        _guard: watcher,
+        has_pending,
+    })
+}
+
+enum DirAnchor {
+    Existing(PathBuf),
+    Pending { parent: PathBuf, child: String },
+    None,
+}
+
+/// Resolve `target_dir` case-insensitively down from its deepest existing
+/// ancestor (within [`MAX_WATCH_ANCESTOR_DEPTH`]) so we attach a non-recursive
+/// watch either to `target_dir` itself or to the immediate parent waiting for
+/// the next missing path segment.
+fn resolve_dir_anchor(target_dir: &Path) -> DirAnchor {
+    if target_dir.is_dir() {
+        return DirAnchor::Existing(target_dir.to_path_buf());
+    }
+    let mut missing: Vec<String> = Vec::new();
+    let mut cur = target_dir;
+    for _ in 0..MAX_WATCH_ANCESTOR_DEPTH {
+        let (Some(name), Some(parent)) = (cur.file_name().and_then(|n| n.to_str()), cur.parent())
+        else {
+            return DirAnchor::None;
+        };
+        missing.push(name.to_owned());
+        if parent.is_dir() {
+            let mut resolved = parent.to_path_buf();
+            while let Some(seg) = missing.pop() {
+                if let Some(child) = find_child_dir_ci(&resolved, &seg) {
+                    resolved = child;
+                } else {
+                    if resolved.parent().is_none() {
+                        return DirAnchor::None;
+                    }
+                    return DirAnchor::Pending {
+                        parent: resolved,
+                        child: seg.to_ascii_lowercase(),
+                    };
+                }
+            }
+            return DirAnchor::Existing(resolved);
+        }
+        cur = parent;
+    }
+    DirAnchor::None
+}
+
+fn find_child_dir_ci(parent: &Path, name: &str) -> Option<PathBuf> {
+    let exact = parent.join(name);
+    if exact.is_dir() {
+        return Some(exact);
+    }
+    std::fs::read_dir(parent).ok()?.flatten().find_map(|e| {
+        let ok = e.file_name().to_string_lossy().eq_ignore_ascii_case(name);
+        let path = e.path();
+        (ok && path.is_dir()).then_some(path)
+    })
+}
+
+fn dir_variants(dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![dir.to_path_buf()];
+    #[cfg(unix)]
+    if let Ok(canon) = std::fs::canonicalize(dir)
+        && canon != dir
+    {
+        out.push(canon);
+    }
+    out
+}
+
+fn matches_active_dir(path: &Path, active_dirs: &[PathBuf]) -> bool {
+    active_dirs
+        .iter()
+        .any(|dir| path == dir || path.parent() == Some(dir.as_path()))
+}
+
+fn matches_pending_child(path: &Path, pending: &[(PathBuf, String)]) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    pending
+        .iter()
+        .any(|(dir, expected)| parent == dir.as_path() && name.eq_ignore_ascii_case(expected))
 }
 
 fn trigger_signal(tx: &tokio::sync::mpsc::Sender<()>) {
     if let Err(err) = tx.try_send(()) {
         tracing::trace!("achievement watch signal dropped: {err}");
     }
-}
-
-fn insert_watch(
-    specs: &mut BTreeMap<PathBuf, irori_core::fs_watch::RecursiveMode>,
-    dir: PathBuf,
-    mode: irori_core::fs_watch::RecursiveMode,
-) {
-    use irori_core::fs_watch::RecursiveMode;
-    specs
-        .entry(dir)
-        .and_modify(|existing| {
-            if mode == RecursiveMode::Recursive {
-                *existing = RecursiveMode::Recursive;
-            }
-        })
-        .or_insert(mode);
-}
-
-fn find_existing_ancestor(path: &Path, max_depth: usize) -> Option<PathBuf> {
-    let mut cur = path.parent();
-    for _ in 0..max_depth {
-        let dir = cur?;
-        dir.parent()?;
-        if dir.is_dir() {
-            return Some(dir.to_path_buf());
-        }
-        cur = dir.parent();
-    }
-    None
-}
-
-fn matches_watched_dir_event(path: &Path, dir_names: &HashSet<String>) -> bool {
-    if let Some(name) = path.file_name().and_then(|n| n.to_str())
-        && dir_names.contains(&name.to_ascii_lowercase())
-    {
-        return true;
-    }
-    if let Some(parent_name) = path
-        .parent()
-        .and_then(Path::file_name)
-        .and_then(|n| n.to_str())
-        && dir_names.contains(&parent_name.to_ascii_lowercase())
-    {
-        return true;
-    }
-    false
 }
 
 pub(super) fn live_poll_interval(runner: Runner, source: Source, last_failed: bool) -> Duration {
