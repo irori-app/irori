@@ -1,6 +1,7 @@
 //! Offline unit and integration tests for `RecompStore` using `tempfile` and
 //! `irori_depot::test_server::TestServer`.
 
+mod achievements;
 mod web_release;
 
 use std::io::Write as _;

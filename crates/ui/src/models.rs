@@ -36,11 +36,15 @@ pub struct LibraryModel {
     pending_refresh: Option<bool>,
     /// Per-game counter bumped on `Event::GameChanged` so open pages reload `extra_info`.
     extra_revisions: HashMap<GameId, u64>,
+    achievement_revisions: HashMap<GameId, u64>,
 }
 
 impl LibraryModel {
     pub fn extra_revision(&self, id: &GameId) -> u64 {
         self.extra_revisions.get(id).copied().unwrap_or(0)
+    }
+    pub fn achievement_revision(&self, id: &GameId) -> u64 {
+        self.achievement_revisions.get(id).copied().unwrap_or(0)
     }
 
     pub fn is_favourite(&self, id: &GameId) -> bool {
@@ -391,6 +395,7 @@ pub(crate) fn install(cx: &mut App) {
         refreshing: false,
         pending_refresh: None,
         extra_revisions: HashMap::new(),
+        achievement_revisions: HashMap::new(),
     });
     let statuses = cx.new(|_| StatusModel {
         statuses: b
@@ -572,6 +577,11 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
             Event::AchievementsUnlocked(id) => {
+                m.library.update(cx, |l, cx| {
+                    let rev = l.achievement_revisions.entry(id.clone()).or_insert(0);
+                    *rev = rev.wrapping_add(1);
+                    cx.notify();
+                });
                 let unlocks = b.take_live_unlocks(&id);
                 if !unlocks.is_empty()
                     && !crate::hooks::show_unlocks(id.clone(), unlocks.clone(), cx)
