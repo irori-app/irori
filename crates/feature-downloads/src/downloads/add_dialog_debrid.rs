@@ -1,6 +1,6 @@
 //! Cloud debrid sub-views inside the `+ Add download` modal:
 //! - Compact inline `Cloud | Local P2P` capsule switcher
-//! - Merged single-row cloud route card for `magnet:` links
+//! - One shared route card for magnets and torrent files
 //! - Two-option tactile choice tiles (`Cloud debrid` vs `Local P2P`) when both are off
 
 use gpui_kit::assets::IconName;
@@ -43,8 +43,8 @@ fn route_pill(
         .cursor_pointer()
         .items_center()
         .gap_1p5()
-        .px_2p5()
-        .py_1()
+        .px_3()
+        .py_1p5()
         .rounded_full()
         .border_1()
         .text_xs()
@@ -78,7 +78,6 @@ struct ChoiceTileSpec {
     badge: Option<AnyElement>,
     body: SharedString,
     cta: SharedString,
-    cta_color: Hsla,
     on_click: RowClickFn,
 }
 
@@ -91,7 +90,6 @@ fn choice_tile(spec: ChoiceTileSpec, cx: &App) -> AnyElement {
         badge,
         body,
         cta,
-        cta_color,
         on_click,
     } = spec;
     let c = UiColors::of(cx);
@@ -103,21 +101,21 @@ fn choice_tile(spec: ChoiceTileSpec, cx: &App) -> AnyElement {
         .keyboard_focusable(cx)
         .flex_1()
         .min_w(rems(14.))
-        .p_3p5()
-        .gap_3()
+        .p_3()
+        .gap_2p5()
         .justify_between()
-        .rounded(theme.radius_lg)
+        .rounded(rems(0.85))
         .bg(c.secondary)
         .border_1()
         .border_color(c.hairline)
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).border_color(c.primary.opacity(0.45)))
+        .hover(move |s| s.bg(hover_bg).border_color(tone.opacity(0.55)))
         .on_click(move |ev, window, cx| on_click(ev, window, cx))
         .child(
             h_flex()
                 .items_start()
                 .gap_2p5()
-                .child(icon_halo(icon, tone, rems(1.75), cx))
+                .child(icon_halo(icon, tone, rems(2.), cx))
                 .child(
                     v_flex()
                         .flex_1()
@@ -128,7 +126,7 @@ fn choice_tile(spec: ChoiceTileSpec, cx: &App) -> AnyElement {
                                 .items_center()
                                 .gap_1p5()
                                 .flex_wrap()
-                                .child(div().text_xs().font_semibold().child(title))
+                                .child(div().text_sm().font_semibold().child(title))
                                 .children(badge),
                         )
                         .child(div().text_xs().text_color(c.muted).child(body)),
@@ -140,7 +138,13 @@ fn choice_tile(spec: ChoiceTileSpec, cx: &App) -> AnyElement {
                 .justify_between()
                 .text_xs()
                 .font_medium()
-                .text_color(cta_color)
+                .rounded_full()
+                .px_3()
+                .py_1p5()
+                .bg(c.bg)
+                .border_1()
+                .border_color(c.hairline)
+                .text_color(legible(tone, &[c.bg], TEXT_CONTRAST, cx))
                 .child(cta)
                 .child(Icon::new(IconName::ChevronRight).xsmall()),
         )
@@ -192,38 +196,37 @@ impl AddDownloadDialog {
             .into_any_element()
     }
 
-    /// Merged single-row route card for `magnet:` links when a cloud debrid
-    /// provider is active (no local `aria2c` or P2P swarm preview needed).
-    pub(super) fn render_debrid_magnet_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Keep the route available even when preview or aria2 status changes.
+    pub(super) fn render_route_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let provider = self.active_debrid?;
-        if !self.using_debrid() {
+        if !self.is_bt_source() {
             return None;
         }
-        let Some(DownloadSource::Magnet {
-            display_name,
-            info_hash,
-            ..
-        }) = &self.detected
-        else {
-            return None;
+        let cloud = self.using_debrid();
+        let title = match &self.detected {
+            Some(DownloadSource::Magnet {
+                display_name,
+                info_hash,
+                ..
+            }) => display_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| SharedString::from(s.to_owned()))
+                .unwrap_or_else(|| {
+                    t_args(
+                        "manage.downloads.add.debrid.magnet_fallback",
+                        &[("hash", info_hash.get(..8).unwrap_or(info_hash.as_str()))],
+                    )
+                }),
+            _ => t("manage.downloads.add.debrid.choose_method"),
         };
-
-        let title: SharedString = display_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| SharedString::from(s.to_string()))
-            .unwrap_or_else(|| {
-                let prefix = info_hash.get(..8).unwrap_or(info_hash.as_str());
-                t_args(
-                    "manage.downloads.add.debrid.magnet_fallback",
-                    &[("hash", prefix)],
-                )
-            });
-        let subtitle = t_args(
-            "manage.downloads.add.debrid.magnet_summary",
-            &[("provider", provider.display_name())],
-        );
+        let subtitle = cloud.then(|| {
+            t_args(
+                "manage.downloads.add.debrid.magnet_summary",
+                &[("provider", provider.display_name())],
+            )
+        });
 
         let c = UiColors::of(cx);
         Some(
@@ -237,7 +240,7 @@ impl AddDownloadDialog {
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .rounded(cx.theme().radius_lg)
+                .rounded(rems(0.85))
                 .bg(c.secondary)
                 .border_1()
                 .border_color(c.hairline)
@@ -248,9 +251,13 @@ impl AddDownloadDialog {
                         .items_center()
                         .gap_2p5()
                         .child(icon_halo(
-                            IconName::CloudDownload,
-                            c.success,
-                            rems(1.75),
+                            if cloud {
+                                IconName::CloudDownload
+                            } else {
+                                IconName::Globe
+                            },
+                            if cloud { c.success } else { c.info },
+                            rems(2.),
                             cx,
                         ))
                         .child(
@@ -258,14 +265,10 @@ impl AddDownloadDialog {
                                 .flex_1()
                                 .min_w_0()
                                 .gap_0p5()
-                                .child(div().text_xs().font_semibold().truncate().child(title))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(c.muted)
-                                        .truncate()
-                                        .child(subtitle),
-                                ),
+                                .child(div().text_sm().font_semibold().truncate().child(title))
+                                .when_some(subtitle, |col, text| {
+                                    col.child(div().text_xs().text_color(c.muted).child(text))
+                                }),
                         ),
                 )
                 .child(self.render_route_switcher(provider, cx))
@@ -277,7 +280,6 @@ impl AddDownloadDialog {
     /// torrent/magnet is pasted while both local BitTorrent and cloud debrid are off.
     pub(super) fn render_bt_choice_tiles(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let primary_text = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
         let cloud_tile = choice_tile(
             ChoiceTileSpec {
                 id: "add-bt-setup-debrid",
@@ -293,7 +295,6 @@ impl AddDownloadDialog {
                 ),
                 body: t("manage.downloads.add.debrid.choice_body"),
                 cta: t("manage.downloads.add.debrid.setup_cta"),
-                cta_color: primary_text,
                 on_click: Box::new(cx.listener(|this, _, window, cx| {
                     this.cleanup(cx);
                     window.close_dialog(cx);
@@ -311,7 +312,6 @@ impl AddDownloadDialog {
                 badge: None,
                 body: t("manage.downloads.add.bt.consent"),
                 cta: t("manage.downloads.add.bt.enable"),
-                cta_color: c.fg,
                 on_click: Box::new(cx.listener(|this, _, _, cx| this.enable_bittorrent(cx))),
             },
             cx,
