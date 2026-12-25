@@ -240,9 +240,13 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
         window.dispatch_action(Box::new(NextTab), cx);
     });
     draw(&mut vcx);
-    assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
-    vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
-    draw(&mut vcx);
+    if irori_runtime::manager::ReleaseKind::available().is_empty() {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
+    } else {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+        vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
+        draw(&mut vcx);
+    }
     assert!(vcx.debug_bounds("wine-prefixes-content").is_some());
 
     vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
