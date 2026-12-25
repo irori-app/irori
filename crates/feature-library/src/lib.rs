@@ -59,6 +59,7 @@ pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dial
 pub use dialogs::fields::open_fields_dialog;
 pub use dialogs::folder::{
     open_add_dropped_folder_dialog, open_add_folder_dialog, open_platform_folder,
+    open_rom_folder_dialog,
 };
 pub use dialogs::metadata::open_metadata_dialog;
 pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};

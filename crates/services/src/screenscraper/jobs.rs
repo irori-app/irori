@@ -514,8 +514,8 @@ impl RomMedia for Backend {
         self.screenscraper_connect(None, username, password).await
     }
     fn screenscraper_entry(&self, id: &GameId) -> Option<ScreenScraperEntry> {
-        let idx = self.screenscraper.ensure_index();
-        idx.games.get(&id.key()).cloned()
+        let idx = self.screenscraper.read_index();
+        idx.as_ref()?.games.get(&id.key()).cloned()
     }
     async fn screenscraper_start(
         &self,
