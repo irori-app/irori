@@ -1,4 +1,3 @@
-
 use super::*;
 
 const CSV: &str = "TITLE,STORE,CODENAME,UMU_ID,COMMON ACRONYM (Optional),NOTE (Optional)\n\
