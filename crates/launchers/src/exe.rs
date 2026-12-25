@@ -376,9 +376,9 @@ mod tests {
             rgl_exe.canonicalize().expect("rgl")
         );
 
-        let tap_exe = drive.join("Custom/TapTap/TapTap.exe");
+        let tap_exe = drive.join("Custom Dir/TapTap/TapTap.exe");
         write(&tap_exe, b"MZ");
-        let tap_sys = "WINE REGISTRY Version 2\n[Software\\\\TapTap] 1\n\"InstallPath\"=\"C:\\\\Custom\\\\TapTap\"\n";
+        let tap_sys = "WINE REGISTRY Version 2\n[Software\\\\TapTap] 1\n\"InstallPath\"=\"C:\\\\Custom Dir\\\\TapTap\"\n";
         write(&prefix.join(registry::SYSTEM_REG), tap_sys.as_bytes());
         assert_eq!(
             Launcher::TapTap
@@ -388,11 +388,24 @@ mod tests {
             tap_exe.canonicalize().expect("taptap system.reg")
         );
 
+        // Unquoted DisplayIcon containing spaces and `,0` icon index resolves cleanly.
+        let tap_uninstall = "WINE REGISTRY Version 2\n\
+            [Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\TapTap] 1\n\
+            \"DisplayIcon\"=\"C:\\\\Custom Dir\\\\TapTap\\\\TapTap.exe,0\"\n";
+        write(&prefix.join(registry::SYSTEM_REG), tap_uninstall.as_bytes());
+        assert_eq!(
+            Launcher::TapTap
+                .exe_in_prefix(prefix)
+                .canonicalize()
+                .expect("taptap unquoted DisplayIcon"),
+            tap_exe.canonicalize().expect("taptap unquoted DisplayIcon")
+        );
+
         // Also resolves TapTap.exe from user.reg when system.reg has no entry.
         fs::remove_file(prefix.join(registry::SYSTEM_REG)).expect("rm system.reg");
         let tap_user = "WINE REGISTRY Version 2\n\
             [Software\\\\Classes\\\\taptap\\\\shell\\\\open\\\\command] 1\n\
-            @=\"\\\"C:\\\\Custom\\\\TapTap\\\\TapTap.exe\\\" \\\"--\\\" \\\"%1\\\"\"\n";
+            @=\"\\\"C:\\\\Custom Dir\\\\TapTap\\\\TapTap.exe\\\" \\\"--\\\" \\\"%1\\\"\"\n";
         write(&prefix.join(registry::USER_REG), tap_user.as_bytes());
         assert_eq!(
             Launcher::TapTap

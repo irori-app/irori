@@ -246,7 +246,7 @@ fn scans_secondary_drive_games_referenced_by_taptap_registry() {
 }
 
 #[test]
-fn parses_taptap_protocol_command_from_user_reg() {
+fn parses_taptap_protocol_command_and_unquoted_display_icon_with_spaces() {
     let user_reg = Registry::parse(
         "WINE REGISTRY Version 2\n\
          [Software\\\\Classes\\\\taptap\\\\shell\\\\open\\\\command] 1\n\
@@ -256,4 +256,43 @@ fn parses_taptap_protocol_command_from_user_reg() {
         exe_from_user_reg(&user_reg).as_deref(),
         Some(r"C:\Program Files\TapTap\TapTap.exe")
     );
+    assert_eq!(
+        extract_command_exe(r"C:\Program Files\TapTap\TapTap.exe,0").as_deref(),
+        Some(r"C:\Program Files\TapTap\TapTap.exe")
+    );
+    assert_eq!(
+        extract_command_exe(r"C:\Program Files\TapTap\TapTap.exe -- %1").as_deref(),
+        Some(r"C:\Program Files\TapTap\TapTap.exe")
+    );
+}
+
+#[test]
+fn rejects_invalid_managed_install_dir_and_falls_back_to_default() {
+    for bad in [
+        r"games\247283",
+        r"C:\TapTap\PC Games\..\..\etc",
+        "relative/path",
+    ] {
+        let json = format!(
+            r#"{{"247283": {{"running_state": {{"managed_install_dir": {}}}}}}}"#,
+            serde_json::to_string(bad).expect("json")
+        );
+        let report = parse_taptap_db(&sample_taptap_db(Some(json.as_bytes()))).expect("parse");
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(
+            report.games[0].install_dir,
+            PathBuf::from(r"C:\TapTap\PC Games\247283"),
+            "invalid managed_install_dir {bad:?} must fall back"
+        );
+    }
+}
+
+#[test]
+fn rejects_oversized_taptap_db_without_allocating() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("taptap.db");
+    std::fs::write(&path, vec![0u8; 64]).expect("write");
+    let err = read_taptap_db(&path, 32).expect_err("oversized db must fail");
+    assert!(format!("{err:#}").contains("safety limit"), "{err:#}");
+    assert_eq!(read_taptap_db(&path, 64).expect("within limit").len(), 64);
 }

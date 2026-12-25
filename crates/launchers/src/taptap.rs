@@ -14,9 +14,10 @@
 //! directories.
 
 use std::collections::HashMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use prost::Message;
 
 use crate::bbolt;
@@ -41,6 +42,10 @@ pub(crate) const HKLM_UNINSTALL_KEY: &str =
 
 /// Per-user protocol handler registry key in `user.reg`.
 pub(crate) const HKCU_PROTOCOL_KEY: &str = r"Software\Classes\taptap\shell\open\command";
+
+/// Upper bound on `taptap.db` bytes loaded into memory so a corrupt or sparse
+/// multi-gigabyte file cannot OOM the scanner.
+const MAX_TAPTAP_DB_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Executables skipped when heuristically selecting a game launcher in fallback
 /// folder scans.
@@ -210,7 +215,10 @@ fn resolve_install_dir(
     meta: Option<&AppInfoMeta>,
 ) -> Option<String> {
     if let Some(custom) = meta.and_then(|m| m.managed_install_dir.as_deref()) {
-        return Some(custom.to_string());
+        let cleaned = custom.trim().trim_matches('"');
+        if drive_letter(cleaned).is_some() && !cleaned.contains("..") {
+            return Some(cleaned.to_string());
+        }
     }
     let drive = record
         .install_disk
@@ -377,20 +385,47 @@ pub fn exe_from_user_reg(user_reg: &Registry) -> Option<String> {
 }
 
 /// Extracts an executable path from a Windows command line or `DisplayIcon`
-/// string (stripping quotes and any trailing `,0` icon index).
+/// string (handling quoted paths, unquoted paths containing spaces up to
+/// `.exe`, and any trailing `,0` icon index).
 pub(crate) fn extract_command_exe(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let path = if let Some(rest) = trimmed.strip_prefix('"') {
         rest.split_once('"')?.0
+    } else if let Some(exe_path) = slice_unquoted_exe(trimmed) {
+        exe_path
     } else {
         trimmed.split_whitespace().next()?
     };
-    let path = path
-        .rsplit_once(',')
-        .filter(|(_, idx)| idx.trim().chars().all(|c| c.is_ascii_digit() || c == '-'))
-        .map_or(path, |(p, _)| p)
-        .trim();
+    let path = strip_icon_index(path).trim();
     (!path.is_empty()).then(|| path.to_string())
+}
+
+fn slice_unquoted_exe(trimmed: &str) -> Option<&str> {
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    while let Some(window) = bytes.get(i..i.saturating_add(4)) {
+        if window.eq_ignore_ascii_case(b".exe") {
+            let end = i + 4;
+            let at_boundary = match bytes.get(end) {
+                None => true,
+                Some(&b) => b.is_ascii_whitespace() || b == b',',
+            };
+            if at_boundary {
+                return trimmed.get(..end);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn strip_icon_index(path: &str) -> &str {
+    path.rsplit_once(',')
+        .filter(|(_, idx)| {
+            let t = idx.trim();
+            !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')
+        })
+        .map_or(path, |(p, _)| p)
 }
 
 /// The TapTap games installed in the Wine prefix at `prefix`.
@@ -424,8 +459,7 @@ pub(crate) fn scan_with_registries(
         if !path.is_file() {
             continue;
         }
-        let parsed = std::fs::read(&path)
-            .with_context(|| format!("Couldn't read {}", path.display()))
+        let parsed = read_taptap_db(&path, MAX_TAPTAP_DB_BYTES)
             .and_then(|bytes| parse_taptap_db_with_meta(&bytes));
         match parsed {
             Ok((sub, meta)) => {
@@ -483,6 +517,32 @@ pub(crate) fn scan_with_registries(
     }
 
     report
+}
+
+fn read_taptap_db(path: &Path, max_bytes: u64) -> anyhow::Result<Vec<u8>> {
+    let file =
+        std::fs::File::open(path).with_context(|| format!("Couldn't read {}", path.display()))?;
+    let len = file
+        .metadata()
+        .with_context(|| format!("Couldn't read metadata for {}", path.display()))?
+        .len();
+    if len > max_bytes {
+        bail!(
+            "Skipped TapTap database {}: size ({len} bytes) exceeds {max_bytes}-byte safety limit",
+            path.display()
+        );
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("Couldn't read {}", path.display()))?;
+    if bytes.len() as u64 > max_bytes {
+        bail!(
+            "Skipped TapTap database {}: size exceeds {max_bytes}-byte safety limit",
+            path.display()
+        );
+    }
+    Ok(bytes)
 }
 
 fn collect_db_paths(drive: &Path) -> Vec<PathBuf> {

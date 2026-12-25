@@ -128,7 +128,8 @@ impl<'a> Db<'a> {
         };
         let mut entries = Vec::new();
         let mut visited = HashSet::new();
-        self.collect_entries(node, 0, &mut visited, &mut entries)?;
+        let mut bytes_collected = 0usize;
+        self.collect_entries(node, 0, &mut visited, &mut bytes_collected, &mut entries)?;
         Ok(Some(entries))
     }
 
@@ -230,7 +231,7 @@ impl<'a> Db<'a> {
         let (flags, count) = parse_page_header(page)?;
         if flags & LEAF_PAGE_FLAG != 0 {
             for idx in 0..count {
-                let (elem_flags, key, value) = read_leaf_elem(page, idx)?;
+                let (elem_flags, key, value) = read_leaf_elem(page, count, idx)?;
                 if key == target {
                     return Ok(Some((elem_flags, value)));
                 }
@@ -248,14 +249,14 @@ impl<'a> Db<'a> {
             // largest index `idx` in 0..count whose key <= target.
             let mut chosen = 0usize;
             for idx in 1..count {
-                let (key, _) = read_branch_elem(page, idx)?;
+                let (key, _) = read_branch_elem(page, count, idx)?;
                 if key <= target {
                     chosen = idx;
                 } else {
                     break;
                 }
             }
-            let (_, child_pgid) = read_branch_elem(page, chosen)?;
+            let (_, child_pgid) = read_branch_elem(page, count, chosen)?;
             return self.find_entry(BucketNode::Page(child_pgid), target, depth + 1, visited);
         }
         bail!("Unexpected BoltDB page flags {flags:#x}");
@@ -266,6 +267,7 @@ impl<'a> Db<'a> {
         node: BucketNode<'a>,
         depth: usize,
         visited: &mut HashSet<u64>,
+        bytes_collected: &mut usize,
         out: &mut Vec<Entry>,
     ) -> anyhow::Result<()> {
         if depth >= MAX_TREE_DEPTH {
@@ -286,8 +288,16 @@ impl<'a> Db<'a> {
         let (flags, count) = parse_page_header(page)?;
         if flags & LEAF_PAGE_FLAG != 0 {
             for idx in 0..count {
-                let (elem_flags, key, value) = read_leaf_elem(page, idx)?;
+                let (elem_flags, key, value) = read_leaf_elem(page, count, idx)?;
                 if elem_flags & BUCKET_LEAF_FLAG == 0 {
+                    let next_total = bytes_collected
+                        .checked_add(key.len())
+                        .and_then(|n| n.checked_add(value.len()))
+                        .context("BoltDB decoded byte count overflow")?;
+                    if next_total > self.data.len() {
+                        bail!("BoltDB decoded entries exceed database size (overlapping elements)");
+                    }
+                    *bytes_collected = next_total;
                     out.push((key.to_vec(), value.to_vec()));
                 }
             }
@@ -298,8 +308,14 @@ impl<'a> Db<'a> {
                 bail!("BoltDB inline sub-bucket cannot be a branch page");
             }
             for idx in 0..count {
-                let (_, child_pgid) = read_branch_elem(page, idx)?;
-                self.collect_entries(BucketNode::Page(child_pgid), depth + 1, visited, out)?;
+                let (_, child_pgid) = read_branch_elem(page, count, idx)?;
+                self.collect_entries(
+                    BucketNode::Page(child_pgid),
+                    depth + 1,
+                    visited,
+                    bytes_collected,
+                    out,
+                )?;
             }
             return Ok(());
         }
@@ -353,7 +369,10 @@ fn parse_page_header(page: &[u8]) -> anyhow::Result<(u16, usize)> {
     Ok((flags, count))
 }
 
-fn read_branch_elem(page: &[u8], idx: usize) -> anyhow::Result<(&[u8], u64)> {
+fn read_branch_elem(page: &[u8], count: usize, idx: usize) -> anyhow::Result<(&[u8], u64)> {
+    let data_floor = PAGE_HEADER_SIZE
+        .checked_add(count.checked_mul(BRANCH_ELEM_SIZE).context("overflow")?)
+        .context("overflow")?;
     let elem_off = PAGE_HEADER_SIZE
         .checked_add(idx.checked_mul(BRANCH_ELEM_SIZE).context("overflow")?)
         .context("overflow")?;
@@ -364,6 +383,9 @@ fn read_branch_elem(page: &[u8], idx: usize) -> anyhow::Result<(&[u8], u64)> {
     let ksize = read_u32_le(elem, 4).context("branch ksize")? as usize;
     let pgid = read_u64_le(elem, 8).context("branch pgid")?;
     let key_start = elem_off.checked_add(pos).context("branch key offset")?;
+    if key_start < data_floor {
+        bail!("BoltDB branch key overlaps element table");
+    }
     let key_end = key_start.checked_add(ksize).context("branch key end")?;
     let key = page
         .get(key_start..key_end)
@@ -371,7 +393,10 @@ fn read_branch_elem(page: &[u8], idx: usize) -> anyhow::Result<(&[u8], u64)> {
     Ok((key, pgid))
 }
 
-fn read_leaf_elem(page: &[u8], idx: usize) -> anyhow::Result<(u32, &[u8], &[u8])> {
+fn read_leaf_elem(page: &[u8], count: usize, idx: usize) -> anyhow::Result<(u32, &[u8], &[u8])> {
+    let data_floor = PAGE_HEADER_SIZE
+        .checked_add(count.checked_mul(LEAF_ELEM_SIZE).context("overflow")?)
+        .context("overflow")?;
     let elem_off = PAGE_HEADER_SIZE
         .checked_add(idx.checked_mul(LEAF_ELEM_SIZE).context("overflow")?)
         .context("overflow")?;
@@ -383,6 +408,9 @@ fn read_leaf_elem(page: &[u8], idx: usize) -> anyhow::Result<(u32, &[u8], &[u8])
     let ksize = read_u32_le(elem, 8).context("leaf ksize")? as usize;
     let vsize = read_u32_le(elem, 12).context("leaf vsize")? as usize;
     let key_start = elem_off.checked_add(pos).context("leaf key offset")?;
+    if key_start < data_floor {
+        bail!("BoltDB leaf entry overlaps element table");
+    }
     let key_end = key_start.checked_add(ksize).context("leaf key end")?;
     let val_end = key_end.checked_add(vsize).context("leaf value end")?;
     let key = page
@@ -645,5 +673,46 @@ pub(crate) mod tests {
 
         // Truncated file cutting off root page.
         assert!(Db::open(&raw2[..4096 * 2]).is_err());
+
+        // Leaf element pointing inside the element table is rejected.
+        let mut b3 = Builder::new(4096);
+        let leaf3 = b3.add_leaf_page(&[(0, b"a", b"b"), (0, b"c", b"d")]);
+        let root3 = b3.add_leaf_page(&[(BUCKET_LEAF_FLAG, b"game", &page_bucket_value(leaf3))]);
+        b3.write_meta(0, root3, 1);
+        let mut raw3 = b3.build();
+        let leaf3_start = (leaf3 as usize) * 4096;
+        // Set pos = 0 on element 0 so key_start == 16 < data_floor (16 + 2*16 = 48).
+        raw3[leaf3_start + PAGE_HEADER_SIZE + 4..leaf3_start + PAGE_HEADER_SIZE + 8]
+            .copy_from_slice(&0u32.to_le_bytes());
+        let db3 = Db::open(&raw3).expect("meta valid");
+        assert!(db3.bucket(&[b"game"]).is_err());
+
+        // Overlapping leaf elements amplifying a 16 KiB DB past file size are rejected.
+        let mut b4 = Builder::new(4096);
+        let filler = vec![b'z'; 3000];
+        let leaf4 = b4.add_leaf_page(&[(0, b"k", &filler)]);
+        let root4 = b4.add_leaf_page(&[(BUCKET_LEAF_FLAG, b"game", &page_bucket_value(leaf4))]);
+        b4.write_meta(0, root4, 1);
+        let mut raw4 = b4.build();
+        let leaf4_start = (leaf4 as usize) * 4096;
+        // Rewrite leaf4 to have 10 elements all pointing at the same 3000-byte payload
+        // (10 * 3000 = 30,000 > raw4.len() == 16,384).
+        let overlap_count: u16 = 10;
+        let data_off = PAGE_HEADER_SIZE + usize::from(overlap_count) * LEAF_ELEM_SIZE;
+        raw4[leaf4_start + 10..leaf4_start + 12].copy_from_slice(&overlap_count.to_le_bytes());
+        for i in 0..usize::from(overlap_count) {
+            let elem_off = PAGE_HEADER_SIZE + i * LEAF_ELEM_SIZE;
+            let rel_pos = (data_off - elem_off) as u32;
+            let base = leaf4_start + elem_off;
+            raw4[base..base + 4].copy_from_slice(&0u32.to_le_bytes());
+            raw4[base + 4..base + 8].copy_from_slice(&rel_pos.to_le_bytes());
+            raw4[base + 8..base + 12].copy_from_slice(&1u32.to_le_bytes());
+            raw4[base + 12..base + 16].copy_from_slice(&3000u32.to_le_bytes());
+        }
+        let db4 = Db::open(&raw4).expect("meta valid");
+        let err = db4
+            .bucket(&[b"game"])
+            .expect_err("overlapping amplification must fail");
+        assert!(format!("{err:#}").contains("overlapping"), "{err:#}");
     }
 }

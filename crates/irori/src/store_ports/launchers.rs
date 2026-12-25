@@ -45,6 +45,10 @@ fn from_sign_in(s: irori_launchers::LauncherSignIn) -> LauncherSignIn {
     }
 }
 
+fn map_kinds(kinds: Vec<StoreKind>) -> Vec<LauncherKind> {
+    kinds.into_iter().map(from_store_kind).collect()
+}
+
 #[irori_core::async_trait]
 impl LaunchersPort for LaunchersPortImpl {
     fn default_prefix(&self, launcher: LauncherKind) -> PathBuf {
@@ -121,19 +125,11 @@ impl LaunchersPort for LaunchersPortImpl {
     }
 
     fn wine_launchers(&self) -> Vec<LauncherKind> {
-        self.0
-            .wine_launchers()
-            .into_iter()
-            .map(from_store_kind)
-            .collect()
+        map_kinds(self.0.wine_launchers())
     }
 
     fn known_launchers(&self) -> Vec<LauncherKind> {
-        self.0
-            .known_launchers()
-            .into_iter()
-            .map(from_store_kind)
-            .collect()
+        map_kinds(self.0.known_launchers())
     }
 
     fn program(&self, launcher: LauncherKind) -> Option<PathBuf> {
@@ -147,9 +143,8 @@ impl LaunchersPort for LaunchersPortImpl {
         prefix: Option<PathBuf>,
         ctx: &OpContext,
     ) -> Result<()> {
-        self.0
-            .set_up(to_store_kind(launcher), wine, prefix, ctx)
-            .await
+        let k = to_store_kind(launcher);
+        self.0.set_up(k, wine, prefix, ctx).await
     }
 
     async fn open(&self, launcher: LauncherKind) -> Result<()> {
@@ -179,9 +174,8 @@ impl LaunchersPort for LaunchersPortImpl {
         wine: WineInstallation,
         variables: Vec<EnvVar>,
     ) -> Result<()> {
-        self.0
-            .set_wine_settings(to_store_kind(launcher), wine, variables)
-            .await
+        let k = to_store_kind(launcher);
+        self.0.set_wine_settings(k, wine, variables).await
     }
 
     async fn forget(&self, launcher: LauncherKind) -> Result<()> {
