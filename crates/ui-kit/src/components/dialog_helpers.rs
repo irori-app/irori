@@ -71,7 +71,7 @@ pub fn open_modal_shell(
         let mut dialog = dialog
             .title(title)
             .w(clamped_modal_width(spec.width_rems, window))
-            .child(body_el);
+            .child(div().w_full().min_w_0().child(body_el));
         if let Some(build_footer) = footer.as_ref() {
             dialog = dialog.footer(build_footer(window, cx));
         }
@@ -91,7 +91,11 @@ pub fn modal_footer(
     actions: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let right = DialogFooter::new().flex_shrink_0().children(actions);
+    let right = DialogFooter::new()
+        .flex_wrap()
+        .gap_2()
+        .flex_shrink_0()
+        .children(actions);
     let Some(hint) = left_hint.filter(|h| !h.is_empty()) else {
         return right.w_full().into_any_element();
     };

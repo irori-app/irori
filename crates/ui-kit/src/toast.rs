@@ -6,10 +6,11 @@
 //! with a circular semantic icon halo, top specular rim, crisp typography, and
 //! capsule action buttons.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -69,6 +70,7 @@ pub struct Toast {
     title: Option<SharedString>,
     message: Option<SharedString>,
     autohide: Option<bool>,
+    details: Option<(SharedString, SharedString)>,
     actions: Vec<ActionBuilder>,
     configure: Vec<Box<dyn FnOnce(Notification) -> Notification>>,
 }
@@ -80,6 +82,7 @@ impl Toast {
             title: None,
             message: Some(message.into()),
             autohide: None,
+            details: None,
             actions: Vec::new(),
             configure: Vec::new(),
         }
@@ -165,10 +168,20 @@ impl Toast {
         self
     }
 
+    /// Optional disclosure inside the notification, without closing its actions.
+    pub fn details(mut self, label: SharedString, text: Option<String>) -> Self {
+        self.details = text
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| (label, v.into()));
+        self
+    }
+
     /// Materialize the styled [`Notification`] ready for `window.push_notification`.
     pub fn build(self, cx: &App) -> Notification {
         let tone = self.tone;
-        let has_action = !self.actions.is_empty();
+        let has_action = !self.actions.is_empty() || self.details.is_some();
+        let expanded = Rc::new(Cell::new(false));
+        let details = self.details;
         let autohide = self.autohide.unwrap_or(!has_action);
         let (heading, body) = match (self.title, self.message) {
             (Some(title), Some(msg)) if !msg.trim().is_empty() => (title, Some(msg)),
@@ -204,11 +217,31 @@ impl Toast {
                 let muted = theme.muted_foreground;
                 let live_tone = tone.color(cx);
                 let specular = specular_color(cx);
-                let action_btns: Vec<_> = action_builders
+                let mut action_btns: Vec<_> = action_builders
                     .iter()
                     .map(|f| f(note, window, cx).rounded_full())
                     .collect();
 
+                if let Some((label, _)) = &details {
+                    let open = expanded.clone();
+                    action_btns.push(
+                        Button::new("notice-details")
+                            .small()
+                            .ghost()
+                            .rounded_full()
+                            .icon(if open.get() {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .label(label.clone())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                open.set(!open.get());
+                                cx.notify();
+                            })),
+                    );
+                }
                 h_flex()
                     .relative()
                     .overflow_hidden()
@@ -225,12 +258,12 @@ impl Toast {
                             .h(px(1.))
                             .bg(specular),
                     )
-                    .child(icon_halo(tone.icon(), live_tone, rems(1.7), cx))
+                    .child(icon_halo(tone.icon(), live_tone, rems(1.95), cx))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
                                     .pr_5()
@@ -249,6 +282,22 @@ impl Toast {
                                         .child(msg),
                                 )
                             })
+                            .when_some(
+                                details.as_ref().filter(|_| expanded.get()),
+                                |col, (_, text)| {
+                                    col.child(
+                                        div()
+                                            .mt_2()
+                                            .p_2()
+                                            .rounded_lg()
+                                            .bg(live_tone.opacity(0.08))
+                                            .text_sm()
+                                            .text_color(fg)
+                                            .whitespace_normal()
+                                            .child(text.clone()),
+                                    )
+                                },
+                            )
                             .when(!action_btns.is_empty(), |col| {
                                 col.child(
                                     h_flex()

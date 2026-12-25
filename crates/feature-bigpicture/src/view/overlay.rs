@@ -66,11 +66,12 @@ impl BigPictureView {
                 .aria_selected(focused)
                 .when(focused, |d| d.aria_active_descendant())
                 .w_full()
-                .h(rems(2.9))
+                .min_h(rems(2.9))
+                .py_2()
                 .px_4()
                 .gap_3p5()
                 .items_center()
-                .rounded_full()
+                .rounded(rems(0.8))
                 .border_1()
                 .cursor_pointer()
                 .text_base(),
@@ -79,7 +80,7 @@ impl BigPictureView {
             c,
         )
         .child(Icon::new(icon))
-        .child(div().flex_1().min_w_0().truncate().child(label))
+        .child(div().flex_1().min_w_0().line_clamp(2).child(label))
         .when(loading, |d| d.child(Spinner::new()))
         .on_click(cx.listener(move |this, _, window, cx| {
             on_click(this, window, cx);
@@ -150,12 +151,26 @@ impl BigPictureView {
             m.width - 2.0 * m.gutter,
             c,
         )
-        .p_8()
-        .gap_6()
+        .p_6()
+        .gap_5()
         .child(
             v_flex()
                 .gap_2()
-                .child(div().text_2xl().font_bold().line_clamp(2).child(title))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_3()
+                        .child(Icon::new(IconName::TriangleAlert).text_color(c.muted_foreground))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_2xl()
+                                .font_bold()
+                                .line_clamp(2)
+                                .child(title),
+                        ),
+                )
                 .child(
                     div()
                         .text_lg()

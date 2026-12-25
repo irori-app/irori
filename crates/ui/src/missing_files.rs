@@ -39,9 +39,8 @@ fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let width = window.rem_size() * 32.;
     let forget = Backend::can_forget_install(&id);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let title = missing.title.clone();
         let body = match &missing.path {
@@ -56,7 +55,7 @@ fn open(
         let forget_title = title.clone();
         dialog
             .title(t_args("ui.missing_files.title", &[("title", &title)]))
-            .w(width)
+            .w(crate::components::clamped_modal_width(32., window))
             .child(v_flex().gap_3().child(div().text_sm().child(body)).child(
                 div().text_xs().text_color(muted).child(if forget {
                     t("ui.missing_files.choices")

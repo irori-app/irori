@@ -65,8 +65,8 @@ fn open_download_failed(
         .game(&id)
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
-    let width = window.rem_size() * 32.;
-    window.open_dialog(cx, move |dialog, _, cx| {
+
+    window.open_dialog(cx, move |dialog, window, cx| {
         let play = |skip: bool| {
             let (id, title) = (id.clone(), title.clone());
             let params = LaunchParams {
@@ -83,7 +83,7 @@ fn open_download_failed(
                 "ui.saves.download_failed_title",
                 &[("title", &title)],
             ))
-            .w(width)
+            .w(crate::components::clamped_modal_width(32., window))
             .child(
                 v_flex()
                     .gap_3()
@@ -203,8 +203,8 @@ fn open_dialog(
         changed_ago(conflict.cloud, now),
     );
     // Dialog widths are pixels; follow the rem size like the rest of the UI.
-    let width = window.rem_size() * 34.;
-    window.open_dialog(cx, move |dialog, _, cx| {
+
+    window.open_dialog(cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let side = |label: SharedString, changed: SharedString| {
             v_flex()
@@ -223,7 +223,7 @@ fn open_dialog(
         };
         dialog
             .title(t_args("ui.saves.conflict_title", &[("title", &title)]))
-            .w(width)
+            .w(crate::components::clamped_modal_width(34., window))
             .child(
                 v_flex()
                     .gap_4()

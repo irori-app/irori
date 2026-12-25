@@ -146,7 +146,14 @@ pub fn field_block(
             h_flex()
                 .items_center()
                 .gap_1()
-                .child(div().text_xs().font_semibold().text_color(fg).child(label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(label),
+                )
                 .when_some(tip, |row, (id, tip_text)| {
                     row.child(info_tip(id, tip_text, cx))
                 }),

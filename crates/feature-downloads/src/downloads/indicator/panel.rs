@@ -39,15 +39,17 @@ impl DownloadsPanel {
 }
 
 impl Render for DownloadsPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sync_tick(&mut self.tick, self.state.countdown.is_some(), cx);
         let s = self.state.clone();
         let c = UiColors::of(cx);
         let mono_font = cx.theme().mono_font_family.clone();
         let facts = [
             s.percent.map(|p| format!("{p}%")),
-            s.speed.map(|speed| format::rate(Some(speed))),
-            s.eta.map(|secs| {
+            s.speed
+                .filter(|v| !s.paused && *v > 0)
+                .map(|speed| format::rate(Some(speed))),
+            s.eta.filter(|v| !s.paused && *v > 0).map(|secs| {
                 t_args(
                     "manage.downloads.pill.left",
                     &[("time", &format::eta(Some(secs)))],
@@ -64,7 +66,7 @@ impl Render for DownloadsPanel {
             (self.close.clone(), self.close.clone(), s.paused, s.pausable);
         let countdown = s.countdown.map(|c| when_done::countdown_banner(&c, cx));
         v_flex()
-            .w(rems(21.))
+            .w(irori_ui::components::clamped_modal_width(23., window))
             .gap_3()
             .children(countdown)
             .child(match &s.title {

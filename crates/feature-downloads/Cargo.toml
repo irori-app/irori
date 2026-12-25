@@ -13,6 +13,7 @@ irori-services.workspace = true
 irori-ui.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
