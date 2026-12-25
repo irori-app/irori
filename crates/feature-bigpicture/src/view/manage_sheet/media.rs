@@ -1,6 +1,5 @@
 //! Media actions for the controller management sheet.
 use super::*;
-use irori_services::screenscraper::RomMedia as _;
 impl BigPictureView {
     pub(super) fn handle_media(
         &mut self,
