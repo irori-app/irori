@@ -3,6 +3,7 @@
 //! installs sequentially with event-driven waits ([`CollectionRun`]).
 
 mod run;
+mod uninstall;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,9 @@ pub use irori_mods::nexus::collections::{
 };
 pub use irori_mods::pe_version::matches_any as pe_version_matches_any;
 pub use run::{CollectionReport, CollectionRun, ItemState};
+pub use uninstall::{
+    CollectionActivity, CollectionRemoval, CollectionRemovalMod, InstalledCollectionSummary,
+};
 
 use self::run::{ACTIVE_RUNS, FreeDelivery, RUNS};
 use super::{InstallOutcome, ModProgress, new_entry};
@@ -274,6 +278,17 @@ impl Svc<'_> {
                 ItemState::Skipped => report.skipped += 1,
                 ItemState::Failed(why) => report.failed.push((m.name.clone(), why.clone())),
                 _ => {}
+            }
+            let added = matches!(state, ItemState::Done);
+            if let Some(source) = source.clone()
+                && (added || matches!(state, ItemState::Present))
+            {
+                let info = &preview.revision.summary;
+                let (slug, name) = (info.slug.clone(), info.name.clone());
+                let noted = self.record_collection_mod(id, slug, name, source, added);
+                if let Err(e) = noted.await {
+                    tracing::warn!("noting “{}” for its collection: {e:#}", m.name);
+                }
             }
             run.set(pos, state);
             sources.push(source);
