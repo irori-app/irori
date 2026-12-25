@@ -626,6 +626,9 @@ fn platform_dialog_keeps_open_and_configure_visible_when_update_available(cx: &m
     vcx.run_until_parked();
     vcx.update(|w, cx| {
         dialog.update(cx, |d, cx| {
+            // Keep background discovery from replacing the fixture during the draw.
+            d._load = None;
+            d._releases_load = None;
             d.statuses = Some(vec![test_status(
                 manifest,
                 vec![Installation {
