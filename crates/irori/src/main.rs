@@ -182,19 +182,9 @@ pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
     None
 }
 
-#[cfg(target_os = "linux")]
-fn prepare_linux_launch() -> Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
-        let args = std::env::args_os().skip(2).collect::<Vec<_>>();
-        std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
-    }
-    isolate_mangohud_env();
-    isolate_appimage_portable_xdg();
-    Ok(())
-}
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
-    prepare_linux_launch()?;
+    helpers::prepare_linux_launch()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
