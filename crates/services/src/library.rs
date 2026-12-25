@@ -402,6 +402,7 @@ impl Backend {
                 .collect()
         };
         let (new_keys, had_existing_first_seen) = self.userdata.sync_library(&games);
+        let schedule_scores = mark_stores_ready || !new_keys.is_empty();
         if had_existing_first_seen && !new_keys.is_empty() {
             self.enqueue_auto_artwork_fill(new_keys);
         }
@@ -506,6 +507,9 @@ impl Backend {
                     b.rebuild_library();
                 }
             });
+        }
+        if schedule_scores {
+            self.queue_scores(false);
         }
         if mark_stores_ready {
             self.last_refresh_rev.store(revision, Ordering::Release);
