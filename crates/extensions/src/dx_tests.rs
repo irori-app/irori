@@ -105,3 +105,20 @@ fn irori_d_ts_covers_core_hooks_and_host_capabilities() {
     assert!(IRORI_D_TS.contains("host.secrets.get"));
     assert!(IRORI_D_TS.contains("host.fs.read"));
 }
+
+#[test]
+fn reference_launchfix_extension_passes_hub_strict_validation() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let launchfix_dir = manifest_dir
+        .join("../..")
+        .join("examples/extensions/launchfix");
+    let report = validate_extension_dir(&launchfix_dir, true);
+    assert!(
+        report.is_ok(),
+        "launchfix extension failed hub validation: {:?}",
+        report.diagnostics
+    );
+    assert_eq!(report.warning_count(), 0);
+    assert_eq!(report.ext_id.as_deref(), Some("community.launchfix"));
+    assert!(report.bundle_sha256.is_some());
+}

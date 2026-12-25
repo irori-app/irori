@@ -17,6 +17,7 @@ irori-services-discover.workspace = true
 irori-services-mods.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
+irori-extensions.workspace = true
 irori-runtime.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 irori-extras.workspace = true

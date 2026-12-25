@@ -7,19 +7,55 @@
 
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    Window, div, px,
+    AnyElement, App, ClipboardItem, ElementId, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 
-use super::action_button::{CapsuleBtnVariant, cap_btn_xs};
+use super::action_button::{CapsuleBtnExt as _, CapsuleBtnVariant, cap_btn_xs};
 use super::layout::{heading_xs, muted_xs, row_between};
 use super::pill::{Pill, PillTone};
 use super::section_card::SectionCard;
 
+/// Typed user interaction emitted by a rendered declarative [`ExtSlotWidget`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExtSlotInteraction {
+    /// User clicked a declarative `Button` with its extension-defined `action_id`.
+    Button(String),
+    /// User clicked a declarative `Link` with a validated `https://` URL.
+    Link(String),
+}
+
 /// Callback invoked when a user clicks an interactive declarative `Button` or `Link`.
-pub type ExtSlotActionFn = Rc<dyn Fn(String, &mut Window, &mut App)>;
+pub type ExtSlotActionFn = Rc<dyn Fn(ExtSlotInteraction, &mut Window, &mut App)>;
+
+/// Strictly validate that a declarative extension link uses `https://` with an
+/// explicit host, no embedded credentials, and no whitespace or control characters.
+pub fn is_safe_https_href(href: &str) -> bool {
+    let Some(rest) = href.strip_prefix("https://") else {
+        return false;
+    };
+    if href.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+        return false;
+    }
+    let host = if authority.starts_with('[') {
+        authority
+            .strip_prefix('[')
+            .and_then(|s| s.split(']').next())
+            .unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.')
+}
 
 /// Pure UI-kit representation of a validated declarative slot widget.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +97,95 @@ pub enum ExtSlotWidget {
     Column {
         children: Vec<ExtSlotWidget>,
     },
+}
+
+impl ExtSlotWidget {
+    pub fn badge(label: impl Into<SharedString>, tone: Option<&str>) -> Self {
+        Self::Badge {
+            label: label.into(),
+            tone: slot_pill_tone(tone),
+        }
+    }
+
+    pub fn heading(text: impl Into<SharedString>) -> Self {
+        Self::Heading { text: text.into() }
+    }
+
+    pub fn text(text: impl Into<SharedString>, muted: bool) -> Self {
+        Self::Text {
+            text: text.into(),
+            muted,
+        }
+    }
+
+    pub fn metric(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        Self::Metric {
+            label: label.into(),
+            value: value.into(),
+        }
+    }
+
+    pub fn progress(label: Option<SharedString>, value: f32) -> Self {
+        Self::Progress { label, value }
+    }
+
+    pub fn button(label: impl Into<SharedString>, action_id: String) -> Self {
+        Self::Button {
+            label: label.into(),
+            action_id,
+        }
+    }
+
+    pub fn link(label: impl Into<SharedString>, href: String) -> Option<Self> {
+        is_safe_https_href(&href).then(|| Self::Link {
+            label: label.into(),
+            href,
+        })
+    }
+
+    pub fn card(title: Option<SharedString>, children: Vec<Self>) -> Self {
+        Self::Card { title, children }
+    }
+
+    pub fn row(children: Vec<Self>) -> Self {
+        Self::Row { children }
+    }
+
+    pub fn column(children: Vec<Self>) -> Self {
+        Self::Column { children }
+    }
+}
+
+/// Build an [`ExtSlotActionFn`] that opens validated `https://` links directly
+/// via `cx.open_url` and forwards declarative `Button` clicks to `on_button`.
+pub fn ext_slot_action_handler(
+    on_button: impl Fn(String, &mut Window, &mut App) + 'static,
+) -> ExtSlotActionFn {
+    Rc::new(move |ev, window, cx| match ev {
+        ExtSlotInteraction::Link(href) => {
+            if is_safe_https_href(&href) {
+                cx.open_url(&href);
+            }
+        }
+        ExtSlotInteraction::Button(action_id) => on_button(action_id, window, cx),
+    })
+}
+
+/// Apply clipboard copy and toast feedback from a validated `ui.action` outcome.
+pub fn apply_ext_slot_feedback(
+    copy_text: Option<String>,
+    notice: Option<String>,
+    copied_fallback: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(copy) = copy_text {
+        cx.write_to_clipboard(ClipboardItem::new_string(copy));
+        let msg = notice.map(Into::into).unwrap_or(copied_fallback);
+        window.push_notification(Notification::info(msg), cx);
+    } else if let Some(msg) = notice {
+        window.push_notification(Notification::info(msg), cx);
+    }
 }
 
 /// Resolve a declarative tone string (`accent`, `info`, `success`, `warning`,
@@ -121,6 +246,7 @@ fn render_node(
                 muted_xs(text.clone(), cx).into_any_element()
             } else {
                 div()
+                    .min_w_0()
                     .text_sm()
                     .text_color(theme.foreground)
                     .child(text.clone())
@@ -128,9 +254,11 @@ fn render_node(
             }
         }
         ExtSlotWidget::Metric { label, value } => row_between()
+            .gap(px(8.))
             .child(muted_xs(label.clone(), cx))
             .child(
                 div()
+                    .min_w_0()
                     .text_sm()
                     .text_color(theme.foreground)
                     .child(value.clone()),
@@ -158,7 +286,8 @@ fn render_node(
             col.child(track).into_any_element()
         }
         ExtSlotWidget::Button { label, action_id } => {
-            let id = ElementId::Name(format!("ext-slot-{ext_id}-btn-{index}").into());
+            let name = format!("ext-slot-{ext_id}-btn-{index}");
+            let id = ElementId::Name(name.clone().into());
             let cb = on_action.clone();
             let action_id = action_id.clone();
             cap_btn_xs(
@@ -168,31 +297,37 @@ fn render_node(
                 label.clone(),
                 move |_, window, cx| {
                     if let Some(cb) = &cb {
-                        cb(action_id.clone(), window, cx);
+                        cb(ExtSlotInteraction::Button(action_id.clone()), window, cx);
                     }
                 },
             )
+            .debug(name)
             .into_any_element()
         }
         ExtSlotWidget::Link { label, href } => {
-            let id = ElementId::Name(format!("ext-slot-{ext_id}-link-{index}").into());
+            if !is_safe_https_href(href) {
+                return muted_xs(label.clone(), cx).into_any_element();
+            }
+            let name = format!("ext-slot-{ext_id}-link-{index}");
+            let id = ElementId::Name(name.clone().into());
             let cb = on_action.clone();
             let href = href.clone();
             cap_btn_xs(
                 id,
                 CapsuleBtnVariant::Ghost,
-                None,
+                Some(IconName::ExternalLink),
                 label.clone(),
                 move |_, window, cx| {
                     if let Some(cb) = &cb {
-                        cb(href.clone(), window, cx);
+                        cb(ExtSlotInteraction::Link(href.clone()), window, cx);
                     }
                 },
             )
+            .debug(name)
             .into_any_element()
         }
         ExtSlotWidget::Card { title, children } => {
-            let mut card = SectionCard::new();
+            let mut card = SectionCard::new().padded(true);
             if let Some(t) = title {
                 card = card.title(t.clone());
             }
@@ -255,5 +390,114 @@ mod tests {
         let mut near_max = usize::MAX;
         assert_eq!(next_node_id(&mut near_max), usize::MAX);
         assert_eq!(next_node_id(&mut near_max), 0);
+    }
+
+    #[test]
+    fn strictly_validates_https_links() {
+        assert!(is_safe_https_href(
+            "https://github.com/gab496218-ui/launchfix"
+        ));
+        assert!(is_safe_https_href(
+            "https://raw.githubusercontent.com/org/repo/main/fix.yaml"
+        ));
+        assert!(!is_safe_https_href(
+            "http://github.com/gab496218-ui/launchfix"
+        ));
+        assert!(!is_safe_https_href("javascript:alert(1)"));
+        assert!(!is_safe_https_href("file:///etc/passwd"));
+        assert!(!is_safe_https_href("https://"));
+        assert!(!is_safe_https_href("https:///path"));
+        assert!(!is_safe_https_href("https://user:pass@github.com/repo"));
+        assert!(!is_safe_https_href("https://github.com/has space"));
+        assert!(!is_safe_https_href("https://github.com/line\nbreak"));
+    }
+
+    #[gpui_kit::test]
+    fn renders_card_with_typed_button_and_https_link(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{Context, IntoElement, Modifiers, Render};
+
+        cx.update(gpui_kit::component::init);
+
+        struct SlotHarness {
+            widget: ExtSlotWidget,
+            events: Rc<std::cell::RefCell<Vec<ExtSlotInteraction>>>,
+        }
+
+        impl Render for SlotHarness {
+            fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let events = self.events.clone();
+                let cb: ExtSlotActionFn = Rc::new(move |ev, _, _| {
+                    events.borrow_mut().push(ev);
+                });
+                div().size_full().child(render_ext_slot_widget(
+                    "community.launchfix",
+                    &self.widget,
+                    Some(cb),
+                    cx,
+                ))
+            }
+        }
+
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let widget = ExtSlotWidget::Card {
+            title: Some("Launchfix".into()),
+            children: vec![
+                ExtSlotWidget::Badge {
+                    label: "Tested".into(),
+                    tone: PillTone::Success,
+                },
+                ExtSlotWidget::Metric {
+                    label: "Launch options".into(),
+                    value: "PROTON_ENABLE_NVAPI=1 %command%".into(),
+                },
+                ExtSlotWidget::Row {
+                    children: vec![
+                        ExtSlotWidget::Button {
+                            label: "Copy".into(),
+                            action_id: "copy_launch_options".into(),
+                        },
+                        ExtSlotWidget::Link {
+                            label: "GitHub".into(),
+                            href: "https://github.com/gab496218-ui/launchfix".into(),
+                        },
+                        ExtSlotWidget::Link {
+                            label: "Blocked".into(),
+                            href: "http://insecure.example.com".into(),
+                        },
+                    ],
+                },
+            ],
+        };
+
+        let events_for_view = events.clone();
+        let (_win, vcx) = cx.add_window_view(|_, _| SlotHarness {
+            widget,
+            events: events_for_view,
+        });
+        vcx.run_until_parked();
+
+        let btn = vcx
+            .debug_bounds("ext-slot-community.launchfix-btn-4")
+            .expect("button rendered");
+        let link = vcx
+            .debug_bounds("ext-slot-community.launchfix-link-5")
+            .expect("https link rendered");
+        assert!(
+            vcx.debug_bounds("ext-slot-community.launchfix-link-6")
+                .is_none(),
+            "insecure http:// link must not render a clickable control"
+        );
+
+        vcx.simulate_click(btn.center(), Modifiers::default());
+        vcx.simulate_click(link.center(), Modifiers::default());
+        vcx.run_until_parked();
+
+        assert_eq!(
+            *events.borrow(),
+            vec![
+                ExtSlotInteraction::Button("copy_launch_options".into()),
+                ExtSlotInteraction::Link("https://github.com/gab496218-ui/launchfix".into()),
+            ]
+        );
     }
 }
