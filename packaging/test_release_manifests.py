@@ -161,12 +161,16 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertIn("package_irori-session() {", text)
         self.assertIn("conflicts=(irori-bin)", text)
         self.assertIn("conflicts=(irori-session-bin)", text)
+        self.assertIn("depends=(libgcc glibc ", text)
+        self.assertNotIn("gcc-libs", text)
         self.assertNotIn("releases/download", text)
 
         aur = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123")
         self.assertIn("pkgname=(irori-bin irori-sign-in-bin irori-session-bin)\n", aur)
         self.assertIn("provides=(irori)", aur)
         self.assertIn("provides=(irori-session)", aur)
+        self.assertIn("depends=(libgcc glibc ", aur)
+        self.assertNotIn("gcc-libs", aur)
 
     def test_missing_archive_is_named(self):
         for name in ("Irori-1.2.3-macos-x86_64.dmg", "Irori-1.2.3-windows-arm64-setup.exe",
