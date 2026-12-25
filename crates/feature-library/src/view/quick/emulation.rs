@@ -181,7 +181,7 @@ impl LibraryView {
         )
     }
     fn check_roms(&mut self, present: &[String], cx: &mut Context<Self>) {
-        if !empty
+        if !present.is_empty()
             && (present != self.rom_setup.platforms.as_slice()
                 || self
                     .rom_setup
