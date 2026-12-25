@@ -116,3 +116,76 @@ fn ms_store_uninstall_never_deletes_files() {
     let args = opts.args();
     assert!(!args.delete_files);
 }
+
+#[gpui_kit::test]
+fn recomp_uninstall_actions_stay_visible_and_cancel_preserves_choices(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{AppContext as _, Modifiers, VisualTestContext, WindowOptions, px, size};
+    cx.update(gpui_kit::init);
+    crate::i18n::register();
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            cx.new(|_| gpui_kit::Empty)
+        })
+        .expect("window")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.simulate_resize(size(px(800.), px(540.)));
+    let opts = view.update(|w, cx| {
+        let options = cx.new(|_| recomp_opts(true, false));
+        super::open_recomp_uninstall("Ship of Harkinian".into(), options.clone(), w, cx);
+        options
+    });
+    for _ in 0..2 {
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    }
+    let toggle = view
+        .debug_bounds("uninstall-delete-files")
+        .expect("port checkbox");
+    for expected in [false, true] {
+        view.simulate_click(toggle.center(), Modifiers::default());
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+            let args = opts.read(cx).args();
+            assert_eq!(args.delete_files, expected);
+            assert!(!args.remove_user_data);
+        });
+    }
+    let confirm = view.debug_bounds("uninstall-confirm").expect("confirm");
+    let cancel = view.debug_bounds("uninstall-cancel").expect("cancel");
+    assert!(confirm.bottom() <= px(540.) && confirm.right() <= px(800.));
+    assert!(cancel.right() <= confirm.left());
+    view.simulate_click(cancel.center(), Modifiers::default());
+    view.run_until_parked();
+    view.update(|w, cx| {
+        assert!(!w.has_active_dialog(cx));
+        let args = opts.read(cx).args();
+        assert!(args.delete_files);
+        assert!(!args.remove_settings && !args.remove_user_data && !args.remove_prefix);
+    });
+    view.update(|w, cx| {
+        super::open_recomp_uninstall("Ship of Harkinian".into(), opts.clone(), w, cx)
+    });
+    for _ in 0..2 {
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    }
+    let close = view
+        .debug_bounds("uninstall-close")
+        .expect("round close button");
+    assert!(close.right() <= px(800.) && close.top() >= px(0.));
+    view.simulate_click(close.center(), Modifiers::default());
+    view.run_until_parked();
+    assert!(!view.update(|w, cx| w.has_active_dialog(cx)));
+}
