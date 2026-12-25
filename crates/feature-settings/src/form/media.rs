@@ -16,6 +16,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use gpui_kit::{IntoElement, Render};
+use irori_services::screenscraper::RomMedia as _;
 use irori_ui::{
     backend,
     components::{CapsuleBtn, GameCover},
