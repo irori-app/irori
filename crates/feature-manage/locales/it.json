@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Gioco offline",
   "manage.xbox.offline.turn_off": "Interrompi gioco offline",
   "manage.xbox.offline.turn_on": "Rendi PC offline",
-  "manage.xbox.offline.unreadable": "Impossibile leggere la risposta di Microsoft. Riprova più tardi."
+  "manage.xbox.offline.unreadable": "Impossibile leggere la risposta di Microsoft. Riprova più tardi.",
+  "manage.setup.media.paused": "In pausa mentre giochi",
+  "manage.setup.media.progress": "Download media ({done}/{total})",
+  "manage.setup.media.stop": "Ferma"
 }

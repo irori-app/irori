@@ -12,7 +12,7 @@ impl SetupGuide {
         if games == 0 {
             return None;
         }
-        if let Some(row) = crate::downloads::media_task(cx) {
+        if let Some(row) = irori_ui::components::media_task(cx) {
             return Some(row);
         }
         let auto_on = models(cx)

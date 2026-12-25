@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Гра офлайн",
   "manage.xbox.offline.turn_off": "Припинити гру офлайн",
   "manage.xbox.offline.turn_on": "Зробити офлайн-ПК",
-  "manage.xbox.offline.unreadable": "Не вдалося прочитати відповідь Microsoft. Спробуйте пізніше."
+  "manage.xbox.offline.unreadable": "Не вдалося прочитати відповідь Microsoft. Спробуйте пізніше.",
+  "manage.setup.media.paused": "Пауза під час гри",
+  "manage.setup.media.progress": "Завантаження медіа ({done}/{total})",
+  "manage.setup.media.stop": "Зупинити"
 }

@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Jeu hors ligne",
   "manage.xbox.offline.turn_off": "Arrêter le jeu hors ligne",
   "manage.xbox.offline.turn_on": "Définir comme PC hors ligne",
-  "manage.xbox.offline.unreadable": "La réponse de Microsoft est illisible. Réessayez plus tard."
+  "manage.xbox.offline.unreadable": "La réponse de Microsoft est illisible. Réessayez plus tard.",
+  "manage.setup.media.paused": "En pause pendant le jeu",
+  "manage.setup.media.progress": "Téléchargement des médias ({done}/{total})",
+  "manage.setup.media.stop": "Arrêter"
 }

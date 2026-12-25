@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "離線遊玩",
   "manage.xbox.offline.turn_off": "停止離線遊玩",
   "manage.xbox.offline.turn_on": "設為離線電腦",
-  "manage.xbox.offline.unreadable": "無法讀取 Microsoft 的回應。請稍後再試。"
+  "manage.xbox.offline.unreadable": "無法讀取 Microsoft 的回應。請稍後再試。",
+  "manage.setup.media.paused": "遊戲時已暫停",
+  "manage.setup.media.progress": "正在下載媒體 ({done}/{total})",
+  "manage.setup.media.stop": "停止"
 }

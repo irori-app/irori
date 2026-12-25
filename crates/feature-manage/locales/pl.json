@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Granie offline",
   "manage.xbox.offline.turn_off": "Zakończ granie offline",
   "manage.xbox.offline.turn_on": "Ustaw jako komputer offline",
-  "manage.xbox.offline.unreadable": "Nie udało się odczytać odpowiedzi Microsoftu. Spróbuj później."
+  "manage.xbox.offline.unreadable": "Nie udało się odczytać odpowiedzi Microsoftu. Spróbuj później.",
+  "manage.setup.media.paused": "Wstrzymano podczas gry",
+  "manage.setup.media.progress": "Pobieranie multimediów ({done}/{total})",
+  "manage.setup.media.stop": "Zatrzymaj"
 }

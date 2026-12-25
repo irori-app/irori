@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Offline spelen",
   "manage.xbox.offline.turn_off": "Offline spelen stoppen",
   "manage.xbox.offline.turn_on": "Offline pc maken",
-  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw."
+  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw.",
+  "manage.setup.media.paused": "Gepauzeerd tijdens spelen",
+  "manage.setup.media.progress": "Media downloaden ({done}/{total})",
+  "manage.setup.media.stop": "Stoppen"
 }

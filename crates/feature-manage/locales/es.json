@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Juego sin conexión",
   "manage.xbox.offline.turn_off": "Dejar de jugar sin conexión",
   "manage.xbox.offline.turn_on": "Convertir en PC sin conexión",
-  "manage.xbox.offline.unreadable": "No se pudo leer la respuesta de Microsoft. Inténtalo más tarde."
+  "manage.xbox.offline.unreadable": "No se pudo leer la respuesta de Microsoft. Inténtalo más tarde.",
+  "manage.setup.media.paused": "En pausa mientras juegas",
+  "manage.setup.media.progress": "Descargando medios ({done}/{total})",
+  "manage.setup.media.stop": "Detener"
 }

@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "オフラインプレイ",
   "manage.xbox.offline.turn_off": "オフラインプレイをやめる",
   "manage.xbox.offline.turn_on": "オフライン PC にする",
-  "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。"
+  "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。",
+  "manage.setup.media.paused": "プレイ中は一時停止",
+  "manage.setup.media.progress": "メディアをダウンロード中 ({done}/{total})",
+  "manage.setup.media.stop": "停止"
 }

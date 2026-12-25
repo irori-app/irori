@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "Joc offline",
   "manage.xbox.offline.turn_off": "Oprește jocul offline",
   "manage.xbox.offline.turn_on": "Fă-l PC offline",
-  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu."
+  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu.",
+  "manage.setup.media.paused": "În pauză în timpul jocului",
+  "manage.setup.media.progress": "Se descarcă media ({done}/{total})",
+  "manage.setup.media.stop": "Oprește"
 }

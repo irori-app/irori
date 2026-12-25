@@ -2202,5 +2202,8 @@
   "manage.xbox.offline.title": "오프라인 플레이",
   "manage.xbox.offline.turn_off": "오프라인 플레이 중단",
   "manage.xbox.offline.turn_on": "오프라인 PC로 지정",
-  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요."
+  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요.",
+  "manage.setup.media.paused": "플레이 중 일시 중지됨",
+  "manage.setup.media.progress": "미디어 다운로드 중 ({done}/{total})",
+  "manage.setup.media.stop": "중지"
 }
