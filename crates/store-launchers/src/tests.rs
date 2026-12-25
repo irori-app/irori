@@ -1819,3 +1819,91 @@ async fn open_writes_launcher_log_and_warns_on_quick_failure() {
     let log = std::fs::read_to_string(dir.path().join("cache/logs/ubisoft.log")).unwrap();
     assert!(log.contains("simulated ubisoft crash"), "{log}");
 }
+
+#[test]
+fn battlenet_deduplication_toggles_cleanly_while_keeping_launcher_detection() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let native_battlenet = Arc::new(AtomicBool::new(false));
+    let flag = native_battlenet.clone();
+    let prefix_root = dir.path().join("prefixes").display().to_string();
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || {
+            Arc::new(AppSettings {
+                third_party_launchers: true,
+                battlenet: flag.load(Ordering::Relaxed),
+                default_wine_prefix_dir: prefix_root.clone(),
+                ..Default::default()
+            })
+        }),
+        dir.path().join("config"),
+        dir.path().join("cache"),
+    );
+
+    let bnet_prefix = dir.path().join("bnet-prefix");
+    let bnet_exe = Launcher::BattleNet.exe_in_prefix(&bnet_prefix);
+    std::fs::create_dir_all(bnet_exe.parent().unwrap()).unwrap();
+    std::fs::write(&bnet_exe, b"MZ").unwrap();
+
+    {
+        let mut s = store.state.write();
+        s.setups.insert(
+            Launcher::BattleNet,
+            Setup {
+                prefix: bnet_prefix,
+                wine: WineInstallation::default(),
+                set_up_at: String::new(),
+                settings: Default::default(),
+            },
+        );
+        s.found = vec![
+            InstalledGame {
+                launcher: Launcher::BattleNet,
+                id: "fenris".into(),
+                title: "Diablo IV".into(),
+                install_dir: PathBuf::from("C:\\Program Files (x86)\\Diablo IV"),
+                executable: None,
+                launch: LaunchSpec::LauncherArgs(vec!["--exec=launch Fen".into()]),
+            },
+            InstalledGame {
+                launcher: Launcher::EaApp,
+                id: "mass-effect".into(),
+                title: "Mass Effect".into(),
+                install_dir: PathBuf::from("C:\\Games\\Mass Effect"),
+                executable: None,
+                launch: LaunchSpec::Uri("origin2://game/launch/?offerIds=1".into()),
+            },
+        ];
+        s.games = library(&s);
+    }
+
+    // Native Battle.net store off: both Battle.net and EA games are listed.
+    let ids = || -> Vec<String> {
+        store
+            .games()
+            .into_iter()
+            .map(|g| g.app_name.clone())
+            .collect()
+    };
+    assert_eq!(ids(), vec!["battlenet:fenris", "ea:mass-effect"]);
+    assert!(store.game("battlenet:fenris").is_some());
+
+    // Native Battle.net store on: Battle.net games are hidden from Runner::Launchers,
+    // other launchers stay visible, and Battle.net official launcher detection stays intact.
+    native_battlenet.store(true, Ordering::Relaxed);
+    assert_eq!(ids(), vec!["ea:mass-effect"]);
+    assert!(store.game("battlenet:fenris").is_none());
+    let bnet_status = store
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::BattleNet)
+        .expect("Battle.net status present");
+    assert!(bnet_status.installed);
+    assert_eq!(bnet_status.games, 1);
+
+    // Turning native Battle.net store back off restores the Battle.net entry immediately.
+    native_battlenet.store(false, Ordering::Relaxed);
+    assert_eq!(ids(), vec!["battlenet:fenris", "ea:mass-effect"]);
+}

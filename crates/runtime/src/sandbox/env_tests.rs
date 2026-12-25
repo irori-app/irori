@@ -141,6 +141,7 @@ fn applies_to_managed_non_emulation_stores_on_linux_and_windows() {
         Runner::Itch,
         Runner::GameJolt,
         Runner::Xbox,
+        Runner::BattleNet,
         Runner::Sideload,
         Runner::Recomp,
     ];

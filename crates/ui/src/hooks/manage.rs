@@ -32,6 +32,7 @@ pub type OnAppDone = Box<dyn FnOnce(&mut App)>;
 pub enum FriendsSourceKind {
     Steam,
     Xbox,
+    BattleNet,
 }
 
 /// Opaque handle to an embedded Deals sub-tab inside `StoresView`.
@@ -139,7 +140,7 @@ pub fn mod_hooks(cx: &App) -> ModHooks {
         .map_or_else(Default::default, |h| h.mods.clone())
 }
 
-/// Open the Friends dialog (`Steam` or `Xbox`) when `feature-discover` is registered.
+/// Open the Friends dialog (`Steam`, `Xbox`, or `BattleNet`) when `feature-discover` is registered.
 pub fn open_friends_dialog(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
     if let Some(f) = cx
         .try_global::<Hooks>()

@@ -273,11 +273,10 @@ pub fn apply_dll_overrides(env: &mut EnvMap, overrides: &[irori_core::DllOverrid
         .iter()
         .filter_map(irori_core::DllOverride::wine_pair)
         .collect();
-    if pairs.is_empty() {
-        return;
+    if !pairs.is_empty() {
+        let add: Vec<(&str, &str)> = pairs.iter().map(|(d, m)| (d.as_str(), *m)).collect();
+        apply_dll_override_pairs(env, &add);
     }
-    let add: Vec<(&str, &str)> = pairs.iter().map(|(d, m)| (d.as_str(), *m)).collect();
-    apply_dll_override_pairs(env, &add);
 }
 
 /// `HEROIC_APP_SOURCE` value of a runner.
@@ -298,6 +297,7 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         Runner::Zoom => Some("zoomplatform"),
         Runner::Itch => Some("itchio"),
         Runner::GameJolt => Some("gamejolt"),
+        Runner::BattleNet => Some("battlenet"),
         Runner::Xbox
         | Runner::Steam
         | Runner::Sideload

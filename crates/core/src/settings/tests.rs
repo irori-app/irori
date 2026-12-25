@@ -181,6 +181,10 @@ fn stores_can_install_in_folders_of_their_own() {
         app.install_folder(Runner::GameJolt),
         "~/Games/Irori/Game Jolt"
     );
+    assert_eq!(
+        app.install_folder(Runner::BattleNet),
+        "~/Games/Irori/Battle.net"
+    );
     assert_eq!(app.install_folder(Runner::Recomp), "~/Games/Irori/Recomp");
     // Games Irori doesn't download keep the folder itself.
     assert_eq!(app.install_folder(Runner::Sideload), "~/Games/Irori/");
@@ -1711,4 +1715,51 @@ fn sanitize_syncable_game_setting_drops_local_keys_and_host_path_env_vars() {
         {"key": "LOCAL_ONLY", "value": "/tmp/file"}
     ]);
     assert!(sanitize_syncable_game_setting("enviromentOptions", &only_paths).is_none());
+}
+
+#[test]
+fn battlenet_settings_default_and_round_trip() {
+    let default_app = AppSettings::default();
+    assert!(!default_app.battlenet, "Battle.net must be opt-in");
+    assert_eq!(default_app.battlenet_region, "us");
+    assert!(
+        !default_app.battlenet_services,
+        "Battle.net login services must be opt-in"
+    );
+
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.battlenet);
+    assert_eq!(from_empty.battlenet_region, "us");
+    assert!(!from_empty.battlenet_services);
+
+    let configured: AppSettings = serde_json::from_str(
+        r#"{"iroriBattlenet": true, "iroriBattlenetRegion": "eu", "iroriBattlenetServices": true}"#,
+    )
+    .unwrap();
+    assert!(configured.battlenet);
+    assert_eq!(configured.battlenet_region, "eu");
+    assert!(configured.battlenet_services);
+
+    let json = serde_json::to_value(&configured).unwrap();
+    assert_eq!(json["iroriBattlenet"], Value::Bool(true));
+    assert_eq!(json["iroriBattlenetRegion"], Value::String("eu".into()));
+    assert_eq!(json["iroriBattlenetServices"], Value::Bool(true));
+
+    let back: AppSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back.battlenet, configured.battlenet);
+    assert_eq!(back.battlenet_region, configured.battlenet_region);
+    assert_eq!(back.battlenet_services, configured.battlenet_services);
+}
+
+#[test]
+fn battlenet_friends_defaults_false_and_round_trips() {
+    assert!(!AppSettings::default().battlenet_friends);
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.battlenet_friends);
+    let on: AppSettings = serde_json::from_str(r#"{"iroriBattlenetFriends":true}"#).unwrap();
+    assert!(on.battlenet_friends);
+    let json = serde_json::to_value(&on).unwrap();
+    assert_eq!(json["iroriBattlenetFriends"], Value::Bool(true));
+    let back: AppSettings = serde_json::from_value(json).unwrap();
+    assert!(back.battlenet_friends);
 }

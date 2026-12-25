@@ -537,6 +537,8 @@ pub fn discard_stage(stage: &Path) {
     let _ = irori_core::fs_guard::remove_dir_all(root);
 }
 
+const BNET_GAMELOGIN_HELPER: &str = "irori-bnet-gamelogin.exe";
+
 /// Take what `layout` replaces out of the downloaded `archive` into `stage`.
 fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, Option<PathBuf>)> {
     match layout {
@@ -552,7 +554,12 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
         }
         Layout::WindowsSetup { .. } => Ok((Vec::new(), Some(archive.to_path_buf()))),
         Layout::Tarball { dir } => {
-            let names = ["irori", "irori-sign-in", "irori-ext-host"];
+            let names = [
+                "irori",
+                "irori-sign-in",
+                "irori-ext-host",
+                BNET_GAMELOGIN_HELPER,
+            ];
             let out = stage.join("files");
             extract_tar_programs(archive, &out, &names)?;
             Ok((program_swaps(&out, dir, &names, "irori")?, None))
@@ -578,15 +585,21 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
     }
 }
 
-/// The swaps of the unpacked `names` into `dir`: the main program always,
-/// the others only where the install has them already.
+/// The swaps of the unpacked `names` into `dir`: the main program and
+/// dependency-free bundled helpers (`irori-bnet-gamelogin.exe`) always, and
+/// other optional binaries only where the install has them already.
 fn program_swaps(out: &Path, dir: &Path, names: &[&str], main: &str) -> Result<Vec<Swap>> {
     if !out.join(main).is_file() {
         bail!("The update holds no {main}");
     }
     Ok(names
         .iter()
-        .filter(|name| out.join(name).is_file() && (**name == main || dir.join(name).exists()))
+        .filter(|name| {
+            out.join(name).is_file()
+                && (**name == main
+                    || name.eq_ignore_ascii_case(BNET_GAMELOGIN_HELPER)
+                    || dir.join(name).exists())
+        })
         .map(|name| Swap {
             new: out.join(name),
             target: dir.join(name),
@@ -744,11 +757,15 @@ pub fn apply(swaps: &[Swap]) -> Result<()> {
     Ok(())
 }
 
-/// Put the replaced files back, newest swap first.
+/// Put the replaced files back, newest swap first. Newly added helper files
+/// with no `.irori-old` backup are removed cleanly.
 pub fn roll_back(swaps: &[Swap]) {
     for swap in swaps.iter().rev() {
         let old = old_path(&swap.target);
         if !old.exists() {
+            if let Err(e) = remove_any(&swap.target) {
+                tracing::warn!("removing newly added {}: {e}", swap.target.display());
+            }
             continue;
         }
         let _ = remove_any(&swap.target);
@@ -1243,7 +1260,7 @@ mod tests {
         assert!(pick(&draft, "1.4.0", asset, DOWNLOADS).is_err());
     }
 
-    fn write(path: &Path, text: &str) {
+    pub(super) fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
@@ -1308,7 +1325,7 @@ mod tests {
         assert!(program_swaps(&out, &install, &["irori.exe"], "irori.exe").is_err());
     }
 
-    fn tarball(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn tarball(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
         {
             let gz = flate2::write::GzEncoder::new(&mut out, flate2::Compression::fast());
@@ -1665,3 +1682,7 @@ mod tests {
         assert!(wait_until_gone_poll(pid, Duration::from_secs(1)));
     }
 }
+
+#[cfg(test)]
+#[path = "self_update_bnet_tests.rs"]
+mod bnet_tests;

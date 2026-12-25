@@ -127,7 +127,13 @@ fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
             HostPlatform::Linux,
         ));
     }
-    for runner in [Runner::Itch, Runner::GameJolt, Runner::Zoom, Runner::Recomp] {
+    for runner in [
+        Runner::Itch,
+        Runner::GameJolt,
+        Runner::Zoom,
+        Runner::BattleNet,
+        Runner::Recomp,
+    ] {
         assert!(!offers_installed_prepare_shortcut(
             runner,
             Some(InstallPlatform::Windows),

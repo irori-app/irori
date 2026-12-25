@@ -29,6 +29,7 @@ default = [
     "services-media-tuning",
     "services-mods",
     "store-amazon",
+    "store-battlenet",
     "store-emulation",
     "store-epic",
     "store-gamejolt",
@@ -57,6 +58,7 @@ services-discover = ["dep:irori-services-discover"]
 services-media-tuning = ["dep:irori-services-media-tuning"]
 services-mods = ["dep:irori-services-mods"]
 store-amazon = ["dep:irori-amazon"]
+store-battlenet = ["dep:irori-battlenet"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]
 store-gamejolt = ["dep:irori-gamejolt"]
@@ -97,6 +99,7 @@ irori-launchers = { workspace = true, optional = true }
 irori-steam = { workspace = true, optional = true }
 irori-itch = { workspace = true, optional = true }
 irori-gamejolt = { workspace = true, optional = true }
+irori-battlenet = { workspace = true, optional = true }
 irori-xbox = { workspace = true, optional = true }
 irori-recomp = { workspace = true, optional = true }
 irori-psn = { workspace = true, optional = true }
@@ -199,6 +202,7 @@ suggests = "irori-session, wine, umu-launcher, gamemode, mangohud"
 assets = [
     ["target/release/irori", "usr/bin/", "755"],
     ["target/release/irori-ext-host", "usr/bin/", "755"],
+    ["target/release/irori-bnet-gamelogin.exe", "usr/libexec/irori/", "644"],
     ["../../packaging/app.irori.Irori.desktop", "usr/share/applications/", "644"],
     ["../../packaging/app.irori.Irori.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/app.irori.Irori.metainfo.xml", "usr/share/metainfo/", "644"],
@@ -210,6 +214,7 @@ url = "https://irori.app"
 assets = [
     { source = "target/release/irori", dest = "/usr/bin/irori", mode = "755" },
     { source = "target/release/irori-ext-host", dest = "/usr/bin/irori-ext-host", mode = "755" },
+    { source = "target/release/irori-bnet-gamelogin.exe", dest = "/usr/libexec/irori/irori-bnet-gamelogin.exe", mode = "644" },
     { source = "packaging/app.irori.Irori.desktop", dest = "/usr/share/applications/app.irori.Irori.desktop", mode = "644" },
     { source = "packaging/app.irori.Irori.svg", dest = "/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg", mode = "644" },
     { source = "packaging/linux/app.irori.Irori.metainfo.xml", dest = "/usr/share/metainfo/app.irori.Irori.metainfo.xml", mode = "644" },
