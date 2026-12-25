@@ -9,6 +9,7 @@ pub mod app_update;
 pub mod appearance;
 pub mod art;
 pub mod art_picker;
+pub mod art_slots;
 pub mod audio;
 pub mod aurelia_auth_problem;
 pub mod categories;
