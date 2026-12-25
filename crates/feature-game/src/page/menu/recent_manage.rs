@@ -5,23 +5,21 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
+
 use gpui_kit::{
-    AnyElement, App, Entity, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnyElement, App, Entity, ParentElement as _, SharedString, Styled as _, Window, rems,
 };
-use irori_core::settings::CoverShape;
+
 use irori_core::{GameId, GameInfo};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtImage, GameCover, art_image};
+
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 
 use super::helpers::{self, IdItems, MenuFlags, submenu};
 use super::id_item;
 use crate::ops;
-use crate::page::ui::{trunc_sm, trunc_xs};
 
 pub(super) fn build_manage_submenu(
     mut sub: PopupMenu,
@@ -155,73 +153,34 @@ pub(super) fn build_manage_submenu(
 
 pub(super) fn identity_header(
     game: Arc<GameInfo>,
-    favourite: bool,
+
     playing: bool,
     playtime_minutes: u64,
+    width: gpui_kit::Pixels,
     images: Entity<LruImageCache>,
 ) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        render_identity(&game, favourite, playing, playtime_minutes, &images, cx)
+    PopupMenuItem::element(move |window, cx| {
+        render_identity(&game, playing, playtime_minutes, &images, width, window, cx)
     })
     .disabled(true)
 }
 
 fn render_identity(
     game: &Arc<GameInfo>,
-    favourite: bool,
+
     playing: bool,
     playtime_minutes: u64,
     images: &Entity<LruImageCache>,
+    width: gpui_kit::Pixels,
+    window: &gpui_kit::Window,
     cx: &mut App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let (mono, icon_radius) = {
-        let theme = cx.theme();
-        (theme.mono_font_family.clone(), theme.radius * 0.55)
-    };
     let dot_color = if playing || game.is_installed {
         c.success
     } else {
         c.muted.opacity(0.45)
     };
-    let thumb_rem = 2.15;
-    let icon_img =
-        game.art_icon
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .and_then(|url| match art_image(url, 96, true, cx) {
-                ArtImage::Ready(img) => Some(img),
-                _ => None,
-            });
-    let thumb: AnyElement = match icon_img {
-        Some(img) => div()
-            .size(rems(thumb_rem))
-            .flex_shrink_0()
-            .rounded(icon_radius)
-            .overflow_hidden()
-            .border_1()
-            .border_color(c.hairline)
-            .bg(c.muted_bg)
-            .child(
-                img.image_cache(images)
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element(),
-        None => div()
-            .image_cache(images.clone())
-            .rounded(icon_radius)
-            .border_1()
-            .border_color(c.hairline)
-            .child(
-                GameCover::new(game.clone())
-                    .shape(CoverShape::Square)
-                    .width(rems(thumb_rem))
-                    .radius(icon_radius),
-            )
-            .into_any_element(),
-    };
-
     let store_text = game
         .system
         .as_deref()
@@ -247,34 +206,7 @@ fn render_identity(
     }
     let meta: SharedString = parts.join(" · ").into();
 
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap_2p5()
-        .py_1()
-        .child(thumb)
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_1()
-                        .child(trunc_sm(game.title.clone(), c.fg).flex_1().font_semibold())
-                        .when(favourite, |r| {
-                            r.child(Icon::new(IconName::StarFill).xsmall().text_color(c.warning))
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(div().size_1p5().rounded_full().bg(dot_color))
-                        .child(trunc_xs(meta, c.muted).flex_1().font_family(mono)),
-                ),
-        )
-        .into_any_element()
+    irori_ui::components::context_game::game_identity(
+        game, meta, dot_color, images, width, window, cx,
+    )
 }
