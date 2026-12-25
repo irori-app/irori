@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "在前缀中运行：{programs}",
   "game.compat.hltb": "通关时长",
   "game.compat.hltb_legend": "主线 · 主线 + 支线 · 全收集",
-  "game.compat.hours": "{hours} 小时",
   "game.compat.known_fixes": "启动时自动应用",
   "game.compat.open_page": "打开页面",
   "game.compat.path_copied": "已复制路径",

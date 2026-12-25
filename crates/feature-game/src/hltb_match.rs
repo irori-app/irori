@@ -76,7 +76,8 @@ pub fn open_hltb_match_dialog(
                         Some(MatchCandidate {
                             id: game_id,
                             label,
-                            subtitle: None,
+                            subtitle: (!item.platforms.is_empty())
+                                .then(|| item.platforms.join(", ").into()),
                             thumbnail_url: None,
                             selected: false,
                         })

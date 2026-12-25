@@ -1,4 +1,4 @@
-//! The LaunchBox panel of Advanced -> Artwork & metadata, directly under the
+//! The LaunchBox panel of Media & metadata, directly under the
 //! `iroriLaunchBox` toggle: displays the stored game list size as a compact
 //! status strip and, while the switch is off with a list still on disk, offers
 //! a confirmed 1-click remove button.
@@ -57,6 +57,22 @@ impl LaunchBoxPanel {
 
     pub(crate) fn has_visible_content(&self, cx: &App) -> bool {
         should_show_row(models(cx).settings.read(cx).app.launchbox, self.stored)
+    }
+
+    pub(super) fn stored_size(&self) -> Option<Option<u64>> {
+        self.stored
+    }
+
+    pub(super) fn download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.downloading
+            || self.stored != Some(None)
+            || !models(cx).settings.read(cx).app.launchbox
+        {
+            return;
+        }
+        self.downloading = true;
+        cx.notify();
+        irori_ui::hooks::download_launchbox(window, cx);
     }
 
     fn measure(&mut self, cx: &mut Context<Self>) {
@@ -182,12 +198,7 @@ impl Render for LaunchBoxPanel {
                                 .label(t("settings.launchbox.download"))
                                 .disabled(self.downloading)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.downloading {
-                                        return;
-                                    }
-                                    this.downloading = true;
-                                    cx.notify();
-                                    irori_ui::hooks::download_launchbox(window, cx);
+                                    this.download(window, cx);
                                 })),
                         )
                     })
@@ -248,16 +259,4 @@ impl Render for LaunchBoxPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hides_row_when_off_and_nothing_stored() {
-        assert!(!should_show_row(false, None));
-        assert!(!should_show_row(false, Some(None)));
-        assert!(should_show_row(false, Some(Some(112_000_000))));
-        assert!(should_show_row(true, None));
-        assert!(should_show_row(true, Some(None)));
-        assert!(should_show_row(true, Some(Some(112_000_000))));
-    }
-}
+mod tests;

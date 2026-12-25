@@ -197,6 +197,9 @@ impl SettingsForm {
                     }));
                 entity.into()
             }),
+            PanelKind::ScoreRefresh => {
+                Some(cx.new(crate::artwork_backlog::ScoreRefresh::new).into())
+            }
             PanelKind::ArtworkBacklog => {
                 let entity = cx.new(crate::artwork_backlog::ArtworkBacklogPanel::new);
                 self.artwork_backlog_visible = entity.read(cx).has_visible_content(cx);

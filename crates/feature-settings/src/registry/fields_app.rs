@@ -316,7 +316,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
 ];
 
 pub(super) const ADVANCED: &[FieldSpec] = &[
-    // ---- Advanced -> Artwork & metadata ----
+    // ---- Media & metadata ----
     adv(
         "iroriAutoFillArtwork",
         "settings.field.auto_fill_artwork.label",
@@ -341,6 +341,13 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         Panel(PanelKind::ArtworkBacklog),
     )
     .keywords(&["artwork", "missing", "find", "backlog", "covers", "bulk"]),
+    adv(
+        "panel.score-refresh",
+        "settings.scores.refresh",
+        G_ART,
+        Panel(PanelKind::ScoreRefresh),
+    )
+    .keywords(&["scores", "reviews", "metacritic", "opencritic", "igdb"]),
     adv(
         "steamGridDbApiKey",
         "settings.field.steam_grid_db_api_key.label",
@@ -488,6 +495,8 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .tooltip("settings.field.ui_program_icon_art.help")
     .keywords(&[
         "icon",
+        "ícone do jogo",
+        "game icon",
         "exe",
         "program",
         "cover",

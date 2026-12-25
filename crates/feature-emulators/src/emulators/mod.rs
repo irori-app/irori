@@ -428,7 +428,20 @@ impl Render for EmulatorsView {
                     .py_6()
                     .gap_4()
                     .child(page_header)
-                    .child(mode_tabs)
+                    .when(self.active_tab == EmulatorsTab::Platforms, |d| {
+                        d.child(self.library_banner(window, cx))
+                    })
+                    .child(
+                        gpui_kit::component::h_flex()
+                            .w_full()
+                            .gap_2()
+                            .flex_wrap()
+                            .justify_between()
+                            .child(mode_tabs)
+                            .when(self.active_tab == EmulatorsTab::Platforms, |r| {
+                                r.child(self.platform_search(window, cx))
+                            }),
+                    )
                     .when_some(
                         crate::common::github_rate_limit_banner_for_reset(
                             "emulators-rate-limit",

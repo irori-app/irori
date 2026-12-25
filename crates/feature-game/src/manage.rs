@@ -1,29 +1,34 @@
 //! Import, uninstall and move dialogs.
 
+mod options;
+
 use std::path::PathBuf;
 use std::rc::Rc;
+
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{
-    Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
-    SharedString, Styled, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement, Render, SharedString, Styled, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform, RemoveArgs, Runner};
 use irori_ui::components::{
-    CapsuleBtn, ConfirmModalSpec, ModalShellSpec, SectionCard, close_modal_button, modal_footer,
-    open_confirm_modal, open_modal_shell,
+    CapsuleBtn, ConfirmModalSpec, ModalShellSpec, SectionCard, clamped_modal_height,
+    clamped_modal_width, close_modal_button, modal_footer, open_confirm_modal, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::surface_box;
+use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
+use irori_ui::surface::{icon_halo, surface_box};
 use irori_ui::theme::UiColors;
 use irori_ui::wine_choice::WineChoice;
 use irori_ui::{Route, backend, models, navigate};
@@ -266,35 +271,85 @@ impl UninstallOptions {
     }
 }
 
-impl Render for UninstallOptions {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+fn open_recomp_uninstall(
+    heading: SharedString,
+    options: Entity<UninstallOptions>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let body = options.clone();
+    let footer = Rc::new(move |_: &mut Window, cx: &mut App| {
         let colors = UiColors::of(cx);
-        let check_row = |id: &'static str,
-                         label: SharedString,
-                         help: SharedString,
-                         checked: bool,
-                         disabled: bool,
-                         on_change: fn(&mut Self, bool),
-                         cx: &mut Context<Self>|
-         -> AnyElement {
-            v_flex()
-                .px_4()
-                .py_3()
-                .gap_1()
-                .child(
-                    Checkbox::new(id)
-                        .label(label)
-                        .checked(checked)
-                        .disabled(disabled)
-                        .on_change(cx.listener(move |this, v: &bool, _, cx| {
-                            on_change(this, *v);
-                            cx.notify();
-                        })),
-                )
-                .child(muted_xs(help, cx).pl_6())
-                .into_any_element()
+        let cancel = CapsuleBtn {
+            size: Size::Medium,
+            debug_id: Some("uninstall-cancel".into()),
+            on_click: Some(Box::new(|_, w, cx| w.close_dialog(cx))),
+            ..CapsuleBtn::outline("uninstall-cancel", t("game.common.cancel"))
         };
+        let target = options.downgrade();
+        let [idle, hover, pressed] =
+            [0.12, 0.20, 0.25].map(|alpha| colors.bg.blend(colors.danger.opacity(alpha)));
+        let ink = legible(colors.danger, &[idle, hover, pressed], TEXT_CONTRAST, cx);
+        let confirm = Button::new("uninstall-confirm")
+            .debug_selector(|| "uninstall-confirm".to_owned())
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(idle)
+                    .foreground(ink)
+                    .hover(hover)
+                    .active(pressed),
+            )
+            .rounded_full()
+            .border_1()
+            .border_color(colors.danger.opacity(0.55))
+            .px_4()
+            .font_semibold()
+            .icon(IconName::Trash)
+            .label(t("game.uninstall.confirm"))
+            .on_click(move |_, w, cx| {
+                target.update(cx, |options, cx| options.confirm(w, cx)).ok();
+            });
+        modal_footer(
+            None,
+            vec![cancel.into_any_element(), confirm.into_any_element()],
+            cx,
+        )
+    });
+    window.open_dialog(cx, move |dialog, w, cx| {
+        let close = CapsuleBtn {
+            debug_id: Some("uninstall-close".into()),
+            on_click: Some(Box::new(|_, w, cx| w.close_dialog(cx))),
+            size: Size::Medium,
+            variant: irori_ui::components::CapsuleBtnVariant::Outline,
+            ..CapsuleBtn::icon_only("uninstall-close", IconName::X, t("game.install.close"))
+        };
+        dialog
+            .w(clamped_modal_width(46., w))
+            .rounded(rems(1.1))
+            .overflow_hidden()
+            .close_button(false)
+            .title(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(heading.clone()))
+                    .child(close),
+            )
+            .child(max_h_scroll(
+                "recomp-uninstall-scroll",
+                clamped_modal_height(38., w),
+                div().w_full().child(body.clone()),
+            ))
+            .footer(footer(w, cx))
+    });
+}
 
+impl Render for UninstallOptions {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = UiColors::of(cx);
+        let port = self.is_recomp && !self.is_dlc;
+        let mut check_row = Self::checkbox_renderer(window, port, colors);
         let mut rows: Vec<AnyElement> = Vec::new();
         if self.is_flatpak || self.is_ms_store {
             let note = if self.is_ms_store {
@@ -382,6 +437,7 @@ impl Render for UninstallOptions {
 
         let location_bar = self.install_path.as_ref().map(|path| {
             surface_box(cx)
+                .when(port, |row| row.rounded(rems(0.8)))
                 .flex()
                 .w_full()
                 .px_3p5()
@@ -400,17 +456,51 @@ impl Render for UninstallOptions {
                 })
         });
 
+        if port {
+            return v_flex()
+                .w_full()
+                .gap_2p5()
+                .pr_1()
+                .child(
+                    h_flex()
+                        .items_start()
+                        .gap_3()
+                        .p_3()
+                        .rounded(rems(0.8))
+                        .bg(colors.success.opacity(0.07))
+                        .border_1()
+                        .border_color(colors.success.opacity(0.26))
+                        .child(icon_halo(
+                            IconName::ShieldCheck,
+                            colors.success,
+                            rems(1.9),
+                            cx,
+                        ))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(colors.success_fg)
+                                        .child(t("game.uninstall.recomp_safe_title")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.fg)
+                                        .child(t("game.uninstall.recomp_safe_body")),
+                                ),
+                        ),
+                )
+                .children(location_bar)
+                .children(rows);
+        }
         v_flex()
             .gap_4()
-            .when(self.is_recomp && !self.is_dlc, |col| {
-                col.child(
-                    Alert::info(
-                        "uninstall-recomp-safe",
-                        t("game.uninstall.recomp_safe_body"),
-                    )
-                    .title(t("game.uninstall.recomp_safe_title")),
-                )
-            })
             .when(self.is_romm && !self.is_dlc, |col| {
                 col.child(
                     Alert::info("uninstall-romm-safe", t("game.uninstall.romm_safe_body"))
@@ -532,7 +622,11 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         .detach();
     }
     let heading = t_args("game.uninstall.title", &[("title", &title)]);
-    open_entity_modal(heading, 42.0, options, window, cx);
+    if id.runner == Runner::Recomp && !is_dlc {
+        open_recomp_uninstall(heading, options, window, cx);
+    } else {
+        open_entity_modal(heading, 42.0, options, window, cx);
+    }
 }
 
 /// Confirm removing a RomM game from the library (`delete_files: false` so it

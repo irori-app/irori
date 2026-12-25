@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 #[cfg(test)]
 use gpui_kit::component::{WindowExt as _, notification::Notification};
@@ -12,23 +12,29 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, BoxShadow, Context, Div, ElementId,
     Entity, Focusable as _, Hsla, Img, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div, point, px, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, point, px, rems,
 };
 use irori_core::{GameId, Runner};
 use irori_ui::backend;
-use irori_ui::components::{Pill, PillTone, art_img, physical_width};
+use irori_ui::components::{ArtImage, Pill, PillTone, art_image, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::sideload::SideloadPlatform;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 
 use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
-use crate::dialogs::{CapsuleBtnExt as _, ghost_btn, icon_btn, muted_xs, optional_text, text};
+use crate::dialogs::{muted_xs, optional_text, text};
 
 use super::SideloadDialog;
 use super::helpers::*;
 
-fn art_frame(has_art: bool, c: UiColors, border_strong: Hsla) -> Div {
+fn art_frame(
+    has_art: bool,
+    c: UiColors,
+    border_strong: Hsla,
+    target: ArtUrlTarget,
+    cx: &mut Context<SideloadDialog>,
+) -> Div {
     div()
         .relative()
         .w_full()
@@ -38,8 +44,99 @@ fn art_frame(has_art: bool, c: UiColors, border_strong: Hsla) -> Div {
         .border_1()
         .border_color(border_strong)
         .when(!has_art, |el| el.border_dashed())
+        .hover(move |s| s.border_color(c.primary))
+        .on_drop(
+            cx.listener(move |this, paths: &gpui_kit::ExternalPaths, w, cx| {
+                if let Some(path) = paths.paths().iter().find(|p| crate::dialogs::is_picture(p)) {
+                    this.finish_browse(
+                        SideloadDialog::art_input_fn(target),
+                        std::future::ready(Some(path.clone())),
+                        w,
+                        cx,
+                    );
+                    cx.stop_propagation();
+                }
+            }),
+        )
 }
 
+/// Sibling of the action buttons, so a file or URL click never opens search.
+fn artwork_hit_area(
+    flash: Option<u64>,
+    target: ArtUrlTarget,
+    cx: &mut Context<SideloadDialog>,
+) -> impl IntoElement + use<> {
+    let (id, kind) = match target {
+        ArtUrlTarget::Cover => ("preview-find-cover", ArtKind::Cover),
+        ArtUrlTarget::Background => ("preview-find-background", ArtKind::Background),
+        ArtUrlTarget::Icon => ("preview-find-icon", ArtKind::Icon),
+    };
+    let c = UiColors::of(cx);
+    let (base_border, accent) = (cx.theme().input, cx.theme().ring);
+    let area = div()
+        .id(id)
+        .occlude()
+        .debug_selector(move || id.into())
+        .absolute()
+        .inset_0()
+        .cursor_pointer()
+        .group(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(matches!(kind, ArtKind::Background), |el| {
+            el.items_start().justify_end().p_2().pl(rems(5.5))
+        })
+        .hover(move |el| el.bg(c.bg.opacity(0.26)))
+        .child(
+            h_flex()
+                .gap_1()
+                .rounded_full()
+                .bg(c.bg.opacity(0.91))
+                .text_color(c.fg)
+                .items_center()
+                .p_2()
+                .opacity(0.)
+                .group_hover(id, |el| el.opacity(1.))
+                .child(Icon::new(IconName::Pencil).small())
+                .when(matches!(kind, ArtKind::Background), |el| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .min_w_0()
+                            .truncate()
+                            .child(t("library.sideload.preview.change_background")),
+                    )
+                }),
+        )
+        .on_click(cx.listener(move |this, _, w, cx| {
+            this.s.art_url_editor = None;
+            this.find_art(kind, w, cx);
+        }));
+    match flash {
+        Some(seq) => area
+            .with_animation(
+                ElementId::NamedInteger(format!("{id}-flash").into(), seq),
+                Animation::new(FIND_ONLINE_FLASH_DURATION),
+                move |btn, delta| {
+                    let k = double_flash_strength(delta);
+                    if k <= 0.01 {
+                        return btn;
+                    }
+                    btn.border_color(base_border.blend(accent.opacity(k)))
+                        .shadow(vec![BoxShadow {
+                            color: accent.opacity(0.45 * k),
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(2. * k),
+                            spread_radius: px(1.5 * k),
+                            inset: false,
+                        }])
+                },
+            )
+            .into_any_element(),
+        None => area.into_any_element(),
+    }
+}
 fn art_content(img: Option<Img>, label: SharedString, large: bool, c: UiColors) -> AnyElement {
     if let Some(i) = img {
         return i
@@ -73,14 +170,6 @@ fn art_content(img: Option<Img>, label: SharedString, large: bool, c: UiColors) 
 }
 
 impl SideloadDialog {
-    fn art_input(&self, target: ArtUrlTarget) -> &Entity<InputState> {
-        match target {
-            ArtUrlTarget::Cover => &self.cover,
-            ArtUrlTarget::Background => &self.background,
-            ArtUrlTarget::Icon => &self.icon,
-        }
-    }
-
     fn art_input_fn(target: ArtUrlTarget) -> fn(&Self) -> &Entity<InputState> {
         match target {
             ArtUrlTarget::Cover => |d| &d.cover,
@@ -166,6 +255,20 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.picker.is_none() {
+            let images = [&self.cover, &self.background, &self.icon].map(|input| text(input, cx));
+            for (draft, value) in self.draft_images.iter().zip(&images) {
+                set_input(draft, value.clone(), window, cx);
+            }
+            self.original_media = Some(super::MediaSnapshot {
+                icon_preview: self.icon_preview.clone(),
+                images,
+                video: self.s.preview_video.clone(),
+                audio: self.s.preview_audio.clone(),
+            });
+        }
+        self.media_expanded = false;
+        self.s.art_url_editor = None;
         self.find_online_flash = None;
         let title = custom_query
             .map(str::trim)
@@ -187,6 +290,12 @@ impl SideloadDialog {
         };
         let picker = cx.new(|cx| {
             let mut p = ArtPicker::for_sideload(kind, &title, window, cx);
+            let slot = match kind {
+                ArtKind::Background => 1,
+                ArtKind::Icon => 2,
+                _ => 0,
+            };
+            p.selection = Some(self.draft_images[slot].clone());
             if let Some(src) = initial_source {
                 p.set_source(src, cx);
             }
@@ -196,149 +305,29 @@ impl SideloadDialog {
         self.s._picker_subscription = Some(cx.subscribe_in(
             &picker,
             window,
-            move |this, _, ev: &ArtPickerEvent, w, cx| {
+            move |this, picker, ev: &ArtPickerEvent, w, cx| {
                 if let ArtPickerEvent::Picked(url) = ev {
-                    let target = match kind {
-                        ArtKind::Background => ArtUrlTarget::Background,
-                        ArtKind::Icon => ArtUrlTarget::Icon,
-                        _ => ArtUrlTarget::Cover,
+                    let index = match kind {
+                        ArtKind::Background => 1,
+                        ArtKind::Icon => 2,
+                        _ => 0,
                     };
-                    let input = this.art_input(target).clone();
-                    if target == ArtUrlTarget::Icon {
-                        this.s.icon_from_exe = false;
+                    if kind == ArtKind::Icon {
+                        this.icon_preview = picker
+                            .read(cx)
+                            .thumbnail_for(url)
+                            .map(|thumb| (url.clone(), thumb));
                     }
-                    set_input(&input, url.clone(), w, cx);
+                    set_input(&this.draft_images[index], url.clone(), w, cx);
+                    this.s.art_url_editor = None;
+                } else {
+                    this.finish_art(false, w, cx);
                 }
-                (this.picker, this.s._picker_subscription) = (None, None);
-                this.title.focus_handle(cx).focus(w, cx);
                 cx.notify();
             },
         ));
         self.picker = Some(picker);
         cx.notify();
-    }
-
-    fn render_art_actions(
-        &self,
-        target: ArtUrlTarget,
-        has_value: bool,
-        scrim_bg: Hsla,
-        border_strong: Hsla,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (kind, slug, find_id, upload_tip, remove_tip) = match target {
-            ArtUrlTarget::Cover => (
-                ArtKind::Cover,
-                "cover",
-                "find-cover",
-                t("library.sideload.preview.upload_cover"),
-                t("library.sideload.preview.remove_cover"),
-            ),
-            ArtUrlTarget::Background => (
-                ArtKind::Background,
-                "background",
-                "find-background",
-                t("library.sideload.preview.upload_background"),
-                t("library.sideload.preview.remove_background"),
-            ),
-            ArtUrlTarget::Icon => (
-                ArtKind::Icon,
-                "icon",
-                "find-icon",
-                t("library.sideload.preview.upload_icon"),
-                t("library.sideload.preview.remove_icon"),
-            ),
-        };
-        let (base_border, accent) = (cx.theme().input, cx.theme().ring);
-        let find_button = Button::new(find_id)
-            .debug_selector(move || find_id.into())
-            .xsmall()
-            .ghost()
-            .icon(IconName::Search)
-            .tooltip(t("library.common.find_online"))
-            .on_click(cx.listener(move |t, _, w, cx| {
-                t.s.art_url_editor = None;
-                t.find_art(kind, w, cx);
-            }));
-        let find_btn = match self
-            .find_online_flash
-            .filter(|_| target != ArtUrlTarget::Icon)
-        {
-            Some(seq) => find_button
-                .with_animation(
-                    ElementId::NamedInteger(format!("{find_id}-flash").into(), seq),
-                    Animation::new(FIND_ONLINE_FLASH_DURATION),
-                    move |btn, delta| {
-                        let k = double_flash_strength(delta);
-                        if k <= 0.01 {
-                            return btn;
-                        }
-                        btn.border_color(base_border.blend(accent.opacity(k)))
-                            .shadow(vec![BoxShadow {
-                                color: accent.opacity(0.45 * k),
-                                offset: point(px(0.), px(0.)),
-                                blur_radius: px(2. * k),
-                                spread_radius: px(1.5 * k),
-                                inset: false,
-                            }])
-                    },
-                )
-                .into_any_element(),
-            None => find_button.into_any_element(),
-        };
-        let browse = icon_btn(
-            ElementId::Name(format!("browse-{slug}").into()),
-            IconName::Upload,
-            upload_tip,
-            cx.listener(move |t, _, w, cx| t.browse(Self::art_input_fn(target), false, w, cx)),
-        )
-        .with_size(Size::XSmall);
-        let link = icon_btn(
-            ElementId::Name(format!("edit-{slug}-url").into()),
-            IconName::Link,
-            t("library.sideload.preview.url_action"),
-            cx.listener(move |t, _, w, cx| {
-                t.s.art_url_editor = if t.s.art_url_editor == Some(target) {
-                    None
-                } else {
-                    t.art_input(target).focus_handle(cx).focus(w, cx);
-                    Some(target)
-                };
-                cx.notify();
-            }),
-        )
-        .with_size(Size::XSmall)
-        .with_toggled(self.s.art_url_editor == Some(target));
-        h_flex()
-            .items_center()
-            .gap_0p5()
-            .p_0p5()
-            .rounded_full()
-            .bg(scrim_bg)
-            .border_1()
-            .border_color(border_strong)
-            .child(browse)
-            .child(link)
-            .child(find_btn)
-            .when(has_value, |bar| {
-                bar.child(
-                    icon_btn(
-                        ElementId::Name(format!("clear-{slug}").into()),
-                        IconName::Trash,
-                        remove_tip,
-                        cx.listener(move |t, _, w, cx| {
-                            let input = t.art_input(target).clone();
-                            if target == ArtUrlTarget::Icon {
-                                t.s.icon_from_exe = false;
-                            }
-                            set_input(&input, String::new(), w, cx);
-                            cx.notify();
-                        }),
-                    )
-                    .with_size(Size::XSmall),
-                )
-            })
-            .into_any_element()
     }
 
     fn render_artwork_header(
@@ -399,93 +388,56 @@ impl SideloadDialog {
         )
     }
 
-    fn render_icon_card(
+    fn icon_thumb(&self, url: &str) -> Option<&str> {
+        self.icon_preview
+            .as_ref()
+            .filter(|(original, _)| original == url)
+            .map(|(_, thumb)| thumb.as_str())
+    }
+
+    fn preview_image(
         &self,
-        icon_img: Option<gpui_kit::Img>,
-        has_icon: bool,
+        url: &str,
+        width: u32,
+        icon: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (c, border_strong) = (UiColors::of(cx), hairline_strong(cx));
-        let (scrim_bg, editor_bg) = (c.bg.opacity(0.86), c.bg.opacity(0.55));
-        let icon_thumb = div()
-            .size(rems(2.25))
-            .flex_shrink_0()
-            .rounded(rems(0.45))
-            .overflow_hidden()
-            .bg(editor_bg)
-            .border_1()
-            .border_color(c.hairline)
-            .map(|f| match icon_img {
-                Some(img) => f
-                    .p_0p5()
-                    .child(img.size_full().object_fit(ObjectFit::Contain)),
-                None => f.child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(c.muted)
-                        .child(Icon::new(IconName::Image).small()),
-                ),
-            });
-        let show_exe_hint = !has_icon
-            && !self.s.emulated
-            && self.platform == SideloadPlatform::Windows
-            && optional_text(&self.executable, cx).is_none();
-        art_frame(has_icon, c, border_strong)
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_thumb)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(if has_icon { c.fg } else { c.muted })
-                                            .truncate()
-                                            .child(t("library.sideload.preview.icon")),
-                                    )
-                                    .when(has_icon && self.s.icon_from_exe, |row| {
-                                        row.child(Pill::neutral(t(
-                                            "library.sideload.icon_from_exe",
-                                        )))
-                                    }),
-                            )
-                            .when(show_exe_hint, |col| {
-                                col.child(
-                                    muted_xs(t("library.sideload.icon_auto_exe_hint"), cx)
-                                        .truncate(),
-                                )
-                            }),
-                    ),
+    ) -> Option<Img> {
+        art_img(url, width, icon, cx).or_else(|| {
+            if !icon {
+                return None;
+            }
+            art_img(self.icon_thumb(url)?, width, true, cx)
+        })
+    }
+
+    pub(super) fn resolve_icon_fallback(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let url = text(&self.icon, cx);
+        if let Some(thumb) = self.icon_thumb(&url)
+            && matches!(
+                art_image(&url, physical_width(rems(4.), w), true, cx),
+                ArtImage::Missing
             )
-            .child(self.render_art_actions(
-                ArtUrlTarget::Icon,
-                has_icon,
-                scrim_bg,
-                border_strong,
-                cx,
-            ))
-            .into_any_element()
+            && matches!(
+                art_image(thumb, physical_width(rems(4.), w), true, cx),
+                ArtImage::Ready(_)
+            )
+        {
+            set_input(&self.icon, thumb.to_owned(), w, cx);
+            self.icon_preview = None;
+        }
+    }
+
+    fn preview_platform(&self, cx: &Context<Self>) -> SharedString {
+        if self.s.emulated {
+            self.selected_rom_system(cx)
+                .and_then(|id| irori_engines::systems::get(&id))
+                .map(|s| SharedString::from(s.short.clone()))
+                .unwrap_or_else(|| t("library.sideload.platform.emulator"))
+        } else if self.s.flatpak_mode {
+            t("library.sideload.platform.flatpak")
+        } else {
+            platform_label(self.platform)
+        }
     }
 
     pub(super) fn render_artwork_panel(
@@ -502,11 +454,10 @@ impl SideloadDialog {
             (cover_url.is_some(), bg_url.is_some(), icon_url.is_some());
         let load = |u: &Option<String>, w: f32, alpha: bool, cx: &mut Context<Self>| {
             u.as_deref()
-                .and_then(|u| art_img(u, physical_width(rems(w), window), alpha, cx))
+                .and_then(|u| self.preview_image(u, physical_width(rems(w), window), alpha, cx))
         };
         let cover_img = load(&cover_url, 16., false, cx);
         let bg_img = load(&bg_url, 16., false, cx);
-        let icon_img = load(&icon_url, 3., true, cx);
 
         let title_text = text(&self.title, cx);
         let title_empty = title_text.is_empty();
@@ -515,127 +466,131 @@ impl SideloadDialog {
         } else {
             title_text.into()
         };
-        let platform_badge = if self.s.emulated {
-            self.selected_rom_system(cx)
-                .and_then(|id| irori_engines::systems::get(&id))
-                .map(|s| SharedString::from(s.short.clone()))
-                .unwrap_or_else(|| t("library.sideload.platform.emulator"))
-        } else if self.s.flatpak_mode {
-            t("library.sideload.platform.flatpak")
-        } else {
-            platform_label(self.platform)
-        };
+        let platform_badge = self.preview_platform(cx);
         let (c, border_strong, active_fg) =
             (UiColors::of(cx), hairline_strong(cx), active_accent(cx));
-        let (scrim_bg, editor_bg) = (c.bg.opacity(0.86), c.bg.opacity(0.55));
-        let corner_actions = |target, has, cx: &mut Context<Self>| {
-            div()
-                .absolute()
-                .top_2()
-                .right_2()
-                .child(self.render_art_actions(target, has, scrim_bg, border_strong, cx))
-        };
-
-        let cover_card = art_frame(has_cover, c, border_strong)
-            .h(rems(12.25))
-            .child(art_content(
-                cover_img,
-                t("library.sideload.preview.cover"),
-                true,
-                c,
+        let hero = art_frame(has_bg, c, border_strong, ArtUrlTarget::Background, cx)
+            .h(rems(9.5))
+            .when_some(bg_img, |v, img| {
+                v.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(img.size_full().object_fit(ObjectFit::Cover)),
+                )
+            })
+            .child(div().absolute().inset_0().bg(c.bg.opacity(0.58)))
+            .child(artwork_hit_area(
+                self.find_online_flash,
+                ArtUrlTarget::Background,
+                cx,
             ))
-            .child(corner_actions(ArtUrlTarget::Cover, has_cover, cx))
             .child(
                 h_flex()
                     .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .items_center()
-                    .justify_between()
+                    .left_2()
+                    .right_2()
+                    .bottom_2()
+                    .items_end()
                     .gap_2()
-                    .px_2p5()
-                    .py_2()
-                    .bg(scrim_bg)
-                    .border_t_1()
-                    .border_color(c.hairline)
                     .child(
-                        div()
+                        div().w(rems(4.8)).flex_shrink_0().child(
+                            art_frame(has_cover, c, border_strong, ArtUrlTarget::Cover, cx)
+                                .h(rems(7.2))
+                                .child(art_content(
+                                    cover_img,
+                                    t("library.sideload.preview.cover"),
+                                    false,
+                                    c,
+                                ))
+                                .child(artwork_hit_area(
+                                    self.find_online_flash,
+                                    ArtUrlTarget::Cover,
+                                    cx,
+                                )),
+                        ),
+                    )
+                    .child(
+                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .text_sm()
-                            .when(!title_empty, |d| d.font_semibold().text_color(c.fg))
-                            .when(title_empty, |d| d.text_color(c.muted))
-                            .truncate()
-                            .child(display_title),
-                    )
-                    .child(Pill::tonal(platform_badge, PillTone::Primary)),
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .line_clamp(2)
+                                    .child(display_title),
+                            )
+                            .child(h_flex().child(Pill::tonal(platform_badge, PillTone::Primary))),
+                    ),
             );
-
-        let banner_card = art_frame(has_bg, c, border_strong)
-            .h(rems(5.0))
-            .child(art_content(
-                bg_img,
-                t("library.sideload.preview.background"),
-                false,
-                c,
-            ))
-            .child(
-                div()
-                    .absolute()
-                    .top_2()
-                    .left_2()
-                    .child(Pill::neutral(t("library.sideload.preview.banner"))),
-            )
-            .child(corner_actions(ArtUrlTarget::Background, has_bg, cx));
-
-        let icon_card = self.render_icon_card(icon_img, has_icon, cx);
-        let extra_art_line = self.render_extra_art_line(cx);
-
-        let url_editor = self.s.art_url_editor.map(|target| {
-            let label = match target {
-                ArtUrlTarget::Cover => t("library.common.cover_art"),
-                ArtUrlTarget::Background => t("library.sideload.field.background"),
-                ArtUrlTarget::Icon => t("library.edit.icon_art"),
-            };
-            let done = ghost_btn(
-                "sideload-art-url-done",
-                t("library.sideload.preview.done"),
-                cx.listener(|t, _, _, cx| {
-                    t.s.art_url_editor = None;
-                    cx.notify();
-                }),
-            )
-            .with_size(Size::XSmall);
-            v_flex()
-                .id("sideload-art-url-editor")
-                .w_full()
-                .gap_1p5()
-                .p_2()
-                .rounded(rems(0.65))
-                .bg(editor_bg)
-                .border_1()
-                .border_color(border_strong)
-                .child(
-                    h_flex()
-                        .w_full()
+        let strip = h_flex().gap_1p5().children(
+            [
+                (
+                    ArtUrlTarget::Cover,
+                    &cover_url,
+                    "library.sideload.preview.cover",
+                ),
+                (
+                    ArtUrlTarget::Background,
+                    &bg_url,
+                    "library.sideload.preview.background",
+                ),
+                (
+                    ArtUrlTarget::Icon,
+                    &icon_url,
+                    "library.sideload.preview.icon",
+                ),
+            ]
+            .into_iter()
+            .map(|(target, url, key)| {
+                let img = load(url, 4., target == ArtUrlTarget::Icon, cx);
+                let thumb = if let Some(img) = img {
+                    img.size_full()
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element()
+                } else {
+                    Icon::new(if url.is_some() {
+                        IconName::Image
+                    } else {
+                        IconName::Plus
+                    })
+                    .small()
+                    .into_any_element()
+                };
+                let kind = match target {
+                    ArtUrlTarget::Cover => ArtKind::Cover,
+                    ArtUrlTarget::Background => ArtKind::Background,
+                    ArtUrlTarget::Icon => ArtKind::Icon,
+                };
+                div().flex_1().min_w_0().child(
+                    art_frame(url.is_some(), c, border_strong, target, cx)
+                        .id(key)
+                        .cursor_pointer()
+                        .p_1()
+                        .gap_1()
+                        .flex()
+                        .flex_col()
                         .items_center()
-                        .justify_between()
-                        .gap_2()
                         .child(
                             div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(c.fg)
-                                .truncate()
-                                .child(label),
+                                .h(rems(2.4))
+                                .w_full()
+                                .flex()
+                                .justify_center()
+                                .items_center()
+                                .child(thumb),
                         )
-                        .child(done),
+                        .child(div().max_w_full().truncate().text_xs().child(t(key)))
+                        .when(target == ArtUrlTarget::Icon, |v| {
+                            v.debug_selector(|| "preview-find-icon".into())
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| this.find_art(kind, w, cx))),
                 )
-                .child(Input::new(self.art_input(target)).small())
-                .child(muted_xs(t("library.sideload.art_hint"), cx))
-        });
-
+            })
+            .collect::<Vec<_>>(),
+        );
         let highlight_fetch = !title_empty && !self.s.fetching_art && !has_cover && !has_bg;
         v_flex()
             .id("sideload-panel-artwork")
@@ -650,12 +605,17 @@ impl SideloadDialog {
             .border_1()
             .border_color(c.hairline)
             .child(self.render_artwork_header(has_cover, has_bg, has_icon, cx))
-            .child(cover_card)
-            .child(banner_card)
-            .child(icon_card)
-            .children(extra_art_line)
-            .child(self.render_ambient_media_section(cx))
-            .children(url_editor)
+            .child(hero)
+            .child(
+                Button::new("sideload-media")
+                    .ghost()
+                    .w_full()
+                    .icon(IconName::Image)
+                    .label(t("library.sideload.studio"))
+                    .on_click(cx.listener(|d, _, w, cx| d.find_art(ArtKind::Cover, w, cx))),
+            )
+            .child(strip)
+            .children(self.render_extra_art_line(cx))
             .child(
                 Button::new("sideload-fetch-art")
                     .debug_selector(|| "sideload-fetch-art".into())
@@ -696,11 +656,15 @@ impl SideloadDialog {
                     poster: self.s.video_probe.poster.as_deref(),
                     can_clear: self.s.preview_video.is_some(),
                 },
-                cx.listener(|_, _, w, cx| {
+                cx.listener(|d, _, w, cx| {
+                    let session = d.picker.clone();
                     let fut = pick_media_file(MediaKind::Video, t("library.media.pick_video"), cx);
                     cx.spawn_in(w, async move |this, cx| {
                         if let Some(p) = fut.await {
                             this.update_in(cx, |this, _, cx| {
+                                if session.is_none() || this.picker != session {
+                                    return;
+                                }
                                 remember_dir(MediaKind::Video, &p, false, cx);
                                 this.s.preview_video = Some(p.to_string_lossy().into_owned());
                                 this.refresh_media_probes(cx);
@@ -730,11 +694,15 @@ impl SideloadDialog {
                     poster: None,
                     can_clear: self.s.preview_audio.is_some(),
                 },
-                cx.listener(|_, _, w, cx| {
+                cx.listener(|d, _, w, cx| {
+                    let session = d.picker.clone();
                     let fut = pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
                     cx.spawn_in(w, async move |this, cx| {
                         if let Some(p) = fut.await {
                             this.update_in(cx, |this, _, cx| {
+                                if session.is_none() || this.picker != session {
+                                    return;
+                                }
                                 remember_dir(MediaKind::Audio, &p, false, cx);
                                 this.s.preview_audio = Some(p.to_string_lossy().into_owned());
                                 this.refresh_media_probes(cx);
@@ -745,11 +713,15 @@ impl SideloadDialog {
                     })
                     .detach();
                 }),
-                Some(Box::new(cx.listener(|_, _, w, cx| {
+                Some(Box::new(cx.listener(|d, _, w, cx| {
+                    let session = d.picker.clone();
                     let fut = pick_music_folder(t("library.media.pick_folder"), cx);
                     cx.spawn_in(w, async move |this, cx| {
                         if let Some(p) = fut.await {
                             this.update_in(cx, |this, _, cx| {
+                                if session.is_none() || this.picker != session {
+                                    return;
+                                }
                                 remember_dir(MediaKind::Audio, &p, true, cx);
                                 this.s.preview_audio = Some(p.to_string_lossy().into_owned());
                                 this.refresh_media_probes(cx);
@@ -770,3 +742,5 @@ impl SideloadDialog {
             .into_any_element()
     }
 }
+
+mod studio;

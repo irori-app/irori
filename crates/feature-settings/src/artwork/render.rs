@@ -190,12 +190,53 @@ impl ArtworkPanel {
         let physical_row = show_physical.then(|| {
             self.render_physical_media_row(overrides, store, &media_candidates, window, cx)
         });
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        let view = cx.entity().downgrade();
+        let online = art_picker::available(cx);
+        let search = Button::new("art-search")
+            .outline()
+            .rounded_full()
+            .icon(IconName::Search)
+            .label(t("settings.art.search"))
+            .disabled(!online)
+            .dropdown_caret(true)
+            .tooltip(t(if online {
+                "settings.art.search_online"
+            } else {
+                "settings.art.search_unavailable"
+            }))
+            .dropdown_menu(move |mut menu, _, _| {
+                for slot in [
+                    ArtSlot::Cover,
+                    ArtSlot::Background,
+                    ArtSlot::Wide,
+                    ArtSlot::Logo,
+                    ArtSlot::Icon,
+                ] {
+                    let v = view.clone();
+                    menu = menu.item(PopupMenuItem::new(slot_label(slot)).on_click(
+                        move |_, w, cx| {
+                            v.update(cx, |this, cx| this.search_online(slot, w, cx))
+                                .ok();
+                        },
+                    ));
+                }
+                menu
+            });
         let media_row = self.render_media_row(overrides, two_col_row2, window, cx);
 
         v_flex()
             .w_full()
             .max_w(rems(MAX_PANEL_REM))
             .gap_3p5()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(t("settings.game.section.artwork"))
+                    .child(search),
+            )
             .child(row1)
             .children(tray_row1)
             .child(row2)
@@ -414,25 +455,6 @@ impl ArtworkPanel {
             .items_center()
             .gap_1p5()
             .flex_wrap()
-            .child(
-                Button::new(id("online"))
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Globe)
-                    .label(t("settings.art.search"))
-                    .disabled(!online)
-                    .tooltip(t(if online {
-                        "settings.art.search_online"
-                    } else {
-                        "settings.art.search_unavailable"
-                    }))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.search_online(slot, window, cx)
-                        }),
-                    ),
-            )
             .child(
                 compact_art_btn(id("file"), IconName::FolderOpen, "settings.art.choose_file")
                     .on_click(

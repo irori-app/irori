@@ -103,6 +103,10 @@ mod tests {
     fn keys_used_in_sources_exist() {
         let en = english();
         let re = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).unwrap();
+        let settings = irori_ui::i18n::WORKSPACE_CATALOGS
+            .scoped("settings.")
+            .decode("en")
+            .expect("English settings catalog");
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for rel in [
@@ -125,6 +129,10 @@ mod tests {
                 file.ends_with("game_cheats.rs") || file.ends_with("game_textures.rs");
             for c in re.captures_iter(text) {
                 let key = c[1].to_string();
+                if file.ends_with("artwork.rs") && key.starts_with("settings.") {
+                    assert!(settings.contains_key(&key), "{file}: missing {key}");
+                    continue;
+                }
                 if (is_feature_mods && (key.starts_with("game.") || key.starts_with("ui.")))
                     || (is_emulators_settings_panel && key.starts_with("settings."))
                 {

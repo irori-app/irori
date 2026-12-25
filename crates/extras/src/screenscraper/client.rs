@@ -92,7 +92,7 @@ impl Client {
             let text = resp.text().await.unwrap_or_default();
             return Err(classify_auth_error(code, &text));
         }
-        if code == 430 {
+        if matches!(code, 430 | 429) {
             return Err(ScrapeError::QuotaExceeded);
         }
         if !status.is_success() {
@@ -152,9 +152,54 @@ impl Client {
         if let Some(sha1) = &query.sha1 {
             params.push(("sha1", sha1.clone()));
         }
+        let body = self.lookup("jeuInfos.php", params).await?;
+        let jeu = body.pointer("/response/jeu").ok_or(ScrapeError::NotFound)?;
+        let mut record = parse_game(jeu);
+        record.verified = matches_rom(jeu, query);
+        Ok(record)
+    }
+
+    pub async fn search_games(
+        &self,
+        creds: &UserCredentials,
+        title: &str,
+        system: Option<u32>,
+    ) -> Result<Vec<GameRecord>, ScrapeError> {
+        let mut params = Self::base_params_with_dev(creds, None)?;
+        params.push(("recherche", title.to_owned()));
+        if let Some(id) = system {
+            params.push(("systemeid", id.to_string()));
+        }
+        let body = self.lookup("jeuRecherche.php", params).await?;
+        Ok(body
+            .pointer("/response/jeux")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(parse_game)
+            .filter(|g| system.is_none() || g.system == system)
+            .collect())
+    }
+
+    pub async fn by_id(&self, creds: &UserCredentials, id: u64) -> Result<GameRecord, ScrapeError> {
+        let mut params = Self::base_params_with_dev(creds, None)?;
+        params.push(("gameid", id.to_string()));
+        let body = self.lookup("jeuInfos.php", params).await?;
+        let rec = parse_game(body.pointer("/response/jeu").ok_or(ScrapeError::NotFound)?);
+        if rec.id != Some(id) {
+            return Err(ScrapeError::NotFound);
+        }
+        Ok(rec)
+    }
+
+    async fn lookup(
+        &self,
+        endpoint: &str,
+        params: Vec<(&str, String)>,
+    ) -> Result<Value, ScrapeError> {
         let resp = self
             .http
-            .get(format!("{}/jeuInfos.php", self.base))
+            .get(format!("{}/{}", self.base, endpoint))
             .query(&params)
             .send()
             .await
@@ -164,7 +209,7 @@ impl Client {
             let text = resp.text().await.unwrap_or_default();
             return Err(classify_auth_error(code, &text));
         }
-        if code == 430 {
+        if matches!(code, 430 | 429) {
             return Err(ScrapeError::QuotaExceeded);
         }
         if code == 404 {
@@ -177,8 +222,7 @@ impl Client {
             .json()
             .await
             .map_err(|e| ScrapeError::Http(e.without_url().to_string()))?;
-        let jeu = body.pointer("/response/jeu").ok_or(ScrapeError::NotFound)?;
-        Ok(parse_game(jeu))
+        Ok(body)
     }
 
     /// Download `url` into `dest` using a `.part` sibling and atomic `rename`.
@@ -195,7 +239,11 @@ impl Client {
             tracing::debug!("screenscraper mkdir {}: {e}", parent.display());
         }
         let mut part = dest.as_os_str().to_os_string();
-        part.push(".part");
+        static TRANSFER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        part.push(format!(
+            ".{}.part",
+            TRANSFER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let part = std::path::PathBuf::from(part);
         let res = async {
             let mut resp = self
@@ -206,9 +254,11 @@ impl Client {
                 .await
                 .map_err(|e| ScrapeError::Http(e.without_url().to_string()))?;
             let code = resp.status().as_u16();
-            if code == 430 {
+            if matches!(code,430|429) {
                 return Err(ScrapeError::QuotaExceeded);
             }
+            if matches!(code,401|403){return Err(ScrapeError::Unauthorized)}
+            if resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|s|s.starts_with("text/")||s.contains("json")){return Err(ScrapeError::Http("unexpected media response".into()))}
             if !resp.status().is_success() {
                 return Err(ScrapeError::Http(format!("HTTP {code}")));
             }
@@ -234,6 +284,7 @@ impl Client {
                 .await
                 .map_err(|e| ScrapeError::Http(e.to_string()))?;
             drop(file);
+            if written==0 || cancel.is_cancelled(){return Err(ScrapeError::Http("incomplete download".into()))}
             tokio::fs::rename(&part, dest)
                 .await
                 .map_err(|e| ScrapeError::Http(e.to_string()))
@@ -297,6 +348,39 @@ fn pick_media(medias: &[Value], kind: &str) -> Option<String> {
     })
 }
 
+fn matches_rom(jeu: &Value, q: &GameQuery) -> bool {
+    jeu.get("rom")
+        .into_iter()
+        .chain(
+            jeu.get("roms")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .any(|rom| {
+            let mut matched = false;
+            for (key, want) in [("sha1", &q.sha1), ("md5", &q.md5), ("crc", &q.crc)] {
+                if let (Some(actual), Some(expected)) = (
+                    rom.get(key)
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty()),
+                    want,
+                ) {
+                    if !actual.eq_ignore_ascii_case(expected) {
+                        return false;
+                    }
+                    matched = true;
+                }
+            }
+            matched
+        })
+}
+
+fn number(v: Option<&Value>) -> Option<u64> {
+    let v = v?;
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+
 fn parse_game(jeu: &Value) -> GameRecord {
     let medias = jeu
         .get("medias")
@@ -313,6 +397,9 @@ fn parse_game(jeu: &Value) -> GameRecord {
         })
         .unwrap_or_default();
     GameRecord {
+        id: number(jeu.get("id")),
+        system: number(jeu.pointer("/systeme/id")).and_then(|n| n.try_into().ok()),
+        verified: false,
         name: pick_region_text(jeu.get("noms"), "text"),
         synopsis: pick_region_text(jeu.get("synopsis"), "text"),
         developer: jeu
@@ -428,4 +515,25 @@ mod tests {
         assert_eq!(info.max_threads, 2);
         assert_eq!(info.remaining(), 19990);
     }
+}
+
+#[test]
+fn screenscraper_hash_must_be_returned_without_conflicts() {
+    let query = GameQuery {
+        crc: Some("1234abcd".into()),
+        sha1: Some("ABC".into()),
+        ..Default::default()
+    };
+    let body = serde_json::json!({"id":"77","systeme":{"id":"15"},"roms":[{"crc":"1234ABCD"}]});
+    assert_eq!(parse_game(&body).system, Some(15));
+    assert_eq!(parse_game(&body).id, Some(77));
+    assert!(matches_rom(&body, &query));
+    assert!(!matches_rom(
+        &serde_json::json!({"rom":{"crc":"1234ABCD","sha1":"wrong"}}),
+        &query
+    ));
+    assert!(!matches_rom(
+        &serde_json::json!({"rom":{"nom":"ABC"}}),
+        &query
+    ));
 }

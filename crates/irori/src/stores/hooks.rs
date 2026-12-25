@@ -215,6 +215,24 @@ fn manage_hooks() -> Hooks {
                 .into()
         })),
         #[cfg(feature = "feature-emulators")]
+        import_folder: Some(Arc::new(irori_library::open_platform_folder)),
+        #[cfg(feature = "feature-emulators")]
+        install_for_import: Some(Arc::new(|choice, installed, cx| {
+            use irori_emulators::{InstallTarget, start_install};
+            if !installed {
+                start_install(
+                    InstallTarget::Engine {
+                        id: choice.engine,
+                        release: None,
+                        make_default: false,
+                    },
+                    cx,
+                );
+            }
+            if let Some(id) = choice.core {
+                start_install(InstallTarget::Core { id }, cx);
+            }
+        })),
         open_play_with: Some(Arc::new(irori_game::open_play_with_dialog)),
         #[cfg(feature = "feature-emulators")]
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
@@ -312,7 +330,7 @@ pub fn import_dialog_hooks() -> irori_ui::import_dialogs::ImportDialogHooks {
         open_play_as_pc_game: Some(Arc::new(irori_import_dialogs::open_play_as_pc_game_dialog)),
         open_metadata_fetch: Some(Arc::new(irori_import_dialogs::open_metadata_fetch_dialog)),
         open_add_folder: Some(Arc::new(irori_library::open_add_folder_dialog)),
-        open_add_dropped_folder: Some(Arc::new(irori_library::open_add_dropped_folder_dialog)),
+        open_add_dropped_folder: Some(Arc::new(irori_library::open_rom_folder_dialog)),
         embed_art_picker: Some(Arc::new(irori_import_dialogs::embed_art_picker_view)),
         embed_metadata_fetcher: Some(Arc::new(irori_import_dialogs::embed_metadata_fetcher_view)),
     }

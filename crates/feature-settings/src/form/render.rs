@@ -150,11 +150,20 @@ impl SettingsForm {
             } else {
                 (spec.label_text(), spec.tooltip_text())
             };
+        let inline_help = path == "iroriAutoFillArtwork" || super::media::PROVIDERS.contains(&path);
         let mut row = RowState {
             label,
-            help: self.field_help(spec),
-            tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
-            tag: spec.tag.map(|tag| tag.text()),
+            help: if inline_help {
+                tooltip.clone()
+            } else {
+                self.field_help(spec)
+            },
+            tooltip: (!inline_help && !tooltip.is_empty())
+                .then(|| (SharedString::new_static(path), tooltip)),
+            tag: spec
+                .tag
+                .map(|tag| tag.text())
+                .or_else(|| overridden.then(|| t("settings.game.changed.custom_panel"))),
             reset,
             changed_from_default,
             disabled_reason,
@@ -518,6 +527,13 @@ impl SettingsForm {
                     self.render_global_search_results(fields, window, cx)
                 }
             });
+        }
+        if !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| crate::layout::subtab_of(f) == Some("artwork"))
+        {
+            return Some(self.media_page(fields, window, cx));
         }
         if matches!(self.target, super::FormTarget::App)
             && !fields.is_empty()

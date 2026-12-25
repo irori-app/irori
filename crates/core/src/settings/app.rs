@@ -392,6 +392,8 @@ serde_flat::define_app_settings! {
     /// Fill visual novel gaps from VNDB (public API, no account). Off by default.
     #[serde(rename = "iroriVndb")]
     pub vndb: bool,
+    #[serde(rename = "iroriMetadataOrder", default)]
+    pub metadata_order: Vec<String>,
     /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
@@ -507,6 +509,30 @@ serde_flat::define_app_settings! {
     pub store_sandbox: BTreeMap<String, SandboxSettings>,
 }
 
+pub const METADATA_SOURCES: [&str; 10] = [
+    "Store",
+    "Steam",
+    "IGDB",
+    "GameDB",
+    "LaunchBox",
+    "Lutris",
+    "VNDB",
+    "ScreenScraper",
+    "Wikipedia",
+    "SteamGridDB",
+];
+impl AppSettings {
+    pub fn ordered_sources(&self) -> Vec<&'static str> {
+        let mut order = METADATA_SOURCES.to_vec();
+        order.sort_by_key(|s| {
+            self.metadata_order
+                .iter()
+                .position(|k| k == s)
+                .unwrap_or(usize::MAX)
+        });
+        order
+    }
+}
 impl Default for AppSettings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
@@ -552,6 +578,7 @@ impl Default for AppSettings {
             file_achievements: false,
             igdb: false,
             vndb: false,
+            metadata_order: Vec::new(),
             launchbox: false,
             physical_media_logos: true,
             gamedb: true,

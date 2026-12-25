@@ -245,6 +245,7 @@ async fn compat_cache_persists_positive_and_negative_results() {
         release_year: None,
         steam_link: Some(STEAM_NONE.into()),
         steam_guess: None,
+        platform: None,
     };
     forget(&epic_excl).await;
     assert_eq!(cached_compat(&epic_excl).await, None);
@@ -263,6 +264,7 @@ async fn compat_cache_persists_positive_and_negative_results() {
         release_year: None,
         steam_link: None,
         steam_guess: None,
+        platform: None,
     };
     forget(&plain).await;
     assert!(compat_cache_file(&plain).ends_with("compat/legendary-ak-xolotl-compat-test.json"));
@@ -303,6 +305,7 @@ fn known_steam_id_uses_explicit_link_or_native_steam_app_name() {
         release_year: None,
         steam_link: None,
         steam_guess: None,
+        platform: None,
     };
     assert_eq!(known_steam_id(&steam_native).as_deref(), Some("1091500"));
 
@@ -314,6 +317,7 @@ fn known_steam_id_uses_explicit_link_or_native_steam_app_name() {
         release_year: None,
         steam_link: Some("292030".into()),
         steam_guess: None,
+        platform: None,
     };
     assert_eq!(known_steam_id(&linked_gog).as_deref(), Some("292030"));
 

@@ -99,6 +99,7 @@ pub enum PanelKind {
     LaunchBox,
     /// Inline 1-click backlog fill row beneath `Fill missing artwork`.
     ArtworkBacklog,
+    ScoreRefresh,
     /// Optional ScreenScraper account and download settings.
     ScreenScraper,
     /// A Steam game's launch options in Steam itself.
@@ -163,6 +164,7 @@ impl PanelKind {
             | Self::UserActions
             | Self::Igdb
             | Self::LaunchBox
+            | Self::ScoreRefresh
             | Self::ArtworkBacklog
             | Self::ScreenScraper
             | Self::WebDebrid => PanelLayoutMode::Inline,

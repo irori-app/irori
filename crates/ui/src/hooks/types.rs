@@ -162,6 +162,8 @@ pub struct SteamLibraryHint {
     pub dismiss: Arc<dyn Fn(&mut App)>,
 }
 
+pub(super) type FolderImport = Arc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+pub(super) type InstallForImport = Arc<dyn Fn(irori_engines::EngineRef, bool, &mut App)>;
 pub(super) type ImportFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<ImportSummary>>>;
 pub(super) type GamePanelFn = Arc<dyn Fn(GameId, GamePanel, &mut Window, &mut App) -> AnyView>;
 pub(super) type GameSettingsFn = Arc<dyn Fn(GameId, CloseFn, &mut Window, &mut App) -> AnyView>;

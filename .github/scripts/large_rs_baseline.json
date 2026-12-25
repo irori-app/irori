@@ -38,9 +38,7 @@
   "crates/services-backups/src/ludusavi.rs": 943,
   "crates/services-mods/src/mod_store.rs": 1032,
   "crates/services-mods/src/mods.rs": 1588,
-  "crates/services/src/journal.rs": 902,
   "crates/services/src/lib.rs": 1510,
-  "crates/services/src/programs.rs": 892,
   "crates/services/src/steam_link.rs": 1059,
   "crates/services/src/storage.rs": 1741,
   "crates/services/src/updates.rs": 1277,
@@ -51,7 +49,6 @@
   "crates/store-steam/src/lib.rs": 1821,
   "crates/store-zoom/src/install.rs": 1039,
   "crates/ui-bigpicture/src/model.rs": 1174,
-  "crates/ui/src/categories.rs": 847,
   "crates/ui/src/theme.rs": 2527,
   "crates/ui/src/trailer.rs": 874
 }

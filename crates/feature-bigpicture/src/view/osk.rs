@@ -31,6 +31,7 @@ pub(super) enum OskTarget {
     Library,
     LogFilter,
     FilePickerSaveName,
+    ScreenScraper,
 }
 
 impl BigPictureView {
@@ -48,12 +49,16 @@ impl BigPictureView {
             OskTarget::Home => Some(&mut self.home_search.osk),
             OskTarget::Library => Some(&mut self.library.osk),
             OskTarget::LogFilter => Some(&mut self.log_filter.osk),
+            OskTarget::ScreenScraper => Some(&mut self.media_panel.osk),
             OskTarget::FilePickerSaveName => self.file_picker.as_mut().map(|fp| &mut fp.osk),
         }
     }
 
     /// Currently active OSK (if any) for the visible screen.
     pub(super) fn active_osk(&self) -> Option<(OskTarget, OskState)> {
+        if let Some(osk) = self.media_panel.osk {
+            return Some((OskTarget::ScreenScraper, osk));
+        }
         if self.overlay == Some(super::Overlay::FilePicker)
             && let Some(osk) = self.file_picker.as_ref().and_then(|fp| fp.osk)
         {
@@ -234,6 +239,7 @@ impl BigPictureView {
             return input.read(cx).value().to_string();
         }
         match target {
+            OskTarget::ScreenScraper => self.media_panel.values[self.media_panel.field].clone(),
             OskTarget::FilePickerSaveName => self
                 .file_picker
                 .as_ref()
@@ -280,6 +286,8 @@ impl BigPictureView {
                         &mut fp.mode
                 {
                     *filename = query;
+                } else if target == OskTarget::ScreenScraper {
+                    self.media_panel.values[self.media_panel.field] = query;
                 }
                 self.after_focus_change(cx);
             }
@@ -309,6 +317,7 @@ impl BigPictureView {
                 t("bigpicture.search.placeholder"),
             ),
             OskTarget::LogFilter => (None, t("bigpicture.log.filter_placeholder")),
+            OskTarget::ScreenScraper => (None, self.media_panel.label()),
             OskTarget::FilePickerSaveName => (None, t("bigpicture.picker.filename_placeholder")),
         }
     }
@@ -320,7 +329,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (target, osk) = self.active_osk()?;
-        let query = self.osk_query(target, cx);
+        let query = if target == OskTarget::ScreenScraper && self.media_panel.field == 1 {
+            "•".repeat(self.media_panel.values[1].chars().count())
+        } else {
+            self.osk_query(target, cx)
+        };
         let empty = query.is_empty();
         let (matches, placeholder) = self.osk_matches_and_placeholder(target);
         let recent_strip = if empty && matches!(target, OskTarget::Home | OskTarget::Library) {

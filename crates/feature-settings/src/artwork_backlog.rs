@@ -1,5 +1,5 @@
 //! Compact inline backlog panel tucked under `Fill missing artwork` in
-//! `Settings -> Advanced -> Artwork & metadata`.
+//! `Settings -> Media & metadata`.
 //!
 //! Hidden automatically when 0 library games are eligible. When games lack
 //! artwork, offers a 1-click `Find now` trigger that transitions inline into
@@ -25,6 +25,8 @@ use crate::widgets::CAPSULE_RADIUS;
 
 pub(crate) struct ArtworkBacklogPanel {
     language: LanguageStamp,
+    summary_timer: Option<(u64, gpui_kit::Task<()>)>,
+    compact_summary: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -67,6 +69,8 @@ impl ArtworkBacklogPanel {
         let m = models(cx).clone();
         Self {
             language: LanguageStamp::new(),
+            summary_timer: None,
+            compact_summary: false,
             _subscriptions: vec![
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
                 cx.observe(&m.accounts, |_, _, cx| cx.notify()),
@@ -120,6 +124,42 @@ impl ArtworkBacklogPanel {
     }
 }
 
+impl ArtworkBacklogPanel {
+    fn collapse_summary(&mut self, state: &ArtworkFillState, cx: &mut Context<Self>) {
+        // Only collapse successful runs. Dismissing the backend summary would also
+        // remove it from Downloads, so keep this presentation state local.
+        if let ArtworkFillState::Finished(summary) = state
+            && summary.filled_games > 0
+            && !summary.cancelled
+            && !summary.offline
+        {
+            let revision = summary.revision;
+            if self.summary_timer.as_ref().map(|(id, _)| *id) != Some(revision) {
+                self.compact_summary = false;
+                self.summary_timer = Some((
+                    revision,
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(8))
+                            .await;
+                        if this
+                            .update(cx, |this, cx| {
+                                this.compact_summary = true;
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            tracing::debug!("artwork panel closed before summary timer");
+                        }
+                    }),
+                ));
+            }
+        } else {
+            self.summary_timer = None;
+            self.compact_summary = false;
+        }
+    }
+}
 impl Render for ArtworkBacklogPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.language.changed();
@@ -132,13 +172,21 @@ impl Render for ArtworkBacklogPanel {
             .muted_bg
             .opacity(if cx.theme().mode.is_dark() { 0.75 } else { 0.9 });
 
+        self.collapse_summary(&state, cx);
         let row = match state {
             ArtworkFillState::Running {
-                completed, total, ..
+                completed,
+                total,
+                kind,
+                ..
             } => {
                 let pct = (total > 0).then(|| (completed as f32 / total as f32) * 100.0);
                 let label = t_args(
-                    "settings.art_backlog.progress",
+                    if kind == ArtworkFillKind::Metadata {
+                        "settings.media.progress"
+                    } else {
+                        "settings.art_backlog.progress"
+                    },
                     &[
                         ("done", &completed.to_string()),
                         ("total", &total.to_string()),
@@ -185,6 +233,25 @@ impl Render for ArtworkBacklogPanel {
                             .label(t("settings.art_backlog.undo"))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_run(cx))),
                     );
+                }
+                if self.compact_summary {
+                    return h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("artwork-history")
+                                .ghost()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::ChevronRight)
+                                .label(t("settings.art_backlog.done"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.compact_summary = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(right)
+                        .into_any_element();
                 }
                 right = right.child(
                     Button::new("settings-art-backlog-dismiss")
@@ -248,8 +315,8 @@ impl Render for ArtworkBacklogPanel {
                     )
                     .child(
                         Button::new("settings-art-backlog-run")
-                            .outline()
-                            .xsmall()
+                            .primary()
+                            .small()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Sparkles)
                             .label(t("settings.art_backlog.find_now"))
@@ -269,5 +336,55 @@ impl Render for ArtworkBacklogPanel {
             .border_color(c.hairline)
             .child(row)
             .into_any_element()
+    }
+}
+
+pub(crate) struct ScoreRefresh {
+    _subscriptions: Vec<Subscription>,
+}
+impl ScoreRefresh {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        let m = models(cx).clone();
+        Self {
+            _subscriptions: vec![
+                cx.observe(&m.library, |_, _, cx| cx.notify()),
+                cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+            ],
+        }
+    }
+}
+impl Render for ScoreRefresh {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::Disableable as _;
+        let b = backend(cx);
+        let progress = b.score_progress();
+        let label = t("settings.scores.refresh");
+        let row = h_flex().items_center().gap_2();
+        if let Some((done, total)) = progress {
+            let pct = (total > 0).then(|| 100.0 * done as f32 / total as f32);
+            return row
+                .text_xs()
+                .child(div().w(rems(5.)).child(gliding_progress(
+                    ElementId::Name("media-score-progress".into()),
+                    pct,
+                )))
+                .child(t_args(
+                    "settings.media.loading_any_progress",
+                    &[
+                        ("fetched", &done.to_string()),
+                        ("total", &total.to_string()),
+                    ],
+                ));
+        }
+        row.child(
+            Button::new("refresh-library-scores")
+                .outline()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Star)
+                .label(label)
+                .disabled(!b.is_online())
+                .on_click(cx.listener(|_, _, _, cx| backend(cx).queue_scores(true))),
+        )
     }
 }

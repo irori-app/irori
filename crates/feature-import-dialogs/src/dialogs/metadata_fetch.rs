@@ -31,10 +31,10 @@ use irori_extras::igdb::IgdbGame;
 use irori_extras::libretro_thumbs::ThumbMatch;
 use irori_extras::lutris::LutrisGame;
 use irori_extras::web_images::WebImage;
+use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::store_ports::emulation::LaunchBoxGame;
 use irori_ui::store_ports::emulation::LaunchBoxStatus;
-use irori_ui::{backend, models};
 
 use super::steamgrid::ArtPicker;
 use super::{labeled_input, subscribe_enter, text};
@@ -64,11 +64,30 @@ pub(crate) enum FetchSource {
     Igdb,
     Lutris,
     SteamGridDb,
+    Vndb,
+    Wikipedia,
+}
+impl FetchSource {
+    fn key(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Steam => "Steam",
+            Self::LaunchBox => "LaunchBox",
+            Self::GameDb => "GameDB",
+            Self::Igdb => "IGDB",
+            Self::Lutris => "Lutris",
+            Self::SteamGridDb => "SteamGridDB",
+            Self::Libretro => "Libretro",
+            Self::Vndb => "VNDB",
+            Self::Wikipedia => "Wikipedia",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Candidate {
     pub source: FetchSource,
+    pub ready: Option<Box<ResolvedBundle>>,
     pub title: String,
     pub year: Option<u32>,
     pub subtitle: Option<String>,
@@ -116,6 +135,8 @@ pub(crate) struct ResolvedBundle {
     pub gamedb_id: Option<u64>,
     pub launchbox_id: Option<u32>,
     pub lutris_slug: Option<String>,
+    pub vndb_id: Option<String>,
+    pub wiki_url: Option<String>,
     pub rom_system: Option<String>,
     pub source_label: String,
     pub art: [Option<FetchedArt>; 6],
@@ -131,6 +152,7 @@ pub(crate) struct FieldChecks {
     pub description: bool,
     pub series: bool,
     pub themes: bool,
+    pub screenshots: bool,
 }
 
 pub(crate) enum FetcherStep {
@@ -159,6 +181,8 @@ pub struct MetadataFetcher {
     pub(crate) has_igdb: bool,
     pub(crate) has_gamedb: bool,
     pub(crate) has_lutris: bool,
+    extra_sources: Vec<FetchSource>,
+    order: Vec<String>,
     pub(crate) has_launchbox: bool,
     pub(crate) searching: bool,
     pub(crate) searched_once: bool,
@@ -213,7 +237,7 @@ impl MetadataFetcher {
             cx,
         );
         let b = backend(cx);
-        let app = &models(cx).settings.read(cx).app;
+        let app = b.settings.app();
         let has_sgdb = b.cached_steamgrid_api_key().is_some();
         let has_igdb = app.igdb;
         let has_gamedb = app.gamedb;
@@ -246,6 +270,14 @@ impl MetadataFetcher {
             has_igdb,
             has_gamedb,
             has_lutris,
+            extra_sources: [
+                (app.vndb, FetchSource::Vndb),
+                (app.wikipedia, FetchSource::Wikipedia),
+            ]
+            .into_iter()
+            .filter_map(|(on, s)| on.then_some(s))
+            .collect(),
+            order: app.metadata_order.clone(),
             has_launchbox,
             searching: false,
             searched_once: use_prefetched,
@@ -284,7 +316,7 @@ impl MetadataFetcher {
             return;
         }
         let query = self.query_text(cx);
-        if query.is_empty() {
+        if query.is_empty() || query != self.last_searched_query {
             self._debounce_task = None;
             self._task = None;
             self.candidates.clear();
@@ -292,10 +324,16 @@ impl MetadataFetcher {
             self.searched_once = false;
             self.last_searched_query.clear();
             self.error = None;
+            self.reset_web_fallback();
             cx.notify();
-            return;
+            if query.is_empty() {
+                return;
+            }
         }
-        if self.has_gamedb && query.chars().count() >= 2 {
+        if self.has_gamedb
+            && matches!(self.source, FetchSource::All | FetchSource::GameDb)
+            && query.chars().count() >= 2
+        {
             let b = backend(cx);
             let q = query.clone();
             irori_ui::state::run_infallible(cx, async move {
@@ -341,14 +379,22 @@ impl MetadataFetcher {
     }
 
     pub(crate) fn available_sources(&self) -> Vec<FetchSource> {
-        search::available_sources_for(
+        let mut list = search::available_sources_for(
             self.existing.emulated,
             self.has_launchbox,
             self.has_sgdb,
             self.has_igdb,
             self.has_gamedb,
             self.has_lutris,
-        )
+        );
+        list.extend_from_slice(&self.extra_sources);
+        list[1..].sort_by_key(|s| {
+            self.order
+                .iter()
+                .position(|k| k == s.key())
+                .unwrap_or(usize::MAX)
+        });
+        list
     }
 
     pub(crate) fn set_source(
@@ -407,6 +453,7 @@ impl MetadataFetcher {
     pub(crate) fn run_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query_text(cx);
         self.reset_web_fallback();
+        self._task = None;
         if query.is_empty() {
             self.candidates.clear();
             self.error = None;
@@ -456,7 +503,7 @@ impl MetadataFetcher {
                         let empty = list.is_empty();
                         this.candidates = list;
                         this.error = None;
-                        if empty && !cfg!(test) {
+                        if empty && this.source == FetchSource::All && !cfg!(test) {
                             this.load_web_slot(this.web.slot, w, cx);
                         }
                     }
@@ -485,15 +532,19 @@ impl MetadataFetcher {
 
         let b = backend(cx);
         let language = irori_ui::i18n::language();
-        let sgdb_key = b.cached_steamgrid_api_key();
+        let single = self.source != FetchSource::All;
+        let sgdb_key = (!single || self.source == FetchSource::SteamGridDb)
+            .then(|| b.cached_steamgrid_api_key())
+            .flatten();
         let exe_path = self.existing.exe_path.clone();
         let emulated = self.existing.emulated;
         let task = irori_ui::run(cx, async move {
             let mut bundle = Box::pin(resolve_candidate(
-                b, candidate, language, sgdb_key, emulated,
+                b, candidate, language, sgdb_key, emulated, !single,
             ))
             .await?;
-            if bundle.art[5].is_none()
+            if bundle.wiki_url.is_none()
+                && bundle.art[5].is_none()
                 && let Some(exe) = exe_path
                     .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
                 && let Ok(png) = irori_extras::shortcuts::icon::extract_custom_exe_icon(&exe).await
@@ -522,7 +573,7 @@ impl MetadataFetcher {
 
     fn available_fields(&self, b: &ResolvedBundle) -> FieldChecks {
         FieldChecks {
-            title: !b.title.is_empty(),
+            title: !b.title.is_empty() && b.wiki_url.is_none(),
             developer: b.developer.is_some(),
             publisher: b.publisher.is_some(),
             genres: !b.genres.is_empty(),
@@ -533,6 +584,7 @@ impl MetadataFetcher {
                 .is_some_and(|s| !s.trim().is_empty()),
             series: b.series.as_deref().is_some_and(|s| !s.trim().is_empty()),
             themes: !b.themes.is_empty(),
+            screenshots: !b.screenshots.is_empty(),
         }
     }
 
@@ -550,6 +602,7 @@ impl MetadataFetcher {
             description: a.description && !e.has_description,
             series: a.series && !e.has_series,
             themes: a.themes && !e.has_themes,
+            screenshots: false,
         };
         self.art_checks = [false; 6];
         for &ix in self.mode.slot_indices() {
@@ -557,7 +610,7 @@ impl MetadataFetcher {
         }
         // If every available field was already present (e.g. fixing a bad match),
         // fall back to selecting available fields so Apply works in one press.
-        if self.selected_count(b) == 0 {
+        if self.selected_count(b) == 0 && b.vndb_id.is_none() && b.wiki_url.is_none() {
             self.field_checks = a;
             for &ix in self.mode.slot_indices() {
                 self.art_checks[ix] = b.art[ix].is_some();
@@ -576,6 +629,7 @@ impl MetadataFetcher {
             f.description && a.description,
             f.series && a.series,
             f.themes && a.themes,
+            f.screenshots && a.screenshots,
         ];
         fields.into_iter().filter(|&on| on).count()
             + self
@@ -613,13 +667,18 @@ impl MetadataFetcher {
             description: f.description.then(|| b.description.clone()).flatten(),
             series: f.series.then(|| b.series.clone()).flatten(),
             themes: (f.themes && !b.themes.is_empty()).then(|| b.themes.clone()),
-            screenshots: (!b.screenshots.is_empty()).then(|| b.screenshots.clone()),
+            screenshots: (f.screenshots && !b.screenshots.is_empty())
+                .then(|| b.screenshots.clone()),
             // Pin matched source IDs silently without exposing technical ID checkboxes.
             steam_app_id: b.steam_app_id,
             igdb_id: b.igdb_id,
             gamedb_id: b.gamedb_id,
             launchbox_id: b.launchbox_id,
             lutris_slug: b.lutris_slug.clone(),
+            vndb_id: b.vndb_id.clone().filter(|_| {
+                f.description || f.title || f.release_date || f.developer || f.screenshots
+            }),
+            wiki_url: b.wiki_url.clone().filter(|_| f.description),
             rom_system: b
                 .rom_system
                 .clone()

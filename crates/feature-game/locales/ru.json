@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Запускается в префиксе: {programs}",
   "game.compat.hltb": "Время прохождения",
   "game.compat.hltb_legend": "Сюжет · сюжет + доп. задания · на 100%",
-  "game.compat.hours": "{hours} ч",
   "game.compat.known_fixes": "Применяется автоматически при запуске",
   "game.compat.open_page": "Открыть страницу",
   "game.compat.path_copied": "Путь скопирован",

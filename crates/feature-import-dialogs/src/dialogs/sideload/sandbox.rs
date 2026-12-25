@@ -65,14 +65,14 @@ impl SideloadDialog {
         launch_card: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.shows_sandbox_card() {
+        if !self.shows_sandbox_card() || !self.more {
             return launch_card;
         }
         v_flex()
             .w_full()
             .gap_3()
-            .child(self.render_sandbox_card(cx))
             .child(launch_card)
+            .child(self.render_sandbox_card(cx))
             .into_any_element()
     }
 

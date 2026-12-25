@@ -18,10 +18,11 @@ mod views;
 
 pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
-    add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
-    open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
-    open_getting_started, open_nexus_window, open_play_with, open_steam_library_hint, play_game,
-    prepare_game, resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
+    add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, import_folder,
+    install_game, open_add_emulated_game, open_aurelia_login, open_diagnostics,
+    open_emulation_setup, open_getting_started, open_nexus_window, open_play_with,
+    open_steam_library_hint, play_game, prepare_game, resolve_launch_error, show_unlocks,
+    steam_library_hint_shown, uninstall,
 };
 pub use fomod::{
     FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
@@ -65,17 +66,20 @@ pub use views::{
 use types::{
     ActivatablePanelFn, AddEmulatedGameFn, AppCallbackFn, ApplySteamLaunchFn, BeforeLaunchFn,
     ButtonMapPanelFn, CacheableTabFn, ControllerTestPanelFn, DealsTabFn, EmulatedLibraryFn,
-    FrameGenPanelFn, FriendsDialogFn, GameFn, GamePanelFn, GameSettingsFn, GameViewFn, GamesFn,
-    HudPanelFn, ImportFn, LauncherKindAppFn, LutrisFn, ModStoreTabFn, OpenFn,
-    OpenLibraryWithStatusFn, OpenNexusWindowFn, OptiscalerPanelFn, PathFn, RenodxPanelFn,
-    ReplayPanelFn, ReshadePanelFn, ResolveLaunchErrorFn, RommConfiguredFn, RunnerAppFn,
-    RunnerWindowFn, ScummvmDialogFn, ScummvmToastFn, SectionViewFn, StaticStrAppFn,
+    FolderImport, FrameGenPanelFn, FriendsDialogFn, GameFn, GamePanelFn, GameSettingsFn,
+    GameViewFn, GamesFn, HudPanelFn, ImportFn, InstallForImport, LauncherKindAppFn, LutrisFn,
+    ModStoreTabFn, OpenFn, OpenLibraryWithStatusFn, OpenNexusWindowFn, OptiscalerPanelFn, PathFn,
+    RenodxPanelFn, ReplayPanelFn, ReshadePanelFn, ResolveLaunchErrorFn, RommConfiguredFn,
+    RunnerAppFn, RunnerWindowFn, ScummvmDialogFn, ScummvmToastFn, SectionViewFn, StaticStrAppFn,
     SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn,
     ViewTabFn, VkBasaltPanelFn,
 };
 
 #[derive(Clone, Default)]
 pub struct Hooks {
+    pub import_folder: Option<FolderImport>,
+    pub install_for_import: Option<InstallForImport>,
+    /// Open the game-specific emulator and core selector.
     pub open_play_with: Option<GameFn>,
     pub import_from_heroic: Option<ImportFn>,
     /// Open the "Set up emulation" guide.

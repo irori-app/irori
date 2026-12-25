@@ -480,26 +480,7 @@ impl Render for PlatformDialog {
             .enumerate()
             .filter_map(|(ix, ch)| self.render_row(ix, ch, &row_ctx, cx))
             .collect();
-        let bios_info = self.bios.as_ref().and_then(bios_line);
-        let has_bios = self.bios.as_ref().is_some_and(|b| !b.files.is_empty());
-        let saved_bios_dir: Option<PathBuf> = has_bios
-            .then(|| {
-                let app = backend(cx).settings.app();
-                app.system_bios_folders
-                    .get(&self.system_id)
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| (!app.bios_folder.trim().is_empty()).then_some(&app.bios_folder))
-                    .map(PathBuf::from)
-            })
-            .flatten();
-        let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
-            c.warn_fg
-        } else {
-            c.muted
-        };
-        let bios_text = bios_info
-            .map(|(_, l)| l)
-            .unwrap_or_else(|| t("manage.emulators.platform.bios_not_needed"));
+        let (has_bios, saved_bios_dir, bios_color, bios_text) = self.bios_summary(cx);
         let footer = row_between()
             .pt_3()
             .border_t(px(1.))
@@ -559,6 +540,17 @@ impl Render for PlatformDialog {
                         )
                     })
                     .child(
+                        btn("platform-import-roms", t("manage.setup.open"))
+                            .outline()
+                            .icon(IconName::FolderPlus)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let id = this.system_id.clone();
+                                close_then_open(window, cx, move |w, cx| {
+                                    irori_ui::hooks::import_folder(Some(id), w, cx)
+                                });
+                            })),
+                    )
+                    .child(
                         btn("platform-find-roms", t("manage.emulators.rom_folders"))
                             .ghost()
                             .icon(IconName::FolderPlus)
@@ -588,5 +580,47 @@ impl Render for PlatformDialog {
             ))
             .child(footer)
             .into_any_element()
+    }
+}
+
+impl PlatformDialog {
+    fn bios_location(&self, cx: &Context<Self>) -> (bool, Option<PathBuf>) {
+        let has_bios = self.bios.as_ref().is_some_and(|b| !b.files.is_empty());
+        let saved_bios_dir: Option<PathBuf> = has_bios
+            .then(|| {
+                let app = backend(cx).settings.app();
+                app.system_bios_folders
+                    .get(&self.system_id)
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| (!app.bios_folder.trim().is_empty()).then_some(&app.bios_folder))
+                    .map(PathBuf::from)
+            })
+            .flatten();
+        (has_bios, saved_bios_dir)
+    }
+}
+
+impl PlatformDialog {
+    fn bios_summary(
+        &self,
+        cx: &Context<Self>,
+    ) -> (
+        bool,
+        Option<PathBuf>,
+        gpui_kit::Hsla,
+        gpui_kit::SharedString,
+    ) {
+        let c = irori_ui::theme::UiColors::of(cx);
+        let bios_info = self.bios.as_ref().and_then(bios_line);
+        let (has_bios, saved_bios_dir) = self.bios_location(cx);
+        let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
+            c.warn_fg
+        } else {
+            c.muted
+        };
+        let bios_text = bios_info
+            .map(|(_, l)| l)
+            .unwrap_or_else(|| t("manage.emulators.platform.bios_not_needed"));
+        (has_bios, saved_bios_dir, bios_color, bios_text)
     }
 }

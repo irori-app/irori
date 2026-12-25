@@ -78,12 +78,7 @@ impl EmulatorsView {
                     .is_some_and(|s| s.manifest.experimental)
             });
 
-        let accent = sys
-            .colors
-            .first()
-            .and_then(|hex| parse_hex_color(hex))
-            .unwrap_or(c.primary);
-
+        let accent = platform_accent(sys, c.primary);
         let badge: Option<AnyElement> = if let Some(pct) = dl_pct {
             Some(
                 semantic_pill(
@@ -216,7 +211,6 @@ impl EmulatorsView {
             .on_click(move |_, window, cx| {
                 platform_dialog::open_platform_dialog(click_id.clone(), window, cx);
             })
-            .child(div().w_full().h(px(2.)).bg(accent.opacity(0.85)))
             .child(
                 div()
                     .relative()
@@ -225,7 +219,11 @@ impl EmulatorsView {
                     .px_4()
                     .when(badge.is_none(), |d| d.py_2p5())
                     .when(badge.is_some(), |d| d.pt_6().pb_2())
-                    .bg(accent.opacity(0.10))
+                    .bg(gpui_kit::linear_gradient(
+                        175.,
+                        gpui_kit::linear_color_stop(accent.opacity(0.04), 0.),
+                        gpui_kit::linear_color_stop(accent.opacity(0.24), 1.),
+                    ))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -407,4 +405,11 @@ impl EmulatorsView {
                 .into_any_element()
         }
     }
+}
+
+fn platform_accent(sys: &systems::System, fallback: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    sys.colors
+        .first()
+        .and_then(|hex| parse_hex_color(hex))
+        .unwrap_or(fallback)
 }

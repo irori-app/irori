@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Uruchamiane w prefiksie: {programs}",
   "game.compat.hltb": "Czas przejścia",
   "game.compat.hltb_legend": "Fabuła główna · fabuła + dodatki · 100%",
-  "game.compat.hours": "{hours} godz.",
   "game.compat.known_fixes": "Stosowane automatycznie przy uruchomieniu",
   "game.compat.open_page": "Otwórz stronę",
   "game.compat.path_copied": "Skopiowano ścieżkę",
