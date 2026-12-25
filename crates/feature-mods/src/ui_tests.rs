@@ -742,3 +742,42 @@ fn pass2_mod_tools_modal_viewport_bounds(cx: &mut TestAppContext) {
         assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
     }
 }
+
+#[gpui_kit::test]
+fn pass2_nexus_collection_modal_and_import_viewport_bounds(cx: &mut TestAppContext) {
+    setup(cx);
+    let _settings_guard = write_settings_lock();
+    let game_id = irori_core::GameId::new(Runner::Steam, "489830");
+
+    for (w, h) in [(960., 600.), (1280., 800.), (2560., 1080.)] {
+        let mut vcx = open_root_window(cx, w, h, |_, _| RootShell { child: None }).0;
+
+        // 1. Shared Nexus Collection modal opens cleanly and stays inside viewport bounds.
+        let gid = game_id.clone();
+        vcx.update(|window, cx| {
+            crate::collection_modal::open_collection_modal(
+                gid,
+                crate::collection_modal::CollectionModalStart::Browse,
+                false,
+                window,
+                cx,
+            );
+        });
+        draw(&mut vcx);
+        assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert_within_viewport(&mut vcx, "coll-browse-root", w, h);
+        press_escape(&mut vcx);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+        // 2. Import Collection link modal stays within viewport bounds and closes via Escape.
+        let gid = game_id.clone();
+        vcx.update(|window, cx| {
+            crate::mod_store::collections::open_import_collection_modal(gid, window, cx);
+        });
+        draw(&mut vcx);
+        assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert_within_viewport(&mut vcx, "col-import-root", w, h);
+        press_escape(&mut vcx);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    }
+}

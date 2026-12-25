@@ -461,6 +461,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "physical",
         "launchbox",
         "emulation",
+        "big screen",
         "big picture",
     ]),
     adv(
