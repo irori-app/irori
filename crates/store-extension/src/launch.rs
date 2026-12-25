@@ -54,13 +54,13 @@ pub const BLOCKED_URI_SCHEMES: &[&str] = &[
 const DANGEROUS_ENV_EXACT: &[&str] = &[
     "ALL_PROXY",
     "BASH_ENV",
+    "COMSPEC",
+    "DOTNET_STARTUP_HOOKS",
     "ENV",
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "IFS",
-    "LD_AUDIT",
-    "LD_LIBRARY_PATH",
-    "LD_PRELOAD",
+    "JAVA_TOOL_OPTIONS",
     "NODE_OPTIONS",
     "NO_PROXY",
     "PATH",
@@ -71,6 +71,13 @@ const DANGEROUS_ENV_EXACT: &[&str] = &[
     "RUBYOPT",
     "SSL_CERT_DIR",
     "SSL_CERT_FILE",
+    "VK_ADD_LAYER_PATH",
+    "VK_DRIVER_FILES",
+    "VK_ICD_FILENAMES",
+    "VK_LAYER_PATH",
+    "WINEDLLOVERRIDES",
+    "WINELOADER",
+    "WINESERVER",
 ];
 
 /// Returns `true` if `name` is a dangerous or malformed environment variable
@@ -81,10 +88,93 @@ pub fn is_dangerous_env_var(name: &str) -> bool {
         return true;
     }
     let upper = trimmed.to_ascii_uppercase();
-    if upper.starts_with("DYLD_") {
+    if upper.starts_with("LD_") || upper.starts_with("DYLD_") {
         return true;
     }
     DANGEROUS_ENV_EXACT.contains(&upper.as_str())
+}
+
+/// Validate an extension-supplied external `install_path` (for non-managed
+/// local launcher adapters) before confining executables inside it.
+///
+/// Enforces:
+/// 1. Bidirectional disjointness from Irori's config/data/cache/state dirs.
+/// 2. `fs_guard::check_deletable` (blocks `/`, depth < 2, system roots,
+///    `$HOME`, and direct children of `$HOME`).
+/// 3. Containment inside a granted `permissions.fs_read_roots` entry after
+///    rejecting symlinks and canonicalizing both paths.
+pub fn validate_external_install_dir(
+    dir: &Path,
+    paths: &irori_core::Paths,
+    granted_roots: &[String],
+) -> Result<()> {
+    irori_core::fs_guard::check_outside_paths(dir, paths)?;
+    let policy = irori_extensions::ConfinedFsPolicy::from_paths(paths);
+    let protected = vec![
+        paths.config.clone(),
+        paths.data.clone(),
+        paths.cache.clone(),
+        paths.state_dir().to_path_buf(),
+    ];
+    irori_core::fs_guard::check_deletable(dir, policy.home_dir.as_deref(), &protected)
+        .with_context(|| {
+            format!(
+                "extension-supplied install directory `{}` is not permitted",
+                dir.display()
+            )
+        })?;
+    if granted_roots.is_empty() {
+        bail!(
+            "extension-supplied install directory `{}` requires a matching permissions.fs_read_roots grant",
+            dir.display()
+        );
+    }
+    if std::fs::symlink_metadata(dir)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        bail!(
+            "extension-supplied install directory `{}` must not be a symlink",
+            dir.display()
+        );
+    }
+    let canonical_dir = std::fs::canonicalize(dir).with_context(|| {
+        format!(
+            "extension-supplied install directory `{}` does not exist",
+            dir.display()
+        )
+    })?;
+    if !canonical_dir.is_dir() {
+        bail!(
+            "extension-supplied install directory `{}` is not a directory",
+            dir.display()
+        );
+    }
+    let in_granted_root = granted_roots.iter().any(|raw_root| {
+        let root_path = Path::new(raw_root);
+        if !root_path.is_absolute()
+            || root_path.components().any(|c| c == Component::ParentDir)
+            || irori_core::fs_guard::check_outside_paths(root_path, paths).is_err()
+        {
+            return false;
+        }
+        if std::fs::symlink_metadata(root_path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(true)
+        {
+            return false;
+        }
+        std::fs::canonicalize(root_path)
+            .ok()
+            .is_some_and(|canonical_root| canonical_dir.starts_with(&canonical_root))
+    });
+    if !in_granted_root {
+        bail!(
+            "extension-supplied install directory `{}` is outside granted permissions.fs_read_roots",
+            dir.display()
+        );
+    }
+    Ok(())
 }
 
 /// Reject any dangerous environment variable in `env` before launch.

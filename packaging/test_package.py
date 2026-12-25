@@ -346,21 +346,20 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertFalse((self.root / "output").exists())
 
     @needs_posix_links
-    def test_appimage_refuses_unbundled_library_linked_by_ext_host(self):
+    def test_appimage_refuses_missing_library_linked_by_ext_host(self):
         write_elf(self.binaries / "irori-ext-host", ["libsomething.so.3", "libc.so.6"])
-        with self.assertRaisesRegex(RuntimeError, r"without libsomething\.so\.3 \(linked by irori-ext-host\)"):
+        with self.assertRaisesRegex(FileNotFoundError, r"libsomething\.so\.3"):
             self.build_appimage()
 
     @needs_posix_links
-    def test_appimage_bundles_and_patches_rpath_for_ext_host_libraries(self):
+    def test_appimage_bundles_ext_host_libraries_for_sharun(self):
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(lib / "libcap.so.2", ["libc.so.6"])
         write_elf(self.binaries / "irori-ext-host", ["libcap.so.2", "libc.so.6"])
         _, seen = self.build_appimage()
-        appdir = Path(seen["command"][-2])
-        self.assertIn("usr/lib/libcap.so.2", seen["files"])
-        self.assertIn(["--set-rpath", "$ORIGIN", str(appdir / "usr/lib/libcap.so.2")], seen["patchelf"])
-        self.assertIn(["--set-rpath", "$ORIGIN/../lib", str(appdir / "usr/bin/irori-ext-host")], seen["patchelf"])
+        self.assertIn("usr/shared/lib/libcap.so.2", seen["files"])
+        self.assertIn("usr/shared/bin/irori-ext-host", seen["files"])
+        self.assertEqual(seen["inodes"]["usr/bin/irori-ext-host"], seen["inodes"]["usr/sharun"])
 
     @needs_posix_links
     def test_make_appimage_requires_ext_host_binary(self):

@@ -20,13 +20,13 @@ pub(crate) mod factory;
 mod pool;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
 use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use irori_helper_ipc::supervisor::KillSwitch;
@@ -219,6 +219,11 @@ impl std::fmt::Display for MediatedFetchError {
 
 impl std::error::Error for MediatedFetchError {}
 
+thread_local! {
+    static SCOPED_EXT_HOST: std::cell::RefCell<Option<Arc<ExtHostManager>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
@@ -240,6 +245,45 @@ impl ExtHostManager {
     /// Create a lazy supervisor. Does NOT spawn any `irori-ext-host` processes.
     pub fn new() -> Self {
         Self::with_config(ExtHostConfig::default())
+    }
+
+    /// Create a lazy supervisor wired with [`HostCapabilities`] and
+    /// [`ConsentStore`] rooted at `paths`. Does NOT spawn any worker processes.
+    pub fn for_paths(paths: &irori_core::Paths) -> Self {
+        let storage = Arc::new(crate::ExtensionStorageLayout::from_paths(paths));
+        let consent = Arc::new(ConsentStore::new(
+            crate::ExtensionStorageLayout::from_paths(paths),
+        ));
+        let host_caps = Arc::new(HostCapabilities::new(
+            storage,
+            crate::ConfinedFsPolicy::from_paths(paths),
+        ));
+        let mgr = Self::new();
+        mgr.set_host_capabilities(host_caps);
+        mgr.set_consent_store(consent);
+        mgr
+    }
+
+    /// Run `f` with `mgr` bound as the thread-local active [`ExtHostManager`]
+    /// so store construction callbacks (e.g. `stores::build`) share the exact
+    /// same supervisor instance owned by `Backend::ext_host`.
+    pub fn scope_current<R>(mgr: &Arc<Self>, f: impl FnOnce() -> R) -> R {
+        struct Reset(Option<Arc<ExtHostManager>>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                SCOPED_EXT_HOST.with(|cell| {
+                    *cell.borrow_mut() = self.0.take();
+                });
+            }
+        }
+        let prev = SCOPED_EXT_HOST.with(|cell| cell.borrow_mut().replace(Arc::clone(mgr)));
+        let _reset = Reset(prev);
+        f()
+    }
+
+    /// Retrieve the thread-local [`ExtHostManager`] bound by [`Self::scope_current`].
+    pub fn current_scoped() -> Option<Arc<Self>> {
+        SCOPED_EXT_HOST.with(|cell| cell.borrow().clone())
     }
 
     /// Create a lazy supervisor with custom pool/TTL configuration.
@@ -382,6 +426,30 @@ impl ExtHostManager {
         self.pool
             .register(WorkerKey::new(ext_id.clone(), slot_id), manifest, source);
         self.enabled.lock().insert(ext_id);
+    }
+
+    /// Validate an extension browser sign-in URL against its registered
+    /// `permissions.hosts` and return `(allow_hosts, capture_url_origin)`.
+    pub fn validate_extension_sign_in_url(
+        &self,
+        ext_id: &str,
+        raw_url: &str,
+    ) -> Result<(Vec<String>, String)> {
+        let manifest = self
+            .pool
+            .manifest_for(ext_id)
+            .with_context(|| format!("extension `{ext_id}` is not registered"))?;
+        crate::sign_in::validate_extension_sign_in_url(raw_url, &manifest.permissions.hosts)
+    }
+
+    /// Create a `0o700` ephemeral `--data-dir` for `irori-sign-in --extension-auth`.
+    pub fn create_ephemeral_sign_in_dir(&self, cache_dir: &Path) -> Result<PathBuf> {
+        crate::sign_in::create_ephemeral_sign_in_dir(cache_dir)
+    }
+
+    /// Remove an ephemeral `--data-dir` with bounded retries.
+    pub async fn remove_ephemeral_sign_in_dir(&self, dir: &Path) -> bool {
+        crate::sign_in::remove_ephemeral_dir_with_retry(dir).await
     }
 
     /// Load an extension into the default slot, spawning its dedicated worker

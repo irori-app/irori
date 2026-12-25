@@ -265,21 +265,40 @@ fn create_low_integrity_token() -> Result<OwnedHandle> {
     }
     let low_sid = OwnedLocalSid(raw_sid);
 
+    // SAFETY: `low_sid.0` is a valid binary SID from `ConvertStringSidToSidW`.
+    let sid_len = unsafe { GetLengthSid(low_sid.0) } as usize;
+    let header_len = size_of::<TOKEN_MANDATORY_LABEL>();
+    let total_len = header_len + sid_len;
+    let word_count = total_len.div_ceil(size_of::<usize>());
+    let mut tml_buf = vec![0usize; word_count];
+    let base_ptr = tml_buf.as_mut_ptr().cast::<u8>();
+    // SAFETY: `tml_buf` has pointer alignment (`usize`) and at least
+    // `header_len + sid_len` bytes. Copying `sid_len` bytes from `low_sid.0`
+    // immediately after the header keeps both `TOKEN_MANDATORY_LABEL` and its
+    // SID inside one contiguous allocation probed by `SetTokenInformation`.
+    let sid_dst = unsafe { base_ptr.add(header_len) };
+    // SAFETY: `low_sid.0` is valid for `sid_len` bytes and does not overlap `tml_buf`.
+    unsafe {
+        std::ptr::copy_nonoverlapping(low_sid.0.cast::<u8>(), sid_dst, sid_len);
+    }
     let tml = TOKEN_MANDATORY_LABEL {
         Label: SID_AND_ATTRIBUTES {
-            Sid: low_sid.0,
+            Sid: sid_dst.cast(),
             Attributes: SE_GROUP_INTEGRITY as u32,
         },
     };
-    // SAFETY: `low_sid.0` is a valid binary SID from `ConvertStringSidToSidW`.
-    let sid_len = unsafe { GetLengthSid(low_sid.0) } as usize;
-    let tml_len = (size_of::<TOKEN_MANDATORY_LABEL>() + sid_len) as u32;
-    // SAFETY: `restricted` is an open token with `TOKEN_ADJUST_DEFAULT` and `tml` + `low_sid` live across the call.
+    // SAFETY: `base_ptr` is aligned to at least `align_of::<TOKEN_MANDATORY_LABEL>()`
+    // (<= `align_of::<usize>()`) and valid for `header_len` bytes.
+    unsafe {
+        std::ptr::write(base_ptr.cast::<TOKEN_MANDATORY_LABEL>(), tml);
+    }
+    let tml_len = total_len as u32;
+    // SAFETY: `restricted` is an open token with `TOKEN_ADJUST_DEFAULT` and `tml_buf` holds `tml_len` initialized bytes.
     if unsafe {
         SetTokenInformation(
             restricted.as_raw(),
             TokenIntegrityLevel,
-            (&raw const tml).cast(),
+            base_ptr.cast(),
             tml_len,
         )
     } == 0

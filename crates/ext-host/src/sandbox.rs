@@ -395,10 +395,13 @@ async fn perform_reverse_rpc(
 
     let mut params: Value = serde_json::from_str(&params_json)
         .map_err(|e| format!("invalid reverse-RPC params: {e}"))?;
-    if let Some(obj) = params.as_object_mut() {
-        obj.entry("_invocation_id".to_owned())
-            .or_insert_with(|| Value::String(inv.invocation_id.clone()));
-    }
+    let Some(obj) = params.as_object_mut() else {
+        return Err("reverse-RPC params must be a JSON object".to_owned());
+    };
+    obj.insert(
+        "_invocation_id".to_owned(),
+        Value::String(inv.invocation_id.clone()),
+    );
 
     let value = client
         .call(&method, params, remaining)

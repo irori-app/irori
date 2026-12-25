@@ -311,6 +311,24 @@ impl LoginDialog {
                     return;
                 }
                 let capture = compile_capture(&capture);
+                if let Runner::Extension(ext_id) = &self.runner {
+                    let valid_url = backend(cx)
+                        .ext_host
+                        .validate_extension_sign_in_url(ext_id, &url);
+                    if capture.is_none() || valid_url.is_err() {
+                        if let Err(err) = valid_url {
+                            tracing::warn!(
+                                ext_id = %ext_id,
+                                "rejected unsafe extension sign-in URL: {err:#}"
+                            );
+                        }
+                        self.flow = FlowState::unavailable(t_args(
+                            "manage.login.not_in_build",
+                            &[("store", login_name(&self.runner))],
+                        ));
+                        return;
+                    }
+                }
                 // The sign-in window can only finish by itself with a pattern to
                 // recognise the result by.
                 let use_window = capture.is_some();
@@ -378,7 +396,38 @@ impl LoginDialog {
                     self.use_browser(window, cx);
                     return;
                 };
-                if self.runner == Runner::GameJolt {
+                if let Runner::Extension(ext_id) = &self.runner {
+                    let (allow_hosts, ext_capture_url) = match backend(cx)
+                        .ext_host
+                        .validate_extension_sign_in_url(ext_id, url)
+                    {
+                        Ok(validated) => validated,
+                        Err(err) => {
+                            tracing::warn!(ext_id = %ext_id, "blocked extension sign-in window: {err:#}");
+                            self.error = Some(format!("{err:#}").into());
+                            cx.notify();
+                            return;
+                        }
+                    };
+                    irori_ui::run(
+                        cx,
+                        window::sign_in_extension(
+                            helper,
+                            backend(cx).clone(),
+                            window::SignInRequest {
+                                url: start_url,
+                                capture: pattern,
+                                capture_url: Some(ext_capture_url.clone()),
+                                title,
+                                hint,
+                                after_sign_in: None,
+                            },
+                            allow_hosts,
+                            ext_capture_url,
+                            cancel.clone(),
+                        ),
+                    )
+                } else if self.runner == Runner::GameJolt {
                     irori_ui::run(
                         cx,
                         window::sign_in_gamejolt(helper, url.clone(), title, cancel.clone()),
@@ -471,6 +520,16 @@ impl LoginDialog {
         let FlowState::Ready { url, capture, .. } = &self.flow else {
             return;
         };
+        if let Runner::Extension(ext_id) = &self.runner
+            && let Err(err) = backend(cx)
+                .ext_host
+                .validate_extension_sign_in_url(ext_id, url)
+        {
+            tracing::warn!(ext_id = %ext_id, "blocked extension browser sign-in URL: {err:#}");
+            self.error = Some(format!("{err:#}").into());
+            cx.notify();
+            return;
+        }
         cx.open_url(url);
         if capture.is_some() {
             self.start_watching(window, cx);

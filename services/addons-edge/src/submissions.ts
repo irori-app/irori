@@ -273,10 +273,22 @@ export async function handleSubmissionUpload(
   });
 
   // Pipe request.body straight through the O(1)-memory limiter into R2 staging.
+  // In Cloudflare Workers, R2 `put()` requires a known-length stream; wrap with
+  // `FixedLengthStream` when available so chunked uploads without Content-Length
+  // do not throw inside R2.
   const limitedBody = request.body.pipeThrough(byteAndHashStream);
+  const FixedLenCtor = (
+    globalThis as unknown as {
+      FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
+    }
+  ).FixedLengthStream;
+  const uploadBody =
+    contentLengthHeader === null && typeof FixedLenCtor === "function"
+      ? limitedBody.pipeThrough(new FixedLenCtor(token.declared_size_bytes))
+      : limitedBody;
 
   try {
-    await env.STAGING_BUCKET.put(token.r2_key, limitedBody, {
+    await env.STAGING_BUCKET.put(token.r2_key, uploadBody, {
       httpMetadata: { contentType: "application/zip" },
       sha256: token.expected_sha256,
       customMetadata: {
@@ -295,6 +307,14 @@ export async function handleSubmissionUpload(
         "payload_too_large",
         `Upload stream exceeded ${maxBytes} byte limit`,
         { max_bytes: maxBytes },
+      );
+    }
+    if (contentLengthHeader === null && bytesSeen !== token.declared_size_bytes) {
+      return errorResponse(
+        422,
+        "size_mismatch",
+        `Uploaded ${bytesSeen} bytes, expected ${token.declared_size_bytes}`,
+        { expected_size_bytes: token.declared_size_bytes, actual_size_bytes: bytesSeen },
       );
     }
     throw err;
@@ -607,24 +627,7 @@ export async function handleSubmissionFinalize(
     return errorResponse(403, "upload_token_owner_mismatch", "Upload token belongs to another user");
   }
 
-  // Re-verify D1 ownership at finalize time to prevent concurrent hijack races.
-  const existing = await env.DB.prepare(
-    "SELECT addon_id, author_hmac, pr_number FROM addon_authors WHERE addon_id = ?",
-  )
-    .bind(token.addon_id)
-    .first<AuthorRow>();
-
-  if (existing) {
-    const ownsAddon = await constantTimeEqual(existing.author_hmac, authorHmac);
-    if (!ownsAddon) {
-      return errorResponse(
-        403,
-        "addon_ownership_mismatch",
-        "Only the original author can submit updates for this addon_id",
-      );
-    }
-  }
-
+  // Validate the staged R2 object before claiming ownership in D1.
   const staged = await env.STAGING_BUCKET.head(token.r2_key);
   if (!staged) {
     return errorResponse(
@@ -666,6 +669,29 @@ export async function handleSubmissionFinalize(
     }
   }
 
+  // Atomically claim ownership in D1 BEFORE calling GitHub so two concurrent
+  // first-time submitters for the same addon_id cannot both pass ownership checks.
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO addon_authors (addon_id, author_hmac, pr_number, updated_at)
+     VALUES (?, ?, NULL, ?)`,
+  )
+    .bind(token.addon_id, authorHmac, nowSec)
+    .run();
+
+  const existing = await env.DB.prepare(
+    "SELECT addon_id, author_hmac, pr_number FROM addon_authors WHERE addon_id = ?",
+  )
+    .bind(token.addon_id)
+    .first<AuthorRow>();
+
+  if (!existing || !(await constantTimeEqual(existing.author_hmac, authorHmac))) {
+    return errorResponse(
+      403,
+      "addon_ownership_mismatch",
+      "Only the original author can submit updates for this addon_id",
+    );
+  }
+
   const manifest: SubmissionManifest = {
     schema_version: 1,
     addon_id: token.addon_id,
@@ -683,21 +709,26 @@ export async function handleSubmissionFinalize(
     env,
     fetchImpl,
     manifest,
-    existing?.pr_number ?? token.existing_pr_number,
+    existing.pr_number ?? token.existing_pr_number,
   );
   if (prOutcome instanceof Response) {
+    if (existing.pr_number === null) {
+      await env.DB.prepare(
+        "DELETE FROM addon_authors WHERE addon_id = ? AND author_hmac = ? AND pr_number IS NULL",
+      )
+        .bind(token.addon_id, authorHmac)
+        .run();
+    }
     return prOutcome;
   }
 
-  // Persist ONLY author_hmac (never raw OAuth user ID) and PR number.
+  // Persist ONLY author_hmac (never raw OAuth user ID) and PR number, scoped to owner.
   await env.DB.prepare(
-    `INSERT INTO addon_authors (addon_id, author_hmac, pr_number, updated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(addon_id) DO UPDATE SET
-       pr_number = excluded.pr_number,
-       updated_at = excluded.updated_at`,
+    `UPDATE addon_authors
+     SET pr_number = ?, updated_at = ?
+     WHERE addon_id = ? AND author_hmac = ?`,
   )
-    .bind(token.addon_id, authorHmac, prOutcome.prNumber, nowSec)
+    .bind(prOutcome.prNumber, nowSec, token.addon_id, authorHmac)
     .run();
 
   return jsonResponse(

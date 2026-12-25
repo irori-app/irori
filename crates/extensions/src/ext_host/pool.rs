@@ -236,6 +236,15 @@ impl WorkerPool {
             .insert(key, RegisteredExtension { manifest, source });
     }
 
+    pub(super) fn manifest_for(&self, ext_id: &str) -> Option<ExtensionManifest> {
+        self.state
+            .lock()
+            .registered
+            .iter()
+            .find(|(k, _)| k.ext_id == ext_id)
+            .map(|(_, entry)| entry.manifest.clone())
+    }
+
     pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
         state.registered.remove(key);

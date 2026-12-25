@@ -122,6 +122,7 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn recompose(&mut self, runner: &Runner) {
+        let allow_external_installed = !self.descriptor.manages_installs.unwrap_or(true);
         let mut games = Vec::new();
         let mut seen = HashSet::new();
         for entry in &self.catalog {
@@ -129,7 +130,11 @@ impl State {
                 continue;
             }
             let local = self.installed.get(&entry.app_name);
-            games.push(Arc::new(entry.to_game_info(runner, local)));
+            games.push(Arc::new(entry.to_game_info(
+                runner,
+                local,
+                allow_external_installed,
+            )));
         }
         // Keep locally installed games playable/removable even if logged out or removed from catalog.
         for (app, record) in &self.installed {
@@ -349,8 +354,18 @@ impl ExtensionStoreAdapter {
             .await
             && let Ok(flow) = serde_json::from_value::<ExtensionLoginFlowPayload>(val)
         {
-            self.state.write().descriptor.login_flow = Some(flow);
-            changed = true;
+            match flow.validate(&self.ctx.manifest.permissions.hosts) {
+                Ok(()) => {
+                    self.state.write().descriptor.login_flow = Some(flow);
+                    changed = true;
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        ext_id = self.ctx.manifest.id,
+                        "ignoring invalid extension store.login_flow payload: {err:#}"
+                    );
+                }
+            }
         }
         if changed {
             let layout = self.layout.clone();
@@ -481,6 +496,7 @@ impl ExtensionStoreAdapter {
 pub fn discover_enabled_extension_stores(
     enabled_ids: &[String],
     paths: Arc<Paths>,
+    ext_host: Arc<ExtHostManager>,
     suppressed: Option<SuppressionCheck>,
 ) -> Vec<ExtensionStoreContext> {
     if enabled_ids.is_empty() {
@@ -494,7 +510,6 @@ pub fn discover_enabled_extension_stores(
         Arc::clone(&storage),
         irori_extensions::ConfinedFsPolicy::from_paths(&paths),
     ));
-    let ext_host = Arc::new(ExtHostManager::new());
     ext_host.set_host_capabilities(Arc::clone(&host_caps));
     ext_host.set_consent_store(Arc::clone(&consent));
 

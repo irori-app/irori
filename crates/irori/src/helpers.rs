@@ -36,6 +36,18 @@ pub(crate) fn apply_boot_safety(
     let mut prefs = b
         .boot_guard
         .begin_startup_prefs(cli.safe_mode, &b.ext_host, ui);
+    if let Some(trial_id) = b.boot_guard.take_discarded_trial()
+        && irori_packs::is_valid_pack_id(&trial_id)
+    {
+        let root = irori_core::Paths::get()
+            .cache
+            .join(irori_packs::PACK_TRIALS_DIR_NAME);
+        b.spawn_blocking_erased(Box::new(move || {
+            if let Err(e) = irori_packs::uninstall_pack_dir(&root, &root.join(&trial_id)) {
+                tracing::warn!(trial_id, "cleanup discarded trial pack failed: {e:#}");
+            }
+        }));
+    }
     if b.boot_guard.is_suppressed() {
         prefs.pack_slots.clear();
         if let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() {

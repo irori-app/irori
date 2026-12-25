@@ -171,7 +171,40 @@ pub enum ExtensionLoginFlowPayload {
     },
 }
 
+/// Maximum length of an extension browser login capture regex.
+const MAX_LOGIN_CAPTURE_LEN: usize = 512;
+/// Maximum compiled NFA/DFA size for an extension browser login capture regex (256 KiB).
+const LOGIN_CAPTURE_REGEX_SIZE_LIMIT: usize = 256 * 1024;
+
 impl ExtensionLoginFlowPayload {
+    /// Validate that a `Browser` login flow uses an `https://` URL on port 443,
+    /// targets a globally routable IP if literal, matches `allowed_hosts`, and
+    /// provides a bounded valid capture regex.
+    pub fn validate(&self, allowed_hosts: &[String]) -> Result<()> {
+        let Self::Browser { url, capture, .. } = self else {
+            return Ok(());
+        };
+        let parsed = crate::install::validate_allowed_url(allowed_hosts, url)?;
+        if parsed.port().is_some_and(|p| p != 443) {
+            anyhow::bail!("extension login URL must use standard HTTPS port 443");
+        }
+        let trimmed = capture.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("extension browser login flow requires a non-empty capture regex");
+        }
+        if trimmed.len() > MAX_LOGIN_CAPTURE_LEN {
+            anyhow::bail!(
+                "extension login capture regex exceeds {MAX_LOGIN_CAPTURE_LEN} byte limit"
+            );
+        }
+        regex::RegexBuilder::new(trimmed)
+            .size_limit(LOGIN_CAPTURE_REGEX_SIZE_LIMIT)
+            .dfa_size_limit(LOGIN_CAPTURE_REGEX_SIZE_LIMIT)
+            .build()
+            .context("invalid extension login capture regex")?;
+        Ok(())
+    }
+
     pub fn to_login_flow(&self) -> LoginFlow {
         match self {
             Self::None => LoginFlow::None,
@@ -224,8 +257,13 @@ impl ExtensionGameRecord {
         &self,
         runner: &Runner,
         local_installed: Option<&InstalledRecord>,
+        allow_external_installed: bool,
     ) -> GameInfo {
-        let effective_installed = local_installed.or(self.installed.as_ref());
+        let effective_installed = if allow_external_installed {
+            local_installed.or(self.installed.as_ref())
+        } else {
+            local_installed
+        };
         let platforms = if self.platforms.is_empty() {
             effective_installed
                 .map(|i| vec![i.platform])

@@ -6921,6 +6921,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "parking_lot",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

@@ -355,7 +355,7 @@ pub struct Inner {
     recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
     sleep_state: Mutex<sleep_watch::SleepResumeState>,
     pub boot_guard: irori_extensions::BootGuard,
-    pub ext_host: irori_extensions::ExtHostManager,
+    pub ext_host: Arc<irori_extensions::ExtHostManager>,
     pub packs: irori_extensions::PacksService,
 }
 
@@ -432,7 +432,12 @@ impl Backend {
             let settings = settings.clone();
             Arc::new(move || settings.app())
         };
-        let stores = make_stores(bus.clone(), settings_fn);
+        let ext_host = Arc::new(irori_extensions::ExtHostManager::for_paths(
+            irori_core::Paths::get(),
+        ));
+        let stores = irori_extensions::ExtHostManager::scope_current(&ext_host, || {
+            make_stores(bus.clone(), settings_fn)
+        });
         let initial_speed_bps = u64::from(settings.app().max_download_speed) * 1024;
         let allow_web_auto_start = interactive && !isolated;
         let backend = Backend(Arc::new(Inner {
@@ -512,7 +517,7 @@ impl Backend {
             recent_client_actions: Mutex::new(BTreeMap::new()),
             sleep_state: Mutex::new(sleep_watch::SleepResumeState::default()),
             boot_guard: irori_extensions::BootGuard::new(irori_core::Paths::get().state_dir()),
-            ext_host: irori_extensions::ExtHostManager::new(),
+            ext_host,
             packs: irori_extensions::PacksService::new(irori_core::Paths::get().data.join("packs")),
             bus,
         }));

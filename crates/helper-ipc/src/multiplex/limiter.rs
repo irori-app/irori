@@ -103,19 +103,22 @@ impl ReverseRpcLimiter {
             })?;
 
         let mut counts = super::lock_unpoisoned(&self.inner.counts);
-        let entry = if let Some(id) = invocation_id {
-            counts.entry(id.to_owned()).or_insert(0)
-        } else if counts.len() == 1 {
-            match counts.values_mut().next() {
+        let entry = match invocation_id.filter(|id| counts.contains_key(*id)) {
+            Some(id) => match counts.get_mut(id) {
                 Some(v) => v,
                 None => counts
                     .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
                     .or_insert(0),
-            }
-        } else {
-            counts
+            },
+            None if counts.len() == 1 => match counts.values_mut().next() {
+                Some(v) => v,
+                None => counts
+                    .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
+                    .or_insert(0),
+            },
+            None => counts
                 .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
-                .or_insert(0)
+                .or_insert(0),
         };
 
         if *entry >= self.inner.max_per_invocation {

@@ -153,8 +153,7 @@ pub async fn run_extension_auth(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let spawn_res = cmd
-        .spawn()
+    let spawn_res = irori_core::process::spawn_command(&mut cmd)
         .with_context(|| format!("spawn extension sign-in helper {}", binary.display()));
     let mut child = match spawn_res {
         Ok(c) => c,
@@ -278,6 +277,64 @@ async fn read_bounded_pipe<R: tokio::io::AsyncRead + Unpin>(
         tracing::debug!("reading irori-sign-in output pipe ended with error: {err}");
     }
     String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// Extract validated lowercase bare HTTPS (port 443, global IP) hosts from
+/// extension `permissions.hosts` origin entries for `irori-sign-in --allow-hosts`.
+pub fn extract_allow_hosts(origins: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in origins {
+        let Ok(parsed) = Url::parse(raw.trim()) else {
+            continue;
+        };
+        if parsed.scheme() != "https"
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.port().is_some_and(|p| p != 443)
+        {
+            continue;
+        }
+        let Some(host) = parsed.host_str() else {
+            continue;
+        };
+        let lower = host.to_ascii_lowercase();
+        if !is_valid_bare_host(&lower) {
+            continue;
+        }
+        if !out.contains(&lower) {
+            out.push(lower);
+        }
+    }
+    out
+}
+
+/// Validate an extension browser sign-in URL against `permissions.hosts` and
+/// return `(allow_hosts, capture_url_origin)` suitable for `--extension-auth`.
+pub fn validate_extension_sign_in_url(
+    raw_url: &str,
+    permission_hosts: &[String],
+) -> Result<(Vec<String>, String)> {
+    let allow_hosts = extract_allow_hosts(permission_hosts);
+    if allow_hosts.is_empty() {
+        bail!("extension has no valid https:// hosts in permissions.hosts");
+    }
+    validate_https_in_allowlist(raw_url, &allow_hosts, "--url")?;
+    let parsed = Url::parse(raw_url).context("invalid extension sign-in URL")?;
+    let host = parsed
+        .host_str()
+        .context("extension sign-in URL is missing a host")?;
+    let capture_url = format!("https://{}/", host.to_ascii_lowercase());
+    Ok((allow_hosts, capture_url))
+}
+
+/// Create a fresh `0o700` ephemeral `--data-dir` under
+/// `<cache_dir>/sign-in-ephemeral/<uuid>`.
+pub fn create_ephemeral_sign_in_dir(cache_dir: &Path) -> Result<PathBuf> {
+    let ephemeral_root = cache_dir.join(SIGN_IN_EPHEMERAL_SUBDIR);
+    ensure_private_dir(&ephemeral_root)?;
+    let data_dir = ephemeral_root.join(uuid::Uuid::new_v4().to_string());
+    ensure_private_dir(&data_dir)?;
+    Ok(data_dir)
 }
 
 fn is_valid_bare_host(host: &str) -> bool {

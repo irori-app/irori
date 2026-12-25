@@ -506,7 +506,21 @@ fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn is_cross_device_error(err: &std::io::Error) -> bool {
-    err.kind() == ErrorKind::CrossesDevices || matches!(err.raw_os_error(), Some(18 | 17))
+    if err.kind() == ErrorKind::CrossesDevices {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        err.raw_os_error() == Some(18)
+    }
+    #[cfg(windows)]
+    {
+        err.raw_os_error() == Some(17)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
 }
 
 fn copy_dir_no_symlinks(src: &Path, dst: &Path) -> Result<()> {

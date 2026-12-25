@@ -143,3 +143,22 @@ async fn run_extension_auth_creates_0700_ephemeral_dir_and_deletes_after_exit() 
     assert!(err.to_string().contains("user cancelled"));
     assert_eq!(sweep_orphaned_signin_dirs(&cache_dir).unwrap(), 0);
 }
+
+#[test]
+fn validate_extension_sign_in_url_enforces_manifest_hosts_and_https_443() {
+    let origins = vec![
+        "https://auth.example.com".to_string(),
+        "https://cdn.example.com/path".to_string(),
+        "http://insecure.example.com".to_string(),
+        "https://127.0.0.1".to_string(),
+    ];
+    let (hosts, capture_url) =
+        validate_extension_sign_in_url("https://auth.example.com/oauth", &origins).unwrap();
+    assert_eq!(hosts, vec!["auth.example.com", "cdn.example.com"]);
+    assert_eq!(capture_url, "https://auth.example.com/");
+
+    assert!(validate_extension_sign_in_url("http://insecure.example.com/a", &origins).is_err());
+    assert!(validate_extension_sign_in_url("file:///etc/passwd", &origins).is_err());
+    assert!(validate_extension_sign_in_url("https://evil.example.net/login", &origins).is_err());
+    assert!(validate_extension_sign_in_url("https://127.0.0.1/login", &origins).is_err());
+}

@@ -292,6 +292,11 @@ impl BootGuard {
         self.discarded_trial.lock().ok().and_then(|g| g.clone())
     }
 
+    /// Consume the discarded trial pack ID once startup cleanup handles it.
+    pub fn take_discarded_trial(&self) -> Option<String> {
+        self.discarded_trial.lock().ok().and_then(|mut g| g.take())
+    }
+
     /// Record an active pack trial inside `boot_sentinel.json`.
     pub fn arm_trial(&self, trial_id: &str) -> Result<()> {
         BootSentinel::arm_trial(&self.state_dir, trial_id)

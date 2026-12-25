@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::ExtensionStoreAdapter;
 use crate::install::{remove_installed_dir, validate_extension_dir};
-use crate::launch::build_launch_plan;
+use crate::launch::{build_launch_plan, validate_external_install_dir};
 use crate::records::{
     AuthRecord, DescriptorCache, ExtensionGameRecord, ExtensionLaunchSpec,
     ExtensionLoginFlowPayload, InstalledRecord, LibraryCache, load_auth, load_descriptor,
@@ -106,6 +106,7 @@ impl Store for ExtensionStoreAdapter {
             .descriptor
             .login_flow
             .as_ref()
+            .filter(|flow| flow.validate(&self.ctx.manifest.permissions.hosts).is_ok())
             .map(ExtensionLoginFlowPayload::to_login_flow)
             .unwrap_or(LoginFlow::None)
     }
@@ -467,10 +468,30 @@ impl Store for ExtensionStoreAdapter {
         let game = self
             .game(app_name)
             .with_context(|| format!("unknown game `{app_name}` in {}", self.runner.id()))?;
-        let install_path = game.install_path();
-        if let Some(dir) = &install_path {
-            fs_guard::check_outside_paths(dir, &self.ctx.paths)?;
-        }
+        let local_install_path = self
+            .state
+            .read()
+            .installed
+            .get(app_name)
+            .map(|r| PathBuf::from(&r.install_path))
+            .filter(|p| !p.as_os_str().is_empty());
+        let install_path = if let Some(dir) = local_install_path {
+            fs_guard::check_outside_paths(&dir, &self.ctx.paths)?;
+            Some(dir)
+        } else if !self.manages_installs() {
+            if let Some(dir) = game.install_path() {
+                validate_external_install_dir(
+                    &dir,
+                    &self.ctx.paths,
+                    &self.ctx.manifest.permissions.fs_read_roots,
+                )?;
+                Some(dir)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let platform = game
             .installed_platform()
             .unwrap_or_else(|| game.default_platform());

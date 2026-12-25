@@ -328,8 +328,7 @@ fn spawn_linux_wrapper_with_fallback(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
+    let mut child = irori_core::process::spawn_command(&mut cmd)
         .with_context(|| format!("spawn sandbox wrapper {}", wrapper.display()))?;
     // Detect immediate wrapper refusal (e.g. bwrap EPERM under AppArmor or
     // missing flatpak-portal) if the process already exited before handshake.
@@ -355,8 +354,7 @@ pub fn spawn_hardened_fallback(
 
     let mut tokio_cmd = tokio::process::Command::from(std_cmd);
     tokio_cmd.kill_on_drop(true);
-    tokio_cmd
-        .spawn()
+    irori_core::process::spawn_command(&mut tokio_cmd)
         .with_context(|| format!("spawn hardened extension host {}", worker_binary.display()))
 }
 

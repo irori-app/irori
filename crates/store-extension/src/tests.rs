@@ -961,6 +961,8 @@ fn executable_launch_rejects_dangerous_env_vars_and_path_escapes() {
         "ld_preload",
         "LD_LIBRARY_PATH",
         "ld_library_path",
+        "LD_DEBUG_OUTPUT",
+        "ld_anything_custom",
         "DYLD_INSERT_LIBRARIES",
         "dyld_framework_path",
         "PATH",
@@ -973,6 +975,16 @@ fn executable_launch_rejects_dangerous_env_vars_and_path_escapes() {
         "http_proxy",
         "HTTPS_PROXY",
         "https_proxy",
+        "WINELOADER",
+        "wineserver",
+        "WINEDLLOVERRIDES",
+        "VK_LAYER_PATH",
+        "VK_ADD_LAYER_PATH",
+        "VK_ICD_FILENAMES",
+        "VK_DRIVER_FILES",
+        "COMSPEC",
+        "DOTNET_STARTUP_HOOKS",
+        "JAVA_TOOL_OPTIONS",
     ] {
         let mut env = BTreeMap::new();
         env.insert(key.to_string(), "/evil".to_string());
@@ -1183,13 +1195,96 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
         .install_with_consent(&meta_src)
         .expect("install meta ext");
 
+    let ext_host = Arc::new(ExtHostManager::new());
     let found = discover_enabled_extension_stores(
         &["community.mystore".into(), "community.meta".into()],
         paths,
+        Arc::clone(&ext_host),
         None,
     );
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].manifest.id, "community.mystore");
     assert!(found[0].is_multi_account());
+    assert!(Arc::ptr_eq(&found[0].ext_host, &ext_host));
     assert_eq!(found[0].ext_host.active_worker_count(), 0);
+}
+
+#[test]
+fn untrusted_external_install_path_blocked_for_managed_and_ungranted_launchers() {
+    use crate::launch::validate_external_install_dir;
+    use crate::records::ExtensionLoginFlowPayload;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let paths = Paths::under(&tmp.path().join("irori-home"));
+    let granted_root = tmp.path().join("external-launcher/games");
+    let game_dir = granted_root.join("ValidGame");
+    let ungranted_dir = tmp.path().join("other-dir/SneakyGame");
+    std::fs::create_dir_all(&game_dir).expect("mkdir game");
+    std::fs::create_dir_all(&ungranted_dir).expect("mkdir other");
+
+    // 1. Managed stores MUST ignore extension-supplied `catalog.installed`.
+    let runner = Runner::extension("mock.managed").expect("runner");
+    let rec = ExtensionGameRecord {
+        app_name: "pwn".into(),
+        title: "Pwn".into(),
+        installed: Some(InstalledRecord {
+            title: "Pwn".into(),
+            install_path: "/usr/bin".into(),
+            executable: "sh".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let info_managed = rec.to_game_info(&runner, None, false);
+    assert!(!info_managed.is_installed);
+    assert!(info_managed.install_path().is_none());
+
+    // 2. Non-managed launcher external `install_path` rejects system roots & ungranted roots.
+    let granted = vec![granted_root.to_string_lossy().into_owned()];
+    assert!(validate_external_install_dir(Path::new("/usr/bin"), &paths, &granted).is_err());
+    assert!(validate_external_install_dir(&ungranted_dir, &paths, &granted).is_err());
+    assert!(validate_external_install_dir(&game_dir, &paths, &[]).is_err());
+    assert!(validate_external_install_dir(&game_dir, &paths, &granted).is_ok());
+
+    // 3. Browser login flow validation enforces https://, port 443, global IP, allowlist, and bounded regex.
+    let allowed = vec!["https://auth.example.com".to_string()];
+    let valid_flow = ExtensionLoginFlowPayload::Browser {
+        url: "https://auth.example.com/login".into(),
+        capture: r"code=([A-Za-z0-9]+)".into(),
+        instructions: "Sign in".into(),
+    };
+    assert!(valid_flow.validate(&allowed).is_ok());
+
+    for bad in [
+        ExtensionLoginFlowPayload::Browser {
+            url: "file:///etc/passwd".into(),
+            capture: "(.+)".into(),
+            instructions: String::new(),
+        },
+        ExtensionLoginFlowPayload::Browser {
+            url: "https://evil.example.net/login".into(),
+            capture: "(.+)".into(),
+            instructions: String::new(),
+        },
+        ExtensionLoginFlowPayload::Browser {
+            url: "https://127.0.0.1/login".into(),
+            capture: "(.+)".into(),
+            instructions: String::new(),
+        },
+        ExtensionLoginFlowPayload::Browser {
+            url: "https://auth.example.com:8443/login".into(),
+            capture: "(.+)".into(),
+            instructions: String::new(),
+        },
+        ExtensionLoginFlowPayload::Browser {
+            url: "https://auth.example.com/login".into(),
+            capture: String::new(),
+            instructions: String::new(),
+        },
+    ] {
+        assert!(
+            bad.validate(&allowed).is_err(),
+            "expected invalid flow: {bad:?}"
+        );
+    }
 }

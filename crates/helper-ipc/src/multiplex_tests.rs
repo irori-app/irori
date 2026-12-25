@@ -345,3 +345,25 @@ fn rpc_message_and_disjoint_id_validation() {
             .is_err()
     );
 }
+
+#[test]
+fn spoofed_invocation_ids_cannot_bypass_per_invocation_cap_or_leak_buckets() {
+    let limiter = ReverseRpcLimiter::new(4, 3);
+    let _inv = limiter.begin_invocation("real-inv");
+
+    // Spoofing a fresh unknown ID on every call must charge the active invocation
+    // (or fixed default bucket) and hit the cap of 3 rather than creating new buckets.
+    for i in 0..3 {
+        let permit = limiter
+            .try_acquire(Some(&format!("spoof-{i}")))
+            .expect("within per-invocation cap");
+        drop(permit);
+    }
+    let err = limiter
+        .try_acquire(Some("spoof-999"))
+        .expect_err("4th call with spoofed ID must exceed per-invocation cap");
+    assert!(matches!(
+        err,
+        ReverseRpcLimitError::PerInvocationExceeded { max: 3 }
+    ));
+}

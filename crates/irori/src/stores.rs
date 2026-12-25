@@ -155,9 +155,13 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let enabled_extensions = settings().enabled_extensions.clone();
     let suppressed: irori_store_extension::SuppressionCheck =
         Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|check| check()));
+    let paths = Arc::new(irori_core::Paths::get().clone());
+    let ext_host = irori_extensions::ExtHostManager::current_scoped()
+        .unwrap_or_else(|| Arc::new(irori_extensions::ExtHostManager::for_paths(&paths)));
     for ctx in irori_store_extension::discover_enabled_extension_stores(
         &enabled_extensions,
-        Arc::new(irori_core::Paths::get().clone()),
+        paths,
+        ext_host,
         Some(suppressed),
     ) {
         b.extension(ctx);

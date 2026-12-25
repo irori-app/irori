@@ -490,12 +490,35 @@ fn validate_wallpapers(
                     ));
                     continue;
                 };
-                if !pack_dir.join(clean).is_file() {
+                let full = pack_dir.join(&clean);
+                let mut cur = pack_dir.to_path_buf();
+                let mut symlink_found = false;
+                for comp in clean.components() {
+                    cur.push(comp);
+                    if let Ok(m) = std::fs::symlink_metadata(&cur)
+                        && m.file_type().is_symlink()
+                    {
+                        symlink_found = true;
+                        break;
+                    }
+                }
+                if symlink_found {
                     diagnostics.push(error_diag(
-                        "wallpaper.missing",
+                        "path.unsafe",
                         field,
-                        format!("referenced wallpaper `{path}` does not exist"),
+                        format!("referenced wallpaper `{path}` must not be a symlink"),
                     ));
+                    continue;
+                }
+                match std::fs::symlink_metadata(&full) {
+                    Ok(m) if m.file_type().is_file() => {}
+                    _ => {
+                        diagnostics.push(error_diag(
+                            "wallpaper.missing",
+                            field,
+                            format!("referenced wallpaper `{path}` does not exist"),
+                        ));
+                    }
                 }
             }
             WallpaperSpec::Solid { color: None } | WallpaperSpec::GameArt { .. } => {}

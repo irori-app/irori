@@ -490,4 +490,160 @@ describe("Zero-git OAuth submission (init, streaming R2 upload, finalize)", () =
 
     db.close();
   });
+
+  test("concurrent first-time finalizations for the same addon_id allow only one owner and one PR", async () => {
+    const db = new MockD1Database();
+    const bucket = new MockR2Bucket();
+    const ctx = new MockExecutionContext();
+    const nowMs = Date.UTC(2026, 3, 12, 15, 0, 0);
+    const nowSec = Math.floor(nowMs / 1000);
+    const env = createTestEnv(db, bucket);
+
+    let prCount = 0;
+    const { fetchImpl } = createMockFetch(async (call) => {
+      const url = new URL(call.url);
+      const path = url.pathname;
+      if (path === "/repos/irori-app/irori-addons/git/ref/heads/main" && call.method === "GET") {
+        return Response.json({ object: { sha: "base-sha-1" } });
+      }
+      if (path.startsWith("/repos/irori-app/irori-addons/git/ref/heads/") && call.method === "GET") {
+        return new Response("not found", { status: 404 });
+      }
+      if (path === "/repos/irori-app/irori-addons/git/refs" && call.method === "POST") {
+        return Response.json({ ref: "refs/heads/submission/org.example.race" }, { status: 201 });
+      }
+      if (path.includes("/contents/submissions/") && call.method === "GET") {
+        return new Response("not found", { status: 404 });
+      }
+      if (path.includes("/contents/submissions/") && call.method === "PUT") {
+        return Response.json({ commit: { sha: "commit-sha" } }, { status: 201 });
+      }
+      if (path.endsWith("/pulls") && call.method === "POST") {
+        prCount += 1;
+        return Response.json(
+          { number: 100 + prCount, html_url: `https://github.com/irori-app/irori-addons/pull/${100 + prCount}` },
+          { status: 201 },
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const app = createApp({ fetchImpl, nowMs: () => nowMs });
+    const userAJwt = await signAuthJwt(
+      {
+        provider: "github",
+        sub: "owner-a",
+        account_created_at: nowSec - 90 * 86400,
+        token_type: "access",
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      env.JWT_SIGNING_KEY,
+    );
+    const userBJwt = await signAuthJwt(
+      {
+        provider: "github",
+        sub: "owner-b",
+        account_created_at: nowSec - 90 * 86400,
+        token_type: "access",
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      env.JWT_SIGNING_KEY,
+    );
+
+    const bytesA = new TextEncoder().encode("archive-a-payload");
+    const bytesB = new TextEncoder().encode("archive-b-payload");
+    const shaA = await sha256Hex(bytesA);
+    const shaB = await sha256Hex(bytesB);
+
+    const initA = await app.fetch(
+      new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${userAJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addon_id: "org.example.race",
+          version: "1.0.0",
+          kind: "pack",
+          name: "Race Pack",
+          description: "Race test A",
+          sha256: shaA,
+          size_bytes: bytesA.byteLength,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(initA.status).toBe(201);
+    const dataA = (await initA.json()) as { upload_token: string; upload_url: string };
+
+    const initB = await app.fetch(
+      new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${userBJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addon_id: "org.example.race",
+          version: "1.0.0",
+          kind: "pack",
+          name: "Race Pack",
+          description: "Race test B",
+          sha256: shaB,
+          size_bytes: bytesB.byteLength,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(initB.status).toBe(201);
+    const dataB = (await initB.json()) as { upload_token: string; upload_url: string };
+
+    const upA = await app.fetch(
+      new Request(`https://addons.irori.app${dataA.upload_url}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${userAJwt}`, "Content-Length": String(bytesA.byteLength) },
+        body: makeChunkedStream([bytesA]),
+      }),
+      env,
+      ctx,
+    );
+    expect(upA.status).toBe(200);
+
+    const upB = await app.fetch(
+      new Request(`https://addons.irori.app${dataB.upload_url}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${userBJwt}`, "Content-Length": String(bytesB.byteLength) },
+        body: makeChunkedStream([bytesB]),
+      }),
+      env,
+      ctx,
+    );
+    expect(upB.status).toBe(200);
+
+    const [finA, finB] = await Promise.all([
+      app.fetch(
+        new Request("https://addons.irori.app/v1/submissions/finalize", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userAJwt}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ upload_token: dataA.upload_token }),
+        }),
+        env,
+        ctx,
+      ),
+      app.fetch(
+        new Request("https://addons.irori.app/v1/submissions/finalize", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userBJwt}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ upload_token: dataB.upload_token }),
+        }),
+        env,
+        ctx,
+      ),
+    ]);
+
+    const statuses = [finA.status, finB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 403]);
+    expect(prCount).toBe(1);
+
+    db.close();
+  });
 });
