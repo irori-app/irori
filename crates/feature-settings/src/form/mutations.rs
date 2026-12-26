@@ -219,6 +219,9 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if path == "iroriShaderCacheSize" {
+            self.pref_open.remove(path);
+        }
         match &self.target {
             FormTarget::Game(id) => {
                 let key = override_key(path);

@@ -87,7 +87,10 @@ impl HudPreview {
         .size_full();
         stage
             .child(measure)
-            .aspect_ratio(self.monitor_size.0 as f32 / self.monitor_size.1.max(1) as f32)
+            .max_w_full()
+            .h(gpui_kit::px(
+                self.stage_width * self.monitor_size.1 as f32 / self.monitor_size.0.max(1) as f32,
+            ))
             .min_h(rems(20.))
             .px_3()
             .py(rems(3.45))

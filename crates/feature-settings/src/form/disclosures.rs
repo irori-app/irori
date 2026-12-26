@@ -42,7 +42,7 @@ impl SettingsForm {
             (
                 "upscalers-disclosure",
                 IconName::Scaling,
-                t(group),
+                t("settings.graphics.upgrade_title"),
                 (active > 0).then(|| SharedString::from(active.to_string())),
                 self.upscalers_expanded,
             )

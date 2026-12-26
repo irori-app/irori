@@ -728,6 +728,7 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
 pub mod archive;
 pub mod bundle;
 mod create;
+pub mod dpi;
 mod relocate;
 pub mod repair;
 pub mod wineserver;
@@ -746,6 +747,11 @@ pub use create::{
     CreatedPrefix, PreparedPrefix, apply_umu_game_id, attach_umu_identity, create_game_prefix,
     create_wine_prefix, ensure_prefix_games_dir, sanitized_game_folder_name, validate_prefix_path,
     validate_resolved_prefix_path, wait_with_timeout, wine_context_for_target,
+};
+pub use dpi::{
+    BASELINE_WINE_DPI, CHROMIUM_SCALE_FACTOR_FLAG, MAX_WINE_DPI, MIN_WINE_DPI, WINE_DPI_STEPS,
+    append_chromium_scale_factor_arg, apply_wine_dpi, chromium_scale_factor_arg, dpi_reg_document,
+    normalize_dpi, scale_factor_for_dpi, system_log_pixels_in, user_log_pixels_in,
 };
 pub use repair::{HostUserDirs, repair_restored_prefix};
 pub use wineserver::{is_prefix_active, prefix_wineserver_pids_in, stop_prefix_servers};

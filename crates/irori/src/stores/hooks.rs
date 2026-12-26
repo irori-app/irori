@@ -31,14 +31,14 @@ pub fn hooks() -> Hooks {
             let tabs = irori_library::saved_views(cx);
             cx.new(|cx| {
                 cx.observe(&tabs, |look, tabs, cx| {
-                    let next = tabs.read(cx).active_look();
+                    let next = tabs.read(cx).active_look(cx);
                     if *look != next {
                         *look = next;
                         cx.notify();
                     }
                 })
                 .detach();
-                tabs.read(cx).active_look()
+                tabs.read(cx).active_look(cx)
             })
         }),
         open_getting_started: Some(Arc::new(irori_onboarding::open_getting_started)),

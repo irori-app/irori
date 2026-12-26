@@ -215,13 +215,26 @@ impl VkBasaltPanel {
     }
 
     pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_effects(false, window, cx);
+    }
+
+    fn reset_effects(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.active_only = false;
         for s in &self.strengths {
             s.state
                 .update(cx, |slider, cx| slider.set_value(60., window, cx));
         }
-        self.update_settings(cx, |s| *s = VkBasaltSettings::default());
-        self.sync_toggle_key_select(window, cx);
+        self.update_settings(cx, |s| {
+            let mut defaults = VkBasaltSettings::default();
+            if !all {
+                defaults.enabled = s.enabled;
+                defaults.toggle_key.clone_from(&s.toggle_key);
+            }
+            *s = defaults;
+        });
+        if all {
+            self.sync_toggle_key_select(window, cx);
+        }
     }
 
     pub(super) fn open_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {

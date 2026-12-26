@@ -72,7 +72,7 @@ impl GameChangedIndex {
 
 fn section_and_subtab_for_key(key: &str) -> Option<(GameSection, Option<&'static str>)> {
     match key {
-        "iroriGameHud" => Some((GameSection::PerformanceHud, None)),
+        "iroriGameHud" | "showFps" => Some((GameSection::PerformanceHud, None)),
         "iroriLsfg" | "iroriAfmf" | "iroriSmoothMotion" | "iroriSmoothMotionGraphicsQueue" => {
             Some((GameSection::FrameGen, None))
         }

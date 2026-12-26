@@ -1,6 +1,6 @@
 use super::options::{
     LSFG_FLOW_SCALE, LSFG_LAYER, LSFG_MULTIPLIER, NEEDS_FSR, NEEDS_LSFG, NEEDS_NVAPI,
-    NEEDS_WAYLAND, SHARPNESS, WINDOWS_GPU,
+    NEEDS_WAYLAND, SHARPNESS, WINDOWS_GPU, WINE_DPI,
 };
 use super::types::{
     Condition, CustomKind,
@@ -57,6 +57,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&["hdr", "high dynamic range", "wayland"])
     .requires(NEEDS_WAYLAND),
     gpu(
+        "iroriWineDpi",
+        "settings.field.wine_dpi.label",
+        G_DISP,
+        Choice(WINE_DPI),
+    )
+    .tooltip("settings.field.wine_dpi.tip")
+    .keywords(&[
+        "dpi",
+        "scale",
+        "scaling",
+        "hidpi",
+        "font",
+        "text",
+        "size",
+        "small",
+        "tiny",
+        "logpixels",
+        "winecfg",
+        "wayland",
+    ]),
+    gpu(
         "enableFSR",
         "settings.field.enable_fsr.label",
         G_DISP,
@@ -76,7 +97,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     gpu(
         "iroriNvidiaReflex",
         "settings.field.nvidia_reflex.label",
-        G_DISP,
+        G_CARD,
         Toggle,
     )
     .tooltip("settings.field.nvidia_reflex.tip")

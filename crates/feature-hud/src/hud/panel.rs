@@ -519,7 +519,7 @@ impl HudPanel {
                 GameHudMode::Custom => true,
                 GameHudMode::Disabled => false,
                 GameHudMode::InheritGlobal => {
-                    self.effective_global_mode() != GlobalHudMode::MangoHudUserConfig
+                    self.effective_global_mode() == GlobalHudMode::IroriProfile
                 }
             },
         }

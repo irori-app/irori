@@ -369,7 +369,7 @@ impl OptiscalerPanel {
                 });
         let target = row(
             "optiscaler-target-folder",
-            t("settings.field.target_exe.label"),
+            t("settings.graphics.executable"),
             Some(t("settings.optiscaler.guide.exe")),
             path,
             picker.into_any_element(),
@@ -515,7 +515,7 @@ impl OptiscalerPanel {
         let busy = self.busy.is_some();
         let width = f32::from(irori_ui::style::visible_size(window).width)
             / f32::from(window.rem_size()).max(1.);
-        let narrow = width < 62. && width > 51.;
+        let narrow = (65. ..73.).contains(&width);
         let stack = || {
             v_flex()
                 .min_w_0()
@@ -569,7 +569,7 @@ impl OptiscalerPanel {
                 stack().child(self.guide(status, cx)).child(preinstall),
             )
         };
-        let split = width > 51.;
+        let split = width >= 65.;
         let grid = h_flex()
             .w_full()
             .items_start()

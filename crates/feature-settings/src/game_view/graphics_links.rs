@@ -1,8 +1,9 @@
 //! Contextual shortcuts into the same pages used by search and the sidebar.
 use super::{GameSection, GameSettingsView};
-use crate::widgets::group_panel;
+use crate::widgets::{disclosure_row, group_panel};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{Context, Div, ParentElement as _, SharedString, Styled as _};
+use gpui_kit::{InteractiveElement as _, assets::IconName};
 use gpui_kit::{div, rems};
 use irori_ui::{
     backend, components::CapsuleBtn, i18n::t, perf::perf_domain::active_frame_gen_method,
@@ -17,6 +18,7 @@ impl GameSettingsView {
         let card = |id, section: GameSection, tab, label, help| {
             let mut button = CapsuleBtn::outline(id, label);
             button.icon = Some(section.icon());
+            button.debug_id = Some(id.into());
             button.on_click = Some(Box::new(cx.listener(move |this, _, w, cx| {
                 this.open_with_subtab(section, tab, w, cx);
             })));
@@ -24,7 +26,7 @@ impl GameSettingsView {
                 .rounded_xl()
                 .p_4()
                 .gap_3()
-                .child(h_flex().child(button))
+                .child(h_flex().w_full().items_center().flex_wrap().child(button))
                 .child(
                     div()
                         .text_sm()
@@ -37,15 +39,22 @@ impl GameSettingsView {
                 "overview-opti",
                 OptiScaler,
                 None,
-                t("settings.framegen.open_optiscaler"),
-                "settings.optiscaler.dx12_upscaler.help",
+                if form
+                    .optiscaler_panel()
+                    .is_some_and(|panel| (panel.is_installed_and_enabled)(cx))
+                {
+                    format!("OptiScaler · {}", t("settings.common.on")).into()
+                } else {
+                    t("settings.framegen.open_optiscaler")
+                },
+                "settings.optiscaler.summary",
             ));
         }
-        if self
+        let gamescope = self
             .display_perf_tabs(cx)
             .iter()
-            .any(|tab| tab.id == "gamescope")
-        {
+            .any(|tab| tab.id == "gamescope");
+        if gamescope {
             side = side.child(card(
                 "overview-gs",
                 DisplayPerformance,
@@ -54,6 +63,58 @@ impl GameSettingsView {
                 "settings.field.gamescope_enable_upscaling.tip",
             ));
         }
+        let guide = disclosure_row(
+            "upscaling-guide-toggle",
+            Some(IconName::Info),
+            t("settings.graphics.scale_guide"),
+            None,
+            self.upscaling_guide_open,
+            cx,
+            cx.listener(|this, _, _, cx| {
+                this.upscaling_guide_open = !this.upscaling_guide_open;
+                cx.notify();
+            }),
+        );
+        let mut panel = group_panel(cx)
+            .debug_selector(|| "upscaling-guide".into())
+            .rounded_xl()
+            .child(guide);
+        if self.upscaling_guide_open {
+            for (label, help) in [
+                Some((
+                    t("settings.graphics.upgrade_title"),
+                    "settings.graphics.upgrade_help",
+                )),
+                sections.contains(&OptiScaler).then(|| {
+                    (
+                        t("settings.group.optiscaler"),
+                        "settings.optiscaler.dx12_upscaler.help",
+                    )
+                }),
+                Some(("Wine FSR".into(), "settings.field.enable_fsr.tip")),
+                gamescope.then(|| {
+                    (
+                        "Gamescope".into(),
+                        "settings.field.gamescope_enable_upscaling.tip",
+                    )
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                panel = panel.child(
+                    v_flex()
+                        .w_full()
+                        .gap_1()
+                        .px_4()
+                        .pb_3()
+                        .text_sm()
+                        .child(div().font_semibold().child(label))
+                        .child(div().text_color(cx.theme().muted_foreground).child(t(help))),
+                );
+            }
+        }
+        side = side.child(panel);
         if sections.contains(&FrameGen) {
             side = side.child(card(
                 "overview-fg",
@@ -91,6 +152,8 @@ impl GameSettingsView {
             }
             let mut button = CapsuleBtn::outline(id, label);
             button.icon = Some(section.icon());
+            button.tooltip = Some(self.section_label(section, cx));
+            button.debug_id = Some(id.into());
             button.on_click =
                 Some(Box::new(cx.listener(move |this, _, w, cx| {
                     this.open_with_subtab(section, tab, w, cx)
@@ -121,12 +184,24 @@ impl GameSettingsView {
             );
         }
         if summary || self.section == FrameGen {
-            add(
-                "overview-opti",
-                OptiScaler,
-                None,
-                t("settings.group.optiscaler"),
-            );
+            let configured = form
+                .optiscaler_panel()
+                .is_some_and(|o| (o.is_installed_and_enabled)(cx));
+            if summary && !configured && sections.contains(&GameSection::Upscaling) {
+                add(
+                    "overview-opti",
+                    GameSection::Upscaling,
+                    None,
+                    GameSection::Upscaling.label(),
+                );
+            } else {
+                add(
+                    "overview-opti",
+                    OptiScaler,
+                    None,
+                    t("settings.group.optiscaler"),
+                );
+            }
         }
         if summary || matches!(self.section, OptiScaler | GameSection::Upscaling) {
             let game = backend(cx).settings.game(&self.id);
@@ -139,26 +214,40 @@ impl GameSettingsView {
                         .and_then(|o| (o.active_fg_display)(cx))
                 })
                 .unwrap_or_else(|| FrameGen.label());
+            use irori_ui::perf::perf_domain::FrameGenMethod as Method;
+            let name = match method {
+                Method::Mako if !game.lsfg.adaptive_mode => {
+                    format!("{name} · {}×", game.lsfg.multiplier.clamp(2, 5)).into()
+                }
+                Method::LsfgVk => format!("{name} · {}×", game.lsfg.multiplier.clamp(2, 8)).into(),
+                _ => name,
+            };
             add("overview-fg", FrameGen, None, name);
         }
         if summary {
-            add(
-                "overview-hdr",
-                ShadersHdr,
-                None,
-                self.section_label(ShadersHdr, cx),
-            );
+            let configured = form.hdr_configured(self.uses_wine(cx))
+                || self.renodx.as_ref().is_some_and(|p| (p.is_active)(cx));
+            let label = t(if configured {
+                "settings.graphics.hdr_configured"
+            } else {
+                "settings.display.hdr_off"
+            });
+            add("overview-hdr", ShadersHdr, None, label);
         }
         if summary || self.section == FrameGen {
             let cap = form.selected_fps_cap().map_or_else(
-                || t("settings.hud.fps_cap_off"),
+                || t("settings.gamescope.fps_uncapped"),
                 |fps| format!("{fps} FPS").into(),
             );
             add(
                 "overview-fps",
                 PerformanceHud,
                 None,
-                format!("{} · {cap}", PerformanceHud.label()).into(),
+                if summary {
+                    cap
+                } else {
+                    format!("{} · {cap}", PerformanceHud.label()).into()
+                },
             );
         }
         if links.is_empty() {
@@ -171,10 +260,10 @@ impl GameSettingsView {
             .flex_wrap()
             .children(links);
         if self.section == ShadersHdr {
-            return Some(form.output_card(row.children(self.shader_shortcuts(cx)), cx));
+            return Some(form.output_card(Some(row.children(self.shader_shortcuts(cx))), cx));
         }
         Some(if summary {
-            form.output_card(row, cx)
+            form.output_card(Some(row), cx)
         } else if self.section == FrameGen {
             self.frame_preview(row, cx)
         } else {

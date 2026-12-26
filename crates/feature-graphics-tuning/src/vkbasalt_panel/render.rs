@@ -32,7 +32,7 @@ impl VkBasaltPanel {
                     t("settings.reshade.config.hotkey_reset"),
                     false,
                 );
-                confirm_panel_action(spec, w, cx, Self::reset_settings);
+                confirm_panel_action(spec, w, cx, |p, w, cx| p.reset_effects(true, w, cx));
             }))
     }
 
@@ -136,7 +136,7 @@ impl Render for VkBasaltPanel {
             Some(_) => Pill::tonal(t("settings.postfx.vkbasalt.ready"), PillTone::Primary),
         };
         actions.push(status_tag.into_any_element());
-        if modified && (!settings.enabled || !available) {
+        if modified {
             actions.push(self.reset_button(cx).into_any_element());
         }
         if available {
@@ -208,7 +208,24 @@ impl Render for VkBasaltPanel {
                                     .child(t("settings.postfx.vkbasalt.order_help")),
                             ),
                     )
-                    .child(self.reset_button(cx))
+                    .child(
+                        CapsuleBtn::outline(
+                            "vkb-effects-reset",
+                            t("settings.reshade.config.hotkey_reset"),
+                        )
+                        .with_icon(IconName::RotateCcw)
+                        .on_click_fn(cx.listener(|_, _, w, cx| {
+                            let spec = confirm_spec(
+                                "vkb-effects-reset-confirm",
+                                IconName::RotateCcw,
+                                t("settings.postfx.vkbasalt.order"),
+                                t("settings.graphics.restore_effects"),
+                                t("settings.reshade.config.hotkey_reset"),
+                                false,
+                            );
+                            confirm_panel_action(spec, w, cx, Self::reset_settings);
+                        })),
+                    )
                     .into_any_element(),
             );
             if pipeline.is_empty() {

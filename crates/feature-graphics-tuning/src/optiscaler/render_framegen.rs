@@ -139,6 +139,33 @@ impl OptiscalerPanel {
         divided_stack(rows, cx)
     }
 
+    /// Use the same confirmation and pending draft from the standalone and embedded editors.
+    pub(crate) fn start_anr_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if cfg!(target_os = "macos") || self.config.enable_anr_fg {
+            return None;
+        }
+        let text = t(if self.config.channel == OptiscalerChannel::Nightly {
+            "settings.optiscaler.anr_fg.enable"
+        } else {
+            "settings.optiscaler.anr_fg.start"
+        });
+        Some(
+            Button::new(id)
+                .small()
+                .outline()
+                .icon(IconName::Sparkles)
+                .label(text)
+                .debug_selector(move || id.into())
+                .disabled(self.busy.is_some())
+                .on_click(cx.listener(|p, _, w, cx| p.toggle_anr(true, w, cx)))
+                .into_any_element(),
+        )
+    }
+
     fn push_anr_fg_rows(
         &self,
         rows: &mut Vec<AnyElement>,
@@ -159,27 +186,16 @@ impl OptiscalerPanel {
         }));
 
         let toggle = if anr_on {
-            Switch::new("optiscaler-anr-fg")
-                .checked(true)
-                .disabled(busy)
-                .accessibility_label(anr_label.clone())
-                .on_change(cx.listener(|p, _, w, cx| p.toggle_anr(false, w, cx)))
-                .into_any_element()
+            Some(
+                Switch::new("optiscaler-anr-fg")
+                    .checked(true)
+                    .disabled(busy)
+                    .accessibility_label(anr_label.clone())
+                    .on_change(cx.listener(|p, _, w, cx| p.toggle_anr(false, w, cx)))
+                    .into_any_element(),
+            )
         } else {
-            let text = if self.config.channel == OptiscalerChannel::Nightly {
-                t("settings.optiscaler.anr_fg.enable")
-            } else {
-                t("settings.optiscaler.anr_fg.start")
-            };
-            Button::new("optiscaler-anr-fg")
-                .small()
-                .outline()
-                .icon(IconName::Sparkles)
-                .label(text)
-                .debug_selector(|| "optiscaler-anr-fg".into())
-                .disabled(busy)
-                .on_click(cx.listener(|p, _, w, cx| p.toggle_anr(true, w, cx)))
-                .into_any_element()
+            self.start_anr_button("optiscaler-anr-fg", cx)
         };
         let control = h_flex()
             .flex_wrap()
@@ -191,7 +207,7 @@ impl OptiscalerPanel {
                 })
             })
             .child(anr_link)
-            .child(toggle);
+            .children(toggle);
         rows.push(row(
             "opti-anr-fg",
             anr_label,

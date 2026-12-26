@@ -1036,3 +1036,130 @@ fn rtss_panel_renders_global_tab_and_persists_settings(cx: &mut TestAppContext) 
     })
     .unwrap();
 }
+#[cfg(target_os = "linux")]
+mod legacy_dxvk {
+    use super::*;
+    use gpui_kit::{AnyElement, App, IntoElement as _, Subscription, Window, div};
+    use irori_ui::hooks::tuning::{AppCallback, FrameRateHost};
+    struct TestHost;
+    impl FrameRateHost for TestHost {
+        fn gamescope(&self, _: &App) -> bool {
+            false
+        }
+        fn cap(&self, _: &App) -> Option<u32> {
+            None
+        }
+        fn render(&self, _: &mut Window, _: &mut App) -> AnyElement {
+            div().into_any_element()
+        }
+        fn open_gamescope(&self, _: &mut App) {}
+        fn observe(&self, _: AppCallback, _: &mut App) -> Option<Subscription> {
+            None
+        }
+    }
+    fn check(scope: HudPanelScope, show: bool, cx: &mut TestAppContext) {
+        let _guard = crate::lock_test_settings();
+        let (w, panel) = open_hud(cx, scope, Some(HudBackend::MangoHud));
+        cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.studio_options = true;
+                p.bind_frame_rate(std::rc::Rc::new(TestHost), cx);
+            })
+        });
+        let mut v = gpui_kit::VisualTestContext::from_window(w, cx);
+        v.run_until_parked();
+        assert!(v.debug_bounds("hud-studio-stage").is_some());
+        assert_eq!(v.debug_bounds("hud-dxvk-fps").is_some(), show);
+    }
+    #[gpui_kit::test]
+    fn global_counter(cx: &mut TestAppContext) {
+        check(HudPanelScope::Global, true, cx)
+    }
+    #[gpui_kit::test]
+    fn wine_counter(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Sideload, "win"),
+                is_native_linux: false,
+                is_steam: false,
+            },
+            true,
+            cx,
+        )
+    }
+    #[gpui_kit::test]
+    fn native_hidden(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Sideload, "native"),
+                is_native_linux: true,
+                is_steam: false,
+            },
+            false,
+            cx,
+        )
+    }
+    #[gpui_kit::test]
+    fn steam_hidden(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Steam, "200"),
+                is_native_linux: false,
+                is_steam: true,
+            },
+            false,
+            cx,
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn dxvk_counter_can_override_inherited_on_and_restore_without_changing_mangohud(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let id = GameId::new(Runner::Sideload, "counter");
+    let (_, panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: id.clone(),
+            is_native_linux: false,
+            is_steam: false,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update(|cx| {
+        panel.update(cx, |p, cx| {
+            let b = irori_ui::backend(cx);
+            b.settings.update_app(|app| app.game.show_fps = true);
+            p.write_dxvk_counter(Some(false), cx);
+            assert!(!b.settings.game(&id).show_fps);
+            assert!(b.settings.app().game.show_fps);
+            assert_eq!(b.settings.overrides(&id).0.len(), 1);
+            p.write_dxvk_counter(None, cx);
+            assert!(b.settings.game(&id).show_fps);
+            assert!(!b.settings.overrides(&id).is_overridden("showFps"));
+            assert!(!b.settings.app().game.show_mangohud);
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn inactive_inherited_overlay_does_not_offer_live_edits(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (_, panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: GameId::new(Runner::Sideload, "disabled"),
+            is_native_linux: false,
+            is_steam: false,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update(|cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.effective_global_mode(), GlobalHudMode::Off);
+        assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
+        assert!(!p.is_editing_profile());
+    });
+}

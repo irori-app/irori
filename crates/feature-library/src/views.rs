@@ -625,12 +625,27 @@ impl ViewsModel {
     }
 
     /// Values from the same tab edited by the library's appearance controls.
-    pub fn active_look(&self) -> irori_ui::hooks::ActiveLibraryLook {
-        let prefs = self
-            .views
-            .active_tab
-            .as_ref()
-            .and_then(|key| self.views.prefs_for(key));
+    pub fn active_look(&self, cx: &App) -> irori_ui::hooks::ActiveLibraryLook {
+        let filter = active_filters(cx)
+            .map(|filters| filters.read(cx).filter().clone())
+            .unwrap_or_else(crate::filter::load);
+        let collections = all_collection_tabs(&irori_ui::models(cx).library.read(cx).user);
+        self.look_for_filter(&filter, &collections)
+    }
+
+    fn look_for_filter(
+        &self,
+        filter: &ViewFilter,
+        collections: &[TabKey],
+    ) -> irori_ui::hooks::ActiveLibraryLook {
+        // The first tab is inferred from the filter, even before a tab click
+        // has persisted active_tab. Use the same resolution as LibraryView.
+        let key = crate::chips::active_tab_for_collections(
+            filter,
+            self.views.active_tab.as_ref(),
+            collections,
+        );
+        let prefs = key.as_ref().and_then(|key| self.views.prefs_for(key));
         irori_ui::hooks::ActiveLibraryLook {
             layout: prefs.and_then(|p| p.layout),
             shape: prefs.and_then(|p| p.cover_shape),

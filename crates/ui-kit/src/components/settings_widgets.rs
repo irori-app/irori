@@ -499,15 +499,15 @@ fn render_capsule_choice_gated(
             let item_disabled = disabled || opt_disabled;
             let on_click = opt.on_click;
             let debug_id = opt.debug_id;
-            let wide_cap = compact && opt.label.ends_with(" ★");
+            let numeric_cap = compact && opt.label.bytes().all(|b| b.is_ascii_digit());
             h_flex()
                 .id(opt.id)
                 .debug_selector(move || debug_id.clone())
                 .items_center()
                 .justify_center()
-                .min_w(rems(2.5))
+                .min_w(rems(if numeric_cap { 2.125 } else { 2.5 }))
                 .when(!compact, |d| d.px_3())
-                .when(compact, |d| d.w(rems(if wide_cap { 5.25 } else { 2.5 })))
+                .when(compact && !numeric_cap, |d| d.px_2().flex_shrink_0())
                 .py_1()
                 .rounded_full()
                 .border_1()

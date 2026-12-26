@@ -280,10 +280,15 @@ impl OptiscalerPanel {
             IconName::RotateCcw,
             t("settings.framegen.reset"),
         );
-        reset.disabled = busy || !self.lane_modified(lane);
-        reset.on_click = Some(Box::new(
-            cx.listener(move |p, _, _, cx| p.reset_lane(lane, cx)),
-        ));
+        reset.disabled = busy;
+        let lane_title = title.clone();
+        reset.on_click = Some(Box::new(cx.listener(move |p, _, w, cx| {
+            let changed = p.lane_modified(lane);
+            if changed {
+                p.reset_lane(lane, cx);
+            }
+            graphics_mods::reset_feedback(changed, lane_title.clone(), w, cx);
+        })));
         Some(
             SectionCard::new()
                 .row(

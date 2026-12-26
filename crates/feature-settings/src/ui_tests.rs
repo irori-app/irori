@@ -3073,6 +3073,12 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
                 assert!(paths.contains(&required), "{route}: {paths:?}");
                 assert!(!paths.contains(&excluded));
             });
+            if expected == GameSection::Upscaling {
+                assert!(
+                    vcx.debug_bounds("upscaling-guide").is_some(),
+                    "method comparison"
+                );
+            }
         }
         vcx.update(|w, cx| {
             view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));

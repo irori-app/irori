@@ -156,7 +156,9 @@ pub fn hud_changed(app: &AppSettings) -> bool {
     match irori_core::HudBackend::current() {
         irori_core::HudBackend::Unsupported => false,
         irori_core::HudBackend::MangoHud => {
-            app.hud.mode != irori_core::GlobalHudMode::Off || app.game.show_mangohud
+            app.hud.mode != irori_core::GlobalHudMode::Off
+                || app.game.show_mangohud
+                || app.game.show_fps
         }
         irori_core::HudBackend::MetalHud => {
             app.hud.mode == irori_core::GlobalHudMode::IroriProfile || app.game.show_fps

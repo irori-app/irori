@@ -882,3 +882,13 @@ fn cnc_ddraw_field_is_linux_wine_toggle_and_searchable() {
         cfg!(target_os = "linux")
     );
 }
+
+#[test]
+fn wine_dpi_available_in_nonsteam_linux_settings() {
+    let dpi = find("iroriWineDpi").expect("Wine DPI preference");
+    assert_eq!(dpi.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(!dpi.applies_to_steam());
+    for term in ["dpi", "small", "scaling"] {
+        assert!(dpi.matches(term));
+    }
+}

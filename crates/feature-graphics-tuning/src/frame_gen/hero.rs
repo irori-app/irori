@@ -124,8 +124,16 @@ impl FrameGenPanel {
         current: Method,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let methods =
+        let mut methods =
             visible_frame_gen_methods(self.has_amd_gpu(), self.has_nvidia_gpu(), true, current);
+        methods.sort_by_key(|method| match method {
+            Method::Off => 0,
+            Method::Mako => 1,
+            Method::LsfgVk => 2,
+            Method::Afmf => 3,
+            Method::SmoothMotion => 4,
+        });
+        let unavailable = self.graphics().is_some() && !methods.contains(&Method::SmoothMotion);
         let mut choices = irori_ui::settings_widgets::group_panel(cx)
             .rounded_xl()
             .p_3()
@@ -210,7 +218,33 @@ impl FrameGenPanel {
                 );
             }
         }
-        choices.into_any_element()
+        if unavailable {
+            choices = choices.child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2p5()
+                    .p_3()
+                    .rounded(cx.theme().radius_lg)
+                    .bg(cx.theme().secondary.opacity(0.3))
+                    .children(method_logo(Method::SmoothMotion, rems(2.)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(method_display_name(Method::SmoothMotion)),
+                            )
+                            .child(div().text_xs().child(t("settings.needs.nvidia"))),
+                    ),
+            );
+        }
+        choices.child(self.inheritance_row(cx)).into_any_element()
     }
 
     fn render_engine_tile(

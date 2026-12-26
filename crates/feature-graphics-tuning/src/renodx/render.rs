@@ -391,7 +391,7 @@ impl RenodxPanel {
         let busy = self.state.busy.is_some();
         let subtitle: SharedString = match &status.catalog_error {
             Some(_) if status.limited_until.is_some() => t("settings.renodx.choose_prompt"),
-            Some(error) => t_args("settings.renodx.catalog_failed", &[("error", error)]),
+            Some(_) => t("settings.renodx.catalog_failed"),
             None => t("settings.renodx.no_match_short"),
         };
         let mut badges = vec![Pill::neutral(t("settings.renodx.badge.manual")).into_any_element()];

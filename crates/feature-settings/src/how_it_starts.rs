@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -13,8 +13,9 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services::how_it_starts::HowItStarts;
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
@@ -32,6 +33,8 @@ pub(crate) struct HowItStartsPanel {
     load: Load,
     revision: u64,
     pending: Option<gpui_kit::Task<()>>,
+    refresh_focus: gpui_kit::FocusHandle,
+    refreshed: bool,
     expanded: bool,
     cmd_expanded: bool,
     vars_expanded: bool,
@@ -47,13 +50,15 @@ impl HowItStartsPanel {
             if model.game_revision != this.revision
                 && model.last_changed_game.as_ref() == Some(&this.id)
             {
-                this.reload(window, cx);
+                this.reload(false, window, cx);
             }
         });
         let mut this = Self {
             id,
             load: Load::Loading,
             revision: models(cx).settings.read(cx).game_revision,
+            refresh_focus: cx.focus_handle(),
+            refreshed: false,
             expanded: false,
             pending: None,
             cmd_expanded: false,
@@ -61,12 +66,13 @@ impl HowItStartsPanel {
             scroll: UniformListScrollHandle::new(),
             _subscriptions: vec![sub],
         };
-        this.reload(window, cx);
+        this.reload(false, window, cx);
         this
     }
 
-    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn reload(&mut self, manual: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.revision = models(cx).settings.read(cx).game_revision;
+        self.refreshed = false;
         self.load = Load::Loading;
         cx.notify();
         let (b, id) = (backend(cx), self.id.clone());
@@ -77,14 +83,19 @@ impl HowItStartsPanel {
             let result = task.await;
             if let Some(panel) = this.upgrade() {
                 panel.update(cx, |this, cx| {
-                    this.load = match result {
-                        Ok(how) => Load::Ready(how),
-                        Err(e) => Load::Failed(format!("{e:#}").into()),
-                    };
+                    this.accept_preview(manual, result);
                     cx.notify();
                 });
             }
         }));
+    }
+
+    fn accept_preview(&mut self, manual: bool, result: anyhow::Result<HowItStarts>) {
+        self.refreshed = manual && result.is_ok() && self.expanded;
+        self.load = match result {
+            Ok(how) => Load::Ready(how),
+            Err(e) => Load::Failed(format!("{e:#}").into()),
+        };
     }
 
     fn copy(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,23 +150,40 @@ impl Render for HowItStartsPanel {
                     })
                     .on_press(cx.listener(|this, _, _, cx| {
                         this.expanded = !this.expanded;
+                        this.refreshed = false;
                         cx.notify();
                     })),
                 ),
             );
+        let tip = t("settings.how_it_starts.refresh");
         let actions = h_flex()
             .w_full()
             .flex_wrap()
             .gap_1p5()
             .children(vars_btn)
             .child(
-                CapsuleBtn::new("how-it-starts-refresh".into(), CapsuleBtnVariant::Outline)
-                    .xs()
-                    .debug("how-it-starts-refresh")
-                    .btn_icon(IconName::RefreshCw)
-                    .tip_a11y(t("settings.how_it_starts.refresh"))
-                    .busy(loading)
-                    .on_press(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+                h_flex()
+                    .id("how-it-starts-refresh")
+                    .debug_selector(|| "how-it-starts-refresh".into())
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(tip.clone())
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
+                    .track_focus(&self.refresh_focus)
+                    .keyboard_focusable(cx)
+                    .size(rems(1.5))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .justify_center()
+                    .child(Icon::new(IconName::RefreshCw).xsmall())
+                    .when(loading, |d| d.opacity(0.5))
+                    .when(!loading, |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.refresh_focus.focus(window, cx);
+                                this.reload(true, window, cx);
+                            }))
+                    }),
             )
             .child(
                 CapsuleBtn::outline("how-it-starts-copy", t("settings.how_it_starts.copy"))
@@ -175,6 +203,16 @@ impl Render for HowItStartsPanel {
             .child(header)
             .child(self.body(cx))
             .child(actions)
+            .when(self.refreshed, |d| {
+                d.child(
+                    div()
+                        .id("preview-refreshed")
+                        .debug_selector(|| "preview-refreshed".into())
+                        .text_xs()
+                        .text_color(cx.theme().success)
+                        .child(t("settings.how_it_starts.refreshed")),
+                )
+            })
     }
 }
 

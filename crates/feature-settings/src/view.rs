@@ -353,7 +353,7 @@ impl SettingsView {
                     if cfg!(target_os = "linux") {
                         s.game.show_mangohud = false;
                     }
-                    if cfg!(target_os = "macos") {
+                    if cfg!(any(target_os = "macos", target_os = "linux")) {
                         s.game.show_fps = false;
                     }
                 });

@@ -175,7 +175,11 @@ impl SettingsForm {
         ))
         .chain(
             if is_linux {
-                visible_caps(active_cap, vrr_fps, self.cap_width)
+                visible_caps(
+                    active_cap,
+                    vrr_fps,
+                    self.cap_width + if self.cap_draft.is_none() { 2.75 } else { 0. },
+                )
             } else {
                 FPS_CHIPS
                     .into_iter()

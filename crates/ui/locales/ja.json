@@ -939,5 +939,6 @@
   "ui.xbox.open_wine_manager": "Wine マネージャーを開く",
   "ui.xbox.runtime_body": "{title} には、通常の Wine や Proton にはない xgameruntime.dll を含む Wine ビルドが必要です。Wine マネージャーで Nexus Runtime をインストールし、ゲームの Wine 設定で選んでください。",
   "ui.xbox.runtime_hint": "ゲームは起動されませんでした。",
-  "ui.xbox.runtime_title": "Microsoft Store のゲームにはランタイムが必要です"
+  "ui.xbox.runtime_title": "Microsoft Store のゲームにはランタイムが必要です",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI スケーリング"
 }

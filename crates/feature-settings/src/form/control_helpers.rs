@@ -265,7 +265,6 @@ pub(super) fn hidden_for_wine_kind(spec: &FieldSpec, wine: &WineInstallation) ->
 pub(super) fn hidden_for_parent_off(path: &str, snapshot: &Value) -> bool {
     let is_on = |k: &str| crate::value::bool_at(snapshot, k);
     match path {
-        "enableHDR" => !is_on("enableWineWayland"),
         "maxSharpness" => !is_on("enableFSR"),
         "iroriDlssIndicator" => !is_on("iroriDlssUpgrade"),
         // `disableUMU` is inverted in the UI: true means umu automatic fixes are OFF.
@@ -281,6 +280,7 @@ fn is_proton_only_gpu_field(path: &str) -> bool {
         path,
         "enableWineWayland"
             | "enableHDR"
+            | "iroriWineDpi"
             | "enableFSR"
             | "maxSharpness"
             | "iroriDlssUpgrade"

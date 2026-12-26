@@ -57,7 +57,7 @@ impl ReshadePanel {
                         div()
                             .text_sm()
                             .font_semibold()
-                            .child(t("settings.field.target_exe.label")),
+                            .child(t("settings.graphics.executable")),
                     )
                     .child(
                         h_flex()

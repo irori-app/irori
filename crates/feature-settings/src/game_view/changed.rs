@@ -53,6 +53,19 @@ fn info(
     }
 }
 
+fn hud_summary(settings: &GameSettings) -> PanelOverrideInfo {
+    let summary = match settings.game_hud.mode {
+        GameHudMode::InheritGlobal => t("settings.hud.mode.inherit_global"),
+        GameHudMode::Disabled => t("settings.hud.mode.disabled"),
+        GameHudMode::Custom => t("settings.hud.mode.custom"),
+    };
+    info(
+        t("settings.page.performance_hud"),
+        summary,
+        Some(GameSection::PerformanceHud),
+    )
+}
+
 fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
     match key {
         "iroriLsfg" => {
@@ -157,18 +170,12 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 Some(GameSection::ShadersHdr),
             )
         }
-        "iroriGameHud" => {
-            let summary = match settings.game_hud.mode {
-                GameHudMode::InheritGlobal => t("settings.hud.mode.inherit_global"),
-                GameHudMode::Disabled => t("settings.hud.mode.disabled"),
-                GameHudMode::Custom => t("settings.hud.mode.custom"),
-            };
-            info(
-                t("settings.page.performance_hud"),
-                summary,
-                Some(GameSection::PerformanceHud),
-            )
-        }
+        "showFps" if cfg!(target_os = "linux") => info(
+            t("settings.field.show_fps.label"),
+            on_off(settings.show_fps),
+            Some(GameSection::PerformanceHud),
+        ),
+        "iroriGameHud" => hud_summary(settings),
         "iroriOptiscaler" => {
             let o = &settings.optiscaler;
             let mut parts: Vec<String> = Vec::new();

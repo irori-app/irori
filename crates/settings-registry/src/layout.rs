@@ -235,6 +235,11 @@ fn general_subtab(path: &str) -> Option<&'static str> {
 /// Whether `spec` should stay hidden in compact App Settings mode because its
 /// parent feature is currently turned off.
 pub fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
+    // HDR stays discoverable beside its Wayland switch. Its requires rule
+    // still disables the control and explains how to make it available.
+    if spec.path == "enableHDR" {
+        return false;
+    }
     if spec
         .requires
         .iter()

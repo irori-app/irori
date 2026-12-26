@@ -49,9 +49,7 @@ pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
             }
             None => lines.push(t("settings.renodx.no_match").to_string()),
         },
-        (None, Some(error)) => {
-            lines.push(t_args("settings.renodx.catalog_failed", &[("error", error)]).to_string())
-        }
+        (None, Some(_)) => lines.push(t("settings.renodx.catalog_failed").to_string()),
         (None, None) => {}
     }
     lines.join("\n")
@@ -417,10 +415,14 @@ mod tests {
         assert!(!help.contains("GitHub"), "{help}");
 
         let status = RenodxStatus {
-            catalog_error: Some("offline".into()),
+            catalog_error: Some(
+                "error sending request for url https://example.invalid/releases".into(),
+            ),
             ..Default::default()
         };
-        assert!(not_installed_help(&status).contains("offline"));
+        let help = not_installed_help(&status);
+        assert!(help.contains(&*t("settings.renodx.catalog_failed")));
+        assert!(!help.contains("example.invalid"));
 
         let reshade_help = t("settings.reshade.help");
         assert!(!reshade_help.contains("reshade.me"), "{reshade_help}");

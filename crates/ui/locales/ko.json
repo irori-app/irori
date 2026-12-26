@@ -939,5 +939,6 @@
   "ui.xbox.open_wine_manager": "Wine 관리자 열기",
   "ui.xbox.runtime_body": "{title}에는 일반 Wine과 Proton에 없는 xgameruntime.dll이 포함된 Wine 빌드가 필요합니다. Wine 관리자에서 Nexus Runtime을 설치한 후 게임의 Wine 설정에서 선택하세요.",
   "ui.xbox.runtime_hint": "게임이 시작되지 않았습니다.",
-  "ui.xbox.runtime_title": "Microsoft Store 게임용 런타임이 필요합니다"
+  "ui.xbox.runtime_title": "Microsoft Store 게임용 런타임이 필요합니다",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI 배율"
 }

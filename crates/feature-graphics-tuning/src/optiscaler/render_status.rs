@@ -287,11 +287,7 @@ impl OptiscalerPanel {
             retry.on_click = Some(Box::new(cx.listener(|p, _, w, cx| p.refresh(w, cx))));
             alerts.push(banner(
                 "optiscaler-offline",
-                status
-                    .catalog_error
-                    .as_deref()
-                    .map(|error| t_args("settings.optiscaler.catalog_failed", &[("error", error)]))
-                    .unwrap_or_else(|| t("settings.mods_quick.check_updates")),
+                t("settings.optiscaler.catalog_failed"),
                 Some(retry.into_any_element()),
             ));
         }

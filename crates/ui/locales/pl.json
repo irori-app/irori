@@ -939,5 +939,6 @@
   "ui.xbox.open_wine_manager": "Otwórz menedżera Wine",
   "ui.xbox.runtime_body": "{title} wymaga kompilacji Wine z xgameruntime.dll, której nie ma zwykłe Wine ani Proton. Zainstaluj Nexus Runtime w menedżerze Wine, a potem wybierz je w ustawieniach Wine gry.",
   "ui.xbox.runtime_hint": "Gra nie została uruchomiona.",
-  "ui.xbox.runtime_title": "Potrzebne jest środowisko dla gier z Microsoft Store"
+  "ui.xbox.runtime_title": "Potrzebne jest środowisko dla gier z Microsoft Store",
+  "ui.settings_transfer.key.wine_dpi": "Skalowanie DPI Wine"
 }

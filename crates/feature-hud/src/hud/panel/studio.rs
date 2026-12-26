@@ -670,7 +670,8 @@ impl HudPanel {
         if !edit {
             let steam = self.render_steam_launch_bar(cx);
             let opengl = self.render_opengl_section(cx);
-            if steam.is_some() || opengl.is_some() {
+            let dxvk = self.dxvk_counter(cx);
+            if steam.is_some() || opengl.is_some() || dxvk.is_some() {
                 right = right
                     .child(irori_ui::settings_widgets::disclosure_row(
                         "hud-options",
@@ -684,7 +685,9 @@ impl HudPanel {
                             cx.notify();
                         }),
                     ))
-                    .when(self.studio_options, |v| v.children(steam).children(opengl));
+                    .when(self.studio_options, |v| {
+                        v.children(steam).children(opengl).children(dxvk)
+                    });
             }
         }
         if let Some(slot) = self.inline_slot {
@@ -706,7 +709,7 @@ impl HudPanel {
             )
             .children(notices);
         let width = irori_ui::style::visible_size(w).width / w.rem_size();
-        if width < 66. || self.studio_zoom {
+        if width < 73. || self.studio_zoom {
             return self.render_single_column_scroll(root.child(left).child(right), None);
         }
         let columns = h_flex().w_full().items_start().min_h_0().gap_4();

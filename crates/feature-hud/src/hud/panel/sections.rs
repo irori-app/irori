@@ -1,3 +1,4 @@
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
@@ -491,6 +492,69 @@ impl HudPanel {
             .child(tabs)
             .children(count_el)
             .into_any_element()
+    }
+
+    // DXVK_HUD is independent of both MangoHud and its profile mode. Leave
+    // Steam launch options and native games alone: Irori isn't injecting DXVK there.
+    pub(super) fn dxvk_counter(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let store = &irori_ui::backend(cx).settings;
+        let (active, overridden) = match &self.scope {
+            HudPanelScope::Global => (store.app().game.show_fps, false),
+            HudPanelScope::PerGame {
+                id,
+                is_native_linux: false,
+                is_steam: false,
+            } if id.runner != irori_core::Runner::Launchers => (
+                store.game(id).show_fps,
+                store.overrides(id).is_overridden("showFps"),
+            ),
+            _ => return None,
+        };
+        let row = metric_switch_row(
+            "hud-dxvk-counter",
+            "hud-dxvk-tip",
+            t("settings.field.show_fps.label"),
+            t("settings.field.show_fps.tip"),
+            active,
+            false,
+            cx.listener(|this, enabled: &bool, _, cx| {
+                this.write_dxvk_counter(Some(*enabled), cx);
+            }),
+        );
+        let restore = overridden.then(|| CapsuleBtn {
+            icon: Some(IconName::RotateCcw),
+            on_click: Some(Box::new(
+                cx.listener(|this, _, _, cx| this.write_dxvk_counter(None, cx)),
+            )),
+            ..CapsuleBtn::outline("hud-dxvk-inherit", t("settings.hud.mode.inherit_global"))
+        });
+        Some(
+            v_flex()
+                .debug_selector(|| "hud-dxvk-fps".into())
+                .gap_1()
+                .child(SectionCard::new().row(row))
+                .children(restore)
+                .into_any_element(),
+        )
+    }
+    pub(super) fn write_dxvk_counter(&mut self, enabled: Option<bool>, cx: &mut Context<Self>) {
+        let store = &irori_ui::backend(cx).settings;
+        match &self.scope {
+            HudPanelScope::Global => {
+                store.update_app(|s| s.game.show_fps = enabled.unwrap_or_default())
+            }
+            HudPanelScope::PerGame { id, .. } => {
+                let default = store.app().game.show_fps;
+                store.set_game_value(
+                    id,
+                    "showFps",
+                    enabled
+                        .filter(|v| *v != default)
+                        .map(serde_json::Value::Bool),
+                );
+            }
+        }
+        cx.notify();
     }
 
     pub(super) fn render_opengl_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

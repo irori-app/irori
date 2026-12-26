@@ -117,6 +117,18 @@ impl SettingsForm {
 
     // ---- rendering ----
 
+    fn can_pin(&self, spec: &FieldSpec) -> bool {
+        use crate::registry::FieldSection::{Gpu, Launch, Wine};
+        matches!(self.target, super::FormTarget::Game(_))
+            && (matches!(spec.section, Launch | Wine | Gpu) || spec.path == "useGameMode")
+            && !spec.path.contains('.')
+            && !self.is_overridden(spec)
+            && self.disabled_reason(spec).is_none()
+            && self
+                .value(spec.path)
+                .is_some_and(|v| !v.is_array() && !v.is_null())
+    }
+
     pub(super) fn pin_menu(
         &self,
         spec: &'static FieldSpec,
@@ -128,23 +140,13 @@ impl SettingsForm {
             menu::DropdownMenu as _,
         };
         let path = spec.path;
-        if !matches!(self.target, super::FormTarget::Game(_))
-            || !matches!(
-                spec.section,
-                crate::registry::FieldSection::Launch | crate::registry::FieldSection::Wine
-            )
-            || self.disabled_reason(spec).is_some()
-            || self.is_overridden(spec)
-            || path.contains('.')
-            || !self
-                .value(path)
-                .is_some_and(|v| !v.is_array() && !v.is_null())
-        {
+        if !self.can_pin(spec) {
             return None;
         }
         let view = cx.entity().downgrade();
         Some(
             Button::new(ElementId::Name(format!("pin-{path}").into()))
+                .debug_selector(move || format!("pin-{path}"))
                 .ghost()
                 .small()
                 .icon(IconName::Ellipsis)
@@ -193,7 +195,9 @@ impl SettingsForm {
                 }
             })
             .or_else(|| self.pin_menu(spec, cx));
-        let (label, tooltip) = if path == "iroriAutoFillArtwork" {
+        let (label, tooltip) = if path == "enableFSR" && self.subtab == Some("upscalers") {
+            (t("settings.graphics.wine_fsr"), spec.tooltip_text())
+        } else if path == "iroriAutoFillArtwork" {
             (t("settings.media.fill"), t("settings.media.fill_hint"))
         } else if path == "iroriUi.accentColor" {
             (t("settings.pref.customize"), spec.tooltip_text())
@@ -217,6 +221,7 @@ impl SettingsForm {
                 | "useGameMode"
                 | "enableWineWayland"
                 | "iroriGpu"
+                | "iroriWineDpi"
                 | "iroriShaderCacheSize"
                 | "iroriFsr4Upgrade"
                 | "iroriXessUpgrade"
@@ -248,20 +253,14 @@ impl SettingsForm {
                 || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
             ..RowState::default()
         };
-        let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
+        let control = if path == "iroriShaderCacheSize" {
+            self.shader_cache_control(spec, disabled, &mut row, window, cx)
+        } else {
+            self.render_control(spec, disabled, false, Some(&mut row), window, cx)
+        };
         let highlighted = self.highlighted_field == Some(path);
         let theme = cx.theme();
-        let pin = matches!(self.target, super::FormTarget::Game(_))
-            && !disabled
-            && !overridden
-            && matches!(
-                spec.section,
-                crate::registry::FieldSection::Launch | crate::registry::FieldSection::Wine
-            )
-            && !path.contains('.')
-            && self
-                .value(path)
-                .is_some_and(|v| !v.is_array() && !v.is_null());
+        let pin = self.can_pin(spec);
         let view = cx.entity().downgrade();
         let row = field_row(row, control, cx)
             .id(ElementId::Name(format!("row-{path}").into()))

@@ -6,6 +6,7 @@
 mod afmf_card;
 mod cadence;
 mod hero;
+mod inheritance;
 mod logos;
 mod lsfg_card;
 mod mako_card;
@@ -716,7 +717,22 @@ impl FrameGenPanel {
                     .text_color(cx.theme().muted_foreground)
                     .child(t("settings.optiscaler.anr_fg.help")),
             )
-            .child(h_flex().w_full().justify_end().child(btn));
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .justify_end()
+                    .children(
+                        (ready && !open)
+                            .then(|| {
+                                panel.update(cx, |p, cx| p.start_anr_button("fg-anr-enable", cx))
+                            })
+                            .flatten(),
+                    )
+                    .child(btn),
+            );
         Some(
             group_panel(cx)
                 .rounded_xl()

@@ -939,5 +939,6 @@
   "ui.xbox.open_wine_manager": "Otevřít správce Wine",
   "ui.xbox.runtime_body": "{title} potřebuje sestavení Wine s xgameruntime.dll, které běžné Wine a Proton nemají. Nainstalujte Nexus Runtime ve správci Wine a pak ho vyberte v nastavení Wine této hry.",
   "ui.xbox.runtime_hint": "Hra nebyla spuštěna.",
-  "ui.xbox.runtime_title": "Je potřeba prostředí pro hry z Microsoft Storu"
+  "ui.xbox.runtime_title": "Je potřeba prostředí pro hry z Microsoft Storu",
+  "ui.settings_transfer.key.wine_dpi": "Měřítko DPI Wine"
 }

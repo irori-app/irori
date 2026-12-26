@@ -939,5 +939,6 @@
   "ui.xbox.open_wine_manager": "開啟 Wine 管理員",
   "ui.xbox.runtime_body": "{title} 需要內含 xgameruntime.dll 的 Wine 版本，一般的 Wine 與 Proton 都沒有。請在 Wine 管理員中安裝 Nexus Runtime，再於遊戲的 Wine 設定中選擇它。",
   "ui.xbox.runtime_hint": "遊戲未啟動。",
-  "ui.xbox.runtime_title": "需要用於 Microsoft Store 遊戲的執行環境"
+  "ui.xbox.runtime_title": "需要用於 Microsoft Store 遊戲的執行環境",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI 縮放"
 }

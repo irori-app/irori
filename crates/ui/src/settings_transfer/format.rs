@@ -27,6 +27,7 @@ pub fn setting_key_label(key: &str) -> String {
         "iroriNtsync" => "NTSync".into(),
         "enableWineWayland" => "Wine Wayland".into(),
         "enableHDR" => "HDR".into(),
+        "iroriWineDpi" => t("ui.settings_transfer.key.wine_dpi").into(),
         "enableFSR" => "Wine FSR".into(),
         "maxSharpness" => t("ui.settings_transfer.key.fsr_sharpness").into(),
         "enableWoW64" => "WoW64".into(),

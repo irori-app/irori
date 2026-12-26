@@ -132,7 +132,10 @@ fn installed_help_mentions_dll_overrides_and_catalog_errors() {
     let help = installed_help(&status, &manifest, None);
     assert!(help.contains("dxgi.dll"), "{help}");
     assert!(help.contains("Delete"), "{help}");
-    assert!(help.contains("offline"), "{help}");
+    assert!(
+        help.contains(t("settings.optiscaler.catalog_failed").as_ref()),
+        "{help}"
+    );
 
     let runtime_note = installed_runtime_note(&manifest, Runner::Sideload).unwrap_or_default();
     if !cfg!(target_os = "windows") {
@@ -234,7 +237,10 @@ fn not_installed_help_follows_active_shortcut_key() {
     };
     let err_help = not_installed_help(&err_status, &cfg, None);
     assert!(err_help.contains("Delete"), "{err_help}");
-    assert!(err_help.contains("offline"), "{err_help}");
+    assert!(
+        err_help.contains(t("settings.optiscaler.catalog_failed").as_ref()),
+        "{err_help}"
+    );
 
     assert!(!t("settings.optiscaler.channel.help").contains("optiscaler/OptiScaler"));
     assert!(!t("settings.optiscaler.gpu_driver.help").contains("FakeNVAPI"));
@@ -304,5 +310,26 @@ fn fg_conflict_helpers_identify_active_generators() {
     game.smooth_motion = true;
     if cfg!(target_os = "linux") {
         assert_eq!(active_frame_gen_engine_name(&game), Some("Smooth Motion"));
+    }
+}
+
+#[test]
+fn graphics_review_catalog_errors_do_not_echo_raw_transport_details() {
+    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    let config = OptiscalerConfig::default();
+    let manifest = sample_manifest(config.clone());
+    let status = OptiscalerStatus {
+        catalog_error: Some(
+            "error sending request for url (https://example.invalid/releases): connection refused"
+                .into(),
+        ),
+        ..Default::default()
+    };
+    for text in [
+        installed_help(&status, &manifest, None),
+        not_installed_help(&status, &config, None),
+    ] {
+        assert!(!text.contains("example.invalid"), "{text}");
+        assert!(!text.contains("connection refused"), "{text}");
     }
 }
