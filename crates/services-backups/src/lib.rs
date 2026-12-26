@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, GameSettings, async_trait};
 use irori_ludusavi::client::{Ludusavi, TitleMatch};
 use irori_services::Backend;
 use irori_services::backup_paths::Remap;
-use irori_services::extensions::{LaunchHook, PeriodicTask, SaveSnapshotHook, SessionHandle};
+use irori_services::extensions::{LaunchHook, PeriodicTask, SessionHandle};
 use irori_services::local_tasks::LocalTaskId;
 use irori_sync::rclone;
 use parking_lot::RwLock;
@@ -755,37 +755,8 @@ impl PeriodicTask for BackupsPeriodicTask {
     }
 }
 
-struct BackupsSaveSnapshotHook;
-
-#[async_trait]
-impl SaveSnapshotHook for BackupsSaveSnapshotHook {
-    async fn take_snapshot(&self, backend: &Backend, id: &GameId, saves: &str, reason: &str) {
-        let keep = backend.settings.app().save_snapshots;
-        let (id, saves, reason) = (id.clone(), saves.to_string(), reason.to_string());
-        let taken = backend
-            .spawn_blocking(move || {
-                save_snapshots::take(&id, &saves, &reason, keep)
-                    .with_context(|| format!("snapshot of {id}'s saves"))
-            })
-            .await;
-        match taken {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("{e:#}"),
-            Err(e) => tracing::warn!("snapshot of saves: {e}"),
-        }
-    }
-
-    async fn before_prefix_tool(
-        &self,
-        backend: &Backend,
-        prefix: &Path,
-        tool: &str,
-    ) -> anyhow::Result<()> {
-        Svc(backend.clone())
-            .maybe_auto_snapshot_before_tools(prefix, tool)
-            .await
-    }
-}
+mod hooks;
+use hooks::BackupsSaveSnapshotHook;
 
 /// Register backup scheduler, library sync, save/prefix snapshot hooks, and
 /// startup backup/sync tasks on `backend`.

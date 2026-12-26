@@ -432,33 +432,7 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
 }
 
 fn start_background_services(backend: &Backend) {
-    #[cfg(target_os = "linux")]
-    if irori_runtime::next_hud::supported() {
-        backend.spawn(async {
-            // Resolve the target for automatic HUD rows even if Settings is never opened.
-            drop(irori_services::displays::cached_displays(false).await);
-        });
-        backend.spawn(async {
-            loop {
-                if let Err(err) =
-                    irori_runtime::next_hud::run(irori_runtime::next_hud::Action::Daily, None).await
-                {
-                    tracing::warn!(%err,"MangoHud Next");
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
-            }
-        });
-    }
-    backend.spawn(async {
-        let cache_dir = Paths::get().cache.clone();
-        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
-            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
-        })
-        .await
-        {
-            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
-        }
-    });
+    helpers::start_background_maintenance(backend);
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());
