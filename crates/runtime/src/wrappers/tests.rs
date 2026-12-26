@@ -1,3 +1,6 @@
+use super::*;
+use irori_core::Wrapper;
+
 #[test]
 fn gamescope_version_ignores_the_compiler() {
     let output = "[gamescope] [Info] console: gamescope version 3.17.1 (gcc 16.2.0)\n";
@@ -38,6 +41,29 @@ fn gamescope_version_preserves_the_short_output_fallback() {
     assert_eq!(parse_gamescope_version("gamescope 3.17.1"), Some("3.17.1"));
     assert_eq!(parse_gamescope_version("3.17.1"), Some("3.17.1"));
     assert_eq!(parse_gamescope_version("  \n"), None);
+    assert_eq!(
+        parse_gamescope_version("vulkan: failed to open device\n"),
+        None
+    );
+}
+
+#[test]
+fn parse_gamescope_output_combines_nonempty_stdout_with_stderr() {
+    let stdout = "MESA-INTEL: warning: performance query unavailable\n";
+    let stderr = "[gamescope] [Info] console: gamescope version 3.17.1 (gcc 16.2.0)\n";
+    assert_eq!(
+        parse_gamescope_output(stdout, stderr),
+        Some("3.17.1".into())
+    );
+    assert_eq!(parse_gamescope_output("", stderr), Some("3.17.1".into()));
+    assert_eq!(
+        parse_gamescope_output("gamescope 3.16.2\n", ""),
+        Some("3.16.2".into())
+    );
+    assert_eq!(
+        parse_gamescope_output("warning: unknown", "error: no display"),
+        None
+    );
 }
 
 #[test]
@@ -78,9 +104,6 @@ fn the_switch_decides_when_it_is_set() {
     };
     assert!(!gamescope_enabled(&off));
 }
-
-use super::*;
-use irori_core::Wrapper;
 
 fn scope() -> GamescopeSettings {
     GamescopeSettings {
@@ -163,6 +186,76 @@ fn gamescope_old_cli_and_methods() {
 }
 
 #[test]
+fn parse_wrapper_argv_splits_multiword_exe_and_strips_command_placeholder() {
+    assert_eq!(
+        parse_wrapper_argv(&Wrapper {
+            exe: "game-performance %command%".into(),
+            args: String::new(),
+        }),
+        vec!["game-performance"]
+    );
+    assert_eq!(
+        parse_wrapper_argv(&Wrapper {
+            exe: "scb --".into(),
+            args: String::new(),
+        }),
+        vec!["scb", "--"]
+    );
+    assert_eq!(
+        parse_wrapper_argv(&Wrapper {
+            exe: "scb".into(),
+            args: "-- %command%".into(),
+        }),
+        vec!["scb", "--"]
+    );
+    assert_eq!(
+        parse_wrapper_argv(&Wrapper {
+            exe: "env FOO=1 game-performance".into(),
+            args: "%command%".into(),
+        }),
+        vec!["env", "FOO=1", "game-performance"]
+    );
+    assert!(
+        parse_wrapper_argv(&Wrapper {
+            exe: "%command%".into(),
+            args: String::new(),
+        })
+        .is_empty()
+    );
+}
+
+#[test]
+fn is_outer_sandbox_wrapper_matches_allowlist_by_basename() {
+    for allowed in [
+        "game-performance",
+        "/usr/bin/game-performance",
+        "scopebuddy",
+        "/usr/local/bin/scopebuddy",
+        "scb",
+        "/usr/bin/scb",
+        "gamescope",
+        "/usr/bin/gamescope",
+        "gamemoderun",
+        "/usr/bin/gamemoderun",
+    ] {
+        assert!(
+            is_outer_sandbox_wrapper(allowed),
+            "expected outer: {allowed}"
+        );
+    }
+    for inner in [
+        "mangohud",
+        "/usr/bin/mangohud",
+        "obs-gamecapture",
+        "env",
+        "strace",
+        "",
+    ] {
+        assert!(!is_outer_sandbox_wrapper(inner), "expected inner: {inner}");
+    }
+}
+
+#[test]
 fn wrapper_order() {
     let gs = GameSettings {
         wrapper_options: vec![
@@ -218,11 +311,19 @@ fn wrapper_order() {
 
 #[test]
 fn skips_mangohud_wrapper_when_user_already_configured_one() {
-    for user_exe in ["mangohud", "/usr/bin/mangohud"] {
+    for (exe, args, expected) in [
+        ("mangohud", "--dlsym", vec!["mangohud", "--dlsym"]),
+        (
+            "/usr/bin/mangohud",
+            "--dlsym",
+            vec!["/usr/bin/mangohud", "--dlsym"],
+        ),
+        ("mangohud --dlsym", "", vec!["mangohud", "--dlsym"]),
+    ] {
         let gs = GameSettings {
             wrapper_options: vec![Wrapper {
-                exe: user_exe.into(),
-                args: "--dlsym".into(),
+                exe: exe.into(),
+                args: args.into(),
             }],
             ..Default::default()
         };
@@ -233,7 +334,7 @@ fn skips_mangohud_wrapper_when_user_already_configured_one() {
         };
         assert_eq!(
             setup_wrappers(&gs, &parts),
-            vec![vec![user_exe, "--dlsym"], vec!["/usr/bin/gamemoderun"],]
+            vec![expected, vec!["/usr/bin/gamemoderun"]]
         );
     }
 }
@@ -262,6 +363,54 @@ fn the_sandbox_holds_everything_but_gamescope_and_gamemode() {
             vec!["/usr/bin/gamemoderun"],
             vec!["/usr/bin/bwrap", "--unshare-net", "--"],
             vec!["strace", "-f"],
+            vec!["/usr/bin/umu-run"],
+        ]
+    );
+}
+
+#[test]
+fn sandbox_places_allowlisted_host_wrappers_outside_and_others_inside() {
+    let gs = GameSettings {
+        wrapper_options: vec![
+            Wrapper {
+                exe: "scb --".into(),
+                args: String::new(),
+            },
+            Wrapper {
+                exe: "game-performance %command%".into(),
+                args: String::new(),
+            },
+            Wrapper {
+                exe: "obs-gamecapture".into(),
+                args: String::new(),
+            },
+            Wrapper {
+                exe: "env".into(),
+                args: "FOO=1".into(),
+            },
+            Wrapper {
+                exe: "mangohud".into(),
+                args: "--dlsym".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let parts = WrapperParts {
+        gamemode: Some("/usr/bin/gamemoderun".into()),
+        steam_runtime: vec!["/usr/bin/umu-run".into()],
+        sandbox: vec!["/usr/bin/bwrap".into(), "--unshare-net".into(), "--".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        setup_wrappers(&gs, &parts),
+        vec![
+            vec!["scb", "--"],
+            vec!["game-performance"],
+            vec!["/usr/bin/gamemoderun"],
+            vec!["/usr/bin/bwrap", "--unshare-net", "--"],
+            vec!["obs-gamecapture"],
+            vec!["env", "FOO=1"],
+            vec!["mangohud", "--dlsym"],
             vec!["/usr/bin/umu-run"],
         ]
     );
@@ -374,6 +523,49 @@ fn gamescope_vrr_sharpness_output_and_wayland_flags_deduplicate() {
     );
     assert!(!dedup.contains(&"--prefer-output".to_string()));
     assert_eq!(dedup.iter().filter(|a| a.as_str() == "-e").count(), 1);
+}
+
+#[test]
+fn host_gamescope_prefix_and_env_forwarding() {
+    use std::path::PathBuf;
+
+    let mut local =
+        gamescope_wrapper_prefix(&GamescopeBin::Local(PathBuf::from("/usr/bin/gamescope")));
+    local.extend(["-f".into(), "--".into()]);
+    let mut vars = crate::env::EnvMap::new();
+    vars.insert("WINEPREFIX".into(), "/home/u/pfx".into());
+    vars.insert("PROTONPATH".into(), "/home/u/proton".into());
+    vars.insert("MANGOHUD_CONFIGFILE".into(), "/tmp/mh.conf".into());
+    vars.insert("EMPTY_VAL".into(), String::new());
+    let env_remove = vec!["MANGOHUD".into(), "DISABLE_MANGOHUD".into()];
+
+    // Local gamescope is untouched because CommandSpec.env applies directly.
+    let before_local = local.clone();
+    attach_host_gamescope_env(&mut local, &vars, &env_remove);
+    assert_eq!(local, before_local);
+
+    // Host gamescope via flatpak-spawn receives --unset-env and --env before the binary.
+    let mut host =
+        gamescope_wrapper_prefix(&GamescopeBin::Host(PathBuf::from("/usr/bin/gamescope")));
+    host.extend(["-f".into(), "--".into()]);
+    attach_host_gamescope_env(&mut host, &vars, &env_remove);
+    assert_eq!(
+        host,
+        vec![
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "--unset-env=MANGOHUD",
+            "--unset-env=DISABLE_MANGOHUD",
+            "--env=EMPTY_VAL=",
+            "--env=MANGOHUD_CONFIGFILE=/tmp/mh.conf",
+            "--env=PROTONPATH=/home/u/proton",
+            "--env=WINEPREFIX=/home/u/pfx",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+        ]
+    );
 }
 
 #[test]

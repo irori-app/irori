@@ -502,7 +502,8 @@ impl SettingsForm {
         let Some(editor) = self.pairs.get_mut(path) else {
             return;
         };
-        let (first, second) = split_assignment(
+        let (first, second) = prepare_pair_inputs(
+            editor.kind,
             &editor.first.read(cx).value(),
             &editor.second.read(cx).value(),
         );
@@ -742,3 +743,15 @@ impl SettingsForm {
         }
     }
 }
+
+fn prepare_pair_inputs(kind: CustomKind, first: &str, second: &str) -> (String, String) {
+    if kind == CustomKind::EnvVars {
+        split_assignment(first, second)
+    } else {
+        (first.trim().to_string(), second.trim().to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "mutations_tests.rs"]
+mod tests;

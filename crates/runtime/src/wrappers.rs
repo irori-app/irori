@@ -6,16 +6,123 @@ use irori_core::GameSettings;
 use irori_core::GamescopeSettings;
 use irori_core::process::split_args;
 
-/// Installed `gamescope` version string, or `None` when not on `PATH`.
+/// Where `gamescope` was found: directly on this process's `PATH` (native
+/// install or Flatpak VulkanLayer extension) or on the host via
+/// `flatpak-spawn --host`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GamescopeBin {
+    Local(std::path::PathBuf),
+    Host(std::path::PathBuf),
+}
+
+/// Locate `gamescope` on `PATH` or, inside a Flatpak with host-spawn access,
+/// on the host system.
+pub async fn find_gamescope() -> Option<GamescopeBin> {
+    if let Ok(bin) = which::which("gamescope") {
+        crate::perf_probes::record_gamescope_bin(true);
+        return Some(GamescopeBin::Local(bin));
+    }
+    if irori_core::host::is_flatpak() {
+        let found = if irori_core::host::can_spawn_host().await {
+            irori_core::host::find_program("gamescope")
+                .await
+                .map(GamescopeBin::Host)
+        } else {
+            None
+        };
+        crate::perf_probes::record_gamescope_bin(found.is_some());
+        return found;
+    }
+    None
+}
+
+/// Leading argv prefix for launching a resolved [`GamescopeBin`].
+pub(crate) fn gamescope_wrapper_prefix(found: &GamescopeBin) -> Vec<String> {
+    match found {
+        GamescopeBin::Local(bin) => vec![bin.to_string_lossy().into_owned()],
+        GamescopeBin::Host(bin) => vec![
+            "flatpak-spawn".into(),
+            "--host".into(),
+            "--watch-bus".into(),
+            bin.to_string_lossy().into_owned(),
+        ],
+    }
+}
+
+/// Forward composed launch environment variables and removals into a
+/// `flatpak-spawn --host --watch-bus <gamescope> ...` wrapper so host-spawned
+/// `gamescope` receives `WINEPREFIX`, `PROTONPATH`, `MANGOHUD_CONFIGFILE`,
+/// user env vars, and `env_remove` instead of dropping them at the Flatpak
+/// boundary.
+pub(crate) fn attach_host_gamescope_env(
+    gamescope: &mut Vec<String>,
+    vars: &crate::env::EnvMap,
+    env_remove: &[String],
+) {
+    const PREFIX: [&str; 3] = ["flatpak-spawn", "--host", "--watch-bus"];
+    if gamescope.len() <= PREFIX.len()
+        || gamescope
+            .get(..PREFIX.len())
+            .is_none_or(|head| head.iter().map(String::as_str).ne(PREFIX))
+    {
+        return;
+    }
+    let mut forwarded = Vec::with_capacity(env_remove.len() + vars.len());
+    for key in env_remove {
+        if !key.is_empty() {
+            forwarded.push(format!("--unset-env={key}"));
+        }
+    }
+    for (key, value) in vars {
+        if !key.is_empty() {
+            forwarded.push(format!("--env={key}={value}"));
+        }
+    }
+    gamescope.splice(PREFIX.len()..PREFIX.len(), forwarded);
+}
+
+/// Whether `gamescope` on the host (invoked through `flatpak-spawn --host`)
+/// supports the 3.12+ CLI (`-F, --filter` in `--help`).
+pub async fn gamescope_host_new_cli(bin: &std::path::Path) -> bool {
+    static CACHE: once_cell::sync::Lazy<
+        parking_lot::Mutex<std::collections::HashMap<std::path::PathBuf, bool>>,
+    > = once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+    if let Some(&v) = CACHE.lock().get(bin) {
+        return v;
+    }
+    let spec = irori_core::host::command(irori_core::process::CommandSpec::new(bin).arg("--help"));
+    let new = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(10))
+        .await
+        .is_some_and(|r| r.stderr.contains("-F, --filter") || r.stdout.contains("-F, --filter"));
+    CACHE.lock().insert(bin.to_path_buf(), new);
+    new
+}
+
+/// Installed `gamescope` version string (empty string when `gamescope` is
+/// detected on `PATH` or the host, even if `--version` output is unrecognized),
+/// or `None` when not found.
 pub async fn gamescope_version() -> Option<String> {
-    let spec = irori_core::process::CommandSpec::new("gamescope").arg("--version");
-    let out = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(3)).await?;
-    let text = if out.stdout.trim().is_empty() {
-        out.stderr
-    } else {
-        out.stdout
+    let found = find_gamescope().await?;
+    let spec = match &found {
+        GamescopeBin::Local(bin) => irori_core::process::CommandSpec::new(bin).arg("--version"),
+        GamescopeBin::Host(bin) => {
+            irori_core::host::command(irori_core::process::CommandSpec::new(bin).arg("--version"))
+        }
     };
-    parse_gamescope_version(&text).map(str::to_owned)
+    let version = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(3))
+        .await
+        .and_then(|out| parse_gamescope_output(&out.stdout, &out.stderr));
+    Some(version.unwrap_or_default())
+}
+
+fn parse_gamescope_output(stdout: &str, stderr: &str) -> Option<String> {
+    let combined = match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
+        (true, true) => return None,
+        (false, true) => stdout.to_owned(),
+        (true, false) => stderr.to_owned(),
+        (false, false) => format!("{stdout}\n{stderr}"),
+    };
+    parse_gamescope_version(&combined).map(str::to_owned)
 }
 
 fn parse_gamescope_version(text: &str) -> Option<&str> {
@@ -41,7 +148,7 @@ fn parse_gamescope_version(text: &str) -> Option<&str> {
 }
 
 /// The binary inside Irori's environment, including the matching Flatpak
-/// extension. The launcher uses this same PATH, not the host's PATH.
+/// extension or host binary via `flatpak-spawn --host`.
 #[derive(Clone, Debug)]
 pub struct GamescopeProbe {
     pub installed: bool,
@@ -52,9 +159,18 @@ pub struct GamescopeProbe {
 
 impl GamescopeProbe {
     pub async fn detect() -> Self {
-        let bin = which::which("gamescope").ok();
-        let (version, new_cli) = match bin.as_deref() {
-            Some(bin) => tokio::join!(gamescope_version(), crate::gamescope_new_cli(bin)),
+        let bin = find_gamescope().await;
+        let (version, new_cli) = match bin.as_ref() {
+            Some(GamescopeBin::Local(path)) => {
+                let (ver, new_cli) =
+                    tokio::join!(gamescope_version(), crate::gamescope_new_cli(path));
+                (ver.filter(|v| !v.trim().is_empty()), new_cli)
+            }
+            Some(GamescopeBin::Host(path)) => {
+                let (ver, new_cli) =
+                    tokio::join!(gamescope_version(), gamescope_host_new_cli(path));
+                (ver.filter(|v| !v.trim().is_empty()), new_cli)
+            }
             None => (None, true),
         };
         Self {
@@ -250,15 +366,53 @@ pub struct WrapperParts {
     pub sandbox: Vec<String>,
 }
 
+/// Host session/daemon wrappers allowed outside the bubblewrap sandbox when
+/// per-game sandboxing is enabled (matched by executable basename).
+const OUTER_SANDBOX_WRAPPERS: &[&str] = &[
+    "game-performance",
+    "scopebuddy",
+    "scb",
+    "gamescope",
+    "gamemoderun",
+];
+
+/// Split a user-configured [`irori_core::Wrapper`] into its cleaned argv,
+/// splitting multi-word `exe` fields (unless `exe` names an existing file path
+/// directly) and stripping Steam-style `%command%` placeholder tokens.
+pub fn parse_wrapper_argv(w: &irori_core::Wrapper) -> Vec<String> {
+    let exe = w.exe.trim();
+    if exe.is_empty() {
+        return Vec::new();
+    }
+    let mut argv = if std::path::Path::new(exe).is_file() {
+        vec![exe.to_string()]
+    } else {
+        split_args(exe)
+    };
+    argv.extend(split_args(&w.args));
+    argv.retain(|tok| !tok.is_empty() && !tok.eq_ignore_ascii_case("%command%"));
+    argv
+}
+
+/// Whether `exe` (matched by basename) is an allowlisted host session/daemon
+/// wrapper that must run outside `bwrap` when per-game sandboxing is enabled.
+pub fn is_outer_sandbox_wrapper(exe: &str) -> bool {
+    std::path::Path::new(exe.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| OUTER_SANDBOX_WRAPPERS.contains(&name))
+}
+
 /// The wrapper chain, outermost first, in Heroic's order: gamescope, user
 /// wrappers, MAKO's launcher (Irori's own), MangoHud (only without
 /// gamescope, which uses `--mangoapp` instead), gamemoderun, then umu-run.
 /// Empty arguments are dropped from non-sandbox wrappers, but preserved in
 /// `parts.sandbox` where positional pairs like `--setenv LANGUAGE ""` need them.
 ///
-/// A sandboxed game has gamescope and gamemoderun outside the sandbox, as
-/// they need the compositor and D-Bus (gamemoderun then registers the
-/// sandbox, which lives as long as the game), and the rest inside it.
+/// A sandboxed game keeps gamescope, gamemoderun, and allowlisted host
+/// session/daemon wrappers (`game-performance`, `scopebuddy`, `scb`,
+/// `gamescope`, `gamemoderun`) outside `bwrap`, while other user wrappers
+/// (such as `mangohud`, `obs-gamecapture`, `env`, `strace`) stay inside it.
 /// Like [`setup_wrappers`], consuming `parts` by value to avoid cloning
 /// wrapper argv vectors.
 pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<String>> {
@@ -269,6 +423,18 @@ pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<S
             chain.push(cleaned);
         }
     };
+    let parsed_user_wrappers: Vec<Vec<String>> = gs
+        .wrapper_options
+        .iter()
+        .map(parse_wrapper_argv)
+        .filter(|argv| !argv.is_empty())
+        .collect();
+    let user_has_mangohud = parsed_user_wrappers.iter().any(|argv| {
+        argv.first()
+            .and_then(|exe| std::path::Path::new(exe).file_name())
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "mangohud")
+    });
     let has_gamescope = !parts.gamescope.is_empty();
     if has_gamescope {
         push_cleaned(&mut chain, parts.gamescope);
@@ -276,29 +442,32 @@ pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<S
     let sandboxed = parts.sandbox.first().is_some_and(|exe| !exe.is_empty());
     let mut gamemode = parts.gamemode;
     if sandboxed {
+        let mut inner_wrappers: Vec<Vec<String>> = Vec::new();
+        for argv in parsed_user_wrappers {
+            if argv
+                .first()
+                .is_some_and(|exe| is_outer_sandbox_wrapper(exe))
+            {
+                push_cleaned(&mut chain, argv);
+            } else {
+                inner_wrappers.push(argv);
+            }
+        }
         if let Some(gm) = gamemode.take() {
             push_cleaned(&mut chain, vec![gm]);
         }
         chain.push(parts.sandbox);
-    }
-    for w in &gs.wrapper_options {
-        let exe = w.exe.trim();
-        if exe.is_empty() {
-            continue;
+        for argv in inner_wrappers {
+            push_cleaned(&mut chain, argv);
         }
-        let mut cmd = vec![exe.to_string()];
-        cmd.extend(split_args(&w.args));
-        push_cleaned(&mut chain, cmd);
+    } else {
+        for argv in parsed_user_wrappers {
+            push_cleaned(&mut chain, argv);
+        }
     }
     if !parts.frame_generation.is_empty() {
         push_cleaned(&mut chain, parts.frame_generation);
     }
-    let user_has_mangohud = gs.wrapper_options.iter().any(|w| {
-        std::path::Path::new(w.exe.trim())
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n == "mangohud")
-    });
     if !has_gamescope && !parts.mangohud.is_empty() && !user_has_mangohud {
         push_cleaned(&mut chain, parts.mangohud);
     }
