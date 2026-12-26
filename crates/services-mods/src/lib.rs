@@ -41,8 +41,9 @@ pub use mods::{
     CollectionPlan, CollectionPlanMod, CollectionPreview, CollectionRef, CollectionRemoval,
     CollectionRemovalMod, CollectionReport, CollectionRevision, CollectionRun, CollectionSort,
     CollectionSummary, ExternalResource, FomodPrompt, InstallOutcome, InstalledCollectionSummary,
-    ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, ScriptExtender,
-    can_handle_nxm_links, parse_collection_url, pe_version_matches_any, supports_mods,
+    ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, RecompLoaderKind, RecompModHint,
+    ScriptExtender, can_handle_nxm_links, parse_collection_url, pe_version_matches_any,
+    supports_mods,
 };
 
 /// Thin wrapper around `&Backend` enabling modular inherent `impl Svc<'_>`
@@ -80,6 +81,7 @@ pub trait ModsServiceExt {
         expected: irori_mods::ModList,
         edit: irori_mods::groups::Edit,
     ) -> impl Future<Output = Result<()>> + Send;
+    fn recomp_mod_hint(&self, id: &GameId) -> impl Future<Output = Option<RecompModHint>> + Send;
     fn set_mod_enabled(
         &self,
         id: &GameId,
