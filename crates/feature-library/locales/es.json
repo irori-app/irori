@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Quitar de Steam ({count})",
   "library.bulk.remove_romm_description": "Quita los juegos de RomM seleccionados de tu biblioteca y los excluye de futuras sincronizaciones de RomM. Los archivos ROM descargados en este equipo y los archivos en tu servidor RomM se conservan. Puedes restaurar los juegos excluidos desde RomM en Tiendas.",
   "library.bulk.remove_romm_note": "Los juegos de RomM también se excluyen de futuras sincronizaciones y pueden restaurarse desde RomM en Tiendas.",
-  "library.bulk.remove_skipped_one": "1 juego de tienda se queda: los juegos de una tienda solo se pueden desinstalar u ocultar.",
-  "library.bulk.remove_skipped_other": "{count} juegos de tienda se quedan: los juegos de una tienda solo se pueden desinstalar u ocultar.",
+  "library.bulk.remove_skipped_one": "1 juego de tienda instalado se queda: desinstálalo primero.",
+  "library.bulk.remove_skipped_other": "{count} juegos de tienda instalados se quedan: desinstálalos primero.",
   "library.bulk.remove_title_one": "¿Quitar «{title}» de la biblioteca?",
   "library.bulk.remove_title_other": "¿Quitar {count} juegos de la biblioteca?",
   "library.bulk.removed_one": "Se quitó 1 juego de la biblioteca",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Desenfoque",
   "library.look.bg_blur_soft": "Suave",
   "library.look.bg_blur_standard": "Estándar",
-  "library.look.bg_blur_sharp": "Nítido"
+  "library.look.bg_blur_sharp": "Nítido",
+  "library.bulk.remove_store_description": "Quita de tu biblioteca los juegos de tienda seleccionados. Siguen en tu cuenta de la tienda y puedes recuperarlos en Ajustes → General → Biblioteca y tiendas.",
+  "library.bulk.remove_store_note": "Los juegos de tienda siguen en tu cuenta de la tienda y pueden recuperarse en Ajustes → General → Biblioteca y tiendas.",
+  "library.sideload.not_installed": "No instalado actualmente",
+  "library.sideload.not_installed_help": "Registra este juego sin ejecutable ahora y ubícalo más adelante."
 }

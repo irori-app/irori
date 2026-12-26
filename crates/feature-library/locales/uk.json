@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Вилучити зі Steam ({count})",
   "library.bulk.remove_romm_description": "Прибирає вибрані ігри RomM з бібліотеки та виключає їх із майбутніх синхронізацій RomM. Завантажені файли ROM на цьому комп’ютері та файли на сервері RomM зберігаються. Виключені ігри можна відновити в розділі RomM у Крамницях.",
   "library.bulk.remove_romm_note": "Ігри RomM також виключаються з майбутніх синхронізацій і можуть бути відновлені в розділі RomM у Крамницях.",
-  "library.bulk.remove_skipped_one": "1 гра з крамниці лишається: ігри крамниць можна лише видалити з диска або приховати.",
-  "library.bulk.remove_skipped_other": "Ігор із крамниць лишається (їх можна лише видалити з диска або приховати): {count}",
+  "library.bulk.remove_skipped_one": "1 встановлена гра з крамниці лишається: спершу видаліть її з диска.",
+  "library.bulk.remove_skipped_other": "Встановлені ігри з крамниць лишаються ({count}): спершу видаліть їх з диска.",
   "library.bulk.remove_title_one": "Прибрати «{title}» з бібліотеки?",
   "library.bulk.remove_title_other": "Прибрати з бібліотеки ігри ({count})?",
   "library.bulk.removed_one": "З бібліотеки прибрано 1 гру",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Розмиття",
   "library.look.bg_blur_soft": "М'яке",
   "library.look.bg_blur_standard": "Стандартне",
-  "library.look.bg_blur_sharp": "Чітке"
+  "library.look.bg_blur_sharp": "Чітке",
+  "library.bulk.remove_store_description": "Прибирає вибрані ігри з крамниць із бібліотеки. Вони лишаються у вашому обліковому записі крамниці, і їх можна повернути в розділі Налаштування → Загальні → Бібліотека та крамниці.",
+  "library.bulk.remove_store_note": "Ігри з крамниць лишаються у вашому обліковому записі крамниці, і їх можна повернути в розділі Налаштування → Загальні → Бібліотека та крамниці.",
+  "library.sideload.not_installed": "Наразі не встановлено",
+  "library.sideload.not_installed_help": "Додайте гру без виконуваного файлу зараз і вкажіть його пізніше."
 }

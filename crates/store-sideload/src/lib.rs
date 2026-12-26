@@ -27,6 +27,7 @@ mod heroic;
 mod launch;
 mod ms_store;
 pub mod scan;
+mod unlinked;
 mod watch;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -225,45 +226,6 @@ impl SideloadStore {
             .into_iter()
             .map(|s| (s.app_name, s.app))
             .collect()
-    }
-
-    /// Add an app synced from another computer, preserving its `app_name` id.
-    /// Non-browser entries are stored without a local executable so they stay
-    /// marked as not installed until the user locates the local program.
-    pub async fn add_synced_app(&self, app_name: String, app: SideloadApp) -> Result<GameId> {
-        if !app::is_valid_synced_id(&app_name) {
-            bail!("Invalid synced game id");
-        }
-        let app = app.normalized_synced()?;
-        let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().all_stored();
-        if apps.iter().any(|a| a.app_name == app_name) {
-            return Ok(GameId::new(Runner::Sideload, app_name));
-        }
-        apps.push(StoredApp {
-            app_name: app_name.clone(),
-            prefix_name: None,
-            app,
-        });
-        self.commit(apps).await?;
-        Ok(GameId::new(Runner::Sideload, app_name))
-    }
-
-    /// Update metadata/artwork of an unlinked synced app without requiring a
-    /// local executable yet.
-    pub async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
-        let app = app.normalized_synced()?;
-        let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().all_stored();
-        let entry = apps
-            .iter_mut()
-            .find(|a| a.app_name == app_name)
-            .with_context(|| format!("{app_name} is not in the library"))?;
-        if entry.app.platform != SideloadPlatform::Browser && entry.app.presence_path().is_some() {
-            bail!("This app already has a local program");
-        }
-        entry.app = app;
-        self.commit(apps).await
     }
 
     /// Add an app and return its new library id (a short random id).
@@ -877,11 +839,16 @@ impl Store for SideloadStore {
         ))
     }
 
-    /// Removes the app from the library; `delete_files` also deletes its
-    /// install folder (see [`SideloadStore::remove_app`]). The Wine prefix is
-    /// removed by the services layer.
+    /// Removes or unlinks the app in the library; `delete_files` also deletes
+    /// its install folder (see [`SideloadStore::remove_app`] and
+    /// [`SideloadStore::unlink_app`]). The Wine prefix is removed by the
+    /// services layer.
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
-        self.remove_app(app_name, args.delete_files).await
+        if args.keep_in_library {
+            self.unlink_app(app_name, args.delete_files).await
+        } else {
+            self.remove_app(app_name, args.delete_files).await
+        }
     }
 
     /// Register an existing program. `path` is the executable, or a folder

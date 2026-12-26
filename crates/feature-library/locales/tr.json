@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Steam'den kaldır ({count})",
   "library.bulk.remove_romm_description": "Seçili RomM oyunlarını kitaplığınızdan kaldırır ve gelecekteki RomM eşitlemelerinden hariç tutar. Bu bilgisayardaki indirilmiş ROM dosyaları ve RomM sunucunuzdaki dosyalar korunur. Hariç tutulan oyunları Mağazalar altındaki RomM bölümünden geri yükleyebilirsiniz.",
   "library.bulk.remove_romm_note": "RomM oyunları gelecekteki eşitlemelerden de hariç tutulur ve Mağazalar altındaki RomM bölümünden geri yüklenebilir.",
-  "library.bulk.remove_skipped_one": "1 mağaza oyunu kalıyor: mağaza oyunları yalnızca kaldırılabilir ya da gizlenebilir.",
-  "library.bulk.remove_skipped_other": "{count} mağaza oyunu kalıyor: mağaza oyunları yalnızca kaldırılabilir ya da gizlenebilir.",
+  "library.bulk.remove_skipped_one": "Yüklü 1 mağaza oyunu kalıyor: önce kaldırın.",
+  "library.bulk.remove_skipped_other": "Yüklü {count} mağaza oyunu kalıyor: önce kaldırın.",
   "library.bulk.remove_title_one": "“{title}” kitaplıktan kaldırılsın mı?",
   "library.bulk.remove_title_other": "{count} oyun kitaplıktan kaldırılsın mı?",
   "library.bulk.removed_one": "1 oyun kitaplıktan kaldırıldı",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Bulanıklık",
   "library.look.bg_blur_soft": "Yumuşak",
   "library.look.bg_blur_standard": "Standart",
-  "library.look.bg_blur_sharp": "Keskin"
+  "library.look.bg_blur_sharp": "Keskin",
+  "library.bulk.remove_store_description": "Seçilen mağaza oyunlarını kitaplıktan çıkarır. Mağaza hesabınızda kalırlar ve Ayarlar → Genel → Kitaplık ve mağazalar bölümünden geri getirebilirsiniz.",
+  "library.bulk.remove_store_note": "Mağaza oyunları mağaza hesabınızda kalır ve Ayarlar → Genel → Kitaplık ve mağazalar bölümünden geri getirilebilir.",
+  "library.sideload.not_installed": "Şu anda yüklü değil",
+  "library.sideload.not_installed_help": "Bu oyunu şimdilik çalıştırılabilir dosya olmadan takip et ve daha sonra konumunu göster."
 }

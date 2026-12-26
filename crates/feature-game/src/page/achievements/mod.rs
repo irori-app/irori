@@ -141,3 +141,43 @@ pub(super) fn achievement_list_frame(
         })
         .child(rows)
 }
+
+impl super::GamePage {
+    pub(super) fn load_achievements(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let b = irori_ui::backend(cx);
+        // Added games have achievements only in their files.
+        if self.id.runner == irori_core::Runner::Sideload && !b.settings.app().file_achievements {
+            return;
+        }
+        if !matches!(self.achievements, crate::load::Load::Ready(_)) {
+            self.achievements = crate::load::Load::Loading;
+        }
+        let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
+        let task = irori_ui::run(cx, async move {
+            if b.store(&id.runner).is_none() {
+                return Err(crate::i18n::store_unavailable(id.runner));
+            }
+            b.achievements(&id, &language).await
+        });
+        self.spawn_task(
+            task,
+            |this, result, _, _| {
+                this.achievements = crate::load::Load::from_result(result);
+                if !this.has_achievements() {
+                    if this.tab == super::InfoTab::Achievements {
+                        this.tab = super::InfoTab::About;
+                    }
+                    if this.pending_tab == Some(super::InfoTab::Achievements) {
+                        this.pending_tab = None;
+                    }
+                }
+            },
+            window,
+            cx,
+        );
+    }
+}

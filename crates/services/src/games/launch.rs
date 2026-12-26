@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken};
+use irori_core::process;
 use irori_core::{
     Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
     SaveDownloadFailed, SyncDirection, util,
@@ -519,13 +519,9 @@ impl Backend {
         let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
         let session_handles = self.run_session_started_hooks(id, &game, &settings, pid, sound_app);
         // New achievements are announced as they unlock, not only after.
-        let live_achievements = app.achievement_notices.then(|| {
-            let stop = CancellationToken::new();
-            let (b, id, title) = (self.clone(), id.clone(), game.title.clone());
-            let until = stop.clone();
-            self.spawn(async move { b.watch_achievements_while_playing(id, title, until).await });
-            stop
-        });
+        let live_achievements = self
+            .spawn_live_achievements(id, &game.title, app.achievement_notices)
+            .await;
         // A hidden game behind the PIN isn't announced to friends either.
         let discord = app
             .discord_application()
@@ -735,7 +731,7 @@ impl Backend {
         if mods {
             self.run_restore_after_launch_hooks(&id, &title).await;
         }
-        if self.is_online() {
+        if self.is_online() || self.has_local_achievements(&id).await {
             let (b, id) = (self.clone(), id.clone());
             irori_core::task::spawn(async move { b.after_session_achievements(&id, &title).await });
         }

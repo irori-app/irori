@@ -130,8 +130,8 @@ impl Backend {
             if handled.contains(&id) {
                 continue;
             }
-            if !self.is_online() {
-                break;
+            if !self.is_online() && !self.has_local_achievements(&id).await {
+                continue;
             }
             match self.fetch_achievements(&id, &language).await {
                 Ok(list) => {

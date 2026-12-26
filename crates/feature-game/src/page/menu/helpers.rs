@@ -25,6 +25,7 @@ pub(in crate::page) struct MenuFlags {
     pub(super) client: bool,
     pub(super) ubisoft_launcher: bool,
     pub(super) sideload: bool,
+    pub(super) recomp_in_library: bool,
     pub(super) hidden: bool,
 }
 
@@ -38,6 +39,7 @@ impl MenuFlags {
             &m.downloads.read(cx).queue,
             false,
         ));
+        let lib = m.library.read(cx);
         Self {
             viewer: irori_ui::models::viewer_mode(cx),
             idle: action.is_idle(),
@@ -46,7 +48,8 @@ impl MenuFlags {
             client: id.runner == Runner::Steam && !manages_installs,
             ubisoft_launcher: id.runner == Runner::Launchers && id.app_name.starts_with("ubisoft:"),
             sideload: id.runner == Runner::Sideload,
-            hidden: m.library.read(cx).is_hidden(id),
+            recomp_in_library: id.runner == Runner::Recomp && lib.snapshot.get(id).is_some(),
+            hidden: lib.is_hidden(id),
         }
     }
 }
@@ -419,15 +422,20 @@ pub(super) fn uninstall_danger_item(
             }),
         );
     }
-    if (game.is_installed || flags.sideload)
+    if (game.is_installed || flags.sideload || flags.recomp_in_library)
         && flags.manages_installs
         && (id.runner != Runner::Emulation || game.installable)
     {
+        let label = if !game.is_installed && (flags.sideload || flags.recomp_in_library) {
+            t("game.menu.remove_from_library")
+        } else {
+            t("game.menu.uninstall")
+        };
         let i = Arc::clone(id);
         return Some(
-            danger_menu_item(t("game.menu.uninstall"), IconName::Trash, !flags.idle).on_click(
-                move |_, window, cx| manage::open_uninstall_dialog((*i).clone(), window, cx),
-            ),
+            danger_menu_item(label, IconName::Trash, !flags.idle).on_click(move |_, window, cx| {
+                manage::open_uninstall_dialog((*i).clone(), window, cx)
+            }),
         );
     }
     None

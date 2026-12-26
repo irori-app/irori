@@ -106,10 +106,18 @@ pub struct ReleaseManifest {
     pub files: Vec<String>,
 }
 
-/// One installed recompilation persisted in `installed.json`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+/// One installed (or kept-uninstalled) recompilation persisted in `installed.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InstalledRecord {
+    /// Whether the port is currently installed on disk (`false` when kept in
+    /// the library as uninstalled after uninstalling).
+    #[serde(default = "default_true")]
+    pub installed: bool,
     pub title: String,
     pub origin: Option<String>,
     pub repo: Option<String>,
@@ -140,6 +148,38 @@ pub struct InstalledRecord {
     pub byod: ByodState,
     pub first_run_shown: bool,
     pub pinned_version: bool,
+}
+
+impl Default for InstalledRecord {
+    fn default() -> Self {
+        Self {
+            installed: true,
+            title: String::new(),
+            origin: None,
+            repo: None,
+            store_url: None,
+            version: String::new(),
+            tag: String::new(),
+            asset_name: String::new(),
+            sha256: None,
+            platform: InstallPlatform::default(),
+            install_path: String::new(),
+            executable: String::new(),
+            executable_source: irori_core::ExecutableSource::default(),
+            executable_ambiguous: false,
+            executable_user_chosen: false,
+            size: 0,
+            art_cover: None,
+            art_background: None,
+            art_logo: None,
+            needs: None,
+            player_note: None,
+            boot: None,
+            byod: ByodState::default(),
+            first_run_shown: false,
+            pinned_version: false,
+        }
+    }
 }
 
 impl InstalledRecord {
@@ -233,8 +273,8 @@ impl InstalledRecord {
                 .clone()
                 .or_else(|| entry.and_then(|e| metadata::clean_opt(&e.logo))),
             art_icon: entry.and_then(|e| metadata::clean_opt(&e.icon)),
-            is_installed: true,
-            install: Some(self.to_installed_info()),
+            is_installed: self.installed,
+            install: self.installed.then(|| self.to_installed_info()),
             installable: true,
             can_run_offline: true,
             is_linux_native: self.platform == InstallPlatform::Linux
@@ -270,6 +310,7 @@ pub fn catalog_game_info(entry: &CatalogEntry, installed: Option<&InstalledRecor
     };
     let genres = metadata::entry_genres(entry);
     let tags = metadata::entry_tags(entry, &genres);
+    let active = installed.filter(|r| r.installed);
     GameInfo {
         runner: Some(Runner::Recomp),
         app_name: entry.id.clone(),
@@ -283,8 +324,8 @@ pub fn catalog_game_info(entry: &CatalogEntry, installed: Option<&InstalledRecor
         art_background: metadata::clean_opt(&entry.hero),
         art_logo: metadata::clean_opt(&entry.logo),
         art_icon: metadata::clean_opt(&entry.icon),
-        is_installed: installed.is_some(),
-        install: installed.map(InstalledRecord::to_installed_info),
+        is_installed: active.is_some(),
+        install: active.map(InstalledRecord::to_installed_info),
         installable: !platforms.is_empty() && entry.github_repo().is_some(),
         can_run_offline: true,
         is_linux_native: entry.supports_system("linux"),

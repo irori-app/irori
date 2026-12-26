@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Elimină din Steam ({count})",
   "library.bulk.remove_romm_description": "Elimină jocurile RomM selectate din bibliotecă și le exclude din sincronizările RomM viitoare. Fișierele ROM descărcate pe acest computer și fișierele de pe serverul RomM sunt păstrate. Poți restaura jocurile excluse din RomM în Magazine.",
   "library.bulk.remove_romm_note": "Jocurile RomM sunt, de asemenea, excluse din sincronizările viitoare și pot fi restaurate din RomM în Magazine.",
-  "library.bulk.remove_skipped_one": "1 joc din magazin rămâne: jocurile unui magazin pot fi doar dezinstalate sau ascunse.",
-  "library.bulk.remove_skipped_other": "{count} jocuri din magazin rămân: jocurile unui magazin pot fi doar dezinstalate sau ascunse.",
+  "library.bulk.remove_skipped_one": "1 joc instalat din magazin rămâne: dezinstalează-l mai întâi.",
+  "library.bulk.remove_skipped_other": "{count} jocuri instalate din magazine rămân: dezinstalează-le mai întâi.",
   "library.bulk.remove_title_one": "Elimini „{title}” din bibliotecă?",
   "library.bulk.remove_title_other": "Elimini {count} jocuri din bibliotecă?",
   "library.bulk.removed_one": "1 joc eliminat din bibliotecă",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Estompare",
   "library.look.bg_blur_soft": "Fină",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Clar"
+  "library.look.bg_blur_sharp": "Clar",
+  "library.bulk.remove_store_description": "Scoate din bibliotecă jocurile din magazine selectate. Rămân în contul tău din magazin și le poți readuce din Setări → General → Bibliotecă și magazine.",
+  "library.bulk.remove_store_note": "Jocurile din magazine rămân în contul tău din magazin și pot fi readuse din Setări → General → Bibliotecă și magazine.",
+  "library.sideload.not_installed": "Neinstalat momentan",
+  "library.sideload.not_installed_help": "Urmărește acest joc fără executabil acum și localizează-l mai târziu."
 }

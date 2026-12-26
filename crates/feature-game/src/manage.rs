@@ -207,6 +207,8 @@ pub struct UninstallOptions {
     id: GameId,
     title: String,
     sideload: bool,
+    is_installed: bool,
+    is_browser: bool,
     is_dlc: bool,
     is_recomp: bool,
     is_romm: bool,
@@ -224,14 +226,24 @@ pub struct UninstallOptions {
     delete_files: bool,
     remove_settings: bool,
     remove_user_data: bool,
+    keep_in_library: bool,
 }
 
 impl UninstallOptions {
+    /// Whether this game can stay in the library as uninstalled instead of
+    /// leaving the library entirely.
+    pub(crate) fn can_keep_in_library(&self) -> bool {
+        self.is_installed
+            && !self.is_dlc
+            && ((self.sideload && !self.is_browser && !self.is_flatpak && !self.is_ms_store)
+                || self.is_recomp)
+    }
+
     /// Arguments for `Backend::uninstall`.
     pub fn args(&self) -> RemoveArgs {
         RemoveArgs {
             remove_prefix: self.remove_prefix && self.uses_wine && !self.keeps_prefix(),
-            delete_files: if self.is_flatpak || self.is_ms_store {
+            delete_files: if !self.is_installed || self.is_flatpak || self.is_ms_store {
                 false
             } else if self.is_romm {
                 true
@@ -240,6 +252,7 @@ impl UninstallOptions {
             },
             remove_settings: self.remove_settings && !self.is_dlc,
             remove_user_data: self.remove_user_data && self.is_recomp && !self.is_dlc,
+            keep_in_library: self.keep_in_library && self.can_keep_in_library(),
         }
     }
 
@@ -254,7 +267,7 @@ impl UninstallOptions {
         let b = backend(cx);
         let id = self.id.clone();
         let title = self.title.clone();
-        let sideload = self.sideload;
+        let leaves_library = (self.sideload || self.is_recomp) && !args.keep_in_library;
         window.close_dialog(cx);
         run_reporting(
             window,
@@ -262,7 +275,7 @@ impl UninstallOptions {
             t_args("game.uninstall.failed", &[("title", &title)]),
             async move { b.uninstall(&id, args).await },
             move |_, _, cx| {
-                if sideload {
+                if leaves_library {
                     navigate(Route::Library, cx);
                 }
             },
@@ -351,6 +364,17 @@ impl Render for UninstallOptions {
         let port = self.is_recomp && !self.is_dlc;
         let mut check_row = Self::checkbox_renderer(window, port, colors);
         let mut rows: Vec<AnyElement> = Vec::new();
+        if self.can_keep_in_library() {
+            rows.push(check_row(
+                "uninstall-keep-in-library",
+                t("game.uninstall.keep_in_library"),
+                t("game.uninstall.keep_in_library_help"),
+                self.keep_in_library,
+                false,
+                |this, v| this.keep_in_library = v,
+                cx,
+            ));
+        }
         if self.is_flatpak || self.is_ms_store {
             let note = if self.is_ms_store {
                 t("game.uninstall.ms_store_kept")
@@ -364,7 +388,7 @@ impl Render for UninstallOptions {
                     .child(muted_xs(note, cx))
                     .into_any_element(),
             );
-        } else if !self.is_romm || self.is_dlc {
+        } else if self.is_installed && (!self.is_romm || self.is_dlc) {
             let (label, help) = if self.is_recomp && !self.is_dlc {
                 (
                     t("game.uninstall.delete_port_files"),
@@ -456,7 +480,13 @@ impl Render for UninstallOptions {
                 })
         });
 
-        if port {
+        let confirm_label = if !self.is_installed && (self.sideload || self.is_recomp) {
+            t("game.uninstall.remove_confirm")
+        } else {
+            t("game.uninstall.confirm")
+        };
+
+        if port && self.is_installed {
             return v_flex()
                 .w_full()
                 .gap_2p5()
@@ -520,7 +550,7 @@ impl Render for UninstallOptions {
                         on_click: Some(Box::new(
                             cx.listener(|this, _, window, cx| this.confirm(window, cx)),
                         )),
-                        ..CapsuleBtn::danger("uninstall-confirm", t("game.uninstall.confirm"))
+                        ..CapsuleBtn::danger("uninstall-confirm", confirm_label)
                     }
                     .into_any_element(),
                 ],
@@ -576,14 +606,19 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         }
     });
     let sideload = id.runner == Runner::Sideload;
+    let is_recomp = id.runner == Runner::Recomp;
+    let is_installed = game.is_installed;
+    let is_browser = game.browser_url.is_some();
     let is_flatpak = game.flatpak_app_id.is_some();
     let is_ms_store = game.ms_store_aumid.is_some();
-    let options = cx.new(|_| UninstallOptions {
+    let mut opts = UninstallOptions {
         id: id.clone(),
         title: title.clone(),
         sideload,
+        is_installed,
+        is_browser,
         is_dlc,
-        is_recomp: id.runner == Runner::Recomp,
+        is_recomp,
         is_romm,
         is_flatpak,
         is_ms_store,
@@ -594,10 +629,13 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         prefix_is_shared,
         sharing: Vec::new(),
         remove_prefix: false,
-        delete_files: !is_flatpak && !is_ms_store,
+        delete_files: is_installed && !is_flatpak && !is_ms_store,
         remove_settings: false,
         remove_user_data: false,
-    });
+        keep_in_library: false,
+    };
+    opts.keep_in_library = opts.can_keep_in_library();
+    let options = cx.new(|_| opts);
     // Which other games play in the prefix: their settings are read off
     // the UI thread, and the box can't be ticked once some are found.
     if let Some(prefix) = asked {
@@ -621,8 +659,12 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         })
         .detach();
     }
-    let heading = t_args("game.uninstall.title", &[("title", &title)]);
-    if id.runner == Runner::Recomp && !is_dlc {
+    let heading = if !is_installed && (sideload || is_recomp) {
+        t_args("game.uninstall.remove_title", &[("title", &title)])
+    } else {
+        t_args("game.uninstall.title", &[("title", &title)])
+    };
+    if id.runner == Runner::Recomp && is_installed && !is_dlc {
         open_recomp_uninstall(heading, options, window, cx);
     } else {
         open_entity_modal(heading, 42.0, options, window, cx);

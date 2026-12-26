@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Ta bort från Steam ({count})",
   "library.bulk.remove_romm_description": "Tar bort markerade RomM-spel från biblioteket och utesluter dem från framtida RomM-synkningar. Nedladdade ROM-filer på datorn och filer på din RomM-server behålls. Uteslutna spel kan återställas under RomM i Butiker.",
   "library.bulk.remove_romm_note": "RomM-spel utesluts även från framtida synkningar och kan återställas under RomM i Butiker.",
-  "library.bulk.remove_skipped_one": "1 butiksspel stannar: en butiks spel kan bara avinstalleras eller döljas.",
-  "library.bulk.remove_skipped_other": "{count} butiksspel stannar: en butiks spel kan bara avinstalleras eller döljas.",
+  "library.bulk.remove_skipped_one": "1 installerat butiksspel stannar: avinstallera det först.",
+  "library.bulk.remove_skipped_other": "{count} installerade butiksspel stannar: avinstallera dem först.",
   "library.bulk.remove_title_one": "Ta bort ”{title}” från biblioteket?",
   "library.bulk.remove_title_other": "Ta bort {count} spel från biblioteket?",
   "library.bulk.removed_one": "1 spel har tagits bort från biblioteket",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Oskärpa",
   "library.look.bg_blur_soft": "Mjuk",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Skarp"
+  "library.look.bg_blur_sharp": "Skarp",
+  "library.bulk.remove_store_description": "Tar bort de valda butiksspelen från biblioteket. De finns kvar på ditt butikskonto och du kan ta tillbaka dem under Inställningar → Allmänt → Bibliotek och butiker.",
+  "library.bulk.remove_store_note": "Butiksspel finns kvar på ditt butikskonto och kan tas tillbaka under Inställningar → Allmänt → Bibliotek och butiker.",
+  "library.sideload.not_installed": "Inte installerat just nu",
+  "library.sideload.not_installed_help": "Följ spelet utan körbar fil nu och ange den senare."
 }

@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Retirer de Steam ({count})",
   "library.bulk.remove_romm_description": "Retire les jeux RomM sélectionnés de votre bibliothèque et les exclut des prochaines synchronisations RomM. Les fichiers ROM téléchargés sur cet ordinateur et ceux de votre serveur RomM sont conservés. Vous pouvez restaurer les jeux exclus depuis RomM dans Boutiques.",
   "library.bulk.remove_romm_note": "Les jeux RomM sont aussi exclus des prochaines synchronisations et peuvent être restaurés depuis RomM dans Boutiques.",
-  "library.bulk.remove_skipped_one": "1 jeu de boutique reste : les jeux d’une boutique peuvent seulement être désinstallés ou masqués.",
-  "library.bulk.remove_skipped_other": "{count} jeux de boutique restent : les jeux d’une boutique peuvent seulement être désinstallés ou masqués.",
+  "library.bulk.remove_skipped_one": "1 jeu de boutique installé reste : désinstallez-le d’abord.",
+  "library.bulk.remove_skipped_other": "{count} jeux de boutique installés restent : désinstallez-les d’abord.",
   "library.bulk.remove_title_one": "Retirer « {title} » de la bibliothèque ?",
   "library.bulk.remove_title_other": "Retirer {count} jeux de la bibliothèque ?",
   "library.bulk.removed_one": "1 jeu retiré de la bibliothèque",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Flou",
   "library.look.bg_blur_soft": "Doux",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Net"
+  "library.look.bg_blur_sharp": "Net",
+  "library.bulk.remove_store_description": "Retire les jeux de boutique sélectionnés de votre bibliothèque. Ils restent sur votre compte de la boutique et vous pouvez les récupérer dans Paramètres → Général → Bibliothèque et boutiques.",
+  "library.bulk.remove_store_note": "Les jeux de boutique restent sur votre compte de la boutique et peuvent être récupérés dans Paramètres → Général → Bibliothèque et boutiques.",
+  "library.sideload.not_installed": "Non installé actuellement",
+  "library.sideload.not_installed_help": "Suivez ce jeu sans exécutable pour le moment et localisez-le plus tard."
 }

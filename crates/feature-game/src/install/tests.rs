@@ -292,13 +292,22 @@ mod offline_tests {
             fn validate_synced_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
+            fn validate_uninstalled_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
             async fn add_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
+                anyhow::bail!("unused in offline_detect tests")
+            }
+            async fn add_uninstalled_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
                 anyhow::bail!("unused in offline_detect tests")
             }
             async fn edit_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn edit_synced_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn edit_uninstalled_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn remove_app(&self, _: &str, _: bool) -> anyhow::Result<()> {

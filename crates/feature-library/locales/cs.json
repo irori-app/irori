@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Odebrat ze Steamu ({count})",
   "library.bulk.remove_romm_description": "Odebere vybrané hry RomM z knihovny a vyloučí je z budoucích synchronizací RomM. Stažené soubory ROM v tomto počítači i soubory na serveru RomM zůstanou zachovány. Vyloučené hry můžete obnovit v sekci RomM v Obchodech.",
   "library.bulk.remove_romm_note": "Hry RomM jsou také vyloučeny z budoucích synchronizací a lze je obnovit v sekci RomM v Obchodech.",
-  "library.bulk.remove_skipped_one": "1 hra z obchodu zůstává: hry z obchodů lze jen odinstalovat nebo skrýt.",
-  "library.bulk.remove_skipped_other": "Hry z obchodů, které zůstávají (lze je jen odinstalovat nebo skrýt): {count}",
+  "library.bulk.remove_skipped_one": "1 nainstalovaná hra z obchodu zůstává: nejdřív ji odinstalujte.",
+  "library.bulk.remove_skipped_other": "Nainstalované hry z obchodů zůstávají ({count}): nejdřív je odinstalujte.",
   "library.bulk.remove_title_one": "Odebrat „{title}“ z knihovny?",
   "library.bulk.remove_title_other": "Odebrat z knihovny tento počet her: {count}?",
   "library.bulk.removed_one": "Z knihovny byla odebrána 1 hra",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Rozmazání",
   "library.look.bg_blur_soft": "Jemné",
   "library.look.bg_blur_standard": "Standardní",
-  "library.look.bg_blur_sharp": "Ostré"
+  "library.look.bg_blur_sharp": "Ostré",
+  "library.bulk.remove_store_description": "Odebere vybrané hry z obchodů z knihovny. Zůstanou ve vašem účtu obchodu a vrátit je můžete v Nastavení → Obecné → Knihovna a obchody.",
+  "library.bulk.remove_store_note": "Hry z obchodů zůstanou ve vašem účtu obchodu a vrátit je lze v Nastavení → Obecné → Knihovna a obchody.",
+  "library.sideload.not_installed": "Momentálně nenainstalováno",
+  "library.sideload.not_installed_help": "Sledujte tuto hru bez spustitelného souboru a vyhledejte jej později."
 }

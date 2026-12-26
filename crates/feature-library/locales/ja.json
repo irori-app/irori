@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Steam から削除（{count}）",
   "library.bulk.remove_romm_description": "選択した RomM ゲームをライブラリから削除し、今後の RomM 同期から除外します。このコンピューター上のダウンロード済み ROM ファイルと RomM サーバー上のファイルは保持されます。除外したゲームは「ストア」の RomM から復元できます。",
   "library.bulk.remove_romm_note": "RomM のゲームは今後の同期からも除外され、「ストア」の RomM から復元できます。",
-  "library.bulk.remove_skipped_one": "ストアのゲーム 1 本は残ります。ストアのゲームはアンインストールか非表示しかできません。",
-  "library.bulk.remove_skipped_other": "ストアのゲーム {count} 本は残ります。ストアのゲームはアンインストールか非表示しかできません。",
+  "library.bulk.remove_skipped_one": "インストール済みのストアのゲーム 1 本は残ります。先にアンインストールしてください。",
+  "library.bulk.remove_skipped_other": "インストール済みのストアのゲーム {count} 本は残ります。先にアンインストールしてください。",
   "library.bulk.remove_title_one": "「{title}」をライブラリから削除しますか？",
   "library.bulk.remove_title_other": "{count} 本のゲームをライブラリから削除しますか？",
   "library.bulk.removed_one": "1 本のゲームをライブラリから削除しました",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "ぼかし",
   "library.look.bg_blur_soft": "ソフト",
   "library.look.bg_blur_standard": "標準",
-  "library.look.bg_blur_sharp": "シャープ"
+  "library.look.bg_blur_sharp": "シャープ",
+  "library.bulk.remove_store_description": "選択したストアのゲームをライブラリから外します。ストアのアカウントには残り、設定 → 一般 → ライブラリとストア から戻せます。",
+  "library.bulk.remove_store_note": "ストアのゲームはストアのアカウントに残り、設定 → 一般 → ライブラリとストア から戻せます。",
+  "library.sideload.not_installed": "現在未インストール",
+  "library.sideload.not_installed_help": "実行ファイルなしでこのゲームを登録し、後から指定できます。"
 }

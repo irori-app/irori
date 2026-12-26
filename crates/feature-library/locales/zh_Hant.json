@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "從 Steam 中移除（{count}）",
   "library.bulk.remove_romm_description": "將所選的 RomM 遊戲從遊戲庫中移除，並排除於日後的 RomM 同步之外。此電腦上已下載的 ROM 檔案與 RomM 伺服器上的檔案均會保留。您可以在「商店」的 RomM 中復原已排除的遊戲。",
   "library.bulk.remove_romm_note": "RomM 遊戲也會排除於日後的同步之外，可在「商店」的 RomM 中復原。",
-  "library.bulk.remove_skipped_one": "1 個商店遊戲會保留：商店的遊戲只能解除安裝或隱藏。",
-  "library.bulk.remove_skipped_other": "{count} 個商店遊戲會保留：商店的遊戲只能解除安裝或隱藏。",
+  "library.bulk.remove_skipped_one": "1 個已安裝的商店遊戲會保留：請先解除安裝。",
+  "library.bulk.remove_skipped_other": "{count} 個已安裝的商店遊戲會保留：請先解除安裝。",
   "library.bulk.remove_title_one": "要從遊戲庫移除「{title}」嗎？",
   "library.bulk.remove_title_other": "要從遊戲庫移除 {count} 個遊戲嗎？",
   "library.bulk.removed_one": "已從遊戲庫移除 1 個遊戲",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "模糊",
   "library.look.bg_blur_soft": "柔和",
   "library.look.bg_blur_standard": "標準",
-  "library.look.bg_blur_sharp": "清晰"
+  "library.look.bg_blur_sharp": "清晰",
+  "library.bulk.remove_store_description": "將所選商店遊戲移出遊戲庫。它們仍在你的商店帳戶中，可在「設定 → 一般 → 遊戲庫與商店」中復原。",
+  "library.bulk.remove_store_note": "商店遊戲仍在你的商店帳戶中，可在「設定 → 一般 → 遊戲庫與商店」中復原。",
+  "library.sideload.not_installed": "目前未安裝",
+  "library.sideload.not_installed_help": "先不指定執行檔即可記錄此遊戲，稍後再定位程式。"
 }

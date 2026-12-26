@@ -140,8 +140,8 @@
   "library.bulk.remove_from_steam": "Rimuovi da Steam ({count})",
   "library.bulk.remove_romm_description": "Rimuove i giochi RomM selezionati dalla libreria e li esclude dalle future sincronizzazioni di RomM. I file ROM scaricati su questo computer e quelli sul server RomM vengono conservati. Puoi ripristinare i giochi esclusi da RomM in Negozi.",
   "library.bulk.remove_romm_note": "I giochi RomM vengono anche esclusi dalle future sincronizzazioni e possono essere ripristinati da RomM in Negozi.",
-  "library.bulk.remove_skipped_one": "1 gioco di uno store resta: i giochi di uno store si possono solo disinstallare o nascondere.",
-  "library.bulk.remove_skipped_other": "{count} giochi di store restano: i giochi di uno store si possono solo disinstallare o nascondere.",
+  "library.bulk.remove_skipped_one": "1 gioco di uno store installato resta: disinstallalo prima.",
+  "library.bulk.remove_skipped_other": "{count} giochi di uno store installati restano: disinstallali prima.",
   "library.bulk.remove_title_one": "Rimuovere “{title}” dalla libreria?",
   "library.bulk.remove_title_other": "Rimuovere {count} giochi dalla libreria?",
   "library.bulk.removed_one": "1 gioco rimosso dalla libreria",
@@ -1635,5 +1635,9 @@
   "library.look.bg_blur": "Sfocatura",
   "library.look.bg_blur_soft": "Morbida",
   "library.look.bg_blur_standard": "Predefinita",
-  "library.look.bg_blur_sharp": "Nitida"
+  "library.look.bg_blur_sharp": "Nitida",
+  "library.bulk.remove_store_description": "Rimuove dalla libreria i giochi degli store selezionati. Restano nel tuo account dello store e puoi recuperarli da Impostazioni → Generali → Libreria.",
+  "library.bulk.remove_store_note": "I giochi degli store restano nel tuo account dello store e si possono recuperare da Impostazioni → Generali → Libreria.",
+  "library.sideload.not_installed": "Attualmente non installato",
+  "library.sideload.not_installed_help": "Tieni traccia di questo gioco senza eseguibile ora e individualo in seguito."
 }
