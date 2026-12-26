@@ -32,7 +32,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
-use wry::{PageLoadEvent, WebView, WebViewBuilder};
+use wry::{PageLoadEvent, WebView};
 
 use crate::{CANCELLED, RECHECK};
 
@@ -455,9 +455,9 @@ fn run(mode: Mode, args: Args) -> Result<()> {
     let loaded = event_loop.create_proxy();
     let nav_proxy = event_loop.create_proxy();
     let ipc_proxy = event_loop.create_proxy();
-    let builder = WebViewBuilder::new()
+    let mut web_context = crate::context::ephemeral_web_context("battlenet");
+    let builder = crate::context::incognito_builder(&mut web_context)
         .with_url(&args.url)
-        .with_incognito(true)
         .with_ipc_handler(move |req| {
             if mode == Mode::Account
                 && req.body() == IPC_AUTHED
@@ -514,6 +514,7 @@ fn run(mode: Mode, args: Args) -> Result<()> {
     let mut authenticated = false;
     let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
+        let _keep_context = &web_context;
         match event {
             Event::UserEvent(PageEvent::StToken(token)) if mode == Mode::Services => {
                 let cookies = read_session_cookies(&webview);

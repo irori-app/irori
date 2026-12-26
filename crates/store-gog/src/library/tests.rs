@@ -1,4 +1,6 @@
+use super::throttle::GAMESDB_MAX_PAUSE;
 use super::*;
+use tokio::time::Instant;
 
 fn parse_release(v: &Value) -> GamesDbRelease {
     serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap()
@@ -127,7 +129,7 @@ fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
         fetched_at: 0,
         data: Some(cyberpunk()),
     };
-    let stale = cached_release(Some(&cached)).unwrap();
+    let stale = cached_release(Some(&cached)).unwrap().unwrap();
     assert_eq!(stale.info.app_name, "1423049311");
     assert!(!stale.release_id.is_empty());
     assert!(cached_release(None).is_none());
@@ -137,7 +139,11 @@ fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
     let legacy_raw = br#"{"etag":"\"old\"","fetched_at":42,"data":{"id":99,"external_id":1423049311,"extra_blob":{"a":[1,2,3]},"game":{"type":"game","visible_in_library":true,"genres":null,"developers":null,"title":{"*":"Legacy"}}}}"#;
     let parsed_legacy: CachedGamesDb = serde_json::from_slice(legacy_raw).unwrap();
     assert_eq!(
-        cached_release(Some(&parsed_legacy)).unwrap().info.title,
+        cached_release(Some(&parsed_legacy))
+            .unwrap()
+            .unwrap()
+            .info
+            .title,
         "Legacy"
     );
     let legacy_null: CachedGamesDb =
@@ -153,6 +159,39 @@ fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
     let (found, failed) = product_release("1", Ok(Some(serde_json::json!({"title": "X"}))));
     assert_eq!(found.unwrap().info.title, "X");
     assert!(!failed);
+}
+
+#[test]
+fn a_cached_hidden_entry_stays_hidden() {
+    let mut hidden = cyberpunk();
+    hidden.game.as_mut().unwrap().visible_in_library = false;
+    let cached = CachedGamesDb {
+        data: Some(hidden),
+        ..Default::default()
+    };
+    // An answer, not a missing one: the product API is not asked.
+    assert!(matches!(cached_release(Some(&cached)), Some(None)));
+}
+
+#[tokio::test]
+async fn rate_limit_pauses_grow_and_are_capped() {
+    let left = |t: &Throttle| (*t.pause_until.lock()).unwrap() - Instant::now();
+    let secs = Duration::from_secs;
+    let throttle = Throttle::default();
+    throttle.pause(1, None);
+    assert!(left(&throttle) > secs(9) && left(&throttle) <= secs(10));
+    // A lookup on an earlier attempt doesn't shorten the pause.
+    throttle.pause(0, None);
+    assert!(left(&throttle) > secs(9));
+    throttle.pause(0, Some(secs(30)));
+    assert!(left(&throttle) > secs(29));
+    throttle.pause(0, Some(secs(3600)));
+    assert!(left(&throttle) <= GAMESDB_MAX_PAUSE);
+    // Once given up, nothing waits.
+    throttle.exhausted.store(true, Ordering::Relaxed);
+    let before = Instant::now();
+    throttle.wait().await;
+    assert!(before.elapsed() < secs(1));
 }
 
 #[test]

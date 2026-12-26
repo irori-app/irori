@@ -208,3 +208,110 @@ fn reads_per_part_rows_in_other_languages() {
     assert_eq!(answer.verdict, Verdict::Minimum);
     assert_eq!(answer.parts[1].at_recommended, Fit::Short);
 }
+
+#[test]
+fn memory_tolerance_allows_igpu_uma_carveout_without_passing_lower_tiers() {
+    let rec_32 = [steam_row("Memory: 16 GB RAM", "Memory: 32 GB RAM")];
+    let pc_mem = |gib: u64| ThisPc {
+        memory_bytes: gib * 1024 * 1024 * 1024,
+        cpu: "AMD Ryzen 7 7800X3D".into(),
+        cpu_threads: 16,
+        gpus: vec!["AMD Radeon RX 7800 XT".into()],
+    };
+
+    // 32 GB kit with ~2 GiB AM5 iGPU UMA carve-out (~30 GiB usable) passes 32 GB.
+    let res_30 = check(&rec_32, &pc_mem(30)).unwrap();
+    assert_eq!(res_30.parts[0].at_recommended, Fit::Meets);
+    assert_eq!(res_30.verdict, Verdict::Recommended);
+
+    // Lower standard tiers still fail cleanly.
+    let res_24 = check(&rec_32, &pc_mem(24)).unwrap();
+    assert_eq!(res_24.parts[0].at_recommended, Fit::Short);
+
+    let rec_16 = [steam_row("Memory: 8 GB RAM", "Memory: 16 GB RAM")];
+    assert_eq!(
+        check(&rec_16, &pc_mem(12)).unwrap().parts[0].at_recommended,
+        Fit::Short
+    );
+
+    let rec_8 = [steam_row("Memory: 4 GB RAM", "Memory: 8 GB RAM")];
+    assert_eq!(
+        check(&rec_8, &pc_mem(6)).unwrap().parts[0].at_recommended,
+        Fit::Short
+    );
+
+    let rec_64 = [steam_row("Memory: 32 GB RAM", "Memory: 64 GB RAM")];
+    assert_eq!(
+        check(&rec_64, &pc_mem(48)).unwrap().parts[0].at_recommended,
+        Fit::Short
+    );
+}
+
+#[test]
+fn multi_sku_pci_fallback_reports_unknown_instead_of_false_short() {
+    assert_eq!(
+        gpu_score_range("Navi 32 [Radeon RX 7700 XT / 7800 XT]"),
+        Some((220, 250))
+    );
+    assert_eq!(
+        gpu_score("Navi 32 [Radeon RX 7700 XT / 7800 XT]"),
+        Some(220)
+    );
+
+    let rows = [steam_row(
+        "Graphics: AMD Radeon RX 5700 XT",
+        "Graphics: AMD Radeon RX 7800 XT",
+    )];
+    let grouped_pc = pc(
+        32,
+        "AMD Ryzen 7 7800X3D",
+        "Navi 32 [Radeon RX 7700 XT / 7800 XT]",
+    );
+    let res = check(&rows, &grouped_pc).unwrap();
+    let gpu = res
+        .parts
+        .iter()
+        .find(|p| p.kind == PartKind::Graphics)
+        .unwrap();
+    assert_eq!(gpu.at_minimum, Fit::Meets);
+    assert_eq!(gpu.at_recommended, Fit::Unknown);
+    assert!(res.partial);
+
+    // Clearly above the whole SKU range is still Fit::Short.
+    let too_high = [steam_row("", "Graphics: NVIDIA GeForce RTX 4090")];
+    let res_high = check(&too_high, &grouped_pc).unwrap();
+    assert_eq!(res_high.parts[0].at_recommended, Fit::Short);
+
+    // Exact Vulkan/amdgpu.ids entry beats ambiguous grouped pci.ids entry for same GPU.
+    let exact_and_grouped = ThisPc {
+        memory_bytes: 30 * 1024 * 1024 * 1024,
+        cpu: "AMD Ryzen 7 7800X3D".into(),
+        cpu_threads: 16,
+        gpus: vec![
+            "AMD Radeon RX 7700 XT (RADV NAVI32)".into(),
+            "Navi 32 [Radeon RX 7700 XT / 7800 XT]".into(),
+        ],
+    };
+    let res_exact = check(&rows, &exact_and_grouped).unwrap();
+    assert_eq!(res_exact.parts[0].at_recommended, Fit::Short);
+}
+
+#[test]
+fn needed_score_splits_uppercase_alternative_conjunctions() {
+    let rows = [steam_row(
+        "Graphics: NVIDIA GeForce GTX 1060 OR AMD Radeon RX 580",
+        "Graphics: NVIDIA GeForce RTX 4070 OR AMD Radeon RX 7800 XT",
+    )];
+    let rx7800 = pc(32, "AMD Ryzen 7 7800X3D", "AMD Radeon RX 7800 XT");
+    let res = check(&rows, &rx7800).unwrap();
+    assert_eq!(res.parts[0].at_minimum, Fit::Meets);
+    assert_eq!(res.parts[0].at_recommended, Fit::Meets);
+    assert_eq!(res.verdict, Verdict::Recommended);
+
+    assert_eq!(
+        needed_score("RTX 4070 ODER RX 7800 XT", gpu_score),
+        Some(250)
+    );
+    assert_eq!(needed_score("RTX 4070 OU RX 7800 XT", gpu_score), Some(250));
+    assert_eq!(needed_score("RTX 4070 O RX 7800 XT", gpu_score), Some(250));
+}
