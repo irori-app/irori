@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Toate",
   "settings.addons.tab.extensions": "Extensii",
   "settings.addons.tab.packs": "Pachete de temă și aspect",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Desktop",
   "settings.addons.toast.deferred_running": "Închide jocurile care rulează ({games}) înainte de a dezactiva {name}.",
   "settings.addons.toast.dev_inspect_failed": "Folder de extensie dev nevalid",

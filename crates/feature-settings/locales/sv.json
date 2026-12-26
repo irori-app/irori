@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Alla",
   "settings.addons.tab.extensions": "Tillägg",
   "settings.addons.tab.packs": "Tema- och layoutpaket",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Skrivbord",
   "settings.addons.toast.deferred_running": "Stäng pågående spel ({games}) innan du inaktiverar {name}.",
   "settings.addons.toast.dev_inspect_failed": "Ogiltig mapp för utvecklartillägg",

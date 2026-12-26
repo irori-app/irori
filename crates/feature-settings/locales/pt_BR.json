@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Todos",
   "settings.addons.tab.extensions": "Extensões",
   "settings.addons.tab.packs": "Pacotes de tema e layout",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Desktop",
   "settings.addons.toast.deferred_running": "Feche os jogos em execução ({games}) antes de desativar {name}.",
   "settings.addons.toast.dev_inspect_failed": "Pasta de extensão dev inválida",

@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} pastas externas ligadas serão registadas no manifesto sem copiar os seus ficheiros.",
   "ui.prefix_backup.restore_link_missing": "Destino em falta neste dispositivo: {target}",
   "ui.prefix_backup.restore_link_target": "Aponta para {target}",
-  "ui.prefix_backup.restore_links_header": "Recriar pastas externas ligadas (opcional)"
+  "ui.prefix_backup.restore_links_header": "Recriar pastas externas ligadas (opcional)",
+  "ui.store.emulation": "Emulado",
+  "ui.store.launchers": "Outros launchers",
+  "ui.store.sideload": "Adicionado manualmente"
 }

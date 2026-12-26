@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} linked external folders will be recorded in the manifest without copying their files.",
   "ui.prefix_backup.restore_link_missing": "Target missing on this device: {target}",
   "ui.prefix_backup.restore_link_target": "Points to {target}",
-  "ui.prefix_backup.restore_links_header": "Recreate linked external folders (optional)"
+  "ui.prefix_backup.restore_links_header": "Recreate linked external folders (optional)",
+  "ui.store.emulation": "Emulated",
+  "ui.store.launchers": "Other launchers",
+  "ui.store.sideload": "Added manually"
 }

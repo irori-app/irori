@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Wszystkie",
   "settings.addons.tab.extensions": "Rozszerzenia",
   "settings.addons.tab.packs": "Pakiety motywów i układu",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Pulpit",
   "settings.addons.toast.deferred_running": "Zamknij uruchomione gry ({games}) przed wyłączeniem {name}.",
   "settings.addons.toast.dev_inspect_failed": "Nieprawidłowy folder rozszerzenia dev",

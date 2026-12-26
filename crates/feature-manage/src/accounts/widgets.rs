@@ -313,16 +313,17 @@ pub(crate) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
             .flex_wrap()
             .gap_2()
             .children(cells.into_iter().enumerate().map(|(i, (val, lbl))| {
+                let is_text = val.chars().count() > 5;
                 v_flex()
                     .flex_1()
-                    .min_w(rems(7.))
+                    .min_w(rems(if is_text { 9.5 } else { 5.5 }))
                     .px_2()
                     .gap_0p5()
                     .when(i > 0, |d| d.border_l_1().border_color(c.fg.opacity(0.22)))
                     .child(
                         div()
                             .font_family(mono.clone())
-                            .text_xl()
+                            .when_else(is_text, |d| d.text_base(), |d| d.text_xl())
                             .font_bold()
                             .min_w_0()
                             .truncate()

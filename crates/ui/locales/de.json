@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} verknüpfte externe Ordner werden im Manifest vermerkt, ohne ihre Dateien zu kopieren.",
   "ui.prefix_backup.restore_link_missing": "Ziel auf diesem Gerät nicht gefunden: {target}",
   "ui.prefix_backup.restore_link_target": "Verweist auf {target}",
-  "ui.prefix_backup.restore_links_header": "Verknüpfte externe Ordner neu erstellen (optional)"
+  "ui.prefix_backup.restore_links_header": "Verknüpfte externe Ordner neu erstellen (optional)",
+  "ui.store.emulation": "Emuliert",
+  "ui.store.launchers": "Weitere Launcher",
+  "ui.store.sideload": "Manuell hinzugefügt"
 }

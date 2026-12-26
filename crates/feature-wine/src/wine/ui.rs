@@ -422,6 +422,7 @@ where
                 Select::new(state)
                     .small()
                     .appearance(false)
+                    .menu_max_h(irori_ui::style::clamped_dropdown_max_h(20.0, window))
                     .placeholder(if recessed {
                         t("manage.wine.controls.default_label")
                     } else {

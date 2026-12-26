@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} gekoppelde externe mappen worden in het manifest vastgelegd zonder de bestanden te kopiëren.",
   "ui.prefix_backup.restore_link_missing": "Doel ontbreekt op dit apparaat: {target}",
   "ui.prefix_backup.restore_link_target": "Verwijst naar {target}",
-  "ui.prefix_backup.restore_links_header": "Gekoppelde externe mappen opnieuw aanmaken (optioneel)"
+  "ui.prefix_backup.restore_links_header": "Gekoppelde externe mappen opnieuw aanmaken (optioneel)",
+  "ui.store.emulation": "Geëmuleerd",
+  "ui.store.launchers": "Andere launchers",
+  "ui.store.sideload": "Handmatig toegevoegd"
 }

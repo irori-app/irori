@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Усі",
   "settings.addons.tab.extensions": "Розширення",
   "settings.addons.tab.packs": "Пакети тем і макетів",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Робочий стіл",
   "settings.addons.toast.deferred_running": "Закрийте запущені ігри ({games}) перед вимкненням {name}.",
   "settings.addons.toast.dev_inspect_failed": "Недійсна тека dev-розширення",

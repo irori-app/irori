@@ -353,7 +353,9 @@ impl WineManagerView {
                         .icon(IconName::ChevronDown)
                         .tooltip(t("manage.wine.prefixes.existing_tooltip"))
                         .dropdown_menu(move |menu, window, _| {
-                            let menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                            let menu = menu
+                                .scrollable(true)
+                                .max_h(irori_ui::style::clamped_dropdown_max_h(24.0, window));
                             choices.iter().fold(menu, |menu, choice| {
                                 let path_str = choice.path.to_string_lossy().into_owned();
                                 let label: SharedString = match choice.games.as_slice() {

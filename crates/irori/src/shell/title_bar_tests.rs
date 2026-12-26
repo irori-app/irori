@@ -1368,3 +1368,115 @@ fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut Te
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[gpui_kit::test]
+fn title_bar_status_pills_do_not_overlap_at_960x600_22px_with_viewer_and_offline(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{WindowButton, WindowButtonLayout};
+
+    let _tour_guard = lock_tour_test();
+    let (backend, _) = start(cx);
+    backend.set_working_offline(true);
+    backend.settings.update_app(|s| s.ui.viewer_mode = true);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.network_mode = irori_core::net::NetworkMode::Offline;
+            app.ui.viewer_mode = true;
+            cx.notify();
+        });
+    });
+
+    let horiz_overlap =
+        |a: Bounds<Pixels>, b: Bounds<Pixels>| a.left() < b.right() && a.right() > b.left();
+
+    for (label, raw_layout) in [
+        (
+            "gnome :close",
+            WindowButtonLayout {
+                left: [None; 3],
+                right: [Some(WindowButton::Close), None, None],
+            },
+        ),
+        (
+            "left close:",
+            WindowButtonLayout {
+                left: [Some(WindowButton::Close), None, None],
+                right: [None; 3],
+            },
+        ),
+    ] {
+        let window = cx.open_window(size(px(960.), px(600.)), |_, cx| IntegratedChromeHarness {
+            downloads: cx.new(irori_downloads::DownloadsPill::new),
+            collapsed: true,
+            layout: raw_layout,
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(22.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let bar = vcx
+            .debug_bounds("desktop-title-bar")
+            .expect("desktop-title-bar rendered");
+        let items = [
+            (
+                "open-palette",
+                vcx.debug_bounds("open-palette").expect("open-palette"),
+            ),
+            (
+                "viewer-mode-pill",
+                vcx.debug_bounds("viewer-mode-pill")
+                    .expect("viewer-mode-pill"),
+            ),
+            (
+                "working-offline",
+                vcx.debug_bounds("working-offline")
+                    .expect("working-offline"),
+            ),
+            (
+                "title-downloads",
+                vcx.debug_bounds("title-downloads")
+                    .expect("title-downloads"),
+            ),
+            (
+                "window-button-minimize",
+                vcx.debug_bounds("window-button-minimize")
+                    .expect("minimize"),
+            ),
+            (
+                "window-button-maximize",
+                vcx.debug_bounds("window-button-maximize")
+                    .expect("maximize"),
+            ),
+            (
+                "window-button-close",
+                vcx.debug_bounds("window-button-close").expect("close"),
+            ),
+        ];
+
+        for (name, b) in items {
+            assert!(
+                f32::from(b.left()) >= f32::from(bar.left()) - 0.5
+                    && f32::from(b.right()) <= f32::from(bar.right()) + 0.5,
+                "{label}: {name} {b:?} clipped outside {bar:?}"
+            );
+        }
+        for i in 0..items.len() {
+            for j in (i + 1)..items.len() {
+                let (na, a) = items[i];
+                let (nb, b) = items[j];
+                assert!(
+                    !horiz_overlap(a, b),
+                    "{label}: {na} {a:?} overlapped {nb} {b:?} at 960x600 22px"
+                );
+            }
+        }
+    }
+}

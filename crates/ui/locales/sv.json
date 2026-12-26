@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} länkade externa mappar registreras i manifestet utan att kopiera deras filer.",
   "ui.prefix_backup.restore_link_missing": "Målet saknas på den här enheten: {target}",
   "ui.prefix_backup.restore_link_target": "Pekar på {target}",
-  "ui.prefix_backup.restore_links_header": "Återskapa länkade externa mappar (valfritt)"
+  "ui.prefix_backup.restore_links_header": "Återskapa länkade externa mappar (valfritt)",
+  "ui.store.emulation": "Emulerad",
+  "ui.store.launchers": "Andra startprogram",
+  "ui.store.sideload": "Tillagt manuellt"
 }

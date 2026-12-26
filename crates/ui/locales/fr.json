@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} dossiers externes liés seront enregistrés dans le manifeste sans copier leurs fichiers.",
   "ui.prefix_backup.restore_link_missing": "Cible introuvable sur cet appareil : {target}",
   "ui.prefix_backup.restore_link_target": "Pointe vers {target}",
-  "ui.prefix_backup.restore_links_header": "Recréer les dossiers externes liés (facultatif)"
+  "ui.prefix_backup.restore_links_header": "Recréer les dossiers externes liés (facultatif)",
+  "ui.store.emulation": "Émulé",
+  "ui.store.launchers": "Autres lanceurs",
+  "ui.store.sideload": "Ajouté manuellement"
 }

@@ -12,6 +12,7 @@ use irori_core::settings::WineInstallation;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::clamped_dropdown_max_h as dropdown_h;
 use irori_ui::wine_choice::build_label;
 use serde_json::Value;
 
@@ -204,7 +205,7 @@ impl SettingsForm {
                 .tooltip(t("settings.exe_menu.tooltip"))
                 .disabled(disabled)
                 .dropdown_menu(move |menu, window, _| {
-                    let mut menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                    let mut menu = menu.scrollable(true).max_h(dropdown_h(24.0, window));
                     if has_override {
                         let view = view.clone();
                         menu = menu.item(
@@ -295,7 +296,7 @@ impl SettingsForm {
                 .tooltip(t("settings.prefix_menu.tooltip"))
                 .disabled(disabled)
                 .dropdown_menu(move |menu, window, _| {
-                    let menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                    let menu = menu.scrollable(true).max_h(dropdown_h(24.0, window));
                     let Some(list) = &choices else {
                         return menu.label(t("settings.prefix_menu.looking"));
                     };

@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "전체",
   "settings.addons.tab.extensions": "확장 기능",
   "settings.addons.tab.packs": "테마 및 레이아웃 팩",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "데스크톱",
   "settings.addons.toast.deferred_running": "{name}을(를) 비활성화하기 전에 실행 중인 게임({games})을 종료하세요.",
   "settings.addons.toast.dev_inspect_failed": "유효하지 않은 개발 확장 기능 폴더입니다",

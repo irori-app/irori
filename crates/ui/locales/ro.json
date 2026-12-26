@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} foldere externe conectate vor fi înregistrate în manifest fără a le copia fișierele.",
   "ui.prefix_backup.restore_link_missing": "Ținta lipsește pe acest dispozitiv: {target}",
   "ui.prefix_backup.restore_link_target": "Indică spre {target}",
-  "ui.prefix_backup.restore_links_header": "Recreează folderele externe conectate (opțional)"
+  "ui.prefix_backup.restore_links_header": "Recreează folderele externe conectate (opțional)",
+  "ui.store.emulation": "Emulat",
+  "ui.store.launchers": "Alte lansatoare",
+  "ui.store.sideload": "Adăugat manual"
 }

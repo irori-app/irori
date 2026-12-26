@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} 件のリンク済み外部フォルダがファイルをコピーせずにマニフェストへ記録されます。",
   "ui.prefix_backup.restore_link_missing": "このデバイスにリンク先が見つかりません: {target}",
   "ui.prefix_backup.restore_link_target": "リンク先: {target}",
-  "ui.prefix_backup.restore_links_header": "リンク済み外部フォルダを再作成（任意）"
+  "ui.prefix_backup.restore_links_header": "リンク済み外部フォルダを再作成（任意）",
+  "ui.store.emulation": "エミュレート",
+  "ui.store.launchers": "その他のランチャー",
+  "ui.store.sideload": "手動で追加"
 }

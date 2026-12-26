@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "すべて",
   "settings.addons.tab.extensions": "拡張機能",
   "settings.addons.tab.packs": "テーマ・レイアウトパック",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "デスクトップ",
   "settings.addons.toast.deferred_running": "{name} を無効にする前に実行中のゲーム ({games}) を終了してください。",
   "settings.addons.toast.dev_inspect_failed": "無効な開発用拡張機能フォルダです",

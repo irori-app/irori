@@ -623,3 +623,114 @@ fn desktop_gamepad_hint_bar_global_pointer_clear_and_modal_back(cx: &mut TestApp
     );
     assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
 }
+
+#[cfg(all(feature = "feature-wine", feature = "feature-emulators"))]
+#[gpui_kit::test]
+fn global_shortcuts_survive_ctrl4_wine_manager_transition_from_focused_general_switch(
+    cx: &mut TestAppContext,
+) {
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.reduce_motion = true;
+    });
+    cx.update(|cx| {
+        init_shell_features(cx);
+        irori_wine::init(cx);
+        irori_emulators::init(cx);
+    });
+
+    let handle = open_shell(1280.0, 800.0, cx);
+
+    // Jump straight to a General switch (mirrors Ctrl+K -> "Start maximized" -> Enter),
+    // which focuses the switch inside SettingsView's General form.
+    cx.update(|cx| {
+        nav::navigate(Route::Settings("field:iroriUi.startMaximized".into()), cx);
+    });
+    redraw(cx, handle);
+
+    let key =
+        |stroke: &str| Keystroke::parse(stroke).unwrap_or_else(|e| panic!("parse {stroke}: {e}"));
+
+    // Press Ctrl+4 (GoWine) to switch from focused General switch to WineManager.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-4"), cx);
+    })
+    .expect("dispatch ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::WineManager,
+        "Ctrl+4 from focused General switch must navigate to Route::WineManager"
+    );
+
+    // Press Ctrl+K (OpenPalette): focus must still live inside AppShell's key_context.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-4");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog"),
+        "Ctrl+K must still open Command Palette after Ctrl+4 transitions to WineManager"
+    );
+
+    // Dismiss palette with Escape and verify Ctrl+7 (GoEmulators) also works.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("escape"), cx);
+    })
+    .expect("dispatch escape");
+    redraw(cx, handle);
+    assert!(
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette closed")
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-7"), cx);
+    })
+    .expect("dispatch ctrl-7 after ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Emulators,
+        "Ctrl+7 must still navigate to Route::Emulators after Ctrl+4"
+    );
+
+    // Also verify Ctrl+2 (Downloads) -> Ctrl+3 (Stores) -> Ctrl+K keeps focus
+    // inside AppShell across route transitions outside SettingsView.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-2"), cx);
+    })
+    .expect("dispatch ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Downloads,
+        "Ctrl+2 must navigate to Route::Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-3"), cx);
+    })
+    .expect("dispatch ctrl-3 after ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Stores,
+        "Ctrl+3 must still navigate to Route::Stores after Ctrl+2 Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-3");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog after ctrl-3"),
+        "Ctrl+K must still open Command Palette after Ctrl+2 -> Ctrl+3"
+    );
+}

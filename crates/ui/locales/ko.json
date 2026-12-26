@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "연결된 외부 폴더 {count}개가 파일을 복사하지 않고 매니페스트에 기록됩니다.",
   "ui.prefix_backup.restore_link_missing": "이 기기에 대상이 없습니다: {target}",
   "ui.prefix_backup.restore_link_target": "대상: {target}",
-  "ui.prefix_backup.restore_links_header": "연결된 외부 폴더 다시 만들기(선택 사항)"
+  "ui.prefix_backup.restore_links_header": "연결된 외부 폴더 다시 만들기(선택 사항)",
+  "ui.store.emulation": "에뮬레이션",
+  "ui.store.launchers": "다른 런처",
+  "ui.store.sideload": "직접 추가함"
 }

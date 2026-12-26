@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "全部",
   "settings.addons.tab.extensions": "擴充功能",
   "settings.addons.tab.packs": "主題與版面套件",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "桌面版",
   "settings.addons.toast.deferred_running": "停用 {name} 前請先關閉執行中的遊戲（{games}）。",
   "settings.addons.toast.dev_inspect_failed": "無效的開發擴充功能目錄",

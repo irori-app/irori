@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Tümü",
   "settings.addons.tab.extensions": "Uzantılar",
   "settings.addons.tab.packs": "Tema ve Düzen Paketleri",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Masaüstü",
   "settings.addons.toast.deferred_running": "{name} uzantısını devre dışı bırakmadan önce çalışan oyunları ({games}) kapatın.",
   "settings.addons.toast.dev_inspect_failed": "Geçersiz geliştirici uzantısı klasörü",

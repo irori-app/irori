@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Все",
   "settings.addons.tab.extensions": "Расширения",
   "settings.addons.tab.packs": "Пакеты тем и макетов",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Рабочий стол",
   "settings.addons.toast.deferred_running": "Закройте запущенные игры ({games}) перед отключением {name}.",
   "settings.addons.toast.dev_inspect_failed": "Некорректная папка dev-расширения",

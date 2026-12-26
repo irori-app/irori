@@ -225,6 +225,7 @@ impl GamePage {
 
         let capsules = h_flex()
             .w_full()
+            .flex_wrap()
             .gap_1p5()
             .child(mini_capsule(
                 last_played,

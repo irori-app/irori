@@ -613,7 +613,7 @@ impl GamePage {
                 add(
                     &mut rows,
                     t("game.info.launcher"),
-                    self.id.runner.store_name().into(),
+                    irori_ui::i18n::runner_name(&self.id.runner),
                 );
             }
             return rows;

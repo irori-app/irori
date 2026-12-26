@@ -40,11 +40,14 @@ const HERO_BANNER_WIDTH: u32 = 960;
 const HERO_COMPACT_REM: f32 = 45.;
 
 /// Store or emulated system display name for hero/drawer pills.
-pub(super) fn store_display_name(game: &GameInfo) -> &str {
+pub(super) fn store_display_name(game: &GameInfo) -> SharedString {
     game.system
         .as_deref()
         .and_then(irori_engines::systems::get)
-        .map_or(game.runner_ref().store_name(), |s| s.name.as_str())
+        .map_or_else(
+            || irori_ui::i18n::runner_name(game.runner_ref()),
+            |s| s.name.clone().into(),
+        )
 }
 
 /// "Rate 3 stars", for a star button and the rating menu.
@@ -182,7 +185,7 @@ impl GamePage {
         .outline()
         .small()
         .rounded(PILL);
-        let top_right = self.render_hero_store_pill(game, store, cx);
+        let top_right = self.render_hero_store_pill(game, &store, cx);
         let primary = self
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
@@ -669,11 +672,7 @@ impl GamePage {
             .overflow_hidden()
             .text_xs()
             .text_color(c.muted)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .child(game.runner_ref().store_name().to_string()),
-            )
+            .child(div().flex_shrink_0().child(store_display_name(game)))
             .when_some(
                 super::compat::show_compat_ratings(cx)
                     .then(|| self.hero_compat().protondb_tier)

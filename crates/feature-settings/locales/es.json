@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Todos",
   "settings.addons.tab.extensions": "Extensiones",
   "settings.addons.tab.packs": "Paquetes de tema y diseño",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Escritorio",
   "settings.addons.toast.deferred_running": "Cierra los juegos en ejecución ({games}) antes de desactivar {name}.",
   "settings.addons.toast.dev_inspect_failed": "Carpeta de extensión de desarrollo no válida",

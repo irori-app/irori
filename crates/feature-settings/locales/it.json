@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Tutti",
   "settings.addons.tab.extensions": "Estensioni",
   "settings.addons.tab.packs": "Pacchetti tema e layout",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Desktop",
   "settings.addons.toast.deferred_running": "Chiudi i giochi in esecuzione ({games}) prima di disattivare {name}.",
   "settings.addons.toast.dev_inspect_failed": "Cartella estensione dev non valida",

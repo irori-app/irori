@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "全部",
   "settings.addons.tab.extensions": "扩展",
   "settings.addons.tab.packs": "主题与布局包",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "桌面端",
   "settings.addons.toast.deferred_running": "禁用 {name} 前请先关闭正在运行的游戏（{games}）。",
   "settings.addons.toast.dev_inspect_failed": "无效的开发扩展目录",

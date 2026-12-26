@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "All",
   "settings.addons.tab.extensions": "Extensions",
   "settings.addons.tab.packs": "Theme & Layout Packs",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Desktop",
   "settings.addons.toast.deferred_running": "Close running games ({games}) before disabling {name}.",
   "settings.addons.toast.dev_inspect_failed": "Invalid dev extension directory",

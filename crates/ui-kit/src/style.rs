@@ -345,6 +345,19 @@ pub fn visible_size(window: &gpui_kit::Window) -> Size<Pixels> {
     visible_bounds(window).size
 }
 
+/// Clamp a scrollable dropdown or select popup's max height to the smaller of
+/// `target_rems` and half the visible viewport height (with an `8 rem` floor
+/// capped below the visible viewport) so menus fit above or below their trigger
+/// without clipping off the bottom of compact windows (e.g. 960x600 at 22 px).
+pub fn clamped_dropdown_max_h(target_rems: f32, window: &gpui_kit::Window) -> Pixels {
+    let rem = window.rem_size();
+    let vis_h = visible_size(window).height;
+    let cap = (vis_h * 0.5)
+        .max(rem * 8.0)
+        .min((vis_h - rem * 4.0).max(px(0.)));
+    (rem * target_rems).min(cap)
+}
+
 /// `surface` less `paddings`, never below zero.
 fn inside(surface: Size<Pixels>, paddings: Edges<Pixels>) -> Bounds<Pixels> {
     let width = (surface.width - paddings.left - paddings.right).max(px(0.));
@@ -376,6 +389,55 @@ mod tests {
         assert_eq!(plain.size, size(px(800.), px(600.)));
         let tiny = inside(size(px(10.), px(10.)), Edges::all(px(20.)));
         assert_eq!(tiny.size, size(px(0.), px(0.)));
+    }
+
+    #[gpui_kit::test]
+    fn clamped_dropdown_max_h_bounds_popups_on_compact_viewports(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{AppContext as _, WindowBounds, WindowOptions};
+
+        cx.update(gpui_kit::init);
+        let open = |w: f32, h: f32, cx: &mut gpui_kit::TestAppContext| {
+            let options = cx.update(|cx| WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(w), px(h)),
+                    cx,
+                ))),
+                ..Default::default()
+            });
+            cx.update(|cx| {
+                gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| gpui_kit::Empty))
+                    .expect("open dropdown clamp test window")
+                    .0
+            })
+        };
+
+        let compact = open(960., 600., cx);
+        cx.update_window(compact, |_, window, _| {
+            window.set_rem_size(px(22.));
+            let vis_h = visible_size(window).height;
+            let capped_24 = clamped_dropdown_max_h(24.0, window);
+            let capped_20 = clamped_dropdown_max_h(20.0, window);
+            assert!(
+                capped_24 <= vis_h * 0.5 + px(0.5) && capped_24 < px(24.0 * 22.0),
+                "24 rem dropdown must clamp below half of 960x600 viewport at 22px rem: {capped_24:?} vs {vis_h:?}"
+            );
+            assert!(
+                capped_20 <= vis_h * 0.5 + px(0.5) && capped_20 < px(20.0 * 22.0),
+                "20 rem select must clamp below half of 960x600 viewport at 22px rem: {capped_20:?} vs {vis_h:?}"
+            );
+            assert_eq!(clamped_dropdown_max_h(6.0, window), px(6.0 * 22.0));
+        })
+        .expect("compact window open");
+
+        let desktop = open(1440., 900., cx);
+        cx.update_window(desktop, |_, window, _| {
+            window.set_rem_size(px(18.));
+            assert_eq!(clamped_dropdown_max_h(20.0, window), px(20.0 * 18.0));
+        })
+        .expect("desktop window open");
     }
 
     fn hex(rgb: u32) -> Hsla {

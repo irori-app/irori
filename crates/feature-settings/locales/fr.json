@@ -174,7 +174,7 @@
   "settings.addons.tab.all": "Tous",
   "settings.addons.tab.extensions": "Extensions",
   "settings.addons.tab.packs": "Packs de thème et mise en page",
-  "settings.addons.target.bigpicture": "Big Picture",
+  "settings.addons.target.bigpicture": "Big Screen",
   "settings.addons.target.desktop": "Bureau",
   "settings.addons.toast.deferred_running": "Fermez les jeux en cours ({games}) avant de désactiver {name}.",
   "settings.addons.toast.dev_inspect_failed": "Dossier d'extension de dév. invalide",

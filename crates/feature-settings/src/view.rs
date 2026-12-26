@@ -6,9 +6,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    rems,
+    AnyElement, AnyView, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
@@ -177,35 +177,30 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let section = if section.supported_on_host() {
-            section
-        } else {
-            SettingsSection::General
+        let prev = self.section;
+        let section = match section {
+            s if !s.supported_on_host() => SettingsSection::General,
+            SettingsSection::Advanced => {
+                self.general_tab = "app";
+                SettingsSection::General
+            }
+            s => s,
         };
-        if self.section == SettingsSection::Logs
+        if prev == SettingsSection::Logs
             && section != SettingsSection::Logs
             && let Some(log) = &self.log
         {
             log.update(cx, |l, cx| l.stop(cx));
-        }
-        if self.section == SettingsSection::Storage
+        } else if prev == SettingsSection::Storage
             && section != SettingsSection::Storage
             && let Some(storage) = &self.storage
         {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
-        let section = if section == SettingsSection::Advanced {
-            self.general_tab = "app";
-            SettingsSection::General
-        } else {
-            section
-        };
-        if matches!(
+        self.defaults_expanded |= matches!(
             section,
             SettingsSection::GameDefaults | SettingsSection::PerformanceHud
-        ) {
-            self.defaults_expanded = true;
-        }
+        );
         self.section = section;
         if !self.query.is_empty() {
             self.query.clear();
@@ -270,19 +265,22 @@ impl SettingsView {
             SettingsSection::Backup => {
                 let _ = self.ensure_backup(window, cx);
             }
-            SettingsSection::Logs => {
-                let log = self.ensure_log(window, cx);
-                log.update(cx, |l, cx| l.start(window, cx));
-            }
-            SettingsSection::About => {
-                let about = self.ensure_about_system(cx);
-                about.update(cx, |panel, cx| panel.ensure_loaded(window, cx));
-            }
-            SettingsSection::Storage => {
-                let storage = self.ensure_storage(window, cx);
-                storage.update(cx, |s, cx| s.ensure_loaded(window, cx));
-            }
+            SettingsSection::Logs => self
+                .ensure_log(window, cx)
+                .update(cx, |l, cx| l.start(window, cx)),
+            SettingsSection::About => self
+                .ensure_about_system(cx)
+                .update(cx, |p, cx| p.ensure_loaded(window, cx)),
+            SettingsSection::Storage => self
+                .ensure_storage(window, cx)
+                .update(cx, |s, cx| s.ensure_loaded(window, cx)),
             _ => {}
+        }
+        if section != prev
+            && !self.nav_focus.contains_focused(window, cx)
+            && !self.search.focus_handle(cx).is_focused(window)
+        {
+            self.content_focus.focus(window, cx);
         }
         if sync_nav {
             self.sync_settings_route(nav::Route::Settings(section.id().into()), cx);
