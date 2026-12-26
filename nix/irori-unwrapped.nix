@@ -68,6 +68,7 @@ rustPlatform.buildRustPackage {
       (root + "/Cargo.lock")
       (root + "/assets")
       (root + "/crates")
+      (root + "/examples")
       (root + "/packaging")
       (root + "/.github/workflows/release.yml")
     ];
