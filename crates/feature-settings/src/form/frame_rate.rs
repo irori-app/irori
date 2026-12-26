@@ -322,16 +322,14 @@ impl SettingsForm {
                 .is_some_and(|env| env.mangohud_bin_path.is_some() || env.has_vulkan_layer)
     }
     fn vrr_hz(&self) -> Option<u32> {
-        let display = self.displays.as_deref()?.main()?;
+        let display = self.selected_display()?;
         if cfg!(target_os = "linux") && !recommend_vrr(display.vrr_capable) {
             return None;
         }
         self.display_hz()
     }
-    fn display_hz(&self) -> Option<u32> {
-        self.displays
-            .as_deref()
-            .and_then(|r| r.main())
+    pub(crate) fn display_hz(&self) -> Option<u32> {
+        self.selected_display()
             .and_then(|d| d.current)
             .and_then(|m| m.refresh_mhz)
             .map(|mhz| (mhz + 500) / 1000)

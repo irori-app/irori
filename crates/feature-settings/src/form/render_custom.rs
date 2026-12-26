@@ -49,6 +49,8 @@ impl SettingsForm {
                     .unwrap_or_default();
                 if wine.loading {
                     row.help = t("settings.wine.searching");
+                } else if cfg!(target_os = "linux") {
+                    row.help = t("settings.wine.latest_note");
                 }
                 if wine.builds.as_ref().is_some_and(|b| b.is_empty()) && bin.is_empty() {
                     let manager_label = t(if cfg!(target_os = "macos") {
@@ -76,21 +78,64 @@ impl SettingsForm {
                         None => (SharedString::new_static(path), bin.to_string().into()),
                     });
                 }
-                let select = capsule_input_shell(cx).w_64().child(
-                    Select::new(&wine.select)
-                        .id("field-wineVersion")
-                        .appearance(false)
-                        .accessibility_label(spec.label_text())
-                        .placeholder(t(if wine.loading {
-                            "settings.common.loading"
+                row.stacked = true;
+                if !bin.is_empty() && !wine.loading {
+                    let name = self
+                        .value(path)
+                        .and_then(|v| v.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let automatic = name.to_ascii_lowercase().ends_with("-latest")
+                        || bin
+                            .split('/')
+                            .any(|part| part.to_ascii_lowercase().ends_with("-latest"));
+                    if automatic || name.chars().any(|c| c.is_ascii_digit()) {
+                        let badge = t(if automatic {
+                            "settings.controller_map.automatic"
                         } else {
-                            "settings.wine.choose_build"
-                        })),
-                );
+                            "settings.controller_map.overview.fixed"
+                        });
+                        row.tag = Some(wine.sources.get(bin).map(|s| s.label()).map_or_else(
+                            || badge.clone(),
+                            |src| format!("{src} · {badge}").into(),
+                        ));
+                    }
+                    if self.is_overridden(spec) && !self.defaults.wine_version.name.is_empty() {
+                        row.help = format!(
+                            "{}{}",
+                            row.help,
+                            format_args!(
+                                " · {}",
+                                t_args(
+                                    "settings.game.changed.default_val",
+                                    &[("value", &self.defaults.wine_version.name)]
+                                )
+                            )
+                        )
+                        .into();
+                    }
+                }
+                let select = capsule_input_shell(cx)
+                    .flex_1()
+                    .min_w_0()
+                    .h(rems(2.85))
+                    .child(
+                        Select::new(&wine.select)
+                            .id("field-wineVersion")
+                            .appearance(false)
+                            .accessibility_label(spec.label_text())
+                            .placeholder(t(if wine.loading {
+                                "settings.common.loading"
+                            } else {
+                                "settings.wine.choose_build"
+                            })),
+                    );
                 if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
                     h_flex()
+                        .w_full()
+                        .min_w_0()
                         .gap_2()
                         .items_center()
                         .child(select)
@@ -104,7 +149,7 @@ impl SettingsForm {
                         ))
                         .into_any_element()
                 } else {
-                    select.into_any_element()
+                    h_flex().w_full().child(select).into_any_element()
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {

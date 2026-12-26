@@ -26,7 +26,7 @@ impl Label {
     /// The English text.
     pub fn english(self) -> &'static str {
         match self {
-            Label::Key(key) => crate::i18n::english(key),
+            Label::Key(key) => crate::english(key),
             Label::Verbatim(s) => s,
         }
     }

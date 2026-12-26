@@ -782,3 +782,82 @@ fn sandbox_fields_match_linux_and_windows_support() {
     assert_eq!(no_home.group, "settings.group.sandbox");
     assert_eq!(win_panel.group, "settings.group.sandbox");
 }
+
+/// Keep conditional controls registered even on hosts where they're hidden.
+/// A rename requires reviewing deep links, defaults and per-game overrides.
+#[test]
+fn compatibility_and_launch_keep_their_registered_controls() {
+    for path in [
+        "wineVersion",
+        "winePrefix",
+        "iroriPrefixProfile",
+        "wineCrossoverBottle",
+        "enableEsync",
+        "enableFsync",
+        "iroriNtsync",
+        "enableMsync",
+        "iroriRetinaMode",
+        "iroriMetalFxDlss",
+        "autoInstallDxvk",
+        "autoInstallVkd3d",
+        "autoInstallDxvkNvapi",
+        "iroriDxvkVersion",
+        "iroriVkd3dVersion",
+        "iroriDescriptorHeap",
+        "preferSystemLibs",
+        "iroriUseDxmt",
+        "iroriDxmtVersion",
+        "eacRuntime",
+        "battlEyeRuntime",
+        "disableUMU",
+        "iroriUmuId",
+        "panel.umu",
+        "iroriDllOverrides",
+        "iroriAutoProxyDlls",
+        "iroriProtonPreferSdl",
+        "enableWoW64",
+        "iroriNoWine",
+        "panel.launchPresets",
+        "launcherArgs",
+        "panel.howItStarts",
+        "panel.steamLaunchOptions",
+        "iroriAureliaSteamMode",
+        "iroriGogLaunchMode",
+        "targetExe",
+        "iroriWorkingDir",
+        "iroriSessionTrackMode",
+        "iroriSessionTrackProcess",
+        "iroriSessionTrackFolder",
+        "language",
+        "iroriControllerProfile",
+        "iroriScControllerProfile",
+        "iroriVirtualXboxPad",
+        "iroriSteamAppId",
+        "iroriInSunshine",
+        "iroriDiscordPresence",
+        "iroriSteamOverlay",
+        "steamRuntime",
+        "iroriRosetta",
+        "wrapperOptions",
+        "enviromentOptions",
+        "beforeLaunchScriptPath",
+        "iroriBeforeLaunchScriptAlongside",
+        "afterLaunchScriptPath",
+        "panel.actions",
+        "panel.launchPrograms",
+        "offlineMode",
+        "ignoreGameUpdates",
+        "panel.windows-sandbox",
+        "iroriSandbox.noNetwork",
+        "iroriSandbox.noHome",
+        "panel.store-sandbox",
+        "verboseLogs",
+        "iroriWindowsGpu",
+        "iroriHideGpu",
+    ] {
+        assert!(
+            super::find(path).is_some(),
+            "missing compatibility or launch control: {path}"
+        );
+    }
+}

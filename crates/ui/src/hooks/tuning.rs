@@ -15,6 +15,7 @@ pub type AppCallback = Rc<dyn Fn(&mut App)>;
 pub type WindowCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 /// Read-only predicate against app state.
 pub type AppPredicate = Rc<dyn Fn(&App) -> bool>;
+pub type AppAvailability = Rc<dyn Fn(&App) -> Option<bool>>;
 /// Read-only optional label query against app state.
 pub type AppOptLabel = Rc<dyn Fn(&App) -> Option<SharedString>>;
 /// Read-only string query against app state.
@@ -100,6 +101,8 @@ pub enum FrameGenDot {
 /// Opaque handle to an OptiScaler panel instance.
 #[derive(Clone)]
 pub struct OptiscalerHandle {
+    pub has_unsaved_changes: AppPredicate,
+    pub discard_pending_changes: WindowCallback,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
@@ -117,18 +120,23 @@ pub struct OptiscalerHandle {
 /// Opaque handle to a ReShade panel instance.
 #[derive(Clone)]
 pub struct ReshadeHandle {
+    pub is_installed: AppPredicate,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
     pub enable_from_sibling: WindowCallback,
     pub is_active: AppPredicate,
     pub overlay_key_label: AppStringQuery,
+    pub effects_key_label: AppStringQuery,
     pub observe: ObserveAppFn,
 }
 
 /// Opaque handle to a RenoDX panel instance.
 #[derive(Clone)]
 pub struct RenodxHandle {
+    pub is_installed: AppPredicate,
+    pub is_active: AppPredicate,
+    pub observe: ObserveAppFn,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
@@ -147,6 +155,8 @@ pub struct FrameGenHandle {
 /// Opaque handle to a vkBasalt panel instance.
 #[derive(Clone)]
 pub struct VkBasaltHandle {
+    pub is_active: AppPredicate,
+    pub available: AppAvailability,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub set_toggle_key: StaticStrWindowSetter,

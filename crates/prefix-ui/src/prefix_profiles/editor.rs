@@ -23,8 +23,8 @@ use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
 use irori_ui::{Route, UiColors, backend, navigate};
 
-use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, muted};
 use crate::winetricks::filter_verbs;
+use irori_ui::settings_widgets::{CAPSULE_RADIUS, capsule_input_shell, muted};
 
 use super::{PrefixProfilePicker, group_label};
 
@@ -428,7 +428,7 @@ impl PrefixProfilePicker {
                     .child(muted(t("settings.prefix_profile.new_prefix_only"), cx).text_xs())
                     .when_some(
                         match &self.target {
-                            crate::form::FormTarget::Game(id) => Some(id.clone()),
+                            crate::ProfileTarget::Game(id) => Some(id.clone()),
                             _ => None,
                         },
                         |row, game_id| {

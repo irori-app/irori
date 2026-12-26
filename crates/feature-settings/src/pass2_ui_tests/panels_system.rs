@@ -33,7 +33,7 @@ use crate::winetricks::{VerbCategory, WinetricksPanel, filter_verbs, parse_list_
 fn prefix_profiles_picker_and_custom_editor_toggle_and_persist(cx: &mut TestAppContext) {
     let _guard = crate::lock_test_settings();
     let (handle, _picker) = open_at(960., 600., cx, |window, cx| {
-        PrefixProfilePicker::new(FormTarget::Defaults, window, cx)
+        PrefixProfilePicker::new(irori_prefix_ui::ProfileTarget::Defaults, window, cx)
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     draw_twice(&mut vcx);

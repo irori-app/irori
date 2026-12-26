@@ -1313,14 +1313,7 @@ fn game_defaults_redesign_layout_and_saves_consolidation(cx: &mut TestAppContext
     let tabs: Vec<_> = crate::layout::DEFAULTS_TABS.iter().map(|t| t.id).collect();
     assert_eq!(
         tabs,
-        [
-            "wine",
-            "launch",
-            "performance",
-            "gamescope",
-            "graphics",
-            "replay"
-        ]
+        ["wine", "launch", "performance", "gamescope", "replay"]
     );
 
     let (handle, view) = open(cx, |window, cx| {
@@ -2999,7 +2992,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     vcx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.section(), GameSection::OptiScaler);
-        assert_eq!(v.active_subtab_for_test(), None);
+        assert_eq!(v.active_subtab(), None);
         let paths = v.form().read(cx).visible_paths();
         assert_eq!(paths, vec!["panel.optiscaler"]);
     });
@@ -3035,7 +3028,41 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             assert!(!paths.contains(&"panel.performance-hud"));
         });
 
-        // Switch back to the dedicated OptiScaler sidebar section.
+        // Old routes and the unified page must reach the same editor.
+        for (route, expected, required, excluded) in [
+            (
+                "gamescope",
+                GameSection::DisplayPerformance,
+                "gamescope.iroriEnabled",
+                "iroriGpu",
+            ),
+            (
+                "display-gpu",
+                GameSection::DisplayPerformance,
+                "enableWineWayland",
+                "gamescope.iroriEnabled",
+            ),
+            (
+                "upscalers",
+                GameSection::Upscaling,
+                "enableFSR",
+                "panel.optiscaler",
+            ),
+        ] {
+            vcx.update(|w, cx| {
+                view.update(cx, |v, cx| v.set_section(route, w, cx));
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            vcx.run_until_parked();
+            vcx.read(|cx| {
+                let v = view.read(cx);
+                assert_eq!(v.section(), expected);
+                let paths = v.form().read(cx).visible_paths();
+                assert!(paths.contains(&required), "{route}: {paths:?}");
+                assert!(!paths.contains(&excluded));
+            });
+        }
         vcx.update(|w, cx| {
             view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));
             w.refresh();
@@ -3045,7 +3072,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         vcx.read(|cx| {
             let v = view.read(cx);
             assert_eq!(v.section(), GameSection::OptiScaler);
-            assert_eq!(v.active_subtab_for_test(), None);
+            assert_eq!(v.active_subtab(), None);
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
 
@@ -3088,7 +3115,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         nvcx.read(|cx| {
             let v = native_view.read(cx);
             assert_eq!(v.section(), GameSection::FrameGen);
-            assert_eq!(v.active_subtab_for_test(), None);
+            assert_eq!(v.active_subtab(), None);
             assert!(
                 !v.form()
                     .read(cx)
@@ -3756,8 +3783,11 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
         assert_eq!(idx.total_count(), 4);
     });
     if cfg!(target_os = "linux") {
-        assert!(vcx.debug_bounds("game-display-perf-tabs").is_none());
-        assert!(vcx.debug_bounds("gamescope-master-card").is_some());
+        assert!(
+            vcx.debug_bounds("game-subtab-changed-dot-gamescope")
+                .is_some()
+        );
+        assert!(vcx.debug_bounds("gamescope-master-card").is_none());
     }
 
     // Searching "highlight" surfaces the direct Highlight changed toggle chip.
@@ -3791,6 +3821,27 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
     .unwrap();
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("changed-open-sec-launch").is_some());
+    vcx.read(|cx| {
+        let form = view.read(cx).form.read(cx);
+        assert!(form.changed_expanded("launch", 5));
+        assert!(!form.changed_expanded("launch", 6));
+    });
+    for expanded in [false, true] {
+        let header = vcx.debug_bounds("changed-toggle-launch").unwrap();
+        vcx.simulate_click(header.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| {
+            let form = view.read(cx).form.read(cx);
+            assert_eq!(form.changed_expanded("launch", 1), expanded);
+            assert_eq!(form.changed_expanded("launch", 15), expanded);
+        });
+        assert!(vcx.debug_bounds("changed-open-sec-launch").is_some());
+    }
     if cfg!(target_os = "linux") {
         let gs_open = vcx
             .debug_bounds("changed-open-sec-gamescope")
@@ -3805,7 +3856,7 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
         vcx.read(|cx| {
             let v = view.read(cx);
             assert_eq!(v.section(), GameSection::DisplayPerformance);
-            assert_eq!(v.active_subtab_for_test(), Some("gamescope"));
+            assert_eq!(v.active_subtab(), Some("gamescope"));
         });
     }
 
@@ -3813,4 +3864,32 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
     backend
         .settings
         .update_app(|s| s.ui.highlight_changed_settings = false);
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn active_graphics_defaults_can_be_retired_independently(cx: &mut TestAppContext) {
+    use crate::registry::FieldSection;
+    let (handle, form) = open(cx, |w, cx| SettingsForm::new(FormTarget::Defaults, w, cx));
+    cx.update_window(handle, |_, w, cx| {
+        form.update(cx, |f, cx| {
+            f.set_sections(vec![FieldSection::Gpu, FieldSection::Performance], cx);
+            f.set_subtab(Some("performance"), cx);
+            for path in ["enableFSR", "iroriLsfg.enabled", "iroriSmoothMotion"] {
+                f.write_for_test(path, Value::Bool(true), w, cx);
+                assert!(
+                    f.visible_paths().contains(&path),
+                    "{path} must remain accessible"
+                );
+                f.write_for_test(path, Value::Bool(false), w, cx);
+                assert!(
+                    !f.visible_paths().contains(&path),
+                    "{path} should now be game-only"
+                );
+            }
+            assert!(f.visible_paths().contains(&"iroriFsr4Upgrade"));
+            assert!(!f.visible_paths().contains(&"maxSharpness"));
+        });
+    })
+    .unwrap();
 }

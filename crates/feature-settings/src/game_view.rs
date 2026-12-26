@@ -6,9 +6,13 @@
 mod activation;
 mod changed;
 mod changed_index;
+mod compatibility;
+mod graphics_links;
 mod header;
+mod prefix_copies;
 mod routing;
 mod sections;
+mod shader_picker;
 mod sidebar;
 mod steam_proton;
 mod steam_sync;
@@ -61,7 +65,9 @@ struct GraphicsPanels {
 pub struct GameSettingsView {
     pub(super) id: GameId,
     pub(super) section: GameSection,
+    shader_tool: shader_picker::Tool,
     pub(super) wine_tab: &'static str,
+    preview_fps: u32,
     pub(super) display_perf_tab: &'static str,
     pub(super) search: Entity<InputState>,
     pub(super) query: String,
@@ -86,6 +92,7 @@ pub struct GameSettingsView {
     pub(super) on_close: Option<CloseFn>,
     pub(super) changed_index: Option<changed_index::GameChangedIndex>,
     graphics_open: bool,
+    destination: compatibility::Destination,
     proton: steam_proton::SteamProton,
     steam_sync: steam_sync::SteamSyncState,
     _subscriptions: Vec<Subscription>,
@@ -117,6 +124,30 @@ impl GameSettingsView {
             },
         );
         let form = cx.new(|cx| SettingsForm::new(FormTarget::Game(id.clone()), window, cx));
+        let tools_sub = cx.subscribe_in(
+            &form,
+            window,
+            |this, _, action: &crate::form::PrefixAction, w, cx| {
+                use crate::form::PrefixAction as A;
+                if !this.wine_tabs(cx).iter().any(|t| t.id == "tools") {
+                    return;
+                }
+                let tool = match action {
+                    A::Folder => return this.open_prefix_folder(w, cx),
+                    A::Manage => return this.set_active_subtab("tools", w, cx),
+                    A::Shaders => return this.open(GameSection::ShadersHdr, w, cx),
+                    A::Create => Tool::CreatePrefix,
+                    A::Winecfg => Tool::Winecfg,
+                    A::Regedit => Tool::Regedit,
+                    A::Run => Tool::RunExe,
+                    A::Winetricks => Tool::Winetricks,
+                    A::Stop => Tool::KillPrefix,
+                };
+                if !this.running.contains(&tool) {
+                    this.run_tool(tool, w, cx);
+                }
+            },
+        );
         let form_obs = cx.observe(&form, |_, _, cx| cx.notify());
         let jump_sub = cx.subscribe_in(&form, window, |this, _, ev: &JumpToField, window, cx| {
             this.jump_to_field(ev.0, window, cx);
@@ -148,7 +179,11 @@ impl GameSettingsView {
         });
         let winetricks = {
             let id = id.clone();
-            cx.new(|cx| WinetricksPanel::new(id, window, cx))
+            cx.new(|cx| {
+                let mut panel = WinetricksPanel::new(id, window, cx);
+                panel.separate_profile = true;
+                panel
+            })
         };
         let gfx = Self::build_graphics_panels(&id, optiscaler, window, cx);
         let mods_quick = mods_quick_panel(id.clone(), window, cx);
@@ -158,7 +193,9 @@ impl GameSettingsView {
         let mut this = Self {
             id,
             section: GameSection::Launch,
+            shader_tool: shader_picker::Tool::ReShade,
             wine_tab: "compatibility",
+            preview_fps: 60,
             display_perf_tab: "display-gpu",
             search,
             query: String::new(),
@@ -180,10 +217,11 @@ impl GameSettingsView {
             language: LanguageStamp::new(),
             on_close: None,
             changed_index: None,
-            graphics_open: false,
+            graphics_open: true,
+            destination: Default::default(),
             proton: Default::default(),
             steam_sync: steam_sync::SteamSyncState::default(),
-            _subscriptions: [sub, form_obs, jump_sub]
+            _subscriptions: [sub, form_obs, jump_sub, tools_sub]
                 .into_iter()
                 .chain(gfx.subs)
                 .collect(),
@@ -248,8 +286,7 @@ impl GameSettingsView {
         self.search.clone()
     }
 
-    #[cfg(test)]
-    pub(crate) fn active_subtab_for_test(&self) -> Option<&'static str> {
+    pub(crate) fn active_subtab(&self) -> Option<&'static str> {
         match self.section {
             GameSection::Wine => Some(self.wine_tab),
             GameSection::DisplayPerformance => Some(self.display_perf_tab),
@@ -307,6 +344,8 @@ impl GameSettingsView {
             Rc::new(move |window, cx| {
                 drop(weak_enable_rs.update(cx, |this, cx| {
                     if let Some(reshade) = &this.reshade {
+                        this.shader_tool = shader_picker::Tool::ReShade;
+                        cx.notify();
                         (reshade.enable_from_sibling)(window, cx);
                     }
                 }));
@@ -346,6 +385,9 @@ impl GameSettingsView {
         }
         if let Some(rs) = &reshade {
             subs.push((rs.observe)(notify_weak(weak.clone()), cx));
+        }
+        if let Some(rn) = &renodx {
+            subs.push((rn.observe)(notify_weak(weak.clone()), cx));
         }
         if let Some(vk) = &vkbasalt {
             subs.push((vk.observe)(notify_weak(weak.clone()), cx));
@@ -403,6 +445,13 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.section != section
+            && self.confirm_opti_exit(window, cx, move |this, w, cx| {
+                this.open_with_subtab(section, subtab, w, cx);
+            })
+        {
+            return;
+        }
         let legacy_perf = subtab == Some("frame-rate");
         let subtab = match subtab {
             Some("frame-rate" | "performance") => Some("display-gpu"),
@@ -424,7 +473,10 @@ impl GameSettingsView {
         }
         if matches!(
             section,
-            GameSection::OptiScaler | GameSection::FrameGen | GameSection::ShadersHdr
+            GameSection::OptiScaler
+                | GameSection::FrameGen
+                | GameSection::Upscaling
+                | GameSection::ShadersHdr
         ) {
             self.graphics_open = true;
         }
@@ -480,40 +532,31 @@ impl GameSettingsView {
         match self.section {
             GameSection::Wine => self.wine_tab = tab_id,
             GameSection::DisplayPerformance => self.display_perf_tab = tab_id,
+            GameSection::OptiScaler | GameSection::Upscaling => {
+                let section = if tab_id == "optiscaler" {
+                    GameSection::OptiScaler
+                } else {
+                    GameSection::Upscaling
+                };
+                self.open(section, window, cx);
+                return;
+            }
             _ => return,
         }
         self.activate_section(window, cx);
         self.apply_filter(window, cx);
     }
 
-    fn resolved_form_filter(&self) -> Option<(Vec<FieldSection>, Option<&'static str>)> {
-        match self.section {
-            GameSection::Wine if self.wine_tab != "tools" => Some((vec![FieldSection::Wine], None)),
-            GameSection::Launch => Some((vec![FieldSection::Launch], None)),
-            GameSection::DisplayPerformance => match self.display_perf_tab {
-                "gamescope" => Some((
-                    vec![FieldSection::Performance, FieldSection::Gpu],
-                    Some("gamescope"),
-                )),
-                _ => Some((
-                    vec![FieldSection::Performance, FieldSection::Gpu],
-                    Some("display-perf"),
-                )),
-            },
-            GameSection::PerformanceHud => Some((vec![FieldSection::Performance], Some("hud"))),
-            GameSection::OptiScaler => Some((vec![FieldSection::Performance], Some("optiscaler"))),
-            GameSection::Replay => Some((vec![FieldSection::Performance], Some("replay"))),
-            GameSection::CloudSaves => Some((vec![FieldSection::CloudSaves], None)),
-            GameSection::Artwork => Some((vec![FieldSection::Artwork], None)),
-            _ => None,
-        }
-    }
-
     fn apply_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.query.trim().to_string();
         let changed = self.section == GameSection::Changed;
         let filter = self.resolved_form_filter();
+        let tools =
+            self.section == GameSection::Wine && self.wine_tabs(cx).iter().any(|t| t.id == "tools");
+        let shaders = tools && self.sections(cx).contains(&GameSection::ShadersHdr);
         self.form.update(cx, |f, cx| {
+            f.prefix_actions = tools && self.id.runner != Runner::Steam;
+            f.prefix_shaders = shaders;
             if !q.is_empty() {
                 f.set_query(&q, cx);
                 f.set_subtab(None, cx);
@@ -529,6 +572,29 @@ impl GameSettingsView {
             self.activate_optiscaler(window, cx);
         }
         cx.notify();
+    }
+
+    fn content_width(&self, searching: bool, viewport_rem: f32) -> gpui_kit::Rems {
+        if searching {
+            rems(56.)
+        } else if matches!(
+            self.section,
+            GameSection::Launch
+                | GameSection::DisplayPerformance
+                | GameSection::FrameGen
+                | GameSection::Upscaling
+                | GameSection::OptiScaler
+                | GameSection::ShadersHdr
+                | GameSection::CloudSaves
+                | GameSection::Replay
+                | GameSection::HexPatches
+        ) {
+            rems(82.)
+        } else if viewport_rem >= 132.0 {
+            rems(136.)
+        } else {
+            rems(112.)
+        }
     }
 
     fn render_art_backdrop(&self, cx: &Context<Self>) -> Option<ArtBackdrop> {
@@ -562,7 +628,8 @@ impl Render for GameSettingsView {
         let searching = !self.query.trim().is_empty();
         let overridden = self.form.read(cx).overridden_count();
         let known = backend(cx).game(&self.id).is_some();
-        let nav = self.render_sidebar(searching, overridden, cx);
+        let wide_header = self.wide_header(window);
+        let nav = self.render_sidebar(searching, overridden, wide_header, cx);
         let header_bar = self.render_header(overridden, window, cx);
 
         if !known {
@@ -592,9 +659,11 @@ impl Render for GameSettingsView {
                 )
                 .into_any_element()
         } else {
-            let wine_note =
-                (!searching && self.section == GameSection::Wine && !self.uses_wine(cx))
-                    .then(|| info_alert("native-note", t("settings.game.native_note")));
+            let wine_note = (!searching
+                && self.section == GameSection::Wine
+                && !self.official_proton(cx)
+                && !self.uses_wine(cx))
+            .then(|| info_alert("native-note", t("settings.game.native_note")));
             let steam_note = (!searching
                 && steam_sync::show_steam_note(
                     self.id.runner,
@@ -602,7 +671,9 @@ impl Render for GameSettingsView {
                     irori_core::HudBackend::current().is_supported(),
                 ))
             .then(|| info_alert("steam-note", t("settings.game.steam_note")));
-            let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
+            let subtabs = (!searching && self.section != GameSection::Wine)
+                .then(|| self.render_subtabs(cx))
+                .flatten();
             let pages = if searching {
                 self.matching_pages(cx)
             } else {
@@ -622,28 +693,17 @@ impl Render for GameSettingsView {
             );
             let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());
-            let max_w = if searching {
-                rems(56.)
-            } else if matches!(
-                self.section,
-                GameSection::Launch
-                    | GameSection::DisplayPerformance
-                    | GameSection::CloudSaves
-                    | GameSection::Replay
-                    | GameSection::HexPatches
-            ) {
-                rems(82.)
-            } else if viewport_rem >= 132.0 {
-                rems(136.)
-            } else {
-                rems(112.)
-            };
-            let pinned_opti_save_bar = (!searching && self.section == GameSection::OptiScaler)
-                .then(|| {
-                    let opti = self.form.read(cx).optiscaler_panel()?;
-                    (opti.render_save_bar)(cx)
-                })
-                .flatten();
+            let max_w = self.content_width(searching, viewport_rem);
+            let pinned_opti_save_bar = (!searching
+                && matches!(
+                    self.section,
+                    GameSection::OptiScaler | GameSection::FrameGen
+                ))
+            .then(|| {
+                let opti = self.form.read(cx).optiscaler_panel()?;
+                (opti.render_save_bar)(cx)
+            })
+            .flatten();
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -651,23 +711,31 @@ impl Render for GameSettingsView {
                 .child(header_bar)
                 .child(
                     div()
-                        .id("game-settings-content")
+                        .when(self.section == GameSection::Launch, |v| v.my_2())
                         .flex_1()
                         .min_w_0()
                         .min_h_0()
                         .overflow_y_scrollbar()
+                        // Each page owns its scroll offset, including when columns stack.
+                        .id(SharedString::from(format!(
+                            "game-settings-content-{}-{}-{searching}",
+                            self.section.id(),
+                            self.active_subtab().unwrap_or_default()
+                        )))
                         .child(
                             v_flex()
                                 .w_full()
                                 .max_w(max_w)
                                 .px_5()
                                 .pt_3()
+                                .when(self.section == GameSection::Launch, |v| v.pt_1())
                                 .pb_8()
                                 .gap_2()
                                 .when(searching && !no_results, |v| {
                                     v.child(muted(t("settings.common.search_results"), cx))
                                 })
                                 .children(subtabs)
+                                .children((!searching).then(|| self.graphics_links(cx)).flatten())
                                 .children(wine_note)
                                 .children(steam_note)
                                 .children(
@@ -682,7 +750,12 @@ impl Render for GameSettingsView {
                 .children(pinned_opti_save_bar)
                 .into_any_element()
         };
-        let backdrop = self.render_art_backdrop(cx);
+        let backdrop = (!matches!(
+            self.section,
+            GameSection::Wine | GameSection::Launch | GameSection::Changed
+        ))
+        .then(|| self.render_art_backdrop(cx))
+        .flatten();
         let has_backdrop = backdrop.is_some();
         let content_pane = v_flex()
             .track_focus(&self.content_focus)

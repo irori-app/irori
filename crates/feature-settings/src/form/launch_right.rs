@@ -1,4 +1,4 @@
-//! Right-column cards for the Launch section layout (`Integrations & behavior`,
+//! Cards for the Launch section layout (`Integrations & behavior`,
 //! `Sandbox`, and `Companions & scripts`), paired with [`super::launch_layout`].
 
 use gpui_kit::assets::IconName;
@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
 };
-use irori_ui::components::{SectionCard, divided_stack, label_with_tooltip};
+use irori_ui::components::{divided_stack, label_with_tooltip};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use serde_json::Value;
@@ -17,7 +17,7 @@ use crate::registry::FieldSpec;
 use crate::widgets::{disclosure_row, neutral_pill_tag, semantic_pill_tag};
 
 use super::SettingsForm;
-use super::render::{ChipSpec, reset_icon_btn, selectable_chip, titled_section};
+use super::render::{ChipSpec, reset_icon_btn, selectable_chip};
 
 struct LaunchChipGroup<'a> {
     id: &'static str,
@@ -107,7 +107,13 @@ impl SettingsForm {
         } else {
             t("settings.group.logging")
         };
-        Some(titled_section(header_title, first_tight, rows))
+        Some(super::wave_card::card(
+            header_title,
+            IconName::Layers,
+            first_tight,
+            rows,
+            cx,
+        ))
     }
 
     fn render_launch_chip_group_row(
@@ -209,7 +215,7 @@ impl SettingsForm {
             .into_any_element()
     }
 
-    /// Right Column Card 2: `Sandbox` (with semantic `Active` pill when enabled).
+    /// `Sandbox` (with semantic `Active` pill when enabled).
     pub(super) fn render_launch_sandbox_card(
         &self,
         fields: &[&'static FieldSpec],
@@ -236,18 +242,17 @@ impl SettingsForm {
             )
             .into_any_element()
         });
-        Some(
-            v_flex().w_full().min_w_0().child(
-                SectionCard::new()
-                    .title(t("settings.group.sandbox"))
-                    .opt_header_trailing(badge)
-                    .first(first_tight)
-                    .rows(rows),
-            ),
-        )
+        Some(super::wave_card::card_with_action(
+            t("settings.group.sandbox"),
+            IconName::ShieldCheck,
+            first_tight,
+            rows,
+            badge,
+            cx,
+        ))
     }
 
-    /// Right Column Card 3: `Companions & scripts` (unifies Actions beside Play,
+    /// `Companions & scripts` (unifies Actions beside Play,
     /// Programs alongside, and expandable Before & after scripts).
     pub(super) fn render_launch_companions_card(
         &self,
@@ -321,10 +326,12 @@ impl SettingsForm {
         }
 
         (!sections.is_empty()).then(|| {
-            titled_section(
+            super::wave_card::card(
                 t("settings.launch.companions_scripts"),
+                IconName::Play,
                 first_tight,
                 sections,
+                cx,
             )
         })
     }

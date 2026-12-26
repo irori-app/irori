@@ -45,7 +45,7 @@ mod layout;
 mod library_folders;
 mod logs;
 mod overlay;
-mod prefix_profiles;
+use irori_prefix_ui::prefix_profiles;
 mod quick_launch;
 pub mod registry;
 mod restore_paths;
@@ -68,7 +68,7 @@ mod view;
 mod web_debrid;
 mod widgets;
 mod windows_sandbox;
-mod winetricks;
+use irori_prefix_ui::winetricks;
 
 pub use crash_report::open_crash_report_sheet;
 pub use form::{FormTarget, GameSettingsForm, SettingsForm};

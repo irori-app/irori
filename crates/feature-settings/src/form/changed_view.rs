@@ -6,15 +6,19 @@
 //! Gamescope child overrides when Gamescope itself is off.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, Hsla, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, Window, div, rems,
 };
+use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 use irori_core::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::icon_halo;
 use serde_json::Value;
 
@@ -23,13 +27,14 @@ use crate::value::get_path;
 use crate::widgets::{RowState, field_row, neutral_pill_tag, semantic_pill_tag};
 
 use super::SettingsForm;
-use super::bento::pack_bento_columns;
 use super::render::{capsule_btn, divided_card, viewport_rem};
+use irori_ui::components::label_with_tooltip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChangedBucket {
     Wine,
     DisplayPerf,
+    Upscaling,
     Hud,
     Gamescope,
     Launch,
@@ -45,6 +50,9 @@ impl ChangedBucket {
         }
         if matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") {
             return Self::Hud;
+        }
+        if crate::layout::game_subtab_of(spec) == Some("upscalers") {
+            return Self::Upscaling;
         }
         match spec.section {
             FieldSection::Wine => Self::Wine,
@@ -70,6 +78,12 @@ impl ChangedBucket {
                 t("settings.page.performance_hud"),
                 IconName::Activity,
                 th.primary,
+            ),
+            Self::Upscaling => (
+                "upscalers",
+                t("settings.field.gamescope_enable_upscaling.label"),
+                IconName::Scaling,
+                th.cyan,
             ),
             Self::DisplayPerf => (
                 "display-perf",
@@ -154,6 +168,11 @@ impl SettingsForm {
                 } else {
                     SharedString::from(abbreviate_home(&s))
                 })
+            }
+            FieldKind::Custom(CustomKind::WineVersion)
+                if !self.defaults.wine_version.name.is_empty() =>
+            {
+                Some(self.defaults.wine_version.name.clone().into())
             }
             FieldKind::Custom(CustomKind::PrefixProfile) => {
                 let id = raw.and_then(Value::as_str).unwrap_or(PROFILE_NONE_ID);
@@ -241,6 +260,48 @@ impl SettingsForm {
             ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
+        if self.changed_wide(window)
+            && !disabled
+            && row.error.is_none()
+            && row.status.is_none()
+            && row.help_link.is_none()
+            && (row.tag.is_none()
+                || matches!(spec.kind, FieldKind::Custom(CustomKind::WineVersion)))
+            && let Some(default) = self.format_default_value(spec, cx)
+        {
+            return h_flex()
+                .w_full()
+                .items_center()
+                .py_3()
+                .px_3()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .items_start()
+                        .child(label_with_tooltip(row.label, row.tooltip, cx))
+                        .children(row.tag.map(|tag| neutral_pill_tag(tag, cx))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(default),
+                )
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().min_w_0().child(control))
+                        .children(row.reset),
+                )
+                .into_any_element();
+        }
         field_row(row, control, cx).into_any_element()
     }
 
@@ -290,6 +351,23 @@ impl SettingsForm {
         field_row(row, div().into_any_element(), cx).into_any_element()
     }
 
+    pub(crate) fn changed_expanded(&self, slug: &'static str, count: usize) -> bool {
+        self.changed_expansion
+            .get(slug)
+            .copied()
+            .unwrap_or(count < 6)
+    }
+
+    pub(crate) fn set_changed_expanded(
+        &mut self,
+        slug: &'static str,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.changed_expansion.insert(slug, expanded);
+        cx.notify();
+    }
+
     /// Unified Override Inspector rendered when `FormFilter::Changed` is active.
     pub(super) fn render_changed_overview(
         &self,
@@ -308,7 +386,9 @@ impl SettingsForm {
         }
 
         let gamescope_dormant = !self.bool_value("gamescope.iroriEnabled");
-        let mut cards: Vec<(usize, Div)> = Vec::with_capacity(buckets.len());
+        let mut selected = Vec::new();
+        let mut any_expanded = false;
+        let mut cards: Vec<Div> = Vec::with_capacity(buckets.len());
         for (bucket, list) in buckets {
             let (slug, label, icon, tone) = bucket.meta(cx);
             let mut body_rows: Vec<AnyElement> = Vec::new();
@@ -317,7 +397,16 @@ impl SettingsForm {
             let first_spec = list.first().copied();
             let is_dormant_gs_card = bucket == ChangedBucket::Gamescope && gamescope_dormant;
 
-            if bucket == ChangedBucket::Hud {
+            // HUD and dormant Gamescope fields are summarized as one row.
+            let count = if bucket == ChangedBucket::Hud || is_dormant_gs_card {
+                1
+            } else {
+                list.len()
+            };
+            let expanded = self.changed_expanded(slug, count);
+            any_expanded |= expanded;
+            let selected_before = selected.len();
+            if expanded && bucket == ChangedBucket::Hud {
                 let label = self.selected_fps_cap().map_or_else(
                     || t("settings.hud.fps_cap_off"),
                     |n| t_args("settings.hud.fps_cap_on", &[("fps", &n.to_string())]),
@@ -329,19 +418,46 @@ impl SettingsForm {
                     break;
                 }
                 if gamescope_dormant && spec.path.starts_with("gamescope.") {
-                    if !dormant_gs_added {
+                    if expanded && !dormant_gs_added {
                         body_rows.push(self.render_dormant_gamescope_row(cx));
                         dormant_gs_added = true;
                     }
                     continue;
                 }
-                body_rows.push(self.render_changed_row(spec, window, cx));
+                let path = spec.path;
+                let checked = self.reset_selection.contains(path);
+                if checked {
+                    selected.push(path);
+                }
+                if !expanded {
+                    continue;
+                }
+                let toggle = Checkbox::new(ElementId::Name(format!("select-reset-{path}").into()))
+                    .checked(checked)
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                        if *on {
+                            this.reset_selection.insert(path);
+                        } else {
+                            this.reset_selection.remove(path);
+                        }
+                        cx.notify();
+                    }));
+                body_rows.push(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .pl_3()
+                        .child(toggle)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.render_changed_row(spec, window, cx)),
+                        )
+                        .into_any_element(),
+                );
             }
-            if body_rows.is_empty() {
-                continue;
-            }
-
-            let count = body_rows.len();
+            let checked_count = selected.len() - selected_before;
             let open_btn = first_spec
                 .filter(|_| matches!(self.target, super::FormTarget::Game(_)))
                 .map(|target_spec| {
@@ -379,10 +495,10 @@ impl SettingsForm {
             );
             reset_btn.tooltip = Some(t("settings.game.changed.reset_section_tip"));
 
+            let hover = cx.theme().primary.opacity(0.08);
             let header = h_flex()
                 .w_full()
-                .px_4()
-                .py_3()
+                .pr_4()
                 .gap_2p5()
                 .items_center()
                 .justify_between()
@@ -392,6 +508,24 @@ impl SettingsForm {
                         .min_w_0()
                         .gap_2p5()
                         .items_center()
+                        .id(ElementId::Name(format!("changed-toggle-{slug}").into()))
+                        .debug_selector(move || format!("changed-toggle-{slug}"))
+                        .keyboard_focusable(cx)
+                        .px_4()
+                        .py_3()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_changed_expanded(slug, !expanded, cx)
+                        }))
+                        .child(
+                            Icon::new(if expanded {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .small(),
+                        )
                         .child(icon_halo(icon, tone, rems(1.85), cx))
                         .child(
                             div()
@@ -401,7 +535,11 @@ impl SettingsForm {
                                 .truncate()
                                 .child(label),
                         )
-                        .child(neutral_pill_tag(count.to_string(), cx)),
+                        .child(neutral_pill_tag(count.to_string(), cx))
+                        .children(
+                            (checked_count > 0)
+                                .then(|| semantic_pill_tag(format!("✓ {checked_count}"), tone, cx)),
+                        ),
                 )
                 .child(
                     h_flex()
@@ -416,45 +554,72 @@ impl SettingsForm {
             let mut all_rows = Vec::with_capacity(count + 1);
             all_rows.push(header);
             all_rows.extend(body_rows);
-            cards.push((count + 1, divided_card(all_rows, cx)));
+            cards.push(divided_card(all_rows, cx));
         }
 
-        if cards.len() >= 2 && viewport_rem(window) >= 76.0 {
-            let packed = pack_bento_columns(cards, 2);
-            h_flex()
-                .w_full()
-                .max_w(rems(84.))
-                .gap_5()
-                .items_start()
-                .children(
-                    packed
-                        .into_iter()
-                        .map(|col| v_flex().flex_1().min_w_0().gap_4().children(col)),
-                )
-        } else {
-            v_flex()
-                .w_full()
-                .max_w(rems(60.))
-                .gap_4()
-                .children(cards.into_iter().map(|(_, c)| c))
-        }
+        self.changed_cards(cards, any_expanded, selected, window, cx)
     }
 
-    pub(crate) fn changed_uses_two_columns(&self, window: &Window) -> bool {
-        if viewport_rem(window) < 76.0 {
-            return false;
+    fn changed_cards(
+        &self,
+        cards: Vec<Div>,
+        any_expanded: bool,
+        selected: Vec<&'static str>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut body = v_flex().w_full().max_w(rems(84.)).gap_4();
+        if viewport_rem(window) >= 68. && any_expanded {
+            body = body.child(
+                h_flex()
+                    .w_full()
+                    .pl_10()
+                    .pr_3()
+                    .gap_3()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(div().flex_1().child(t("settings.backup.part_settings")))
+                    .child(div().flex_1().child(t("settings.steam_bar.scope_global")))
+                    .child(div().flex_1().child(t("settings.sync.game_settings"))),
+            );
         }
-        let mut seen: Vec<ChangedBucket> = Vec::new();
-        for spec in self.visible_fields() {
-            let b = ChangedBucket::of(spec);
-            if !seen.contains(&b) {
-                seen.push(b);
-                if seen.len() >= 2 {
-                    return true;
+        let body = body.children(cards);
+        if selected.is_empty() {
+            return body;
+        }
+        let reset = capsule_btn(
+            "reset-selected",
+            CapsuleBtnVariant::Outline,
+            Size::Small,
+            Some(IconName::RotateCcw),
+            Some(format!("{} ({})", t("settings.game.reset_selected"), selected.len()).into()),
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.reset_selection.clear();
+                for path in &selected {
+                    this.reset_field(path, window, cx);
                 }
-            }
-        }
-        false
+            })),
+        );
+        let cancel = capsule_btn(
+            "reset-select-cancel",
+            CapsuleBtnVariant::Ghost,
+            Size::Small,
+            None,
+            Some(t("settings.common.cancel")),
+            Box::new(cx.listener(|this, _, _, cx| {
+                this.reset_selection.clear();
+                cx.notify();
+            })),
+        );
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(h_flex().gap_2().child(reset).child(cancel))
+            .child(body)
+    }
+
+    pub(crate) fn changed_wide(&self, window: &Window) -> bool {
+        viewport_rem(window) >= 68.
     }
 }
 

@@ -1,6 +1,7 @@
 //! Group and list layout rendering for [`SettingsForm`].
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,14 +13,13 @@ use irori_ui::theme::UiColors;
 
 use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind, PanelLayoutMode};
 use crate::widgets::{
-    PairedRow, RowState, SegmentedOption, capsule_choice_gated, disclosure_row, field_row,
-    group_header, group_panel, paired_field_row, section_heading,
+    PairedRow, RowState, SegmentedOption, capsule_choice_gated, field_row, group_header,
+    group_panel, paired_field_row, section_heading,
 };
 
 use super::SettingsForm;
 pub(super) use super::control_helpers::{
-    ChipSpec, capsule_btn, divided_card, reset_icon_btn, selectable_chip, titled_section,
-    viewport_rem,
+    ChipSpec, capsule_btn, divided_card, reset_icon_btn, selectable_chip, viewport_rem,
 };
 
 #[derive(Clone, Copy)]
@@ -123,6 +123,57 @@ impl SettingsForm {
 
     // ---- rendering ----
 
+    pub(super) fn pin_menu(
+        &self,
+        spec: &'static FieldSpec,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        use gpui_kit::component::{
+            Sizable as _,
+            button::{Button, ButtonVariants as _},
+            menu::DropdownMenu as _,
+        };
+        let path = spec.path;
+        if !matches!(self.target, super::FormTarget::Game(_))
+            || !matches!(
+                spec.section,
+                crate::registry::FieldSection::Launch | crate::registry::FieldSection::Wine
+            )
+            || self.disabled_reason(spec).is_some()
+            || self.is_overridden(spec)
+            || path.contains('.')
+            || !self
+                .value(path)
+                .is_some_and(|v| !v.is_array() && !v.is_null())
+        {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        Some(
+            Button::new(ElementId::Name(format!("pin-{path}").into()))
+                .ghost()
+                .small()
+                .icon(IconName::Ellipsis)
+                .accessibility_label(t("settings.game.pin"))
+                .tooltip(t("settings.game.pin"))
+                .dropdown_menu(move |menu, _, _| {
+                    let view = view.clone();
+                    menu.item(PopupMenuItem::new(t("settings.game.pin")).on_click(
+                        move |_, w, cx| {
+                            view.update(cx, |this, cx| {
+                                if !this.is_overridden(spec)
+                                    && let Some(value) = this.value(path).cloned()
+                                {
+                                    this.write(path, value, w, cx);
+                                }
+                            })
+                            .ok();
+                        },
+                    ))
+                })
+                .into_any_element(),
+        )
+    }
     pub(super) fn render_field(
         &self,
         spec: &'static FieldSpec,
@@ -140,7 +191,8 @@ impl SettingsForm {
         );
         let path = spec.path;
         let reset = (overridden || (changed_from_default && !has_inline_default))
-            .then(|| self.reset_path_btn(path, cx));
+            .then(|| self.reset_path_btn(path, cx))
+            .or_else(|| self.pin_menu(spec, cx));
         let (label, tooltip) =
             if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
                 (
@@ -150,7 +202,22 @@ impl SettingsForm {
             } else {
                 (spec.label_text(), spec.tooltip_text())
             };
-        let inline_help = path == "iroriAutoFillArtwork" || super::media::PROVIDERS.contains(&path);
+        let inline_help = (matches!(
+            self.subtab,
+            Some("display-perf" | "performance" | "upscalers")
+        ) && matches!(
+            path,
+            "enableFSR"
+                | "enableHDR"
+                | "useGameMode"
+                | "enableWineWayland"
+                | "iroriGpu"
+                | "iroriShaderCacheSize"
+                | "iroriFsr4Upgrade"
+                | "iroriXessUpgrade"
+                | "iroriDlssUpgrade"
+        )) || path == "iroriAutoFillArtwork"
+            || super::media::PROVIDERS.contains(&path);
         let mut row = RowState {
             label,
             help: if inline_help {
@@ -164,20 +231,39 @@ impl SettingsForm {
                 .tag
                 .map(|tag| tag.text())
                 .or_else(|| overridden.then(|| t("settings.game.changed.custom_panel"))),
+            hide_overridden_pill: !overridden || spec.tag.is_none(),
             reset,
             changed_from_default,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
             stacked: matches!(
                 path,
-                "winePrefix" | "beforeLaunchScriptPath" | "afterLaunchScriptPath"
+                "winePrefix"
+                    | "iroriUmuId"
+                    | "launcherArgs"
+                    | "targetExe"
+                    | "iroriWorkingDir"
+                    | "beforeLaunchScriptPath"
+                    | "afterLaunchScriptPath"
             ) || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
             ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
         let highlighted = self.highlighted_field == Some(path);
         let theme = cx.theme();
-        field_row(row, control, cx)
+        let pin = matches!(self.target, super::FormTarget::Game(_))
+            && !disabled
+            && !overridden
+            && matches!(
+                spec.section,
+                crate::registry::FieldSection::Launch | crate::registry::FieldSection::Wine
+            )
+            && !path.contains('.')
+            && self
+                .value(path)
+                .is_some_and(|v| !v.is_array() && !v.is_null());
+        let view = cx.entity().downgrade();
+        let row = field_row(row, control, cx)
             .id(ElementId::Name(format!("row-{path}").into()))
             .debug_selector(move || format!("row-{path}"))
             .when(highlighted, |d| {
@@ -185,8 +271,26 @@ impl SettingsForm {
                     .bg(theme.primary.opacity(0.14))
                     .border_1()
                     .border_color(theme.primary.opacity(0.45))
-            })
-            .into_any_element()
+            });
+        if !pin {
+            return row.into_any_element();
+        }
+        row.context_menu(move |menu, _, _| {
+            let view = view.clone();
+            menu.item(
+                PopupMenuItem::new(t("settings.game.pin")).on_click(move |_, w, cx| {
+                    view.update(cx, |this, cx| {
+                        if !this.is_overridden(spec)
+                            && let Some(value) = this.value(path).cloned()
+                        {
+                            this.write(path, value, w, cx);
+                        }
+                    })
+                    .ok();
+                }),
+            )
+        })
+        .into_any_element()
     }
 
     fn render_paired_fields(
@@ -301,6 +405,7 @@ impl SettingsForm {
             && matches!(
                 first_spec.group,
                 "settings.group.scripts"
+                    | "settings.group.upscalers"
                     | "settings.page.advanced"
                     | "settings.group.gamescope"
                     | "settings.group.replay_buffer"
@@ -318,87 +423,6 @@ impl SettingsForm {
         let desc = crate::layout::group_description_key(first_spec.group).map(t);
         let header = group_header(first_spec.group_text(), desc, layout.first_tight, cx);
         Some(v_flex().w_full().min_w_0().child(header).child(card))
-    }
-
-    pub(super) fn scripts_has_content(&self, fields: &[&'static FieldSpec]) -> bool {
-        fields.iter().any(|spec| {
-            let has_value = match spec.path {
-                "iroriBeforeLaunchScriptAlongside" => self.bool_value(spec.path),
-                _ => self
-                    .value(spec.path)
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|s| !s.trim().is_empty()),
-            };
-            has_value
-                || self.highlighted_field == Some(spec.path)
-                || self.errors.contains_key(spec.path)
-                || self.is_overridden(spec)
-                || self.is_changed_from_default(spec)
-        })
-    }
-
-    fn render_disclosure_group_card(
-        &self,
-        group: &'static str,
-        fields: &[&'static FieldSpec],
-        layout: GroupLayout,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let is_scripts = group == "settings.group.scripts";
-        let (id, icon, title, badge, expanded) = if is_scripts {
-            (
-                "scripts-group-disclosure",
-                IconName::Terminal,
-                t("settings.group.scripts"),
-                None,
-                self.scripts_expanded || self.scripts_has_content(fields),
-            )
-        } else {
-            let attention = fields
-                .iter()
-                .filter(|s| {
-                    self.is_overridden(s)
-                        || self.errors.contains_key(s.path)
-                        || self.highlighted_field == Some(s.path)
-                })
-                .count();
-            let force_open = self.bool_value("iroriNoWine")
-                || fields.iter().any(|s| {
-                    self.highlighted_field == Some(s.path) || self.errors.contains_key(s.path)
-                });
-            (
-                "wine-advanced-disclosure",
-                IconName::SlidersHorizontal,
-                t("settings.page.advanced"),
-                (attention > 0).then(|| SharedString::from(attention.to_string())),
-                self.wine_advanced_expanded || force_open,
-            )
-        };
-        let mut rows = vec![disclosure_row(
-            id,
-            Some(icon),
-            title,
-            badge,
-            expanded,
-            cx,
-            cx.listener(move |this, _, _, cx| {
-                if is_scripts {
-                    this.scripts_expanded = !expanded;
-                } else {
-                    this.wine_advanced_expanded = !expanded;
-                }
-                cx.notify();
-            }),
-        )];
-        if expanded {
-            rows.extend(
-                fields
-                    .iter()
-                    .map(|spec| self.render_field(spec, layout.narrow_rail, window, cx)),
-            );
-        }
-        divided_card(rows, cx)
     }
 
     pub(super) fn render_next_row(
@@ -463,7 +487,9 @@ impl SettingsForm {
                             .children(self.panels.get("panel.replay").cloned()),
                     );
                 }
-                "settings.group.scripts" | "settings.page.advanced" => {
+                "settings.group.scripts"
+                | "settings.group.upscalers"
+                | "settings.page.advanced" => {
                     return Some(self.render_disclosure_group_card(
                         first.group,
                         fields,
@@ -534,6 +560,18 @@ impl SettingsForm {
                 .all(|f| crate::layout::subtab_of(f) == Some("artwork"))
         {
             return Some(self.media_page(fields, window, cx));
+        }
+        if !fields.is_empty()
+            && matches!(
+                self.subtab,
+                Some("performance" | "display-perf" | "gamescope" | "upscalers")
+            )
+            && matches!(
+                self.target,
+                super::FormTarget::Game(_) | super::FormTarget::Defaults
+            )
+        {
+            return Some(self.performance_page(fields, window, cx));
         }
         if matches!(self.target, super::FormTarget::App)
             && !fields.is_empty()
@@ -658,6 +696,7 @@ impl SettingsForm {
                     "settings.group.frame_rate"
                         | "settings.group.gamescope"
                         | "settings.group.scripts"
+                        | "settings.group.upscalers"
                         | "settings.page.advanced"
                 )
             {

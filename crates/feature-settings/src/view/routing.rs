@@ -157,7 +157,7 @@ impl SettingsView {
             }
             SettingsSection::GameDefaults => {
                 let normalized = match tab {
-                    "gpu" | "display-gpu" | "display-perf" => "performance",
+                    "graphics" | "gpu" | "display-gpu" | "display-perf" => "performance",
                     "clips" => "replay",
                     other => other,
                 };

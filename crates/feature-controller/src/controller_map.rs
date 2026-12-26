@@ -362,6 +362,7 @@ pub struct ButtonMapPanel {
     devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
     pub(super) hovered_part: Option<Part>,
+    preview_button: Option<PadButton>,
     pub(super) editing_nav_input: Option<GamepadInput>,
     pub(super) editing_game_btn: Option<PadButton>,
     pub(super) overview_rumble_until: Option<Instant>,
@@ -424,7 +425,10 @@ impl ButtonMapPanel {
         });
         let mut subscriptions = vec![
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&selected, |_, _, cx| cx.notify()),
+            cx.observe(&selected, |this, _, cx| {
+                this.preview_button = None;
+                cx.notify()
+            }),
             cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
             cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),
             cx.observe_window_activation(window, |this, w, cx| {
@@ -495,6 +499,7 @@ impl ButtonMapPanel {
             devices_only: false,
             hovered_shortcut: None,
             hovered_part: None,
+            preview_button: None,
             editing_nav_input: None,
             editing_game_btn: None,
             overview_rumble_until: None,

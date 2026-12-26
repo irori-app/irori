@@ -7,6 +7,12 @@ use gpui_kit::component::{
 use irori_ui::i18n::t_args;
 use irori_ui::store_ports::steam::CompatTools;
 
+// Keep uncommitted selections across navigation, including an explicit
+// request to return to Steam's default (None). Never persist across sessions.
+#[derive(Default)]
+struct Drafts(std::collections::HashMap<GameId, Option<String>>);
+impl gpui_kit::Global for Drafts {}
+
 #[derive(Default)]
 pub(super) struct SteamProton {
     saved: Option<CompatTools>,
@@ -17,6 +23,9 @@ pub(super) struct SteamProton {
 }
 
 impl SteamProton {
+    pub(super) fn blocked(&self) -> bool {
+        self.busy || self.pending.is_some() || self.failed || self.saved.is_none()
+    }
     fn show_save(&self) -> bool {
         !self.busy
             && !self.confirm
@@ -49,6 +58,9 @@ impl GameSettingsView {
     ) {
         if self.proton.busy || !self.official_proton(cx) {
             return;
+        }
+        if !save {
+            self.proton.pending = cx.default_global::<Drafts>().0.get(&self.id).cloned();
         }
         self.proton.confirm = false;
         let Some(store) = crate::stores::steam(cx) else {
@@ -94,9 +106,12 @@ impl GameSettingsView {
                 p.busy = false;
                 match result {
                     Ok((state, ok, failed)) => {
+                        let resolved =
+                            ok || p.pending.as_ref().is_some_and(|v| verified(&state, v));
                         p.saved = Some(state);
                         p.failed = failed;
-                        if ok {
+                        if resolved {
+                            cx.default_global::<Drafts>().0.remove(&this.id);
                             p.pending = None
                         }
                     }
@@ -143,7 +158,7 @@ impl GameSettingsView {
             let view = cx.entity().downgrade();
             let label = name(&current);
             let mut heading = v_flex().gap_1().child(t("settings.proton.title"));
-            if p.pending.is_some() {
+            {
                 heading = heading.child(muted(
                     t_args("settings.proton.saved", &[("name", &name(&s.current))]),
                     cx,
@@ -151,7 +166,9 @@ impl GameSettingsView {
             }
             let picker = Button::new("proton-choice")
                 .outline()
-                .rounded_full()
+                .rounded_lg()
+                .w_full()
+                .h(rems(2.5))
                 .label(label)
                 .dropdown_caret(true);
             let picker = if p.busy {
@@ -176,6 +193,12 @@ impl GameSettingsView {
                                                 .as_ref()
                                                 .is_some_and(|s| s.current != id)
                                                 .then(|| id.clone());
+                                            let drafts = &mut cx.default_global::<Drafts>().0;
+                                            if let Some(choice) = &p.pending {
+                                                drafts.insert(this.id.clone(), choice.clone());
+                                            } else {
+                                                drafts.remove(&this.id);
+                                            }
                                             p.failed = false;
                                             p.confirm = false;
                                             cx.notify();
@@ -188,14 +211,7 @@ impl GameSettingsView {
                     })
                     .into_any_element()
             };
-            card = card.child(
-                h_flex()
-                    .flex_wrap()
-                    .justify_between()
-                    .gap_2()
-                    .child(heading)
-                    .child(picker),
-            );
+            card = card.child(v_flex().w_full().gap_3().child(heading).child(picker));
             if s.running && p.pending.is_some() {
                 card = card.child(t(if p.confirm {
                     "settings.proton.close_warning"
@@ -237,6 +253,7 @@ impl GameSettingsView {
                         .rounded_full()
                         .label(t("settings.common.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
+                            cx.default_global::<Drafts>().0.remove(&this.id);
                             this.proton.pending = None;
                             this.proton.confirm = false;
                             this.proton.failed = false;

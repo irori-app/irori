@@ -130,7 +130,7 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-mods",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui"})
+LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",

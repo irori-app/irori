@@ -133,19 +133,19 @@ pub enum PanelKind {
 
 /// How [`SettingsForm`] lays out a [`PanelKind`] relative to surrounding group cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PanelLayoutMode {
+pub enum PanelLayoutMode {
     /// Mounted edge-to-edge without a group heading or enclosing card.
     FullBleed,
     /// Mounted inline inside the group card with horizontal/vertical padding.
     Inline,
     /// Mounted directly in the section column with its own heading when paired with other fields.
     Standalone,
-    /// Rendered inside a normal labelled [`crate::widgets::field_row`].
+    /// Rendered inside a normal labelled `field_row`.
     Standard,
 }
 
 impl PanelKind {
-    pub(crate) const fn layout_mode(self) -> PanelLayoutMode {
+    pub const fn layout_mode(self) -> PanelLayoutMode {
         match self {
             Self::ButtonMap
             | Self::GameRemaps
@@ -182,7 +182,7 @@ impl PanelKind {
 }
 
 impl FieldKind {
-    pub(crate) const fn panel_layout(self) -> Option<PanelLayoutMode> {
+    pub const fn panel_layout(self) -> Option<PanelLayoutMode> {
         match self {
             Self::Panel(kind) => Some(kind.layout_mode()),
             _ => None,
@@ -494,7 +494,7 @@ impl FieldSpec {
 
     /// Key stored in a game's override map: the first path segment.
     pub fn override_key(&self) -> &'static str {
-        crate::value::override_key(self.path)
+        crate::override_key(self.path)
     }
 
     /// Whether the field is shown for application settings, game defaults
@@ -749,7 +749,7 @@ impl FieldSpec {
             self.section.label_key(),
         ] {
             if !key.is_empty() {
-                push(crate::i18n::english(key));
+                push(crate::english(key));
             }
         }
         if let Some(tag) = self.tag {

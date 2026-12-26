@@ -694,10 +694,15 @@ impl SaveSnapshotHook for BackupsSaveSnapshotHook {
         }
     }
 
-    async fn before_prefix_tool(&self, backend: &Backend, prefix: &Path, tool: &str) {
+    async fn before_prefix_tool(
+        &self,
+        backend: &Backend,
+        prefix: &Path,
+        tool: &str,
+    ) -> anyhow::Result<()> {
         Svc(backend.clone())
             .maybe_auto_snapshot_before_tools(prefix, tool)
-            .await;
+            .await
     }
 }
 

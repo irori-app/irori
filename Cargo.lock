@@ -6332,6 +6332,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-prefix-ui"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "irori-psn"
 version = "1.6.8"
 dependencies = [
@@ -6762,16 +6776,17 @@ dependencies = [
  "irori-core",
  "irori-emulation",
  "irori-extras",
+ "irori-prefix-ui",
  "irori-runtime",
  "irori-services",
  "irori-services-backups",
  "irori-services-emulation",
  "irori-services-media-tuning",
  "irori-services-mods",
+ "irori-settings-registry",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
- "once_cell",
  "regex",
  "serde",
  "serde_json",
@@ -6779,6 +6794,19 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "irori-settings-registry"
+version = "1.6.8"
+dependencies = [
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "once_cell",
+ "serde_json",
 ]
 
 [[package]]

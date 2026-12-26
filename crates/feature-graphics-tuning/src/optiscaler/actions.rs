@@ -1,8 +1,25 @@
 //! Install, update, apply, enable/disable, and removal actions for [`OptiscalerPanel`].
 
+use super::switching::disable_fg;
 use super::*;
 
 use irori_ui::settings_widgets::{ConfirmDialogSpec, open_confirm_dialog};
+
+/// Return whether discarding the edits also changed the catalog channel.
+pub(super) fn discard_edits(
+    config: &mut OptiscalerConfig,
+    chosen_exe: &mut Option<PathBuf>,
+    installed: Option<OptiscalerConfig>,
+) -> bool {
+    // Legacy manifests still record the installed EXE even without an INI snapshot.
+    *chosen_exe = None;
+    let Some(installed) = installed else {
+        return false;
+    };
+    let changed = config.channel != installed.channel;
+    *config = installed;
+    changed
+}
 
 impl OptiscalerPanel {
     pub(super) fn ask_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -11,23 +28,52 @@ impl OptiscalerPanel {
             .map(|s| s.anticheat.join(", "))
             .unwrap_or_default();
         let installed = self.status().is_some_and(|s| s.manifest.is_some());
-        if anticheat.is_empty() || installed {
+        if installed {
             self.install(window, cx);
             return;
         }
+        if self.block_incompatible(&self.config, window, cx) {
+            return;
+        }
         let title = self.title(cx);
+        let Some(status) = self.status() else {
+            return;
+        };
+        let exe = target_parts(status, self.chosen_exe.as_deref())
+            .map(|(program, _, _)| SharedString::from(program))
+            .unwrap_or_else(|| t("settings.optiscaler.target.auto"));
+        let mut description = t_args(
+            "settings.optiscaler.install_summary",
+            &[
+                ("exe", exe.as_ref()),
+                ("channel", channel_label(self.config.channel).as_ref()),
+                ("dll", self.config.proxy_dll.file_name()),
+            ],
+        );
+        if !anticheat.is_empty() {
+            let warning = t_args(
+                "settings.optiscaler.anticheat.description",
+                &[("title", &title), ("anticheat", &anticheat)],
+            );
+            description = format!("{description}\n\n{warning}").into();
+        }
         let this = cx.entity().downgrade();
         open_confirm_dialog(
             ConfirmDialogSpec {
                 id_prefix: "optiscaler-anticheat",
-                icon: IconName::TriangleAlert,
+                icon: if anticheat.is_empty() {
+                    IconName::Package
+                } else {
+                    IconName::TriangleAlert
+                },
                 title: t_args("settings.optiscaler.anticheat.title", &[("title", &title)]),
-                description: t_args(
-                    "settings.optiscaler.anticheat.description",
-                    &[("title", &title), ("anticheat", &anticheat)],
-                ),
-                confirm_label: t("settings.optiscaler.anticheat.confirm"),
-                danger: true,
+                description,
+                confirm_label: if anticheat.is_empty() {
+                    t("settings.optiscaler.install")
+                } else {
+                    t("settings.optiscaler.anticheat.confirm")
+                },
+                danger: !anticheat.is_empty(),
             },
             move |window, cx| {
                 this.update(cx, |this, cx| this.install(window, cx)).ok();
@@ -59,25 +105,26 @@ impl OptiscalerPanel {
     }
 
     pub(super) fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_change(true, false, window, cx);
+        self.run_change(true, false, None, window, cx);
     }
 
     pub(super) fn apply_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_change(false, false, window, cx);
+        self.run_change(false, false, None, window, cx);
     }
 
-    pub(super) fn discard_pending_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(installed) = self.status().and_then(|s| s.installed_config()).cloned() {
-            let channel_changed = self.config.channel != installed.channel;
-            self.config = installed;
-            self.chosen_exe = None;
-            self.sync_selects(window, cx);
-            if channel_changed && self.busy.is_none() {
-                self.reload(window, cx);
-                return;
-            }
-            cx.notify();
+    pub fn discard_pending_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(manifest) = self.current_manifest() else {
+            return;
+        };
+        let installed = manifest.optiscaler.clone();
+        let channel_changed = discard_edits(&mut self.config, &mut self.chosen_exe, installed);
+        self.manual_fg = self.saved_manual_fg;
+        self.sync_selects(window, cx);
+        if channel_changed && self.busy.is_none() {
+            self.reload(window, cx);
+            return;
         }
+        cx.notify();
     }
 
     pub(super) fn reset_lane(&mut self, lane: OptiLane, cx: &mut Context<Self>) {
@@ -92,6 +139,7 @@ impl OptiscalerPanel {
                 self.config.spoof_dxgi = g.spoof_dxgi;
             }
             OptiLane::FrameGen => {
+                self.manual_fg = None;
                 self.config.enable_anr_fg = false;
                 self.config.anr_fg_max_generated = 0;
                 self.config.anr_fg_scene_cut = None;
@@ -149,7 +197,7 @@ impl OptiscalerPanel {
             },
             move |window, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    this.run_change(update_version, true, window, cx)
+                    this.run_change(update_version, true, None, window, cx)
                 });
             },
             window,
@@ -161,10 +209,18 @@ impl OptiscalerPanel {
         &mut self,
         update_version: bool,
         overwrite_proxy: bool,
+        switch: Option<crate::frame_gen::Method>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.busy.is_some() {
+            return;
+        }
+        let mut config = self.config.clone();
+        if switch.is_some() {
+            disable_fg(&mut config);
+        }
+        if self.block_incompatible(&config, window, cx) {
             return;
         }
         self.set_busy(Some(Busy::Installing), cx);
@@ -177,7 +233,7 @@ impl OptiscalerPanel {
         let id = self.id.clone();
         let chosen_for_inspect = self.chosen_exe.clone();
         let params = OptiscalerInstallParams {
-            config: self.config.clone(),
+            config,
             chosen_exe: self.chosen_exe.clone(),
             overwrite_proxy,
         };
@@ -217,6 +273,12 @@ impl OptiscalerPanel {
                 this.step = None;
                 match result {
                     Ok(_) => {
+                        if let Some(method) = switch {
+                            disable_fg(&mut this.config);
+                            this.manual_fg = None;
+                            crate::frame_gen::save_method(&this.id, method, cx);
+                        }
+                        this.saved_manual_fg = this.manual_fg;
                         this.chosen_exe = None;
                         window.push_notification(
                             Notification::success(t_args(
@@ -231,7 +293,8 @@ impl OptiscalerPanel {
                         cx,
                     ),
                     Err(e)
-                        if !overwrite_proxy
+                        if switch.is_none()
+                            && !overwrite_proxy
                             && matches!(
                                 ReshadeError::of(&e),
                                 Some(ReshadeError::DllTaken { .. })
@@ -292,6 +355,12 @@ impl OptiscalerPanel {
         cx: &mut Context<Self>,
     ) {
         if self.busy.is_some() {
+            return;
+        }
+        if enabled
+            && let Some(conf) = self.current_manifest().and_then(|m| m.optiscaler.as_ref())
+            && self.block_incompatible(conf, window, cx)
+        {
             return;
         }
         self.set_busy(Some(Busy::Toggling), cx);
@@ -355,6 +424,8 @@ impl OptiscalerPanel {
                 this.set_busy(None, cx);
                 match result {
                     Ok(report) => {
+                        this.manual_fg = None;
+                        this.saved_manual_fg = None;
                         this.chosen_exe = None;
                         let removed =
                             t_args("settings.optiscaler.removed_notice", &[("title", &title)]);
@@ -374,11 +445,30 @@ impl OptiscalerPanel {
         cx.notify();
     }
 
-    pub(super) fn apply_shortcut_to_all_games(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn confirm_shortcut(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = cx.entity().downgrade();
+        let key = vk_display_name(self.config.shortcut_key.as_deref().unwrap_or(""));
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "optiscaler-global-shortcut",
+                icon: IconName::Keyboard,
+                title: t("settings.optiscaler.shortcut.apply_all"),
+                description: t_args(
+                    "settings.optiscaler.shortcut.confirm",
+                    &[("key", key.as_ref())],
+                ),
+                confirm_label: t("settings.optiscaler.shortcut.apply_all"),
+                danger: false,
+            },
+            move |w, cx| {
+                drop(panel.update(cx, |p, cx| p.apply_shortcut_to_all_games(w, cx)));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn apply_shortcut_to_all_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next_opt = self.config.shortcut_key.clone();
         let next_str = next_opt.clone().unwrap_or_default();
         let b = backend(cx);

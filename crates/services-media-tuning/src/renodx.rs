@@ -41,6 +41,8 @@ pub struct RenodxStatus {
     pub catalog: Option<Arc<Catalog>>,
     /// Why the catalog couldn't be read.
     pub catalog_error: Option<String>,
+    /// Unix time when GitHub permits release checks again.
+    pub limited_until: Option<u64>,
     /// Ids of the catalog's mods for this game, best first.
     pub suggested: Vec<String>,
     /// Whether `suggested` came from an exact title/exe match or generic engine detection.
@@ -99,17 +101,18 @@ impl Svc {
         let game = self.reshade_game(id)?;
         let manifest = load(GraphicsMod::Renodx, id).await?;
         let reshade = load(GraphicsMod::Reshade, id).await?;
-        let (catalog, catalog_error) = match renodx::catalog(
+        let (catalog, catalog_error, limited_until) = match renodx::catalog(
             &Endpoints::official(),
             &GraphicsMod::Renodx.cache_dir(),
             false,
         )
         .await
         {
-            Ok(c) => (Some(Arc::new(c)), None),
+            Ok(c) => (Some(Arc::new(c)), None, None),
             Err(e) => {
                 tracing::info!("RenoDX catalog: {e:#}");
-                (None, Some(format!("{e:#}")))
+                let reset = irori_core::github_releases::rate_limited(&e).map(|r| r.reset);
+                (None, Some(format!("{e:#}")), reset)
             }
         };
         let exe_path = reshade
@@ -146,6 +149,7 @@ impl Svc {
             reshade,
             catalog,
             catalog_error,
+            limited_until,
             suggested,
             match_kind,
             anticheat,

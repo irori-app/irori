@@ -120,17 +120,10 @@ pub(crate) fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &P
     let mut active_chain: Vec<String> = Vec::new();
     let mut fx_bindings: Vec<(String, PathBuf)> = Vec::new();
 
-    if settings.smaa > 0 {
-        active_chain.push("smaa".into());
-    }
-    if settings.fxaa > 0 {
-        active_chain.push("fxaa".into());
-    }
-    if settings.cas > 0 {
-        active_chain.push("cas".into());
-    }
-    if settings.dls > 0 {
-        active_chain.push("dls".into());
+    for (name, strength) in settings.ordered_builtins() {
+        if strength > 0 {
+            active_chain.push(name.to_owned());
+        }
     }
     for name in &settings.effects {
         let trimmed = name.trim();
@@ -246,6 +239,7 @@ mod tests {
             dls: 30,
             toggle_key: "End".into(),
             effects: vec!["CAS".into(), "Vibrance".into(), "MissingShader".into()],
+            ..Default::default()
         };
         let conf = render_vkbasalt_conf(&settings, &shaders);
         assert!(conf.contains("toggleKey = End"));
@@ -256,6 +250,15 @@ mod tests {
         assert!(conf.contains("effects = smaa:cas:dls:Vibrance"));
         assert!(!conf.contains("CAS ="));
         assert!(!conf.contains("MissingShader"));
+
+        let custom = VkBasaltSettings {
+            builtin_order: vec!["dls".into(), "fxaa".into(), "cas".into()],
+            ..settings
+        };
+        let conf = render_vkbasalt_conf(&custom, &shaders);
+        assert!(conf.contains("effects = dls:cas:smaa:Vibrance"));
+        assert!(conf.contains("casSharpness = 0.45"));
+        assert!(!conf.contains("CAS ="));
     }
 
     #[cfg(target_os = "linux")]

@@ -341,6 +341,12 @@ impl SettingsView {
                     crate::layout::supported_defaults_tabs()
                         .into_iter()
                         .filter(|t| matches!(t.id, "performance" | "gamescope"))
+                        .map(|mut tab| {
+                            if tab.id == "performance" {
+                                tab.label_key = "settings.game.section.display_gpu";
+                            }
+                            tab
+                        })
                         .collect(),
                     self.defaults_tab,
                 ),

@@ -2,9 +2,11 @@
 //! `GameSettingsView`.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
@@ -42,6 +44,7 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
             GameSection::DisplayPerformance,
             GameSection::PerformanceHud,
             GameSection::OptiScaler,
+            GameSection::Upscaling,
             GameSection::FrameGen,
             GameSection::ShadersHdr,
         ],
@@ -65,6 +68,8 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
 
 impl GameSettingsView {
     pub(super) fn init_observers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._subscriptions
+            .push(cx.observe(&self.winetricks, |_, _, cx| cx.notify()));
         let library = models(cx).library.clone();
         self._subscriptions
             .push(cx.observe_in(&library, window, |this, _, window, cx| {
@@ -79,6 +84,8 @@ impl GameSettingsView {
                     let current = match this.section {
                         GameSection::Wine => this.wine_tab,
                         GameSection::DisplayPerformance => this.display_perf_tab,
+                        GameSection::Upscaling => "upscalers",
+                        GameSection::OptiScaler => "optiscaler",
                         _ => "",
                     };
                     if !subtabs.iter().any(|t| t.id == current) {
@@ -129,6 +136,8 @@ impl GameSettingsView {
         let (id, current) = match self.section {
             GameSection::Wine => ("game-wine-tabs", self.wine_tab),
             GameSection::DisplayPerformance => ("game-display-perf-tabs", self.display_perf_tab),
+            GameSection::Upscaling => ("game-upscaling-tabs", "upscalers"),
+            GameSection::OptiScaler => ("game-upscaling-tabs", "optiscaler"),
             _ => return None,
         };
         let selected = tabs.iter().position(|t| t.id == current).unwrap_or(0);
@@ -204,10 +213,63 @@ impl GameSettingsView {
         }
     }
 
+    pub(super) fn wide_header(&self, w: &Window) -> bool {
+        matches!(
+            self.section,
+            GameSection::Wine
+                | GameSection::Changed
+                | GameSection::Launch
+                | GameSection::DisplayPerformance
+                | GameSection::FrameGen
+                | GameSection::Upscaling
+                | GameSection::OptiScaler
+                | GameSection::ShadersHdr
+                | GameSection::PerformanceHud
+        ) && irori_ui::style::visible_size(w).width >= w.rem_size() * 72.
+    }
+    pub(super) fn search_box(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        div().w_full().child(
+            div()
+                .w_full()
+                .px_2()
+                .rounded_full()
+                .bg(cx.theme().background)
+                .border_1()
+                .border_color(irori_ui::surface::hairline_strong(cx))
+                .child(
+                    Input::new(&self.search)
+                        .id("game-settings-search")
+                        .appearance(false)
+                        .aria_label(t("settings.common.search_settings"))
+                        .prefix(Icon::new(IconName::Search).small())
+                        .cleanable(true),
+                ),
+        )
+    }
+    fn wine_navigation(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut list = v_flex().w_full().gap_0p5().child(sidebar_section_label(
+            self.section_label(GameSection::Wine, cx),
+            false,
+            cx,
+        ));
+        for tab in self.wine_tabs(cx) {
+            list = list.child(nav_button(
+                ElementId::Name(format!("wine-nav-{}", tab.id).into()),
+                tab.icon,
+                t(tab.label_key),
+                self.wine_tab == tab.id,
+                cx,
+                cx.listener(move |this, _, w, cx| this.set_active_subtab(tab.id, w, cx)),
+            ));
+        }
+        list
+    }
+
     pub(super) fn render_sidebar(
         &self,
         searching: bool,
         overridden: usize,
+        wide_header: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let applicable = self.sections(cx);
@@ -222,31 +284,16 @@ impl GameSettingsView {
             .overflow_y_scrollbar();
 
         if show_changed {
-            let label = if overridden > 0 {
-                t_args(
-                    "settings.game.section.changed_count",
-                    &[("count", &overridden.to_string())],
-                )
-            } else {
-                t("settings.game.section.changed")
-            };
-            list = list.child(nav_button(
-                ElementId::Name(SharedString::new_static("game-settings-nav-changed")),
-                GameSection::Changed.icon(),
-                label,
-                !searching && self.section == GameSection::Changed,
-                cx,
-                cx.listener(|this, _, window, cx| this.open(GameSection::Changed, window, cx)),
-            ));
+            list = list.child(self.changed_button(searching, overridden, cx));
         }
-
+        let combined = self.combined_upscaling(cx);
         let mut rendered_group = show_changed;
         for group in GAME_SIDEBAR_GROUPS {
             let items: Vec<GameSection> = group
                 .sections
                 .iter()
                 .copied()
-                .filter(|s| applicable.contains(s))
+                .filter(|s| applicable.contains(s) && !(combined && *s == GameSection::OptiScaler))
                 .collect();
             if items.is_empty() {
                 continue;
@@ -261,7 +308,10 @@ impl GameSettingsView {
             for s in items {
                 if matches!(
                     s,
-                    GameSection::OptiScaler | GameSection::FrameGen | GameSection::ShadersHdr
+                    GameSection::OptiScaler
+                        | GameSection::Upscaling
+                        | GameSection::FrameGen
+                        | GameSection::ShadersHdr
                 ) {
                     if !graphics_heading {
                         graphics_heading = true;
@@ -277,6 +327,7 @@ impl GameSettingsView {
                                 && matches!(
                                     self.section,
                                     GameSection::OptiScaler
+                                        | GameSection::Upscaling
                                         | GameSection::FrameGen
                                         | GameSection::ShadersHdr
                                 ),
@@ -291,16 +342,23 @@ impl GameSettingsView {
                         continue;
                     }
                 }
-                let status = self.section_status(s, cx);
-                let changed_dot = self
-                    .changed_index
-                    .as_ref()
-                    .is_some_and(|idx| idx.has_section(s));
+                if s == GameSection::Wine && self.section == s && !searching {
+                    list = list.child(self.wine_navigation(cx));
+                    continue;
+                }
+                let parent = combined && s == GameSection::Upscaling;
+                let status =
+                    self.section_status(if parent { GameSection::OptiScaler } else { s }, cx);
+                let changed_dot = self.changed_index.as_ref().is_some_and(|idx| {
+                    idx.has_section(s) || (parent && idx.has_section(GameSection::OptiScaler))
+                });
                 list = list.child(nav_button_with_status(
                     ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),
                     s.icon(),
                     self.section_label(s, cx),
-                    !searching && s == self.section,
+                    !searching
+                        && (s == self.section
+                            || (parent && self.section == GameSection::OptiScaler)),
                     (status, changed_dot),
                     cx,
                     cx.listener(move |this, _, window, cx| this.open(s, window, cx)),
@@ -344,7 +402,7 @@ impl GameSettingsView {
             ));
         v_flex()
             .track_focus(&self.nav_focus)
-            .w(rems(15.))
+            .w(rems(16.))
             .h_full()
             .flex_shrink_0()
             .min_h_0()
@@ -353,25 +411,83 @@ impl GameSettingsView {
             .bg(cx.theme().sidebar)
             .border_r_1()
             .border_color(hairline)
-            .child(
-                div()
-                    .w_full()
-                    .mb_2()
-                    .px_2()
-                    .rounded_full()
-                    .bg(cx.theme().background)
-                    .border_1()
-                    .border_color(irori_ui::surface::hairline_strong(cx))
-                    .child(
-                        Input::new(&self.search)
-                            .id("game-settings-search")
-                            .appearance(false)
-                            .aria_label(t("settings.common.search_settings"))
-                            .prefix(Icon::new(IconName::Search).small())
-                            .cleanable(true),
-                    ),
-            )
+            .when(!wide_header, |col| col.child(self.search_box(cx)))
+            .when(wide_header, |col| {
+                let art = backend(cx)
+                    .game(&self.id)
+                    .and_then(|g| g.hero_art().map(str::to_owned));
+                col.child(
+                    v_flex()
+                        .w_full()
+                        .h(rems(7.))
+                        .flex_shrink_0()
+                        .mb_3()
+                        .relative()
+                        .rounded_xl()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(hairline)
+                        .justify_end()
+                        .bg(cx.theme().background)
+                        .when(!irori_ui::theme::reduce_transparency(cx), |v| {
+                            v.child(
+                                super::ArtBackdrop::new(art)
+                                    .strength(0.95)
+                                    .dim(0.22)
+                                    .image_cache(&self.image_cache),
+                            )
+                        })
+                        .child(
+                            v_flex()
+                                .relative()
+                                .gap_1()
+                                .p_3()
+                                .bg(cx.theme().background.opacity(0.72))
+                                .child(div().truncate().font_semibold().child(self.title(cx)))
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .text_xs()
+                                        .child(
+                                            irori_ui::components::runner_icon(
+                                                self.id.runner,
+                                                IconName::Gamepad2,
+                                            )
+                                            .small(),
+                                        )
+                                        .child(self.id.runner.store_name()),
+                                ),
+                        ),
+                )
+            })
             .child(list)
             .child(highlight_footer)
+    }
+}
+
+impl GameSettingsView {
+    fn changed_button(
+        &self,
+        searching: bool,
+        overridden: usize,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let label = if overridden > 0 {
+            t_args(
+                "settings.game.section.changed_count",
+                &[("count", &overridden.to_string())],
+            )
+        } else {
+            t("settings.game.section.changed")
+        };
+        nav_button(
+            ElementId::Name(SharedString::new_static("game-settings-nav-changed")),
+            GameSection::Changed.icon(),
+            label,
+            !searching && self.section == GameSection::Changed,
+            cx,
+            cx.listener(|this, _, window, cx| this.open(GameSection::Changed, window, cx)),
+        )
     }
 }

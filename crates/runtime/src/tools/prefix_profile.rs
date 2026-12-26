@@ -122,6 +122,23 @@ pub fn read_winetricks_log_sync(prefix: &Path) -> Vec<String> {
     parse_winetricks_log(&combined)
 }
 
+/// Missing logs are normal for new prefixes. Other failures must not be
+/// presented as a successful query with no installed components.
+pub async fn checked_winetricks_log(prefix: &Path) -> Result<Vec<String>> {
+    let mut combined = String::new();
+    for path in winetricks_log_paths(prefix) {
+        match tokio::fs::read_to_string(&path).await {
+            Ok(text) => {
+                combined.push_str(&text);
+                combined.push('\n');
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| path.display().to_string()),
+        }
+    }
+    Ok(parse_winetricks_log(&combined))
+}
+
 /// Async version of [`read_winetricks_log_sync`].
 pub async fn read_winetricks_log(prefix: &Path) -> Vec<String> {
     let mut combined = String::new();
@@ -194,7 +211,7 @@ pub fn build_marker(profile_id: &str, installed_verbs: Vec<String>) -> PrefixPro
 /// Allows `key=value` Winetricks settings verbs for manual UI installs while
 /// rejecting flags (`-`), paths (`/`, `\`, `..`), `.verb` files, whitespace,
 /// and shell metacharacters.
-pub(super) fn validate_winetricks_arg(verb: &str) -> Result<()> {
+pub fn validate_winetricks_arg(verb: &str) -> Result<()> {
     anyhow::ensure!(!verb.is_empty(), "Winetricks verb cannot be empty");
     anyhow::ensure!(
         !verb.starts_with('-'),

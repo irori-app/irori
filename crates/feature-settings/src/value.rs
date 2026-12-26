@@ -12,9 +12,7 @@ use serde_json::{Map, Value};
 use crate::registry::TextKind;
 
 /// First segment of a dotted path: the key stored in a game's override map.
-pub fn override_key(path: &str) -> &str {
-    path.split('.').next().unwrap_or(path)
-}
+pub use irori_settings_registry::override_key;
 
 /// The value at a dotted path.
 pub fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {

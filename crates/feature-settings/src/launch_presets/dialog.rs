@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
+
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
     v_virtual_list,
@@ -75,7 +75,7 @@ struct ApplyPresetDialog {
     search: Entity<InputState>,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: (usize, Pixels),
-    applying: bool,
+
     _subscriptions: Vec<Subscription>,
 }
 
@@ -102,68 +102,21 @@ impl ApplyPresetDialog {
             search,
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, px(0.)),
-            applying: false,
+
             _subscriptions: vec![subscription],
         }
     }
 
     fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ids: Vec<GameId> = self
+        let games: Vec<_> = self
             .games
             .iter()
             .filter(|(id, _)| self.selected.contains(id))
-            .map(|(id, _)| id.clone())
+            .cloned()
             .collect();
-        if ids.is_empty() {
-            return;
+        if !games.is_empty() {
+            super::review::open(self.preset.clone(), games, window, cx);
         }
-        self.applying = true;
-        cx.notify();
-        let b = backend(cx);
-        let preset = self.preset.clone();
-        let count = ids.len();
-        // Reads each game's settings file, so it runs off the UI thread.
-        let task = irori_ui::run(cx, async move {
-            let worker = b.clone();
-            b.spawn_blocking(move || worker.settings.apply_launch_preset(&preset, &ids))
-                .await
-                .map_err(anyhow::Error::from)
-        });
-        let name = preset_name(&self.preset);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.applying = false;
-                match result {
-                    Ok(()) => {
-                        window.close_dialog(cx);
-                        let count_s = count.to_string();
-                        let msg = if count == 1 {
-                            t_args(
-                                "settings.presets.applied_games_one",
-                                &[("preset", &name), ("count", &count_s)],
-                            )
-                        } else {
-                            t_args(
-                                "settings.presets.applied_games_other",
-                                &[("preset", &name), ("count", &count_s)],
-                            )
-                        };
-                        window.push_notification(Notification::success(msg), cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.presets.apply_failed")),
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn render_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -258,16 +211,8 @@ impl Render for ApplyPresetDialog {
             .primary()
             .small()
             .rounded(CAPSULE_RADIUS)
-            .label(if selected == 1 {
-                t("settings.presets.dialog.apply_one")
-            } else {
-                t_args(
-                    "settings.presets.dialog.apply_other",
-                    &[("count", &selected.to_string())],
-                )
-            })
-            .loading(self.applying)
-            .disabled(selected == 0 || self.applying)
+            .label(format!("{} ({selected})", t("settings.setup.review")))
+            .disabled(selected == 0)
             .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx)))
             .into_any_element();
         v_flex()

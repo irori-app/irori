@@ -117,6 +117,58 @@ pub fn prefix_candidates(
     out
 }
 
+/// Resolve the one existing prefix Protontricks can target. A missing directory
+/// is normal before first launch. Never guess between two distinct libraries.
+pub fn resolve_prefix(install: Option<&Path>, steam: &Path, id: &str) -> Result<Option<PathBuf>> {
+    anyhow::ensure!(
+        id.parse::<u32>()
+            .is_ok_and(|n| n > 0 && n.to_string() == id),
+        "Invalid Steam AppID"
+    );
+    let mut found: Option<PathBuf> = None;
+    for path in prefix_candidates(install, steam, id) {
+        if !path.try_exists()? {
+            continue;
+        }
+        let real = path.canonicalize()?;
+        anyhow::ensure!(real.is_dir(), "Invalid prefix at {}", real.display());
+        if let Some(other) = &found {
+            anyhow::ensure!(
+                &real == other,
+                "Multiple Steam prefixes for AppID {id}: {} and {}",
+                real.display(),
+                other.display()
+            );
+        }
+        found = Some(real);
+    }
+    Ok(found)
+}
+
+#[cfg(test)]
+mod resolution_tests {
+    use super::*;
+    #[test]
+    fn secondary_library_fallback_and_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("lib/steamapps/common/Game");
+        let resolve = || resolve_prefix(Some(&game), dir.path(), "42");
+        assert!(resolve().unwrap().is_none());
+        assert!(resolve_prefix(None, dir.path(), "../").is_err());
+        let paths = prefix_candidates(Some(&game), dir.path(), "42");
+        std::fs::create_dir_all(&paths[1]).unwrap();
+        assert_eq!(resolve().unwrap(), Some(paths[1].canonicalize().unwrap()));
+        std::fs::create_dir_all(&paths[0]).unwrap();
+        assert!(resolve().is_err());
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir(&paths[0]).unwrap();
+            std::os::unix::fs::symlink(&paths[1], &paths[0]).unwrap();
+            assert_eq!(resolve().unwrap(), Some(paths[1].canonicalize().unwrap()));
+        }
+    }
+}
+
 /// Build the command that runs `program` and `program_args` inside Steam's
 /// Proton prefix for `app_id` via `protontricks-launch`.
 pub fn launch_spec(

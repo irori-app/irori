@@ -8,10 +8,59 @@ use gpui_kit::{Context, IntoElement, ParentElement as _, SharedString, Styled as
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend};
 
-use super::GameSettingsView;
+use super::{GameSection, GameSettingsView};
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
 
 impl GameSettingsView {
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.on_close {
+            Some(close) => close(window, cx),
+            None => irori_ui::navigate(Route::Game(self.id.clone()), cx),
+        }
+    }
+
+    pub(super) fn confirm_opti_exit(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        leave: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        if !matches!(
+            self.section,
+            GameSection::OptiScaler | GameSection::FrameGen
+        ) {
+            return false;
+        }
+        let Some(panel) = self
+            .form
+            .read(cx)
+            .optiscaler_panel()
+            .filter(|p| (p.has_unsaved_changes)(cx))
+        else {
+            return false;
+        };
+        let view = cx.weak_entity();
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "opti-leave",
+                icon: IconName::RotateCcw,
+                title: t("settings.optiscaler.status.unsaved"),
+                description: t("settings.graphics.review_fg"),
+                confirm_label: t("settings.optiscaler.discard"),
+                danger: true,
+            },
+            move |window, cx| {
+                drop(view.update(cx, |this, cx| {
+                    (panel.discard_pending_changes)(window, cx);
+                    leave(this, window, cx);
+                }));
+            },
+            window,
+            cx,
+        );
+        true
+    }
+
     pub(super) fn confirm_reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
         let form = self.form.downgrade();
@@ -42,12 +91,24 @@ impl GameSettingsView {
     pub(super) fn render_header(
         &self,
         overridden: usize,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let title = self.title(cx);
-        let id = self.id.clone();
-        let on_close = self.on_close.clone();
+        let wide = self.wide_header(window);
+        let title = if wide {
+            if self.section == super::GameSection::Wine {
+                self.wine_tabs(cx)
+                    .iter()
+                    .find(|tab| tab.id == self.wine_tab)
+                    .map(|tab| t(tab.label_key))
+                    .unwrap_or_else(|| self.section_label(self.section, cx))
+            } else {
+                self.section_label(self.section, cx)
+            }
+        } else {
+            self.title(cx)
+        };
+
         let hairline = irori_ui::surface::hairline_color(cx);
         let steam_controls = self.render_header_steam_controls(cx);
 
@@ -57,7 +118,11 @@ impl GameSettingsView {
             .border_b_1()
             .border_color(hairline)
             .px_5()
-            .py_2()
+            .py(if wide {
+                gpui_kit::rems(1.)
+            } else {
+                gpui_kit::rems(0.5)
+            })
             .child(
                 h_flex()
                     .w_full()
@@ -79,16 +144,18 @@ impl GameSettingsView {
                                     .icon(IconName::ArrowLeft)
                                     .accessibility_label(t("settings.game.back"))
                                     .tooltip(t("settings.game.back"))
-                                    .on_click(move |_, window, cx| match &on_close {
-                                        Some(close) => close(window, cx),
-                                        None => irori_ui::navigate(Route::Game(id.clone()), cx),
-                                    }),
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if !this.confirm_opti_exit(window, cx, Self::go_back) {
+                                            this.go_back(window, cx);
+                                        }
+                                    })),
                             )
                             .child(
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .text_base()
+                                    .when(wide, |v| v.text_2xl())
+                                    .when(!wide, |v| v.text_base())
                                     .font_semibold()
                                     .child(title),
                             ),
@@ -98,19 +165,32 @@ impl GameSettingsView {
                             .flex_shrink_0()
                             .items_center()
                             .gap_1p5()
+                            .when(wide, |row| {
+                                row.child(div().w(gpui_kit::rems(19.)).child(self.search_box(cx)))
+                            })
                             .children(steam_controls)
                             .when(self.on_close.is_none(), |row| {
+                                let page = match self.section {
+                                    GameSection::DisplayPerformance
+                                        if self.display_perf_tab == "gamescope" =>
+                                    {
+                                        "game-defaults/gamescope"
+                                    }
+                                    GameSection::DisplayPerformance
+                                    | GameSection::ShadersHdr
+                                    | GameSection::Upscaling
+                                    | GameSection::OptiScaler
+                                    | GameSection::FrameGen => "game-defaults/performance",
+                                    _ => "game-defaults",
+                                };
                                 row.child(
                                     Button::new("game-settings-defaults")
                                         .ghost()
                                         .small()
                                         .rounded(CAPSULE_RADIUS)
                                         .label(t("settings.game.open_defaults"))
-                                        .on_click(|_, _, cx| {
-                                            irori_ui::navigate(
-                                                Route::Settings("game-defaults".into()),
-                                                cx,
-                                            )
+                                        .on_click(move |_, _, cx| {
+                                            irori_ui::navigate(Route::Settings(page.into()), cx)
                                         }),
                                 )
                             })

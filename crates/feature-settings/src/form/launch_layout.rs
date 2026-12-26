@@ -2,11 +2,8 @@
 //! - Full-width compact `Presets` strip at the top (hidden on Steam).
 //! - Structured 2-column Bento capped at `max_w(rems(84.))` (stacking cleanly
 //!   to 1 column on narrow / Steam Deck viewports):
-//!   - Left column (Execution): `Command` (with integrated borderless tonal
-//!     `Command preview` footer) + `Wrappers & environment` (on-demand add/text
-//!     shelves).
-//!   - Right column (Ecosystem, Safety & Automation): `Integrations & behavior`,
-//!     `Sandbox & isolation`, and `Companions & scripts`.
+//!   - Left column: command, preview and integrations.
+//!   - Right column: wrappers, environment, companions, scripts and sandbox.
 
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -22,11 +19,13 @@ use irori_ui::theme::UiColors;
 use crate::registry::FieldSpec;
 use crate::widgets::{RowState, group_panel, semantic_pill_tag};
 
-use super::render::{divided_card, titled_section, viewport_rem};
+use super::render::divided_card;
 use super::{FormTarget, SettingsForm};
 
-/// Minimum viewport width (in `rem`) for 2-column Launch Bento layout.
-const TWO_COL_MIN_REM: f32 = 76.0;
+// Wrap against the available content width after both navigation rails and
+// padding. Each nested control needs its own space for the label and reset.
+const COLUMN_REM: f32 = 29.;
+const CONTROL_REM: f32 = 18.5;
 
 fn is_handled_launch_field(spec: &FieldSpec) -> bool {
     matches!(
@@ -90,19 +89,24 @@ impl SettingsForm {
 
         let col_first_tight = first_tight || presets_strip.is_some();
         let command_card = self.render_launch_command_card(fields, col_first_tight, window, cx);
-        let wrappers_card =
-            self.render_launch_wrappers_card(fields, col_first_tight && command_card.is_none(), cx);
-        let integrations_card =
-            self.render_launch_integrations_card(fields, col_first_tight, window, cx);
-        let sandbox_card = self.render_launch_sandbox_card(
+        let integrations_card = self.render_launch_integrations_card(
             fields,
-            col_first_tight && integrations_card.is_none(),
+            col_first_tight && command_card.is_none(),
             window,
             cx,
         );
+        let left_has = command_card.is_some() || integrations_card.is_some();
+        let right_tight = col_first_tight;
+        let wrappers_card = self.render_launch_wrappers_card(fields, right_tight, cx);
         let companions_card = self.render_launch_companions_card(
             fields,
-            col_first_tight && integrations_card.is_none() && sandbox_card.is_none(),
+            right_tight && wrappers_card.is_none(),
+            window,
+            cx,
+        );
+        let sandbox_card = self.render_launch_sandbox_card(
+            fields,
+            right_tight && wrappers_card.is_none() && companions_card.is_none(),
             window,
             cx,
         );
@@ -114,32 +118,34 @@ impl SettingsForm {
             .collect();
         let extra_card = (!extra_rows.is_empty()).then(|| divided_card(extra_rows, cx));
 
-        let left_has = command_card.is_some() || wrappers_card.is_some();
         let right_has =
-            integrations_card.is_some() || sandbox_card.is_some() || companions_card.is_some();
+            wrappers_card.is_some() || sandbox_card.is_some() || companions_card.is_some();
         if presets_strip.is_none() && !left_has && !right_has && extra_card.is_none() {
             return None;
         }
 
-        let body: AnyElement = if viewport_rem(window) >= TWO_COL_MIN_REM && left_has && right_has {
+        let body: AnyElement = if left_has && right_has {
             h_flex()
                 .w_full()
                 .gap_5()
+                .flex_wrap()
                 .items_start()
                 .child(
                     v_flex()
                         .flex_1()
+                        .flex_basis(rems(COLUMN_REM))
                         .min_w_0()
                         .children(command_card)
-                        .children(wrappers_card),
+                        .children(integrations_card),
                 )
                 .child(
                     v_flex()
                         .flex_1()
+                        .flex_basis(rems(COLUMN_REM))
                         .min_w_0()
-                        .children(integrations_card)
-                        .children(sandbox_card)
-                        .children(companions_card),
+                        .children(wrappers_card)
+                        .children(companions_card)
+                        .children(sandbox_card),
                 )
                 .into_any_element()
         } else {
@@ -147,10 +153,10 @@ impl SettingsForm {
                 .w_full()
                 .min_w_0()
                 .children(command_card)
-                .children(wrappers_card)
                 .children(integrations_card)
-                .children(sandbox_card)
+                .children(wrappers_card)
                 .children(companions_card)
+                .children(sandbox_card)
                 .into_any_element()
         };
 
@@ -194,6 +200,7 @@ impl SettingsForm {
             .id(ElementId::Name(format!("row-{path}").into()))
             .debug_selector(move || format!("row-{path}"))
             .flex_1()
+            .flex_basis(rems(CONTROL_REM))
             .min_w_0()
             .px_4()
             .py_3()
@@ -248,10 +255,8 @@ impl SettingsForm {
         let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
         let c = UiColors::of(cx);
         let is_steam = matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam);
-        let pair_lang_ctrl = !is_steam
-            && find("language").is_some()
-            && find("iroriControllerProfile").is_some()
-            && viewport_rem(window) >= TWO_COL_MIN_REM;
+        let pair_lang_ctrl =
+            !is_steam && find("language").is_some() && find("iroriControllerProfile").is_some();
         let mut rows: Vec<AnyElement> = Vec::new();
 
         for path in [
@@ -291,15 +296,9 @@ impl SettingsForm {
                 h_flex()
                     .w_full()
                     .items_stretch()
+                    .flex_wrap()
                     .child(self.render_command_half_cell(lang, window, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .border_l_1()
-                            .border_color(c.hairline)
-                            .child(self.render_command_half_cell(ctrl, window, cx)),
-                    )
+                    .child(self.render_command_half_cell(ctrl, window, cx))
                     .into_any_element(),
             );
         } else {
@@ -349,7 +348,15 @@ impl SettingsForm {
             );
         }
 
-        (!rows.is_empty()).then(|| titled_section(t("settings.group.command"), first_tight, rows))
+        (!rows.is_empty()).then(|| {
+            super::wave_card::card(
+                t("settings.group.command"),
+                gpui_kit::assets::IconName::Terminal,
+                first_tight,
+                rows,
+                cx,
+            )
+        })
     }
 
     fn render_launch_wrappers_card(
@@ -364,10 +371,12 @@ impl SettingsForm {
             .map(|spec| self.render_launch_pair_section(spec, cx))
             .collect();
         (!rows.is_empty()).then(|| {
-            titled_section(
+            super::wave_card::card(
                 t("settings.group.wrappers_and_environment"),
+                gpui_kit::assets::IconName::FileBraces,
                 first_tight,
                 rows,
+                cx,
             )
         })
     }

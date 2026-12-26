@@ -168,3 +168,11 @@ fn validate_winetricks_arg_rejects_flags_and_paths() {
     assert!(validate_winetricks_arg("../bad").is_err());
     assert!(validate_winetricks_arg("foo;bar").is_err());
 }
+
+#[tokio::test]
+async fn checked_winetricks_log_distinguishes_missing_and_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(checked_winetricks_log(dir.path()).await.unwrap().is_empty());
+    std::fs::create_dir(dir.path().join("winetricks.log")).unwrap();
+    assert!(checked_winetricks_log(dir.path()).await.is_err());
+}

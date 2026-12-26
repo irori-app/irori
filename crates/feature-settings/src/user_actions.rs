@@ -442,6 +442,21 @@ impl UserActionsPanel {
                 }),
             ))
             .child(row_btn(
+                ElementId::Name(format!("action-down-{ix}").into()),
+                IconName::ArrowDown,
+                t("settings.media.move_down"),
+                None,
+                ix + 1 >= self.actions.len(),
+                cx.listener(move |this, _, _, cx| {
+                    let mut items = this.actions.clone();
+                    let to = ix.saturating_add(1);
+                    if to < items.len() && ix < items.len() && ix != to {
+                        items.swap(ix, to);
+                        this.save(items, cx);
+                    }
+                }),
+            ))
+            .child(row_btn(
                 ElementId::Name(format!("action-edit-{ix}").into()),
                 IconName::Pencil,
                 t("settings.common.edit"),
@@ -552,6 +567,7 @@ impl Render for UserActionsPanel {
         });
         let rows = actions
             .iter()
+            .filter(|_| self.editor.is_none())
             .enumerate()
             .map(|(ix, a)| self.render_row(ix, a, cx))
             .collect();

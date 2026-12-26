@@ -19,6 +19,7 @@ pub enum GameSection {
     OptiScaler,
     /// Per-game Linux frame generation (LSFG-VK, MAKO, AFMF, Smooth Motion).
     FrameGen,
+    Upscaling,
     /// ReShade & RenoDX HDR and vkBasalt sub-tabs.
     ShadersHdr,
     Replay,
@@ -32,7 +33,7 @@ pub enum GameSection {
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 16] = [
+    pub const ALL: [GameSection; 17] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -40,6 +41,7 @@ impl GameSection {
         GameSection::PerformanceHud,
         GameSection::OptiScaler,
         GameSection::FrameGen,
+        GameSection::Upscaling,
         GameSection::ShadersHdr,
         GameSection::Replay,
         GameSection::Mods,
@@ -61,6 +63,7 @@ impl GameSection {
             GameSection::PerformanceHud => "hud",
             GameSection::OptiScaler => "optiscaler",
             GameSection::FrameGen => "frame-gen",
+            GameSection::Upscaling => "upscalers",
             GameSection::ShadersHdr => "shaders",
             GameSection::Replay => "replay",
             GameSection::Mods => "mods",
@@ -78,7 +81,10 @@ impl GameSection {
         Some(match id {
             "changed" | "overrides" => (GameSection::Changed, None),
             "wine" | "proton" | "compatibility" => (GameSection::Wine, Some("compatibility")),
-            "tools" | "winetricks" | "prefix-tools" => (GameSection::Wine, Some("tools")),
+            "prefix-backups" => (GameSection::Wine, Some("prefix-backups")),
+            "components" | "tools" | "winetricks" | "prefix-tools" => {
+                (GameSection::Wine, Some("tools"))
+            }
             "launch" | "advanced" | "actions" => (GameSection::Launch, None),
             "display-performance" | "display" => (GameSection::DisplayPerformance, None),
             "gpu" | "graphics" | "display-gpu" => {
@@ -94,6 +100,7 @@ impl GameSection {
             "optiscaler" | "upscaling" | "upscaling-frame-gen" | "anr" | "apex" => {
                 (GameSection::OptiScaler, None)
             }
+            "upscalers" => (GameSection::Upscaling, None),
             "frame-gen" | "frame-generation" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
                 (GameSection::FrameGen, None)
             }
@@ -133,6 +140,7 @@ impl GameSection {
             GameSection::PerformanceHud => "settings.page.performance_hud",
             GameSection::OptiScaler => "settings.group.optiscaler",
             GameSection::FrameGen => "settings.game.section.frame_gen",
+            GameSection::Upscaling => "settings.field.gamescope_enable_upscaling.label",
             GameSection::ShadersHdr => "settings.game.section.shaders_hdr",
             GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
@@ -159,6 +167,7 @@ impl GameSection {
             GameSection::PerformanceHud => IconName::Activity,
             GameSection::OptiScaler => IconName::Scaling,
             GameSection::FrameGen => IconName::FastForward,
+            GameSection::Upscaling => IconName::Scaling,
             GameSection::ShadersHdr => IconName::Sparkles,
             GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,

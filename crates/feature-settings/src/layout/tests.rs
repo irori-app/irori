@@ -1,3 +1,5 @@
+use super::tabs::tab;
+use gpui_kit::assets::IconName;
 use std::collections::HashSet;
 
 use crate::registry::{FIELDS, Scope, find};
@@ -327,4 +329,66 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
             .collect();
         assert_eq!(default_tabs, ["launch"]);
     }
+}
+
+#[test]
+fn graphics_defaults_move_to_performance_and_games_keep_upscalers() {
+    for path in [
+        "iroriDlssUpgrade",
+        "iroriDlssIndicator",
+        "iroriFsr4Upgrade",
+        "iroriXessUpgrade",
+    ] {
+        let spec = find(path).unwrap();
+        assert_eq!(subtab_of(spec), Some("performance"));
+        assert_eq!(game_subtab_of(spec), Some("upscalers"));
+        assert!(legacy_graphics_parent(spec).is_none());
+    }
+    for (path, parent) in [
+        ("iroriLsfg.multiplier", "iroriLsfg.enabled"),
+        ("iroriSmoothMotion", "iroriSmoothMotion"),
+        ("maxSharpness", "enableFSR"),
+    ] {
+        let spec = find(path).unwrap();
+        assert_eq!(legacy_graphics_parent(spec), Some(parent));
+        assert_eq!(subtab_of(spec), Some("performance"));
+    }
+}
+
+/// Sub-tabs for legacy test coverage of Performance section partitioning.
+const GAME_PERFORMANCE_TABS: &[SubTab] = &[
+    tab("hud", "settings.page.performance_hud", IconName::Activity),
+    tab(
+        "performance",
+        "settings.subtab.defaults.performance",
+        IconName::Gauge,
+    ),
+    tab("optiscaler", "settings.group.optiscaler", IconName::Scaling),
+    tab("replay", "settings.subtab.defaults.replay", IconName::Video),
+];
+
+/// Horizontal sub-tabs of a game's Performance section supported on the
+/// current host (`Replay` is Linux-only).
+fn supported_game_performance_tabs() -> Vec<SubTab> {
+    game_performance_tabs_for(false, true)
+}
+
+/// Horizontal sub-tabs of a game's Performance section supported on the
+/// current host and applicable to a specific game.
+fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<SubTab> {
+    GAME_PERFORMANCE_TABS
+        .iter()
+        .copied()
+        .filter(|tab| {
+            if tab.id == "optiscaler" && !supports_optiscaler {
+                return false;
+            }
+            crate::registry::FIELDS.iter().any(|f| {
+                f.section == FieldSection::Performance
+                    && f.supported_on_host()
+                    && (!is_steam || f.applies_to_steam())
+                    && subtab_of(f) == Some(tab.id)
+            })
+        })
+        .collect()
 }

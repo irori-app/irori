@@ -51,7 +51,7 @@ pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
     ),
 ];
 
-pub(crate) const NETWORK_MODE: &[ChoiceOption] = &[
+pub const NETWORK_MODE: &[ChoiceOption] = &[
     str_opt("auto", "settings.option.network_mode.auto"),
     str_opt("online", "settings.option.network_mode.online"),
     str_opt("offline", "settings.option.network_mode.offline"),

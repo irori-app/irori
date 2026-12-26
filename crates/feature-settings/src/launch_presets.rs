@@ -3,6 +3,7 @@
 //! to the game defaults or to several games at once, and saved from them.
 
 mod dialog;
+mod review;
 use dialog::open_apply_dialog;
 #[cfg(test)]
 pub(crate) use dialog::{filter_games, installed_games};
@@ -105,6 +106,8 @@ pub(crate) struct LaunchPresetsPanel {
     selected: Option<String>,
     /// The "Save as preset" name field while it is open.
     naming: Option<Entity<InputState>>,
+    draft: LaunchPreset,
+    omitted: std::collections::HashSet<&'static str>,
     error: Option<SharedString>,
     language: LanguageStamp,
     _naming_subscription: Option<Subscription>,
@@ -143,6 +146,8 @@ impl LaunchPresetsPanel {
             has_nvidia_gpu: None,
             selected: None,
             naming: None,
+            draft: LaunchPreset::default(),
+            omitted: Default::default(),
             error: None,
             language: LanguageStamp::new(),
             _naming_subscription: None,
@@ -194,27 +199,17 @@ impl LaunchPresetsPanel {
     }
 
     fn apply_now(&mut self, preset: LaunchPreset, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let name = preset_name(&preset);
-        let message = match self.game() {
-            Some(id) => {
-                let title = b
+        let games = self
+            .game()
+            .map(|id| {
+                let title = backend(cx)
                     .game(id)
                     .map(|g| g.title.clone())
                     .unwrap_or_else(|| id.app_name.to_string());
-                b.settings
-                    .apply_launch_preset(&preset, std::slice::from_ref(id));
-                t_args(
-                    "settings.presets.applied_game",
-                    &[("preset", &name), ("title", &title)],
-                )
-            }
-            None => {
-                b.settings.apply_launch_preset_to_defaults(&preset);
-                t_args("settings.presets.applied_defaults", &[("preset", &name)])
-            }
-        };
-        window.push_notification(Notification::success(message), cx);
+                vec![(id.clone(), title)]
+            })
+            .unwrap_or_default();
+        review::open(preset, games, window, cx);
     }
 
     fn open_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -224,6 +219,19 @@ impl LaunchPresetsPanel {
             .and_then(|id| b.game(id))
             .map(|g| g.title.clone())
             .unwrap_or_default();
+        let overrides = match self.game() {
+            Some(id) => b.settings.cached_overrides(id).unwrap_or_default(),
+            None => irori_core::GameSettingsOverrides::diff(
+                &irori_core::GameSettings::default(),
+                &b.settings.app().game,
+            ),
+        };
+        self.draft = LaunchPreset::capture(String::new(), suggestion, &overrides);
+        self.omitted.clear();
+        self.show_name(window, cx);
+    }
+    fn show_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let suggestion = self.draft.name.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("settings.presets.name_placeholder"))
@@ -260,26 +268,50 @@ impl LaunchPresetsPanel {
             cx.notify();
             return;
         }
-        let from = self.game().cloned();
-        match backend(cx)
-            .settings
-            .save_launch_preset(&name, from.as_ref())
-        {
-            Ok(preset) => {
-                self.close_naming(cx);
-                window.push_notification(
-                    Notification::success(t_args(
-                        "settings.presets.saved",
-                        &[("preset", &preset.name)],
-                    )),
-                    cx,
-                );
-            }
-            Err(_) => {
-                self.error = Some(t("settings.presets.error.empty"));
-                cx.notify();
-            }
+        let mut preset = self.draft.clone();
+        preset.name = name.trim().to_owned();
+        preset
+            .values
+            .retain(|k, _| !self.omitted.contains(k.as_str()));
+        if preset.keys().is_empty() {
+            self.error = Some(t("settings.presets.error.empty"));
+            cx.notify();
+            return;
         }
+        let new = preset.id.is_empty();
+        if new {
+            preset.id = format!(
+                "user:{:x}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|v| v.as_nanos())
+                    .unwrap_or_default()
+            );
+        }
+        let mut stored = false;
+        backend(cx).settings.update_app(|a| {
+            if new {
+                a.launch_presets.push(preset.clone());
+                stored = true;
+            } else if let Some(old) = a.launch_presets.iter_mut().find(|p| p.id == preset.id) {
+                *old = preset.clone();
+                stored = true;
+            }
+        });
+        if !stored {
+            self.error = Some(t("settings.presets.stale"));
+            cx.notify();
+            return;
+        }
+        self.close_naming(cx);
+        self.selected = Some(preset.id.clone());
+        window.push_notification(
+            Notification::success(t_args(
+                "settings.presets.saved",
+                &[("preset", &preset.name)],
+            )),
+            cx,
+        );
     }
 
     fn confirm_remove(
@@ -414,6 +446,8 @@ impl LaunchPresetsPanel {
                 btn.outline()
             }
         };
+        let duplicate = preset.clone();
+        let edit = preset.clone();
         let actions = h_flex()
             .gap_1p5()
             .flex_wrap()
@@ -421,6 +455,42 @@ impl LaunchPresetsPanel {
             .items_center()
             .child(apply_btn)
             .child(games_btn)
+            .child(
+                Button::new(("preset-duplicate", ix))
+                    .ghost()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::Copy)
+                    .tooltip(t("settings.controller_map.games.profile_duplicate"))
+                    .accessibility_label(t("settings.controller_map.games.profile_duplicate"))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.draft = duplicate.clone();
+                        this.draft.name = format!(
+                            "{} · {}",
+                            preset_name(&duplicate),
+                            t("settings.common.copy")
+                        );
+                        this.draft.id.clear();
+                        this.omitted.clear();
+                        this.show_name(w, cx);
+                    })),
+            )
+            .when(!preset.is_builtin(), |row| {
+                row.child(
+                    Button::new(("preset-edit", ix))
+                        .ghost()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Pencil)
+                        .tooltip(t("settings.common.edit"))
+                        .accessibility_label(t("settings.common.edit"))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.draft = edit.clone();
+                            this.omitted.clear();
+                            this.show_name(w, cx);
+                        })),
+                )
+            })
             .when(!preset.is_builtin(), |row| {
                 row.child(
                     Button::new(ElementId::Name(format!("preset-remove-{ix}").into()))
@@ -493,7 +563,7 @@ impl LaunchPresetsPanel {
 impl Render for LaunchPresetsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.language.changed() && self.naming.is_some() {
-            cx.defer_in(window, |this, window, cx| this.open_naming(window, cx));
+            cx.defer_in(window, |this, window, cx| this.show_name(window, cx));
         }
         let c = UiColors::of(cx);
         let hide_nvidia = should_hide_nvidia_preset(&self.target, self.has_nvidia_gpu);
@@ -576,6 +646,27 @@ impl Render for LaunchPresetsPanel {
                 .bg(c.muted_bg.opacity(0.45))
                 .border_t_1()
                 .border_color(c.hairline)
+                .child(
+                    h_flex().flex_wrap().gap_3().children(
+                        self.draft
+                            .keys()
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, key)| {
+                                gpui_kit::component::checkbox::Checkbox::new(("save-key", index))
+                                    .checked(!self.omitted.contains(key))
+                                    .label(t(setting_label_key(key)))
+                                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                        if *on {
+                                            this.omitted.remove(key);
+                                        } else {
+                                            this.omitted.insert(key);
+                                        }
+                                        cx.notify();
+                                    }))
+                            }),
+                    ),
+                )
                 .child(
                     h_flex()
                         .gap_2()

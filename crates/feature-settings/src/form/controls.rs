@@ -67,10 +67,13 @@ impl SettingsForm {
             {
                 return false;
             }
-            // Per-game frame generation is owned by the dedicated `FrameGenPanel`
-            // (LSFG-VK, MAKO, AFMF, Smooth Motion); keep the registry rows only on
-            // `Settings -> Game defaults -> Graphics` while keeping them in
-            // `self.fields` so `unmatched_overridden_keys()` routes overrides to `Changed`.
+            if matches!(self.target, FormTarget::Defaults)
+                && let Some(parent) = crate::layout::legacy_graphics_parent(f)
+                && !self.bool_value(parent)
+            {
+                return false;
+            }
+            // Per-game frame generation has a dedicated FrameGenPanel.
             if matches!(self.target, FormTarget::Game(_))
                 && f.group == "settings.group.frame_generation"
             {
@@ -120,9 +123,6 @@ impl SettingsForm {
                     };
                     if let Some(tab) = self.subtab
                         && field_tab != Some(tab)
-                        && !(matches!(self.target, FormTarget::Game(_))
-                            && matches!(tab, "display-perf" | "gamescope")
-                            && matches!(field_tab, Some("display-perf" | "gamescope")))
                     {
                         return false;
                     }
@@ -255,15 +255,30 @@ impl SettingsForm {
         }
     }
 
-    pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
-        let need = NeedContext {
+    fn need_context(&self) -> NeedContext<'_> {
+        NeedContext {
             host: irori_core::HostPlatform::current(),
             graphics: self.graphics.as_deref(),
             chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
             native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
             gamemode_available: self.gamemode_available,
             use_game_mode: self.bool_value("useGameMode"),
-        };
+        }
+    }
+
+    // A previously enabled global feature must remain switchable off even
+    // after the required GPU or Vulkan layer has been removed.
+    fn can_disable_legacy_default(&self, spec: &FieldSpec) -> bool {
+        matches!(self.target, FormTarget::Defaults)
+            && crate::layout::legacy_graphics_parent(spec) == Some(spec.path)
+            && self.bool_value(spec.path)
+    }
+
+    pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
+        if self.can_disable_legacy_default(spec) {
+            return None;
+        }
+        let need = self.need_context();
         if let Some(reason) = spec.needs.iter().find_map(|n| n.blocker(&need)) {
             return Some(t(reason));
         }
@@ -274,14 +289,10 @@ impl SettingsForm {
     }
 
     pub(super) fn hardware_blocked(&self, spec: &FieldSpec) -> bool {
-        let need = NeedContext {
-            host: irori_core::HostPlatform::current(),
-            graphics: self.graphics.as_deref(),
-            chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
-            native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
-            gamemode_available: self.gamemode_available,
-            use_game_mode: self.bool_value("useGameMode"),
-        };
+        if self.can_disable_legacy_default(spec) {
+            return false;
+        }
+        let need = self.need_context();
         spec.needs.iter().any(|n| n.blocker(&need).is_some())
     }
 
@@ -545,7 +556,12 @@ impl SettingsForm {
                 self.panels.insert(spec.path, view.into());
             }
             CustomKind::PrefixProfile => {
-                let target = self.target.clone();
+                let target = match &self.target {
+                    crate::form::FormTarget::Game(id) => {
+                        irori_prefix_ui::ProfileTarget::Game(id.clone())
+                    }
+                    _ => irori_prefix_ui::ProfileTarget::Defaults,
+                };
                 let view = cx
                     .new(|cx| crate::prefix_profiles::PrefixProfilePicker::new(target, window, cx));
                 self.panels.insert(spec.path, view.into());

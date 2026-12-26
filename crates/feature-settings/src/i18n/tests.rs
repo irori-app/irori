@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock as Lazy;
 
 use irori_ui::i18n::LANGUAGES;
 use regex::Regex;
@@ -56,7 +57,10 @@ fn every_key_used_in_sources_exists() {
     let mut used = BTreeSet::new();
 
     // Scan this crate's own sources for both `t(...)` calls and `settings.*` literals.
-    let mut stack = vec![manifest.join("src")];
+    let mut stack = vec![
+        manifest.join("src"),
+        manifest.join("../settings-registry/src"),
+    ];
     while let Some(path) = stack.pop() {
         if path.is_dir() {
             for entry in std::fs::read_dir(&path).expect("read src dir") {
@@ -74,6 +78,7 @@ fn every_key_used_in_sources_exists() {
         {
             let key = &c[1];
             if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
+                Some("ui") => Some(include_str!("../../../ui/locales/en.json")),
                 Some("manage") => Some(include_str!("../../../feature-manage/locales/en.json")),
                 Some("library") => Some(include_str!("../../../feature-library/locales/en.json")),
                 _ => None,
@@ -95,6 +100,7 @@ fn every_key_used_in_sources_exists() {
 
     // Satellite tuning crates, shared UI helpers, and `crates/reshade` also use `settings.*` keys.
     let mut shared = vec![
+        manifest.join("../prefix-ui/src"),
         manifest.join("../reshade/src"),
         manifest.join("../ui/src"),
         manifest.join("../feature-hud/src"),

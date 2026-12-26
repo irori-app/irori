@@ -61,6 +61,8 @@
 # Layer 5: UI, features, helpers, and desktop shell
 /crates/ui-kit/ @EdwardTheBanker @countradooku
 /crates/ui/ @EdwardTheBanker @countradooku
+/crates/prefix-ui/ @EdwardTheBanker @countradooku
+/crates/settings-registry/ @EdwardTheBanker @countradooku
 /crates/ui-bigpicture/ @EdwardTheBanker @countradooku
 /crates/feature-*/ @EdwardTheBanker @countradooku
 /crates/irori/ @EdwardTheBanker @countradooku

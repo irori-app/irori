@@ -2,20 +2,15 @@
 //! horizontal sub-tabs for long pages, dependent-field hiding, group
 //! descriptions, and side-by-side field pairs.
 
-mod tabs;
+pub(crate) mod tabs;
 #[cfg(test)]
 mod tests;
 
+use serde_json::Value;
 pub(crate) use tabs::{
     BACKUP_TABS, CONTROLLER_TABS, DEFAULTS_TABS, GAME_DISPLAY_PERF_TABS, GAME_WINE_TABS,
     GENERAL_TABS, SIDEBAR_GROUPS, SubTab, defaults_sections_for_tab, supported_defaults_tabs,
 };
-#[cfg(test)]
-pub(crate) use tabs::{
-    GAME_PERFORMANCE_TABS, game_performance_tabs_for, supported_game_performance_tabs,
-};
-
-use serde_json::Value;
 
 use crate::registry::{FieldSection, FieldSpec};
 use crate::value::{bool_at, get_path};
@@ -37,14 +32,6 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
             } else {
                 Some("performance")
             }
-        }
-        FieldSection::Gpu
-            if matches!(
-                spec.group,
-                "settings.group.frame_generation" | "settings.group.upscalers"
-            ) || matches!(spec.path, "enableFSR" | "maxSharpness") =>
-        {
-            Some("graphics")
         }
         FieldSection::Gpu => Some("performance"),
         FieldSection::Launch => Some("launch"),
@@ -117,6 +104,12 @@ pub(crate) fn game_subtab_of(spec: &FieldSpec) -> Option<&'static str> {
             ) =>
         {
             Some("display-perf")
+        }
+        FieldSection::Gpu
+            if spec.group == "settings.group.upscalers"
+                || matches!(spec.path, "enableFSR" | "maxSharpness") =>
+        {
+            Some("upscalers")
         }
         FieldSection::Gpu => Some("display-perf"),
         _ => subtab_of(spec),
@@ -383,4 +376,15 @@ pub(crate) fn match_pair(first: &str, second: &str) -> Option<&'static FieldPair
     FIELD_PAIRS
         .iter()
         .find(|p| p.first == first && p.second == second)
+}
+
+/// Only expose existing legacy defaults, so they can be reviewed and switched
+/// off without rewriting global or per-game values on startup.
+pub(crate) fn legacy_graphics_parent(spec: &FieldSpec) -> Option<&'static str> {
+    match spec.path {
+        "enableFSR" | "maxSharpness" => Some("enableFSR"),
+        "iroriSmoothMotion" => Some("iroriSmoothMotion"),
+        _ if spec.group == "settings.group.frame_generation" => Some("iroriLsfg.enabled"),
+        _ => None,
+    }
 }

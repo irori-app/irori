@@ -6,7 +6,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
@@ -15,10 +15,9 @@ use gpui_kit::{
 use irori_core::{FrameGenLayer, GameHudMode, GameSettings};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::icon_halo;
 
 use super::{GameSection, GameSettingsView};
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_panel, neutral_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, RowState, disclosure_row, field_row, group_panel};
 
 struct PanelOverrideInfo {
     label: SharedString,
@@ -259,7 +258,7 @@ impl GameSettingsView {
     pub(super) fn render_changed(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let form = self.form.read(cx);
         let has_form_rows = form.visible_count() > 0;
-        let two_cols = has_form_rows && form.changed_uses_two_columns(window);
+        let wide = has_form_rows && form.changed_wide(window);
         let unmatched = form.unmatched_overridden_keys();
         if unmatched.is_empty() {
             return self.form.clone().into_any_element();
@@ -269,79 +268,71 @@ impl GameSettingsView {
         let hairline = irori_ui::surface::hairline_color(cx);
 
         let panel_count = unmatched.len();
-        let panel_header = h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
-            .gap_2p5()
-            .items_center()
-            .child(icon_halo(
-                IconName::Layers,
-                cx.theme().primary,
-                rems(1.85),
-                cx,
-            ))
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .child(t("settings.game.changed.panels_heading")),
-            )
-            .child(neutral_pill_tag(panel_count.to_string(), cx));
-
-        let panel_card =
-            unmatched
-                .into_iter()
-                .fold(group_panel(cx).child(panel_header), |card, key| {
-                    let info = describe_override(&key, &settings);
-                    let row = RowState {
-                        label: info.label,
-                        help: info.summary,
-                        hide_overridden_pill: true,
-                        ..Default::default()
-                    };
-                    let open_target = info.target.filter(|(sec, _)| valid_sections.contains(sec));
-                    let key_reset = key.clone();
-                    let open_btn = open_target.map(|(sec, subtab)| {
-                        Button::new(ElementId::Name(format!("changed-open-{key}").into()))
-                            .outline()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.game.changed.open_panel"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_with_subtab(sec, subtab, window, cx);
-                            }))
-                    });
-                    let reset_btn =
-                        Button::new(ElementId::Name(format!("changed-reset-{key}").into()))
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::RotateCcw)
-                            .label(t("settings.game.reset_all.confirm"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                backend(cx)
-                                    .settings
-                                    .set_game_value(&this.id, &key_reset, None);
-                                cx.notify();
-                            }));
-                    let control = h_flex()
-                        .gap_2()
-                        .items_center()
-                        .children(open_btn)
-                        .child(reset_btn)
-                        .into_any_element();
-                    card.child(
-                        div()
-                            .border_t_1()
-                            .border_color(hairline)
-                            .child(field_row(row, control, cx)),
-                    )
+        let expanded = form.changed_expanded("panels", panel_count);
+        let panel_header = disclosure_row(
+            "changed-toggle-panels",
+            Some(IconName::Layers),
+            t("settings.game.changed.panels_heading"),
+            Some(panel_count.to_string().into()),
+            expanded,
+            cx,
+            cx.listener(move |this, _, _, cx| {
+                this.form
+                    .update(cx, |f, cx| f.set_changed_expanded("panels", !expanded, cx));
+            }),
+        );
+        let panel_card = unmatched
+            .into_iter()
+            .take(if expanded { panel_count } else { 0 })
+            .fold(group_panel(cx).child(panel_header), |card, key| {
+                let info = describe_override(&key, &settings);
+                let row = RowState {
+                    label: info.label,
+                    help: info.summary,
+                    hide_overridden_pill: true,
+                    ..Default::default()
+                };
+                let open_target = info.target.filter(|(sec, _)| valid_sections.contains(sec));
+                let key_reset = key.clone();
+                let open_btn = open_target.map(|(sec, subtab)| {
+                    Button::new(ElementId::Name(format!("changed-open-{key}").into()))
+                        .outline()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .label(t("settings.game.changed.open_panel"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_with_subtab(sec, subtab, window, cx);
+                        }))
                 });
+                let reset_btn = Button::new(ElementId::Name(format!("changed-reset-{key}").into()))
+                    .ghost()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::RotateCcw)
+                    .label(t("settings.game.reset_all.confirm"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        backend(cx)
+                            .settings
+                            .set_game_value(&this.id, &key_reset, None);
+                        cx.notify();
+                    }));
+                let control = h_flex()
+                    .gap_2()
+                    .items_center()
+                    .children(open_btn)
+                    .child(reset_btn)
+                    .into_any_element();
+                card.child(
+                    div()
+                        .border_t_1()
+                        .border_color(hairline)
+                        .child(field_row(row, control, cx)),
+                )
+            });
 
         v_flex()
             .w_full()
-            .max_w(if two_cols { rems(84.) } else { rems(60.) })
+            .max_w(if wide { rems(84.) } else { rems(60.) })
             .gap_4()
             .when(has_form_rows, |col| col.child(self.form.clone()))
             .child(panel_card)

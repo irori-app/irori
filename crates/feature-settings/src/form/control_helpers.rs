@@ -1,7 +1,7 @@
 //! Choice list, slider serialization, and shared UI widget helpers for the settings form.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Size, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use irori_core::settings::WineInstallation;
 use irori_core::{GameInfo, InstallPlatform, Runner};
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, RowClickFn, SectionCard, divided_stack};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, RowClickFn, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
@@ -72,15 +72,6 @@ pub(super) fn reset_icon_btn(
 
 pub(super) fn divided_card(rows: Vec<AnyElement>, cx: &App) -> Div {
     group_panel(cx).child(divided_stack(rows, cx))
-}
-
-pub(super) fn titled_section(title: SharedString, first_tight: bool, rows: Vec<AnyElement>) -> Div {
-    v_flex().w_full().min_w_0().child(
-        SectionCard::new()
-            .title(title)
-            .first(first_tight)
-            .rows(rows),
-    )
 }
 
 pub(super) fn selectable_chip(spec: ChipSpec, on_click: RowClickFn, cx: &App) -> Stateful<Div> {

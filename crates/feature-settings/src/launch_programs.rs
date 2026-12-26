@@ -387,6 +387,36 @@ impl LaunchProgramsPanel {
                 cx,
             ))
             .child(row_btn(
+                ElementId::Name(format!("program-up-{ix}").into()),
+                IconName::ArrowUp,
+                t("settings.media.move_up"),
+                None,
+                ix == 0,
+                cx.listener(move |this, _, _, cx| {
+                    let mut items = this.programs.clone();
+                    let to = ix.saturating_sub(1);
+                    if to < items.len() && ix < items.len() && ix != to {
+                        items.swap(ix, to);
+                        this.save(items, cx);
+                    }
+                }),
+            ))
+            .child(row_btn(
+                ElementId::Name(format!("program-down-{ix}").into()),
+                IconName::ArrowDown,
+                t("settings.media.move_down"),
+                None,
+                ix + 1 >= self.programs.len(),
+                cx.listener(move |this, _, _, cx| {
+                    let mut items = this.programs.clone();
+                    let to = ix.saturating_add(1);
+                    if to < items.len() && ix < items.len() && ix != to {
+                        items.swap(ix, to);
+                        this.save(items, cx);
+                    }
+                }),
+            ))
+            .child(row_btn(
                 ElementId::Name(format!("program-edit-{ix}").into()),
                 IconName::Pencil,
                 t("settings.common.edit"),
@@ -582,6 +612,7 @@ impl Render for LaunchProgramsPanel {
         });
         let rows = programs
             .iter()
+            .filter(|_| self.editor.is_none())
             .enumerate()
             .map(|(ix, p)| self.render_row(ix, p, cx))
             .collect();

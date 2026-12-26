@@ -31,6 +31,7 @@ pub(crate) struct HowItStartsPanel {
     id: GameId,
     load: Load,
     revision: u64,
+    expanded: bool,
     cmd_expanded: bool,
     vars_expanded: bool,
     scroll: UniformListScrollHandle,
@@ -52,6 +53,7 @@ impl HowItStartsPanel {
             id,
             load: Load::Loading,
             revision: models(cx).settings.read(cx).game_revision,
+            expanded: false,
             cmd_expanded: false,
             vars_expanded: false,
             scroll: UniformListScrollHandle::new(),
@@ -98,31 +100,8 @@ impl Render for HowItStartsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let loading = matches!(self.load, Load::Loading);
         let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
-        let env_count = match &self.load {
-            Load::Ready(how) if !how.handed_over => how.env.len(),
-            _ => 0,
-        };
+        let vars_btn = self.variables_button(cx);
         let vars_expanded = self.vars_expanded;
-        let vars_icon = if vars_expanded {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        };
-        let vars_btn = (env_count > 0).then(|| {
-            CapsuleBtn::outline(
-                "how-it-starts-vars",
-                t_args(
-                    "settings.how_it_starts.variables",
-                    &[("count", &env_count.to_string())],
-                ),
-            )
-            .xs()
-            .btn_icon(vars_icon)
-            .on_press(cx.listener(|this, _, _, cx| {
-                this.vars_expanded = !this.vars_expanded;
-                cx.notify();
-            }))
-        });
         let header = h_flex()
             .w_full()
             .flex_wrap()
@@ -142,7 +121,27 @@ impl Render for HowItStartsPanel {
                     .items_center()
                     .flex_wrap()
                     .gap_1p5()
-                    .children(vars_btn)
+                    .child(
+                        CapsuleBtn::ghost(
+                            "how-toggle",
+                            t(if self.expanded {
+                                "settings.preview.hide"
+                            } else {
+                                "settings.preview.show"
+                            }),
+                        )
+                        .xs()
+                        .btn_icon(if self.expanded {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .on_press(cx.listener(|this, _, _, cx| {
+                            this.expanded = !this.expanded;
+                            cx.notify();
+                        })),
+                    )
+                    .children(vars_btn.filter(|_| self.expanded))
                     .child(
                         CapsuleBtn::new("how-it-starts-refresh".into(), CapsuleBtnVariant::Outline)
                             .xs()
@@ -282,6 +281,36 @@ impl Render for HowItStartsPanel {
             .min_w_0()
             .gap_2p5()
             .child(header)
-            .child(body)
+            .children(self.expanded.then_some(body))
+    }
+}
+
+impl HowItStartsPanel {
+    fn variables_button(&self, cx: &Context<Self>) -> Option<CapsuleBtn> {
+        let env_count = match &self.load {
+            Load::Ready(how) if !how.handed_over => how.env.len(),
+            _ => 0,
+        };
+        let vars_expanded = self.vars_expanded;
+        let vars_icon = if vars_expanded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+        (env_count > 0).then(|| {
+            CapsuleBtn::outline(
+                "how-it-starts-vars",
+                t_args(
+                    "settings.how_it_starts.variables",
+                    &[("count", &env_count.to_string())],
+                ),
+            )
+            .xs()
+            .btn_icon(vars_icon)
+            .on_press(cx.listener(|this, _, _, cx| {
+                this.vars_expanded = !this.vars_expanded;
+                cx.notify();
+            }))
+        })
     }
 }

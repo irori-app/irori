@@ -27,3 +27,16 @@ fn steam_default_is_not_a_named_build() {
     assert!(verified(&s, &selected));
     assert!(!verified(&s, &None));
 }
+
+#[test]
+fn steam_prefix_actions_require_verified_mapping() {
+    let mut p = SteamProton::default();
+    assert!(p.blocked());
+    p.saved = Some(CompatTools::default());
+    assert!(!p.blocked());
+    p.pending = Some(None);
+    assert!(p.blocked());
+    p.pending = None;
+    p.failed = true;
+    assert!(p.blocked());
+}

@@ -598,6 +598,7 @@ impl ButtonMapPanel {
             return col()
                 .gap_3()
                 .children(top_card)
+                .child(self.render_device_preview(prefs, shown, (avail_w_rem, vis_h_rem), cx))
                 .child(
                     row().child(
                         irori_ui::components::CapsuleBtn::ghost(

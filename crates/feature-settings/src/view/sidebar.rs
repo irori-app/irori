@@ -152,7 +152,7 @@ impl SettingsView {
                         if defaults && tab.id == "gamescope" {
                             continue;
                         }
-                        if defaults && !hud_inserted && matches!(tab.id, "graphics" | "replay") {
+                        if defaults && !hud_inserted && tab.id == "replay" {
                             hud_inserted = true;
                             if SettingsSection::PerformanceHud.supported_on_host() {
                                 list = list.child(self.hud_nav_item(searching, cx));

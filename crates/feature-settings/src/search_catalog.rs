@@ -88,7 +88,9 @@ fn breadcrumb_for(section: SettingsSection, tab_id: Option<&str>) -> SharedStrin
 
 /// Whether `spec` is currently relevant in application settings on this machine.
 fn available_in_app(spec: &FieldSpec) -> bool {
-    spec.supported_on_host() && spec.scope != Scope::GameOnly
+    spec.supported_on_host()
+        && spec.scope != Scope::GameOnly
+        && crate::layout::legacy_graphics_parent(spec).is_none()
 }
 
 /// Synthetic setting path for the Settings sidebar "Highlight changed
@@ -395,13 +397,9 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
                 "game-defaults/wine",
                 "compatibility wine proton prefix umu esync fsync ntsync dxvk vkd3d anti-cheat eac battleye",
             ),
-            "graphics" => (
-                "game-defaults/graphics",
-                "frame generation smooth motion lsfg dlss fsr xess upscaling melhorias gráficas",
-            ),
             "performance" => (
                 "game-defaults/performance",
-                "performance graphics gpu card gamemode fps limit limiter vsync dlss fsr xess reflex frame generation smooth motion shader cache",
+                "performance graphics gpu card gamemode fps limit limiter vsync dlss fsr xess reflex upscaling shader cache",
             ),
             "gamescope" => (
                 "game-defaults/gamescope",

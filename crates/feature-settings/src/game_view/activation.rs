@@ -56,15 +56,16 @@ impl GameSettingsView {
             GameSection::Log => {
                 self.log.update(cx, |l, cx| l.start(window, cx));
             }
-            GameSection::Launch if self.official_proton(cx) && self.uses_wine(cx) => {
-                self.refresh_proton(false, false, window, cx)
-            }
-            GameSection::Wine
-                if self.wine_tab == "tools"
-                    && self.id.runner != Runner::Steam
-                    && self.uses_wine(cx) =>
-            {
-                self.winetricks.update(cx, |w, cx| w.activate(window, cx));
+            GameSection::Wine => {
+                if self.official_proton(cx) {
+                    self.refresh_proton(false, false, window, cx);
+                }
+                if self.wine_tabs(cx).iter().any(|tab| tab.id == "tools") {
+                    self.refresh_destination(window, cx);
+                    if self.wine_tab == "tools" {
+                        self.winetricks.update(cx, |w, cx| w.activate(window, cx));
+                    }
+                }
             }
             GameSection::ShadersHdr => {
                 if self.supports_graphics_mods(cx) {
@@ -105,11 +106,47 @@ impl GameSettingsView {
                 self.activate_optiscaler(window, cx);
             }
             GameSection::FrameGen => {
+                if self
+                    .form
+                    .read(cx)
+                    .optiscaler_panel()
+                    .is_some_and(|o| (o.is_installed_and_enabled)(cx))
+                {
+                    self.activate_optiscaler(window, cx);
+                }
                 if let Some(fg) = &self.frame_gen {
                     (fg.activate)(window, cx);
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl GameSettingsView {
+    pub(super) fn resolved_form_filter(&self) -> Option<(Vec<FieldSection>, Option<&'static str>)> {
+        match self.section {
+            GameSection::Wine if self.wine_tab == "compatibility" => {
+                Some((vec![FieldSection::Wine], None))
+            }
+            GameSection::Launch => Some((vec![FieldSection::Launch], None)),
+            GameSection::DisplayPerformance => match self.display_perf_tab {
+                "gamescope" => Some((
+                    vec![FieldSection::Performance, FieldSection::Gpu],
+                    Some("gamescope"),
+                )),
+                _ => Some((
+                    vec![FieldSection::Performance, FieldSection::Gpu],
+                    Some("display-perf"),
+                )),
+            },
+            GameSection::PerformanceHud => Some((vec![FieldSection::Performance], Some("hud"))),
+            GameSection::Upscaling => Some((vec![FieldSection::Gpu], Some("upscalers"))),
+            GameSection::OptiScaler => Some((vec![FieldSection::Performance], Some("optiscaler"))),
+            GameSection::Replay => Some((vec![FieldSection::Performance], Some("replay"))),
+            GameSection::CloudSaves => Some((vec![FieldSection::CloudSaves], None)),
+            GameSection::Artwork => Some((vec![FieldSection::Artwork], None)),
+            _ => None,
         }
     }
 }

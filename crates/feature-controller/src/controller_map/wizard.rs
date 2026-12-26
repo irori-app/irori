@@ -31,26 +31,12 @@ use irori_ui::{backend, models};
 use irori_ui::appearance::hex;
 
 use super::{
-    ButtonMapPanel, abs_center, abs_rect, btn_ic, btn_sm, card_box, col, dot, guide_label,
-    is_round_button, layout_family_name, render_keycap, row, row_between, sync_profile_files_async,
-    txt_xs,
+    ButtonMapPanel, abs_rect, btn_ic, btn_sm, card_box, col, dot, guide_label, is_round_button,
+    layout_family_name, render_keycap, row, row_between, sync_profile_files_async, txt_xs,
 };
 
 pub(super) const ADVANCE_DELAY: Duration = Duration::from_millis(160);
 const STAGE_WIDTH_REM: f32 = 28.0;
-const SPOT_LABELS: &[PadButton] = &[
-    LeftTrigger,
-    RightTrigger,
-    LeftShoulder,
-    RightShoulder,
-    South,
-    East,
-    West,
-    North,
-    LeftStickClick,
-    RightStickClick,
-];
-
 pub(super) fn calibration_cap_label(button: PadButton, shown: ControllerKind) -> SharedString {
     match button {
         DPadUp => "↑".into(),
@@ -303,7 +289,7 @@ impl CalibrationWizard {
 
     fn render_spotlight_stage(&mut self, target_btn: PadButton, cx: &mut App) -> AnyElement {
         let (c, t) = (UiColors::of(cx), cx.theme());
-        let (fg_p, ring, radius_lg) = (t.primary_foreground, t.ring, t.radius_lg);
+        let (ring, radius_lg) = (t.ring, t.radius_lg);
         let colours = Colours {
             body: hex(c.secondary),
             outline: hex(c.border),
@@ -327,42 +313,12 @@ impl CalibrationWizard {
         );
         let svg = drawing::svg(shape, &colours, &lit, &[Part::Button(target_btn)], false);
         let (sx, sy) = drawing::spot(shape, Part::Button(target_btn));
-        let (pw, ph, round_pulse) = match target_btn {
-            LeftTrigger | RightTrigger => (5.2, 2.5, false),
-            LeftShoulder | RightShoulder => (6.0, 2.3, false),
-            LeftStickClick | RightStickClick => (4.0, 4.0, true),
-            Select | Start | DPadUp | DPadDown | DPadLeft | DPadRight => (2.4, 2.4, true),
-            _ => (3.1, 3.1, true),
-        };
-
-        let mut labels = Vec::with_capacity(13);
-        for &btn in SPOT_LABELS {
-            let (bx, by) = drawing::spot(shape, Part::Button(btn));
-            let col = if btn == target_btn { fg_p } else { c.muted };
-            labels.push(
-                abs_center(bw * bx - 1.5, bh * by - 0.75, 3.0, 1.5)
-                    .text_xs()
-                    .font_bold()
-                    .text_color(col)
-                    .child(shown.button_label(btn)),
-            );
-        }
-        for btn in [Select, Start, Guide] {
-            let (lx, ly) = drawing::label_spot(shape, Part::Button(btn));
-            let text = if btn == Guide {
-                guide_label(shown)
-            } else {
-                shown.button_label(btn)
-            };
-            let col = if btn == target_btn { c.fg } else { c.muted };
-            labels.push(
-                abs_center(bw * lx - 2.0, bh * ly - 0.6, 4.0, 1.2)
-                    .text_xs()
-                    .font_medium()
-                    .text_color(col)
-                    .child(text),
-            );
-        }
+        let (fraction_w, fraction_h) = drawing::button_size_fraction(shape, target_btn);
+        let (pw, ph) = (fraction_w * bw + 0.18, fraction_h * bh + 0.18);
+        let round_pulse = !matches!(
+            target_btn,
+            LeftTrigger | RightTrigger | LeftShoulder | RightShoulder
+        );
 
         let image = match &self.stage_svg {
             Some((cached, img)) if cached == &svg => Arc::clone(img),
@@ -399,8 +355,7 @@ impl CalibrationWizard {
             .child(
                 abs_rect(0.0, 0.0, bw, bh)
                     .child(img(image).size_full())
-                    .child(pulse)
-                    .children(labels),
+                    .child(pulse),
             );
         let card = card_box(
             radius_lg,

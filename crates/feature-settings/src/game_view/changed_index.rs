@@ -83,10 +83,13 @@ fn section_and_subtab_for_key(key: &str) -> Option<(GameSection, Option<&'static
     }
 }
 
-fn home_for_spec(spec: &registry::FieldSpec) -> (GameSection, Option<&'static str>) {
+pub(super) fn home_for_spec(spec: &registry::FieldSpec) -> (GameSection, Option<&'static str>) {
     match spec.section {
         FieldSection::Wine => (GameSection::Wine, Some("compatibility")),
         FieldSection::Launch => (GameSection::Launch, None),
+        FieldSection::Gpu if crate::layout::game_subtab_of(spec) == Some("upscalers") => {
+            (GameSection::Upscaling, None)
+        }
         FieldSection::Gpu => (GameSection::DisplayPerformance, Some("display-gpu")),
         FieldSection::Performance => match crate::layout::game_subtab_of(spec) {
             Some("gamescope") => (GameSection::DisplayPerformance, Some("gamescope")),

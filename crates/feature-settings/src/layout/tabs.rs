@@ -53,7 +53,7 @@ pub(crate) struct SubTab {
     pub icon: IconName,
 }
 
-const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTab {
+pub(crate) const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTab {
     SubTab {
         id,
         label_key,
@@ -119,11 +119,6 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
         "settings.game.section.gamescope",
         IconName::Monitor,
     ),
-    tab(
-        "graphics",
-        "settings.visual.enhancements",
-        IconName::Scaling,
-    ),
     tab("replay", "settings.game.section.clips", IconName::Video),
 ];
 
@@ -131,17 +126,22 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
 pub(crate) const GAME_WINE_TABS: &[SubTab] = &[
     tab(
         "compatibility",
-        "settings.game.section.wine",
-        IconName::Wine,
+        "settings.compat.environment",
+        IconName::Layers,
     ),
-    tab("tools", "settings.game.section.tools", IconName::Hammer),
+    tab("tools", "settings.compat.components", IconName::Package),
+    tab(
+        "prefix-backups",
+        "settings.compat.backups",
+        IconName::RotateCcw,
+    ),
 ];
 
 /// Horizontal sub-tabs inside Game Settings -> Display & Performance.
 pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
     tab(
         "display-gpu",
-        "settings.game.section.display_perf",
+        "settings.game.section.display_gpu",
         IconName::Gauge,
     ),
     tab(
@@ -149,19 +149,6 @@ pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
         "settings.game.section.gamescope",
         IconName::Monitor,
     ),
-];
-
-/// Sub-tabs for legacy test coverage of Performance section partitioning.
-#[cfg(test)]
-pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[
-    tab("hud", "settings.page.performance_hud", IconName::Activity),
-    tab(
-        "performance",
-        "settings.subtab.defaults.performance",
-        IconName::Gauge,
-    ),
-    tab("optiscaler", "settings.group.optiscaler", IconName::Scaling),
-    tab("replay", "settings.subtab.defaults.replay", IconName::Video),
 ];
 
 /// Sub-tabs of Settings -> Saves & backup.
@@ -179,7 +166,6 @@ pub(crate) const BACKUP_TABS: &[SubTab] = &[
 pub(crate) fn defaults_sections_for_tab(tab: &str) -> &'static [FieldSection] {
     match tab {
         "wine" => &[FieldSection::Wine],
-        "graphics" => &[FieldSection::Gpu],
         "performance" => &[FieldSection::Gpu, FieldSection::Performance],
         "gamescope" | "replay" => &[FieldSection::Performance],
         "launch" => &[FieldSection::Launch],
@@ -204,34 +190,6 @@ pub(crate) fn supported_defaults_tabs() -> Vec<SubTab> {
                 sections.contains(&f.section)
                     && f.scope == crate::registry::Scope::Shared
                     && f.supported_on_host()
-                    && subtab_of(f) == Some(tab.id)
-            })
-        })
-        .collect()
-}
-
-/// Horizontal sub-tabs of a game's Performance section supported on the
-/// current host (`Replay` is Linux-only).
-#[cfg(test)]
-pub(crate) fn supported_game_performance_tabs() -> Vec<SubTab> {
-    game_performance_tabs_for(false, true)
-}
-
-/// Horizontal sub-tabs of a game's Performance section supported on the
-/// current host and applicable to a specific game.
-#[cfg(test)]
-pub(crate) fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<SubTab> {
-    GAME_PERFORMANCE_TABS
-        .iter()
-        .copied()
-        .filter(|tab| {
-            if tab.id == "optiscaler" && !supports_optiscaler {
-                return false;
-            }
-            crate::registry::FIELDS.iter().any(|f| {
-                f.section == FieldSection::Performance
-                    && f.supported_on_host()
-                    && (!is_steam || f.applies_to_steam())
                     && subtab_of(f) == Some(tab.id)
             })
         })

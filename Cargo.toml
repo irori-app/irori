@@ -76,6 +76,8 @@ irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
 irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
+irori-prefix-ui = { path = "crates/prefix-ui" }
+irori-settings-registry = { path = "crates/settings-registry" }
 irori-settings = { path = "crates/feature-settings" }
 irori-hud = { path = "crates/feature-hud" }
 irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }

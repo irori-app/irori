@@ -6,6 +6,7 @@ mod bento;
 mod changed_view;
 mod control_helpers;
 mod controls;
+mod disclosures;
 mod frame_rate;
 mod gamescope;
 mod github;
@@ -16,6 +17,7 @@ mod loaders;
 mod media;
 mod mutations;
 mod panels;
+mod performance;
 mod preferences;
 mod render;
 mod render_controls;
@@ -25,7 +27,22 @@ mod saves_layout;
 mod search_render;
 #[cfg(test)]
 mod tests;
+mod wave_card;
 mod wine_tuning;
+
+#[derive(Clone, Copy)]
+pub(crate) enum PrefixAction {
+    Folder,
+    Create,
+    Winecfg,
+    Regedit,
+    Run,
+    Winetricks,
+    Manage,
+    Shaders,
+    Stop,
+}
+impl EventEmitter<PrefixAction> for SettingsForm {}
 
 pub(crate) use actions::{open_config_folder, open_existing_directory};
 
@@ -144,6 +161,11 @@ struct WinePicker {
 /// For a game target, each field that differs from the global default shows
 /// an "Overridden" marker with a reset button.
 pub struct SettingsForm {
+    pub(crate) prefix_actions: bool,
+    pub(crate) prefix_shaders: bool,
+    maintenance_open: bool,
+    changed_expansion: HashMap<&'static str, bool>,
+    reset_selection: std::collections::BTreeSet<&'static str>,
     target: FormTarget,
     fields: Vec<&'static FieldSpec>,
     /// Current values as JSON (`AppSettings` for App/Defaults, effective
@@ -238,6 +260,7 @@ pub struct SettingsForm {
     github_test: github::GithubTokenTest,
     /// Whether the optional `settings.group.scripts` group is manually expanded when empty.
     scripts_expanded: bool,
+    upscalers_expanded: bool,
     /// Whether the Wine & Proton `Advanced` disclosure card is manually expanded.
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
@@ -314,6 +337,12 @@ impl SettingsForm {
             _ => FieldSection::GAME.to_vec(),
         };
         let mut this = Self {
+            prefix_actions: false,
+            prefix_shaders: false,
+            maintenance_open: false,
+            changed_expansion: HashMap::new(),
+            reset_selection: Default::default(),
+            upscalers_expanded: matches!(&target, FormTarget::Game(_)),
             target,
             fields,
             snapshot: Value::Null,
@@ -481,6 +510,7 @@ impl SettingsForm {
 
     /// Show only these sections (in this order).
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
         self.filter = FormFilter::Sections(sections);
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -489,6 +519,7 @@ impl SettingsForm {
     /// Show only the fields that differ from the game defaults (game
     /// target), grouped by section, each with its reset.
     pub fn set_changed_only(&mut self, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
         self.filter = FormFilter::Changed;
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -523,6 +554,7 @@ impl SettingsForm {
 
     /// Show the fields matching a search query, grouped by section.
     pub fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
         self.filter = FormFilter::Query(query.to_string());
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -576,6 +608,8 @@ impl SettingsForm {
         }
         if spec.group == "settings.group.scripts" {
             self.scripts_expanded = true;
+        } else if spec.group == "settings.group.upscalers" {
+            self.upscalers_expanded = true;
         } else if spec.group == "settings.page.advanced" {
             self.wine_advanced_expanded = true;
         } else if spec.group == "settings.group.gamescope" {

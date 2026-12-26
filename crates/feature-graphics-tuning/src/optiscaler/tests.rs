@@ -71,6 +71,26 @@ fn pending_changes_tracks_config_and_executable() {
 }
 
 #[test]
+fn discard_exe_clears_pending_change_without_legacy_config() {
+    let mut config = OptiscalerConfig::default();
+    let mut manifest = sample_manifest(config.clone());
+    manifest.optiscaler = None;
+    let status = OptiscalerStatus {
+        manifest: Some(manifest.clone()),
+        ..Default::default()
+    };
+    let mut chosen = Some(PathBuf::from("/games/Foo/Other.exe"));
+    assert!(has_pending_changes(&status, &config, chosen.as_deref()));
+    assert!(!actions::discard_edits(
+        &mut config,
+        &mut chosen,
+        manifest.optiscaler
+    ));
+    assert!(chosen.is_none());
+    assert!(!has_pending_changes(&status, &config, chosen.as_deref()));
+}
+
+#[test]
 fn target_parts_prefers_chosen_then_detected() {
     let mut status = OptiscalerStatus::default();
     assert!(target_parts(&status, None).is_none());

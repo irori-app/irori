@@ -82,7 +82,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
 | `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
 | `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
-| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
+| `crates/settings-registry` | `irori-settings-registry` | Shared field definitions, availability, localized labels and search |
+| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/` facade, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
 | `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
 | `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
 | `crates/feature-controller` | `irori-controller` | Optional (`feature-controller`, default-on): Controller Hub (`controller_map.rs`, `controllers.rs`), live calibration tester, and Instant Replay settings (`replay.rs`) |
@@ -214,6 +215,7 @@ flowchart TD
         FeatBpTuning["irori-bp-tuning (crates/feature-bp-tuning)"]
         FeatBpStore["irori-bp-store (crates/feature-bp-store)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
+        SettingsRegistry["irori-settings-registry (crates/settings-registry)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
         FeatHud["irori-hud (crates/feature-hud)"]
         FeatGfxTuning["irori-graphics-tuning (crates/feature-graphics-tuning)"]
@@ -356,6 +358,11 @@ flowchart TD
     Ui -- "models + focus_zones + hooks" --> FeatEmulators
     Ui -- "models + focus_zones + hooks" --> FeatWine
     Ui -- "models + focus_zones + hooks" --> FeatBp
+    Ui --> SettingsRegistry
+    Services --> SettingsRegistry
+    Domain --> SettingsRegistry
+    Core --> SettingsRegistry
+    SettingsRegistry --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatHud
     Ui -- "models + focus_zones + hooks" --> FeatGfxTuning

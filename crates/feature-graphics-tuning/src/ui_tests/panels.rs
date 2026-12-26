@@ -504,3 +504,40 @@ fn mods_quick_panel_renders_standalone_and_embedded(cx: &mut TestAppContext) {
     });
     draw_twice(&mut vcx);
 }
+
+#[gpui_kit::test]
+fn frame_gen_exposes_installed_anr_without_leaving_the_page(cx: &mut TestAppContext) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let _guard = crate::lock_test_settings();
+    let (handle, _host, _id, _tmp) =
+        open_at_with_win_game(1024., 768., "anr-editor", cx, |id, w, cx| {
+            let panel = cx.new(|cx| OptiscalerPanel::new(id.clone(), w, cx));
+            let config = OptiscalerConfig {
+                enable_anr_fg: true,
+                ..Default::default()
+            };
+            let status = OptiscalerStatus {
+                manifest: Some(sample_optiscaler_manifest(config, true)),
+                ..Default::default()
+            };
+            panel.update(cx, |p, cx| p.set_status_for_test(status, w, cx));
+            FrameGenPanel::new(id).with_optiscaler(Some(panel))
+        });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    let button = vcx
+        .debug_bounds("fg-opti-editor")
+        .expect("OptiScaler editor");
+    assert_bounds_in_viewport("fg-opti-editor", button, 1024., 768.);
+    // The selector is a vertical list, with the ANR action alongside it.
+    let native = vcx.debug_bounds("fg-method-none").expect("native frames");
+    let mako = vcx.debug_bounds("fg-method-mako").expect("MAKO");
+    assert_eq!(native.origin.x, mako.origin.x);
+    assert!(mako.origin.y >= native.origin.y + native.size.height);
+    assert!(button.origin.x >= native.origin.x + native.size.width);
+    vcx.simulate_click(button.center(), Modifiers::default());
+    draw_twice(&mut vcx);
+    assert!(vcx.debug_bounds("optiscaler-anr-max-auto").is_some());
+}

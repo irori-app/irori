@@ -67,3 +67,13 @@ fn wine_and_display_gpu_overrides_map_to_expected_subtabs() {
     assert_eq!(pair.total_count(), 1);
     assert!(pair.has_section(GameSection::PerformanceHud));
 }
+
+#[test]
+fn upscaler_overrides_belong_to_their_own_game_section() {
+    let mut overrides = GameSettingsOverrides::default();
+    overrides.set("iroriFsr4Upgrade", json!(true));
+    overrides.set("enableFSR", json!(true));
+    let idx = GameChangedIndex::compute(&GameSettings::default(), &overrides);
+    assert!(idx.has_section(GameSection::Upscaling));
+    assert!(!idx.has_section(GameSection::DisplayPerformance));
+}

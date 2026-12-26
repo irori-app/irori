@@ -40,6 +40,8 @@ pub struct OptiscalerStatus {
     pub latest_anr_fg: Option<OptiscalerRelease>,
     /// Why the release check failed, if it did.
     pub catalog_error: Option<String>,
+    /// Unix time at which a GitHub rate limit on the release check expires.
+    pub catalog_limited_until: Option<u64>,
     /// Auto-detected 64-bit game executable and target folder, when found.
     pub detected: Option<Detection>,
     /// Anticheat systems AreWeAntiCheatYet lists for the game (ask before
@@ -277,13 +279,17 @@ impl Svc {
 
         let release_fut = async {
             let Some(endpoints) = endpoints else {
-                return (None, None);
+                return (None, None, None);
             };
             match optiscaler::fetch_channel_release(channel, endpoints, &cache, false).await {
-                Ok(rel) => (Some(rel), None),
+                Ok(rel) => (Some(rel), None, None),
                 Err(e) => {
                     tracing::info!("OptiScaler {} version check: {e:#}", channel.id());
-                    (None, Some(format!("{e:#}")))
+                    if let Some(limit) = irori_core::github_releases::rate_limited(&e) {
+                        (None, None, Some(limit.reset))
+                    } else {
+                        (None, Some(format!("{e:#}")), None)
+                    }
                 }
             }
         };
@@ -320,7 +326,7 @@ impl Svc {
             .unwrap_or(None)
         };
 
-        let ((latest, catalog_error), latest_anr_fg, detected, anticheat) =
+        let ((latest, catalog_error, catalog_limited_until), latest_anr_fg, detected, anticheat) =
             tokio::join!(release_fut, anr_fg_fut, detect_fut, anticheat_of(&game));
 
         Ok(OptiscalerStatus {
@@ -329,6 +335,7 @@ impl Svc {
             latest,
             latest_anr_fg,
             catalog_error,
+            catalog_limited_until,
             detected,
             anticheat,
         })
@@ -370,6 +377,10 @@ impl Svc {
         let catalog_error = same_channel
             .then(|| previous.as_ref().and_then(|p| p.catalog_error.clone()))
             .flatten();
+        let catalog_limited_until = previous
+            .as_ref()
+            .filter(|p| p.channel == channel)
+            .and_then(|p| p.catalog_limited_until);
         let anticheat = match &previous {
             Some(prev) => prev.anticheat.clone(),
             None => anticheat_of(&game).await,
@@ -395,6 +406,7 @@ impl Svc {
             latest,
             latest_anr_fg,
             catalog_error,
+            catalog_limited_until,
             detected,
             anticheat,
         })

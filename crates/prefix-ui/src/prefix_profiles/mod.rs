@@ -26,12 +26,12 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;
 
-use crate::form::FormTarget;
-use crate::i18n::LanguageStamp;
-use crate::widgets::{
+use crate::ProfileTarget;
+use crate::winetricks::{WinetricksVerb, cached_catalog, list_verbs};
+use irori_ui::i18n::LanguageStamp;
+use irori_ui::settings_widgets::{
     CAPSULE_RADIUS, ConfirmDialogSpec, SegmentedOption, capsule_choice, muted, open_confirm_dialog,
 };
-use crate::winetricks::{WinetricksVerb, cached_catalog, list_verbs};
 
 /// Returns the localized label for a curated verb group ID.
 pub(super) fn group_label(id: &str) -> SharedString {
@@ -62,8 +62,9 @@ fn profile_option(
 
 /// Interactive prefix profile selector rendered inside `Settings > Game defaults > Wine/Proton`
 /// and `Game Settings > Wine/Proton`.
-pub(crate) struct PrefixProfilePicker {
-    pub(super) target: FormTarget,
+pub struct PrefixProfilePicker {
+    pub(crate) preview: Option<String>,
+    pub(super) target: ProfileTarget,
     pub(super) custom_open: bool,
     pub(super) browse_open: bool,
     pub(super) editing_id: Option<String>,
@@ -79,7 +80,7 @@ pub(crate) struct PrefixProfilePicker {
 }
 
 impl PrefixProfilePicker {
-    pub(crate) fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(target: ProfileTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("settings.prefix_profile.custom_name_placeholder"))
@@ -123,6 +124,7 @@ impl PrefixProfilePicker {
         ];
         Self {
             target,
+            preview: None,
             custom_open: false,
             browse_open: false,
             editing_id: None,
@@ -138,11 +140,14 @@ impl PrefixProfilePicker {
         }
     }
 
-    fn active_profile_id(&self, cx: &App) -> String {
+    pub(crate) fn active_profile_id(&self, cx: &App) -> String {
+        if let Some(preview) = &self.preview {
+            return preview.clone();
+        }
         let b = backend(cx);
         let raw = match &self.target {
-            FormTarget::Game(id) => b.settings.game(id).prefix_profile,
-            FormTarget::Defaults | FormTarget::App => b.settings.app().game.prefix_profile.clone(),
+            ProfileTarget::Game(id) => b.settings.game(id).prefix_profile,
+            ProfileTarget::Defaults => b.settings.app().game.prefix_profile.clone(),
         };
         if raw.trim().is_empty() {
             PROFILE_NONE_ID.to_string()
@@ -153,19 +158,23 @@ impl PrefixProfilePicker {
 
     fn select_profile(&mut self, profile_id: String, cx: &mut Context<Self>) {
         let b = backend(cx);
-        match &self.target {
-            FormTarget::Game(id) => {
-                let defaults = b.settings.app().game.clone();
-                let planned = GameSettingsOverrides::override_value(
-                    &defaults,
-                    "iroriPrefixProfile",
-                    Value::String(profile_id),
-                );
-                b.settings.set_game_value(id, "iroriPrefixProfile", planned);
-            }
-            FormTarget::Defaults | FormTarget::App => {
-                b.settings
-                    .update_app(|app| app.game.prefix_profile = profile_id);
+        if self.preview.is_some() {
+            self.preview = Some(profile_id);
+        } else {
+            match &self.target {
+                ProfileTarget::Game(id) => {
+                    let defaults = b.settings.app().game.clone();
+                    let planned = GameSettingsOverrides::override_value(
+                        &defaults,
+                        "iroriPrefixProfile",
+                        Value::String(profile_id),
+                    );
+                    b.settings.set_game_value(id, "iroriPrefixProfile", planned);
+                }
+                ProfileTarget::Defaults => {
+                    b.settings
+                        .update_app(|app| app.game.prefix_profile = profile_id);
+                }
             }
         }
         self.custom_open = false;
@@ -349,7 +358,7 @@ impl PrefixProfilePicker {
                         app.game.prefix_profile = PROFILE_NONE_ID.to_string();
                     }
                 });
-                if let FormTarget::Game(gid) = &target
+                if let ProfileTarget::Game(gid) = &target
                     && b.settings.game(gid).prefix_profile == id
                 {
                     b.settings.set_game_value(gid, "iroriPrefixProfile", None);
@@ -430,12 +439,14 @@ impl Render for PrefixProfilePicker {
             .cloned();
 
         let mut options = Vec::with_capacity(3 + app.prefix_profiles.len());
-        options.push(profile_option(
-            "prefix-profile-none".into(),
-            t("settings.prefix_profile.none"),
-            !self.custom_open && resolved.id == PROFILE_NONE_ID,
-            cx.listener(|this, _, _, cx| this.select_profile(PROFILE_NONE_ID.to_string(), cx)),
-        ));
+        if self.preview.is_none() {
+            options.push(profile_option(
+                "prefix-profile-none".into(),
+                t("settings.prefix_profile.none"),
+                !self.custom_open && resolved.id == PROFILE_NONE_ID,
+                cx.listener(|this, _, _, cx| this.select_profile(PROFILE_NONE_ID.to_string(), cx)),
+            ));
+        }
         options.push(profile_option(
             "prefix-profile-gaming".into(),
             t("settings.prefix_profile.gaming"),
@@ -463,7 +474,10 @@ impl Render for PrefixProfilePicker {
             cx.listener(|this, _, window, cx| this.open_custom_new(window, cx)),
         ));
 
-        let summary_text = (!self.custom_open && !resolved.verbs.is_empty()).then(|| {
+        let summary_text = (self.preview.is_none()
+            && !self.custom_open
+            && !resolved.verbs.is_empty())
+        .then(|| {
             t_args(
                 "settings.prefix_profile.summary_verbs",
                 &[
@@ -506,25 +520,27 @@ impl Render for PrefixProfilePicker {
                         )
                 });
 
-        let tools_link = (!self.custom_open && !resolved.verbs.is_empty())
-            .then(|| match &self.target {
-                FormTarget::Game(id) => {
-                    let game_id = id.clone();
-                    Some(
-                        Button::new("prefix-profile-open-tools")
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Hammer)
-                            .label(t("settings.prefix_profile.apply_in_tools"))
-                            .on_click(move |_, _, cx| {
-                                navigate(Route::GameSettings(game_id.clone(), "tools".into()), cx);
-                            }),
-                    )
-                }
-                _ => None,
-            })
-            .flatten();
+        let tools_link = (self.preview.is_none()
+            && !self.custom_open
+            && !resolved.verbs.is_empty())
+        .then(|| match &self.target {
+            ProfileTarget::Game(id) => {
+                let game_id = id.clone();
+                Some(
+                    Button::new("prefix-profile-open-tools")
+                        .ghost()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Hammer)
+                        .label(t("settings.prefix_profile.apply_in_tools"))
+                        .on_click(move |_, _, cx| {
+                            navigate(Route::GameSettings(game_id.clone(), "tools".into()), cx);
+                        }),
+                )
+            }
+            _ => None,
+        })
+        .flatten();
 
         let show_meta_row =
             summary_text.is_some() || custom_actions.is_some() || tools_link.is_some();
