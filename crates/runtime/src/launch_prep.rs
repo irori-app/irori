@@ -474,6 +474,7 @@ async fn set_up_prefix(
         }
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
+    prefix::dpi::apply_wine_dpi_best_effort(app, &effective, wc, ctx).await?;
     let dxmt = if cfg!(target_os = "macos") {
         let mut add = |outcome| {
             steps.push(PrepareStep {

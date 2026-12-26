@@ -509,7 +509,7 @@ pub fn dll_override_reg(
 
 /// Import a `.reg` document into the prefix with `regedit /S`, waiting for
 /// the registry to be written.
-async fn import_reg(
+pub(crate) async fn import_reg(
     app: &AppSettings,
     settings: &GameSettings,
     wc: &WineContext,

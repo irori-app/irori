@@ -179,6 +179,9 @@ pub struct GameSettings {
     #[serde(rename = "iroriNtsync")]
     pub ntsync: bool,
     pub enable_wine_wayland: bool,
+    /// Linux: Wine/Proton prefix DPI (`LogPixels`); `0` leaves the prefix default untouched. Irori-only.
+    #[serde(rename = "iroriWineDpi", default)]
+    pub wine_dpi: u32,
     #[serde(rename = "enableHDR")]
     pub enable_hdr: bool,
     #[serde(rename = "enableWoW64")]
@@ -677,6 +680,7 @@ impl Default for GameSettings {
             enable_fsync: true,
             ntsync: true,
             enable_wine_wayland: false,
+            wine_dpi: 0,
             enable_hdr: false,
             enable_wow64: false,
             proton_prefer_sdl: false,

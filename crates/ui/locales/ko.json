@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "상세 로그",
   "ui.settings_transfer.key.vkd3d_version": "VKD3D 버전",
   "ui.settings_transfer.key.windows_gpu": "Windows 그래픽 카드",
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI 배율",
   "ui.settings_transfer.key.wine_prefix": "Wine 프리픽스",
   "ui.settings_transfer.key.wine_version": "Wine 버전",
   "ui.settings_transfer.key.wrappers": "래퍼",

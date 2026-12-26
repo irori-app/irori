@@ -182,6 +182,18 @@ pub(super) const SHARPNESS: &[ChoiceOption] = &[
     num_opt(5, "settings.option.sharpness.sharpest"),
 ];
 
+/// `iroriWineDpi`: Windows DPI (`LogPixels`) applied to Linux Wine/Proton prefixes.
+pub(super) const WINE_DPI: &[ChoiceOption] = &[
+    num_opt(0, "settings.option.wine_dpi.default"),
+    num_raw(96, "100% (96 DPI)"),
+    num_raw(120, "125% (120 DPI)"),
+    num_raw(144, "150% (144 DPI)"),
+    num_raw(168, "175% (168 DPI)"),
+    num_raw(192, "200% (192 DPI)"),
+    num_raw(216, "225% (216 DPI)"),
+    num_raw(240, "250% (240 DPI)"),
+];
+
 pub(super) const UPDATE_HOURS: &[ChoiceOption] = &[
     str_opt("", "settings.option.update_hour.any"),
     raw_opt("0", "00:00"),

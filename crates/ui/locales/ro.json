@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "Jurnale detaliate",
   "ui.settings_transfer.key.vkd3d_version": "Versiune VKD3D",
   "ui.settings_transfer.key.windows_gpu": "GPU Windows",
+  "ui.settings_transfer.key.wine_dpi": "Scalare DPI Wine",
   "ui.settings_transfer.key.wine_prefix": "Prefix Wine",
   "ui.settings_transfer.key.wine_version": "Versiune Wine",
   "ui.settings_transfer.key.wrappers": "Wrapper-e",

@@ -811,6 +811,7 @@
   "ui.settings_transfer.key.verbose_logs": "Докладні журнали",
   "ui.settings_transfer.key.vkd3d_version": "Версія VKD3D",
   "ui.settings_transfer.key.windows_gpu": "GPU для Windows",
+  "ui.settings_transfer.key.wine_dpi": "Масштаб DPI Wine",
   "ui.settings_transfer.key.wine_prefix": "Префікс Wine",
   "ui.settings_transfer.key.wine_version": "Версія Wine",
   "ui.settings_transfer.key.wrappers": "Обгортки запуску",

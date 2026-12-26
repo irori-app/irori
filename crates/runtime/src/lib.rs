@@ -76,8 +76,8 @@ use launch_sandbox::sandbox_wrapper;
 pub use launch_sandbox::{sandbox_wine_parts, umu_data_dir};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::{
-    CreatedPrefix, PrefixWaitOutcome, PreparedPrefix, WineContext, create_game_prefix,
-    create_wine_prefix,
+    CreatedPrefix, PrefixWaitOutcome, PreparedPrefix, WineContext, apply_wine_dpi,
+    create_game_prefix, create_wine_prefix,
 };
 use prefix_ops::compat_mounts_for_args;
 pub use prefix_ops::{
