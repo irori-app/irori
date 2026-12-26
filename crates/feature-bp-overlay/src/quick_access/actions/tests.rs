@@ -102,10 +102,11 @@ fn quick_access_skips_empty_performance_tab_without_tuning_satellite(
     use irori_ui::gamepad::GamepadInput;
     use irori_ui_bigpicture::hooks::BpHost;
 
-    let dir = tempfile::tempdir().expect("tempdir");
-    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
-    let backend =
-        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+    // `irori_ui::init` attaches real Tokio and `notify-rs` watcher threads
+    // (`appearance::follow` / `wallpaper::Watch`) that wake GPUI tasks off the
+    // test thread, so allow parking and keep the `Paths` root process-wide.
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend.clone(), cx);

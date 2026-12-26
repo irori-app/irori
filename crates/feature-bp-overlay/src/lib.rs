@@ -22,17 +22,17 @@ pub fn init(cx: &mut App) {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::sync::{Arc, Once};
+    use std::sync::{Arc, OnceLock};
 
     use irori_core::{DynStore, Paths};
     use irori_services::Backend;
 
     pub(crate) fn start_backend() -> Backend {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| {
-            let root =
-                std::env::temp_dir().join(format!("irori-bp-overlay-test-{}", std::process::id()));
-            Paths::init(Paths::under(&root));
+        static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+        let _ = ROOT.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("tempdir: {e:#}"));
+            Paths::init(Paths::under(dir.path()));
+            dir
         });
         Backend::start_for_tests(|_, _| Vec::<DynStore>::new())
             .unwrap_or_else(|e| panic!("backend starts: {e:#}"))
