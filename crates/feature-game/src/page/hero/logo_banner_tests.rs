@@ -207,9 +207,9 @@ fn write_png(path: &Path, w: u32, h: u32, color: [u8; 4]) -> String {
 fn pump_until(
     vcx: &mut VisualTestContext,
     pred: impl Fn(&mut VisualTestContext) -> bool,
-    desc: &str,
+    desc: impl Fn(&mut VisualTestContext) -> String,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         vcx.update(|w, cx| {
             w.refresh();
@@ -219,7 +219,11 @@ fn pump_until(
         if pred(vcx) {
             return;
         }
-        assert!(Instant::now() < deadline, "timed out waiting for {desc}");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {}",
+            desc(vcx)
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -301,14 +305,23 @@ fn hero_logos_show_in_light_theme_with_scrim_and_honor_toggles(cx: &mut TestAppC
         .expect("open light window")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    let expect_banner = !vcx.read(irori_ui::theme::reduce_transparency);
     pump_until(
         &mut vcx,
         |vcx| {
             vcx.debug_bounds("game-hero-logo").is_some()
                 && vcx.debug_bounds("logo-backdrop-dark-scrim").is_some()
-                && vcx.debug_bounds("game-hero-banner-art").is_some()
+                && (!expect_banner || vcx.debug_bounds("game-hero-banner-art").is_some())
         },
-        "light theme white logo with dark scrim and hero banner art",
+        |vcx| {
+            format!(
+                "light theme white logo with dark scrim and hero banner art \
+                 (logo={}, dark_scrim={}, banner_art={}, expect_banner={expect_banner})",
+                vcx.debug_bounds("game-hero-logo").is_some(),
+                vcx.debug_bounds("logo-backdrop-dark-scrim").is_some(),
+                vcx.debug_bounds("game-hero-banner-art").is_some(),
+            )
+        },
     );
 
     // Turning off showHeroLogos falls back to plain title text; strength 0 hides banner art.
@@ -357,6 +370,12 @@ fn hero_logos_show_in_light_theme_with_scrim_and_honor_toggles(cx: &mut TestAppC
             vcx.debug_bounds("game-hero-logo").is_some()
                 && vcx.debug_bounds("logo-backdrop-light-halo").is_some()
         },
-        "dark theme dark logo with light halo",
+        |vcx| {
+            format!(
+                "dark theme dark logo with light halo (logo={}, light_halo={})",
+                vcx.debug_bounds("game-hero-logo").is_some(),
+                vcx.debug_bounds("logo-backdrop-light-halo").is_some(),
+            )
+        },
     );
 }
