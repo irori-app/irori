@@ -86,6 +86,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
 | `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
+| `crates/feature-extensions` | `irori-extensions-ui` | `#![forbid(unsafe_code)]` optional (`feature-extensions`, default-on) unified Addons Settings panel (Theme/Layout Packs + Functional Extensions / Custom Store Adapters), typed consent modal, per-host revocation, `irori://addon/<id>` preview, and `--ext-dev` session consent |
 | `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
 | `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
 | `crates/feature-controller` | `irori-controller` | Optional (`feature-controller`, default-on): Controller Hub (`controller_map.rs`, `controllers.rs`), live calibration tester, and Instant Replay settings (`replay.rs`) |
@@ -221,6 +222,7 @@ flowchart TD
         FeatBpStore["irori-bp-store (crates/feature-bp-store)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
+        FeatExtensions["irori-extensions-ui (crates/feature-extensions)"]
         FeatHud["irori-hud (crates/feature-hud)"]
         FeatGfxTuning["irori-graphics-tuning (crates/feature-graphics-tuning)"]
         FeatController["irori-controller (crates/feature-controller)"]
@@ -372,6 +374,7 @@ flowchart TD
     Ui -- "models + focus_zones + hooks" --> FeatWine
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
+    Ui -- "models + focus_zones + hooks" --> FeatExtensions
     Ui -- "models + focus_zones + hooks" --> FeatHud
     Ui -- "models + focus_zones + hooks" --> FeatGfxTuning
     Ui -- "models + focus_zones + hooks" --> FeatController
@@ -387,6 +390,7 @@ flowchart TD
     Core --> FeatWine
     Core --> FeatBp
     Core --> FeatSettings
+    Core --> FeatExtensions
     Core --> FeatHud
     Core --> FeatGfxTuning
     Core --> FeatController
@@ -402,6 +406,7 @@ flowchart TD
     Services --> FeatWine
     Services --> FeatBp
     Services --> FeatSettings
+    Services --> FeatExtensions
     Services --> FeatHud
     Services --> FeatGfxTuning
     Services --> FeatController
@@ -416,6 +421,8 @@ flowchart TD
     Runtime --> FeatEmulators
     Runtime --> FeatWine
     Domain --> FeatSettings
+    Extensions --> FeatExtensions
+    Packs --> FeatExtensions
     Runtime --> FeatHud
     Runtime --> FeatGfxTuning
     Reshade --> FeatGfxTuning
@@ -445,6 +452,7 @@ flowchart TD
     FeatBpStore --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
+    FeatExtensions --> AppBin
     FeatHud --> AppBin
     FeatGfxTuning --> AppBin
     FeatController --> AppBin

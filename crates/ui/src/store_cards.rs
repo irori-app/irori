@@ -72,12 +72,10 @@ impl StoreCard {
     /// Detection can come from the client library even without a local user.
     pub fn local_library_available(&self) -> bool {
         self.local
-            && self.steam_local
-            && (self.user.is_some()
-                || self
-                    .steam_client
-                    .as_ref()
-                    .is_some_and(|client| client.steam_found))
+            && (matches!(self.runner, Runner::Extension(_))
+                || (self.steam_local
+                    && (self.user.is_some()
+                        || self.steam_client.as_ref().is_some_and(|c| c.steam_found))))
     }
 }
 
@@ -264,13 +262,24 @@ pub fn store_cards(cx: &App) -> Vec<StoreCard> {
             *installed_counts.entry(g.runner()).or_default() += 1;
         }
     }
+    let reg = b.stores_registry();
+    let ext: Vec<Runner> = reg
+        .descriptors()
+        .into_iter()
+        .map(|d| d.runner)
+        .filter(|r| matches!(r, Runner::Extension(_)))
+        .collect();
     ACCOUNT_STORES
         .iter()
         .filter(|r| b.store(r).is_some())
+        .chain(ext.iter())
         .map(|runner| {
             let steam_hidden_state = (*runner == Runner::Steam)
                 .then(|| steam_hidden_games(cx))
                 .flatten();
+            let local = reg
+                .descriptor(runner)
+                .map_or(!runner.has_account(), |d| !d.capabilities.has_account);
             StoreCard {
                 runner: runner.clone(),
                 user: accounts.user(runner).map(|u| {
@@ -286,7 +295,7 @@ pub fn store_cards(cx: &App) -> Vec<StoreCard> {
                 disabled: !store_enabled(app, runner),
                 steam_local: app.steam_local,
                 expired: accounts.login_expired(runner).map(str::to_string),
-                local: !runner.has_account(),
+                local,
                 accounts: accounts.accounts(runner).to_vec(),
                 can_add: b.store(runner).is_some_and(|s| s.can_add_account()),
                 steam_client: (*runner == Runner::Steam)

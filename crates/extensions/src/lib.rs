@@ -10,6 +10,7 @@ pub mod consent;
 pub mod dx;
 pub mod ext_host;
 pub mod host_api;
+pub mod inventory;
 pub mod packs;
 pub mod sandbox;
 pub mod sign_in;
@@ -37,6 +38,10 @@ pub use host_api::{
     FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES,
     MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse, SecretsStore, UninstallSummary,
     build_mediated_http_client, mediated_fetch, sanitize_error_message,
+};
+pub use inventory::{
+    ExtensionStatus, InstalledExtensionInfo, StagedExtensionCandidate, extract_extension_zip,
+    inspect_local_extension, list_installed_extensions,
 };
 pub use packs::{
     InstalledPack, PackManifest, PackTarget, PacksService, composite_over, contrast_ratio,

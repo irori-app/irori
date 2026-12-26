@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::consent::ConsentStore;
+use crate::consent::{ConsentStore, ExtensionGrant};
 use crate::host_api::HostCapabilities;
 
 use self::factory::ProcessWorkerFactory;
@@ -233,6 +233,7 @@ pub struct ExtHostManager {
     enabled: Mutex<BTreeSet<String>>,
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
     auto_disabled: Mutex<BTreeSet<String>>,
+    host_capabilities: Mutex<Option<Arc<HostCapabilities>>>,
 }
 
 impl Default for ExtHostManager {
@@ -317,6 +318,7 @@ impl ExtHostManager {
             enabled: Mutex::new(BTreeSet::new()),
             kill_switches: Mutex::new(BTreeMap::new()),
             auto_disabled: Mutex::new(BTreeSet::new()),
+            host_capabilities: Mutex::new(None),
         }
     }
 
@@ -330,16 +332,43 @@ impl ExtHostManager {
     /// `host.secrets.*`, `host.fs.*`) into reverse-RPC dispatch and close
     /// per-slot `kv.sqlite` connections automatically on worker hibernation.
     pub fn set_host_capabilities(&self, caps: Arc<HostCapabilities>) {
+        *self.host_capabilities.lock() = Some(Arc::clone(&caps));
         let on_hibernate = Arc::clone(&caps);
         self.pool
             .set_shutdown_hook(Arc::new(move |key| on_hibernate.on_worker_hibernate(key)));
         self.pool.set_reverse_handler(caps.as_reverse_rpc_handler());
     }
 
+    /// Return the wired [`HostCapabilities`], if configured.
+    pub fn host_capabilities(&self) -> Option<Arc<HostCapabilities>> {
+        self.host_capabilities.lock().clone()
+    }
+
     /// Enforce SHA-256 bundle and grant verification via `store` before every
     /// `irori-ext-host` worker spawn.
     pub fn set_consent_store(&self, store: Arc<ConsentStore>) {
         self.pool.set_consent_store(store);
+    }
+
+    /// Return the wired [`ConsentStore`], if configured.
+    pub fn consent_store(&self) -> Option<Arc<ConsentStore>> {
+        self.pool.consent_store()
+    }
+
+    /// Register an ephemeral in-memory session grant for `--ext-dev <dir>`
+    /// (never written to `grants.json`).
+    pub fn set_dev_session_grant(&self, grant: ExtensionGrant) {
+        self.pool.set_dev_session_grant(grant);
+    }
+
+    /// Clear any ephemeral `--ext-dev` session grant for `ext_id`.
+    pub fn clear_dev_session_grant(&self, ext_id: &str) {
+        self.pool.clear_dev_session_grant(ext_id);
+    }
+
+    /// Retrieve an ephemeral `--ext-dev` session grant for `ext_id`, if present.
+    pub fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
+        self.pool.dev_session_grant(ext_id)
     }
 
     /// Suppress helper spawning (used under `--safe-mode` or crash recovery).
@@ -439,7 +468,20 @@ impl ExtHostManager {
             .pool
             .manifest_for(ext_id)
             .with_context(|| format!("extension `{ext_id}` is not registered"))?;
-        crate::sign_in::validate_extension_sign_in_url(raw_url, &manifest.permissions.hosts)
+        let allowed_hosts = if let Some(dev_grant) = self.pool.dev_session_grant(ext_id) {
+            dev_grant.effective_hosts()
+        } else if let Some(consent) = self.pool.consent_store() {
+            let grant = consent
+                .read_grant(ext_id)
+                .with_context(|| format!("read consent grant for extension `{ext_id}`"))?
+                .with_context(|| {
+                    format!("extension `{ext_id}` has no approved consent grant for sign-in")
+                })?;
+            grant.effective_hosts()
+        } else {
+            manifest.permissions.hosts.clone()
+        };
+        crate::sign_in::validate_extension_sign_in_url(raw_url, &allowed_hosts)
     }
 
     /// Create a `0o700` ephemeral `--data-dir` for `irori-sign-in --extension-auth`.

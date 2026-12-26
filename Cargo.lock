@@ -5179,6 +5179,7 @@ dependencies = [
  "irori-engines",
  "irori-epic",
  "irori-extensions",
+ "irori-extensions-ui",
  "irori-extras",
  "irori-feature-mods",
  "irori-game",
@@ -5719,6 +5720,24 @@ dependencies = [
  "url",
  "uuid 1.29.3",
  "which 8.0.7",
+ "zip",
+]
+
+[[package]]
+name = "irori-extensions-ui"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-extensions",
+ "irori-packs",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tracing",
  "zip",
 ]
 

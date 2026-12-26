@@ -46,6 +46,10 @@ pub fn install(cx: &mut App) {
     if let Some(store) = crate::stores::SIDELOAD.get() {
         irori_ui::store_ports::install_sideload_port(Some(sideload::new(store.clone())), cx);
     }
+    irori_ui::store_ports::install_extensions_port(
+        Some(std::sync::Arc::new(crate::stores::build_extension_store)),
+        cx,
+    );
 }
 
 #[cfg(test)]

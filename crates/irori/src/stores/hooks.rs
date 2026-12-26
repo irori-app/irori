@@ -214,6 +214,8 @@ fn manage_hooks() -> Hooks {
             cx.new(|cx| irori_emulators::EmulatorsView::new(w, cx))
                 .into()
         })),
+        #[cfg(feature = "feature-extensions")]
+        addons_view: Some(Arc::new(irori_extensions_ui::addons_view)),
         #[cfg(feature = "feature-emulators")]
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
         #[cfg(feature = "feature-emulators")]

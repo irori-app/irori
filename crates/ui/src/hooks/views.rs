@@ -77,6 +77,11 @@ pub fn emulators_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
     Some(hook(window, cx))
 }
 
+/// The unified Addons view embedded inside Settings; `None` without the hook (tests).
+pub fn addons_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    Some(cx.try_global::<Hooks>()?.addons_view.clone()?(window, cx))
+}
+
 /// A view of `id` shaped as `panel`, or `None` without the hook (tests).
 pub fn game_panel(
     id: GameId,

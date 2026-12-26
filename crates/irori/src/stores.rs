@@ -63,35 +63,52 @@ impl StoreBuilder {
         }
         self.stores.push(store);
     }
+}
 
-    fn extension(&mut self, ctx: irori_store_extension::ExtensionStoreContext) {
-        let multi = ctx.is_multi_account();
-        let main = irori_store_extension::ExtensionStoreAdapter::new(
-            ctx.clone(),
-            self.bus.clone(),
-            self.settings.clone(),
-        );
-        if multi {
-            let (slot_bus, slot_settings) = (self.bus.clone(), self.settings.clone());
-            let store = irori_services::MultiAccountStore::new(
-                main,
-                self.bus.clone(),
-                Arc::new(move |dirs: &irori_services::SlotDirs| {
-                    irori_store_extension::ExtensionStoreAdapter::for_account(
-                        ctx.clone(),
-                        slot_bus.clone(),
-                        slot_settings.clone(),
-                        dirs.config.clone(),
-                        dirs.cache.clone(),
-                    )
-                }),
-            )
-            .with_settings(self.settings.clone());
-            self.stores.push(store);
-        } else {
-            self.stores.push(main);
-        }
+fn wrap_extension_store(
+    ctx: irori_store_extension::ExtensionStoreContext,
+    bus: EventBus,
+    settings: SettingsFn,
+) -> DynStore {
+    use irori_store_extension::ExtensionStoreAdapter as Ext;
+    let main = Ext::new(ctx.clone(), bus.clone(), settings.clone());
+    if !ctx.is_multi_account() {
+        return main;
     }
+    let (sb, ss) = (bus.clone(), settings.clone());
+    irori_services::MultiAccountStore::new(
+        main,
+        bus,
+        Arc::new(move |d: &irori_services::SlotDirs| {
+            Ext::for_account(
+                ctx.clone(),
+                sb.clone(),
+                ss.clone(),
+                d.config.clone(),
+                d.cache.clone(),
+            )
+        }),
+    )
+    .with_settings(settings)
+}
+
+pub(crate) fn build_extension_store(
+    src: irori_ui::store_ports::ExtStoreSource,
+    b: &irori_services::Backend,
+) -> anyhow::Result<DynStore> {
+    let (id, dir) = match &src {
+        irori_ui::store_ports::ExtStoreSource::Installed(i) => (Some(i.as_str()), None),
+        irori_ui::store_ports::ExtStoreSource::DevDir(d) => (None, Some(d.as_path())),
+    };
+    let sup = Some(Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|c| c())) as _);
+    let ctx =
+        irori_store_extension::build_extension_store_context_for(id, dir, b.ext_host.clone(), sup)?;
+    let s = b.settings.clone();
+    Ok(wrap_extension_store(
+        ctx,
+        b.bus.clone(),
+        Arc::new(move || s.app()),
+    ))
 }
 
 /// Every store backend, in sidebar order. Stores with accounts take several.
@@ -164,7 +181,8 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         ext_host,
         Some(suppressed),
     ) {
-        b.extension(ctx);
+        b.stores
+            .push(wrap_extension_store(ctx, b.bus.clone(), b.settings.clone()));
     }
     let _ = SETTINGS.set(settings);
     b.stores
@@ -581,8 +599,16 @@ mod extension_store_wiring_tests {
             bus: EventBus::new(),
             settings: Arc::new(move || Arc::clone(&app)),
         };
-        b.extension(make_ctx("mock.multi", true));
-        b.extension(make_ctx("mock.single", false));
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.multi", true),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.single", false),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
         assert_eq!(b.stores.len(), 2);
         assert!(b.stores[0].can_add_account());
         assert!(b.stores[0].descriptor().capabilities.multi_account);

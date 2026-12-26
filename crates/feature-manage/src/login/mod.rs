@@ -62,10 +62,11 @@ fn microsoft_profile() -> std::path::PathBuf {
 /// The account the dialog signs in to: the store's, except for the other
 /// launchers, whose only account is the Xbox one (their launchers keep
 /// their own).
-fn login_name(runner: &Runner) -> &str {
+fn login_name(runner: &Runner, cx: &App) -> SharedString {
     match runner {
-        Runner::Launchers => "Xbox",
-        _ => runner.store_name(),
+        Runner::Launchers => "Xbox".into(),
+        Runner::Extension(_) => crate::accounts::model::store_display_name(runner, cx),
+        _ => runner.store_name().to_string().into(),
     }
 }
 
@@ -96,10 +97,11 @@ pub fn open_account_login_dialog(
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
     let width = if runner == Runner::Steam { 36. } else { 34. };
+    let store_label = login_name(&runner, cx);
     let title = if adding {
-        t_args("manage.login.add_title", &[("store", login_name(&runner))])
+        t_args("manage.login.add_title", &[("store", store_label.as_ref())])
     } else {
-        t_args("manage.login.title", &[("store", login_name(&runner))])
+        t_args("manage.login.title", &[("store", store_label.as_ref())])
     };
     let on_close = dialog.clone();
     open_modal_shell(
@@ -228,9 +230,10 @@ impl LoginDialog {
         };
         match store {
             None => {
+                let store_label = login_name(&this.runner, cx);
                 this.flow = FlowState::unavailable(t_args(
                     "manage.login.not_in_build",
-                    &[("store", login_name(&this.runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             Some(store) => {
@@ -261,9 +264,10 @@ impl LoginDialog {
     fn set_flow(&mut self, flow: LoginFlow, window: &mut Window, cx: &mut Context<Self>) {
         match flow {
             LoginFlow::None => {
+                let store_label = login_name(&self.runner, cx);
                 self.flow = FlowState::unavailable(t_args(
                     "manage.login.no_account",
-                    &[("store", login_name(&self.runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             LoginFlow::InApp if self.runner == Runner::Steam => {
@@ -278,9 +282,10 @@ impl LoginDialog {
                 self.flow = FlowState::InApp(view);
             }
             LoginFlow::InApp => {
+                let store_label = login_name(&self.runner, cx);
                 self.flow = FlowState::unavailable(t_args(
                     "manage.login.not_in_build",
-                    &[("store", login_name(&self.runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             LoginFlow::MicrosoftAccount { url } => {
@@ -288,11 +293,12 @@ impl LoginDialog {
                     // The page needs the window's host bridge: a browser
                     // can't sign in to it.
                     tracing::warn!("No sign-in window (irori-sign-in is not installed)");
+                    let store_label = login_name(&self.runner, cx);
                     self.flow = FlowState::Unavailable {
                         title: Some(t("manage.login.microsoft.no_window_title")),
                         message: t_args(
                             "manage.login.microsoft.no_window",
-                            &[("store", login_name(&self.runner))],
+                            &[("store", store_label.as_ref())],
                         ),
                     };
                     return;
@@ -322,9 +328,10 @@ impl LoginDialog {
                                 "rejected unsafe extension sign-in URL: {err:#}"
                             );
                         }
+                        let store_label = login_name(&self.runner, cx);
                         self.flow = FlowState::unavailable(t_args(
                             "manage.login.not_in_build",
-                            &[("store", login_name(&self.runner))],
+                            &[("store", store_label.as_ref())],
                         ));
                         return;
                     }
@@ -362,8 +369,8 @@ impl LoginDialog {
     /// Microsoft account, which can only sign in in the window.
     fn open_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = CancellationToken::new();
-        let title =
-            t_args("manage.login.title", &[("store", login_name(&self.runner))]).to_string();
+        let store_label = login_name(&self.runner, cx);
+        let title = t_args("manage.login.title", &[("store", store_label.as_ref())]).to_string();
         let hint = self.window_hint().map(|s| s.to_string());
         let task = match &self.flow {
             FlowState::Ready {
@@ -629,13 +636,13 @@ impl LoginDialog {
                         window.close_dialog(cx);
                         irori_ui::backend(cx).forget_expired_login(&runner);
                         let name = user.display_name.trim();
-                        let store = login_name(&runner);
+                        let store = login_name(&runner, cx);
                         let message = if name.is_empty() {
-                            t_args("manage.login.signed_in", &[("store", store)])
+                            t_args("manage.login.signed_in", &[("store", store.as_ref())])
                         } else {
                             t_args(
                                 "manage.login.signed_in_as",
-                                &[("store", store), ("name", name)],
+                                &[("store", store.as_ref()), ("name", name)],
                             )
                         };
                         notify_success(message, window, cx);
