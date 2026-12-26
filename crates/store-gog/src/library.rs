@@ -4,12 +4,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time::Instant;
 
 use irori_core::{
     CloudSaveLocation, DlcInfo, Event, GameInfo, InstallPlatform, InstalledInfo, Runner,
@@ -26,6 +29,9 @@ pub const REDIST_APP: &str = "gog-redist";
 /// GamesDB answers are reused without a request for this long.
 const GAMESDB_FRESH_SECS: u64 = 6 * 3600;
 const GAMESDB_RETRIES: u32 = 5;
+/// First pause after a rate limited GamesDB request; doubles per attempt.
+const GAMESDB_BACKOFF: Duration = Duration::from_secs(5);
+const GAMESDB_MAX_PAUSE: Duration = Duration::from_secs(60);
 const CONCURRENCY: usize = 8;
 
 /// `{formatter}`/`{ext}` template of a GamesDB image.
@@ -349,21 +355,77 @@ enum Lookup {
     Failed,
 }
 
-/// Look up one release: cached GamesDB, conditional request with retries,
-/// then the product API.
-async fn fetch_release(
-    item: api::GalaxyItem,
+/// GamesDB's rate limit and failure counts, shared by one refresh's lookups.
+#[derive(Debug, Default)]
+struct Throttle {
+    /// No request is sent before this.
+    pause_until: Mutex<Option<Instant>>,
+    /// A lookup stayed rate limited through all its retries: until a request
+    /// gets through again, the others try once and don't wait.
+    exhausted: AtomicBool,
+    failed: AtomicUsize,
+    rate_limited: AtomicUsize,
+    cached: AtomicUsize,
+    product: AtomicUsize,
+}
+
+impl Throttle {
+    /// Hold every lookup back after a 429 on a lookup's `attempt` (from 0).
+    fn pause(&self, attempt: u32, retry_after: Option<Duration>) {
+        let pause = retry_after
+            .unwrap_or_else(|| GAMESDB_BACKOFF * 2u32.saturating_pow(attempt))
+            .min(GAMESDB_MAX_PAUSE);
+        let until = Instant::now() + pause;
+        let mut current = self.pause_until.lock();
+        *current = (*current).max(Some(until));
+    }
+
+    async fn wait(&self) {
+        loop {
+            let until = *self.pause_until.lock();
+            match until {
+                Some(t) if t > Instant::now() && !self.exhausted.load(Ordering::Relaxed) => {
+                    tokio::time::sleep_until(t).await;
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// One line for everything that went wrong, instead of one per request.
+    fn report(&self, total: usize) {
+        let failed = self.failed.load(Ordering::Relaxed);
+        if failed == 0 {
+            return;
+        }
+        tracing::warn!(
+            "GamesDB: {failed} of {total} GOG lookups failed ({} rate limited); \
+             {} use the last answer, {} the product API",
+            self.rate_limited.load(Ordering::Relaxed),
+            self.cached.load(Ordering::Relaxed),
+            self.product.load(Ordering::Relaxed),
+        );
+    }
+}
+
+/// What every lookup of one refresh shares.
+struct LookupContext {
     cache_dir: PathBuf,
     token: String,
     locale: String,
     full: bool,
-) -> Lookup {
+    throttle: Throttle,
+}
+
+/// Look up one release: cached GamesDB, conditional request with retries,
+/// then the product API.
+async fn fetch_release(item: api::GalaxyItem, ctx: Arc<LookupContext>) -> Lookup {
     let id = id_string(&item.external_id);
     if id.is_empty() {
         return Lookup::Gone;
     }
     let mut failed = false;
-    let found = lookup_release(&id, item, cache_dir, token, locale, full, &mut failed).await;
+    let found = lookup_release(&id, item, &ctx, &mut failed).await;
     match found {
         Some(m) => Lookup::Found(Box::new(m)),
         None if failed => Lookup::Failed,
@@ -376,14 +438,12 @@ async fn fetch_release(
 async fn lookup_release(
     id: &str,
     item: api::GalaxyItem,
-    cache_dir: PathBuf,
-    token: String,
-    locale: String,
-    full: bool,
+    ctx: &LookupContext,
     failed: &mut bool,
 ) -> Option<MappedRelease> {
     let id = id.to_string();
-    let file = gamesdb_cache_file(&cache_dir, &id);
+    let throttle = &ctx.throttle;
+    let file = gamesdb_cache_file(&ctx.cache_dir, &id);
     let cached: Option<CachedGamesDb> = {
         let f = file.clone();
         irori_core::task::spawn_blocking(move || json_store::read(&f).ok().flatten())
@@ -393,7 +453,7 @@ async fn lookup_release(
     };
     let now = util::unix_now();
     if let Some(c) = &cached
-        && !full
+        && !ctx.full
         && now.saturating_sub(c.fetched_at) < GAMESDB_FRESH_SECS
         && let Some(data) = &c.data
     {
@@ -401,15 +461,23 @@ async fn lookup_release(
     }
     let etag = cached.as_ref().and_then(|c| c.etag.clone());
     let mut unavailable = true;
+    let mut rate_limited = false;
     for attempt in 0..GAMESDB_RETRIES {
-        match api::gamesdb(
+        throttle.wait().await;
+        let answer = api::gamesdb(
             &id,
             item.certificate.as_deref(),
-            Some(&token),
+            Some(&ctx.token),
             etag.as_deref(),
         )
-        .await
-        {
+        .await;
+        if matches!(
+            answer,
+            Ok(GamesDb::NotModified | GamesDb::NotFound | GamesDb::Data { .. })
+        ) {
+            throttle.exhausted.store(false, Ordering::Relaxed);
+        }
+        match answer {
             Ok(GamesDb::NotModified) => {
                 if let Some(mut c) = cached {
                     c.fetched_at = now;
@@ -436,8 +504,24 @@ async fn lookup_release(
                 unavailable = false;
                 break;
             }
+            Ok(GamesDb::RateLimited(retry_after)) => {
+                rate_limited = true;
+                tracing::debug!(
+                    "GamesDB lookup of {id} rate limited (attempt {})",
+                    attempt + 1
+                );
+                if throttle.exhausted.load(Ordering::Relaxed) {
+                    break;
+                }
+                if attempt + 1 < GAMESDB_RETRIES {
+                    throttle.pause(attempt, retry_after);
+                } else {
+                    throttle.exhausted.store(true, Ordering::Relaxed);
+                }
+            }
             Err(e) => {
-                tracing::warn!(
+                rate_limited = false;
+                tracing::debug!(
                     "GamesDB lookup of {id} failed (attempt {}): {e:#}",
                     attempt + 1
                 );
@@ -450,23 +534,34 @@ async fn lookup_release(
     if !unavailable {
         return None;
     }
+    throttle.failed.fetch_add(1, Ordering::Relaxed);
+    if rate_limited {
+        throttle.rate_limited.fetch_add(1, Ordering::Relaxed);
+    }
     // GamesDB couldn't be reached: its last answer, though old, still names
     // the release and links a DLC to its game, which the product API can't.
+    // It also stands when it says the entry is hidden; the product API knows
+    // nothing of that and would list it.
     if let Some(stale) = cached_release(cached.as_ref()) {
-        tracing::warn!("using the last GamesDB answer for GOG game {id}");
-        return Some(stale);
+        tracing::debug!("using the last GamesDB answer for GOG game {id}");
+        throttle.cached.fetch_add(1, Ordering::Relaxed);
+        return stale;
     }
-    let product = api::product(&id, &["description"], &locale, Some(&token)).await;
+    let product = api::product(&id, &["description"], &ctx.locale, Some(&ctx.token)).await;
     let (found, unreachable) = product_release(&id, product);
+    if found.is_some() {
+        throttle.product.fetch_add(1, Ordering::Relaxed);
+    }
     *failed = unreachable;
     found
 }
 
-/// A cached GamesDB answer's entry, when it has one.
-fn cached_release(cached: Option<&CachedGamesDb>) -> Option<MappedRelease> {
+/// What the last GamesDB answer says, when there is one: `Some(None)` for an
+/// entry that is not listed.
+fn cached_release(cached: Option<&CachedGamesDb>) -> Option<Option<MappedRelease>> {
     cached
         .and_then(|c| c.data.as_ref())
-        .and_then(gamesdb_to_game_info)
+        .map(gamesdb_to_game_info)
 }
 
 /// The entry the product API's answer gives, and whether the API couldn't
@@ -474,7 +569,7 @@ fn cached_release(cached: Option<&CachedGamesDb>) -> Option<MappedRelease> {
 fn product_release(id: &str, product: Result<Option<Value>>) -> (Option<MappedRelease>, bool) {
     match product {
         Ok(Some(p)) => {
-            tracing::warn!("using product API metadata for GOG game {id}");
+            tracing::debug!("using product API metadata for GOG game {id}");
             let release = MappedRelease {
                 info: product_to_game_info(&p, id),
                 release_id: String::new(),
@@ -530,21 +625,24 @@ impl GogStore {
 
         let cache_dir = self.paths.gamesdb_cache_dir();
         let locale = self.api_locale();
+        let total = items.len();
+        let ctx = Arc::new(LookupContext {
+            cache_dir,
+            token: creds.access_token.clone(),
+            locale,
+            full,
+            throttle: Throttle::default(),
+        });
         let lookups: Vec<(String, Lookup)> = futures::stream::iter(items)
             .map(|item| {
                 let id = id_string(&item.external_id);
-                let lookup = fetch_release(
-                    item,
-                    cache_dir.clone(),
-                    creds.access_token.clone(),
-                    locale.clone(),
-                    full,
-                );
+                let lookup = fetch_release(item, ctx.clone());
                 async move { (id, lookup.await) }
             })
             .buffer_unordered(CONCURRENCY)
             .collect()
             .await;
+        ctx.throttle.report(total);
         let mut entries = Vec::new();
         let mut failed = Vec::new();
         for (id, lookup) in lookups {
