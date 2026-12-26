@@ -119,15 +119,15 @@ pub(super) fn merge_playtime(
 /// Both histories without duplicates, oldest first.
 pub(super) fn merge_sessions(mut current: Vec<Session>, backup: &[Session]) -> Vec<Session> {
     let to_add: Vec<usize> = {
-        let mut seen: std::collections::HashSet<(&str, &str)> = current
+        let mut seen: std::collections::HashSet<(&str, &str, Option<&str>)> = current
             .iter()
-            .map(|s| (s.game.as_str(), s.started.as_str()))
+            .map(|s| (s.game.as_str(), s.started.as_str(), s.manual_id.as_deref()))
             .collect();
         backup
             .iter()
             .enumerate()
             .filter_map(|(ix, s)| {
-                seen.insert((s.game.as_str(), s.started.as_str()))
+                seen.insert((s.game.as_str(), s.started.as_str(), s.manual_id.as_deref()))
                     .then_some(ix)
             })
             .collect()

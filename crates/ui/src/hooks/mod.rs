@@ -20,8 +20,9 @@ pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
     add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
     open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
-    open_getting_started, open_nexus_window, open_steam_library_hint, play_game, prepare_game,
-    resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
+    open_getting_started, open_nexus_window, open_playtime_dialog, open_steam_library_hint,
+    play_game, prepare_game, resolve_launch_error, show_unlocks, steam_library_hint_shown,
+    uninstall,
 };
 pub use fomod::{
     FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
@@ -129,6 +130,8 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the unified Diagnostics sheet for one game (the game feature).
     pub open_diagnostics: Option<GameFn>,
+    /// Open "Edit time played…" (total adjustment + dated/monthly manual log, owned by `feature-stats`).
+    pub open_playtime_dialog: Option<GameFn>,
     /// Run first-launch/prefix preparation for an installed Windows game.
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).

@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{DateTime, Days, Local, NaiveDate, NaiveDateTime, Timelike as _};
+use chrono::{DateTime, Datelike as _, Days, Local, NaiveDate, NaiveDateTime, Timelike as _};
 use irori_core::game::PlaytimeRecord;
 use irori_core::{GameId, Runner};
-use irori_services::{PlayStatus, Session, UserData};
+use irori_services::{PlayStatus, Session, SessionPrecision, UserData};
 
 pub const PLAYED_DAY_SECONDS: u64 = 60;
 const MAX_SPREAD_SECONDS: u64 = 3 * 24 * 3600;
@@ -18,6 +18,20 @@ pub struct Played {
     pub seconds: u64,
     pub session_seconds: u64,
     pub is_start: bool,
+    pub manual: bool,
+    pub precision: SessionPrecision,
+}
+
+impl Played {
+    /// True when this entry came from a tracked launch with an exact clock timestamp.
+    pub fn has_exact_time(&self) -> bool {
+        !self.manual && self.precision == SessionPrecision::Exact
+    }
+
+    /// True when this entry maps to a specific calendar day (excludes month-only manual logs).
+    pub fn has_day(&self) -> bool {
+        self.precision != SessionPrecision::Month
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,9 +49,34 @@ impl History {
     ) -> Self {
         let mut list = Vec::with_capacity(sessions.len());
         for s in sessions {
-            if !s.crashed
-                && let (Some(start), Some(game)) = (start_of(&s), game_id(&s.game))
-            {
+            if s.crashed {
+                continue;
+            }
+            let Some(game) = game_id(&s.game) else {
+                continue;
+            };
+            if s.manual || s.precision != SessionPrecision::Exact {
+                let Some(raw_day) =
+                    parse_calendar_date(&s.started).or_else(|| start_of(&s).map(|dt| dt.date()))
+                else {
+                    continue;
+                };
+                let day = if s.precision == SessionPrecision::Month {
+                    raw_day.with_day(1).unwrap_or(raw_day)
+                } else {
+                    raw_day
+                };
+                list.push(Played {
+                    day,
+                    hour: 0,
+                    game,
+                    seconds: s.seconds,
+                    session_seconds: 0,
+                    is_start: false,
+                    manual: s.manual,
+                    precision: s.precision,
+                });
+            } else if let Some(start) = start_of(&s) {
                 split_session(start, game, s.seconds, &mut list);
             }
         }
@@ -50,7 +89,9 @@ impl History {
         for p in &list {
             first_session.entry(p.game.clone()).or_insert(p.day);
             last_session.insert(p.game.clone(), p.day);
-            *day_seconds.entry(p.day).or_default() += p.seconds;
+            if !p.manual {
+                *day_seconds.entry(p.day).or_default() += p.seconds;
+            }
         }
         let played_days = day_seconds
             .into_iter()
@@ -112,6 +153,8 @@ fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &m
             seconds: 0,
             session_seconds: 0,
             is_start: true,
+            manual: false,
+            precision: SessionPrecision::Exact,
         });
         return;
     }
@@ -135,6 +178,8 @@ fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &m
             },
             session_seconds: if first { total_seconds } else { 0 },
             is_start: first,
+            manual: false,
+            precision: SessionPrecision::Exact,
         });
         (first, secs_into_day, hour) = (false, 0, 0);
         match day.succ_opt() {
@@ -149,6 +194,10 @@ fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &m
             }
         }
     }
+}
+
+pub fn parse_calendar_date(started: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(started.get(..10)?, "%Y-%m-%d").ok()
 }
 
 pub fn local_start(session: &Session) -> Option<NaiveDateTime> {
@@ -253,8 +302,31 @@ pub(crate) mod tests {
             game: game.into(),
             started: format!("{d}T12:00:00Z"),
             seconds: minutes * 60,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn manual_day_session(game: &str, d: &str, minutes: u64) -> Session {
+        Session {
+            game: game.into(),
+            started: format!("{d}T12:00:00Z"),
+            seconds: minutes * 60,
+            manual: true,
+            precision: SessionPrecision::Day,
+            manual_id: Some(format!("m-day-{game}-{d}-{minutes}")),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn manual_month_session(game: &str, ym: &str, minutes: u64) -> Session {
+        Session {
+            game: game.into(),
+            started: format!("{ym}-01T12:00:00Z"),
+            seconds: minutes * 60,
+            manual: true,
+            precision: SessionPrecision::Month,
+            manual_id: Some(format!("m-month-{game}-{ym}-{minutes}")),
+            ..Default::default()
         }
     }
 
@@ -374,6 +446,26 @@ pub(crate) mod tests {
         assert_eq!(
             longest_streak(&h.played_days, day("2026-10-01"), day("2026-11-01")),
             2
+        );
+    }
+
+    #[test]
+    fn manual_day_and_month_sessions_do_not_split_or_inflate_streaks() {
+        let h = history(vec![
+            session("gog:1", "2026-03-10", 60),
+            manual_day_session("gog:1", "2026-03-11", 30 * 60),
+            manual_day_session("gog:1", "2026-03-12", 120),
+            manual_month_session("gog:2", "2026-03", 50 * 60),
+        ]);
+        // 30h manual day entry stays on 2026-03-11 as a single entry, never spilling across days.
+        assert_eq!(h.sessions.len(), 4);
+        assert!(h.played_days.contains(&day("2026-03-10")));
+        assert!(!h.played_days.contains(&day("2026-03-11")));
+        assert!(!h.played_days.contains(&day("2026-03-12")));
+        assert!(!h.played_days.contains(&day("2026-03-01")));
+        assert_eq!(
+            longest_streak(&h.played_days, day("2026-03-01"), day("2026-04-01")),
+            1
         );
     }
 }

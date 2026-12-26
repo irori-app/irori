@@ -271,8 +271,7 @@ pub fn compute_badges(
         return Vec::new();
     }
     let mut out = Vec::new();
-    let total = r.seconds.max(1);
-
+    let timed_total: u64 = r.hours.iter().sum();
     let night_secs: u64 = r
         .hours
         .iter()
@@ -287,18 +286,20 @@ pub fn compute_badges(
         .filter(|(h, _)| (5..=11).contains(h))
         .map(|(_, &s)| s)
         .sum();
-    let night_pct = (night_secs * 100) / total;
-    let morning_pct = (morning_secs * 100) / total;
-    if r.daypart() == Some(Daypart::Night) || night_pct >= 28 {
-        out.push(Badge {
-            kind: BadgeKind::NightOwl,
-            metric: night_pct.max(1),
-        });
-    } else if r.daypart() == Some(Daypart::Morning) || morning_pct >= 25 {
-        out.push(Badge {
-            kind: BadgeKind::EarlyBird,
-            metric: morning_pct.max(1),
-        });
+    if let Some(night_pct) = (night_secs * 100).checked_div(timed_total)
+        && let Some(morning_pct) = (morning_secs * 100).checked_div(timed_total)
+    {
+        if r.daypart() == Some(Daypart::Night) || night_pct >= 28 {
+            out.push(Badge {
+                kind: BadgeKind::NightOwl,
+                metric: night_pct.max(1),
+            });
+        } else if r.daypart() == Some(Daypart::Morning) || morning_pct >= 25 {
+            out.push(Badge {
+                kind: BadgeKind::EarlyBird,
+                metric: morning_pct.max(1),
+            });
+        }
     }
 
     if let Some(long) = &r.longest_session
@@ -341,8 +342,9 @@ pub fn compute_badges(
         }
     }
     let weekend = r.weekdays.get(5).copied().unwrap_or(0) + r.weekdays.get(6).copied().unwrap_or(0);
-    let weekend_pct = (weekend * 100) / total;
-    if weekend_pct >= 45 {
+    if let Some(weekend_pct) = (weekend * 100).checked_div(timed_total)
+        && weekend_pct >= 45
+    {
         out.push(Badge {
             kind: BadgeKind::WeekendWarrior,
             metric: weekend_pct,

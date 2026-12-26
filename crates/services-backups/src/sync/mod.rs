@@ -305,6 +305,17 @@ impl SyncService {
         PlaytimeGuard::acquire(&self.playtime)
     }
 
+    /// Record a deleted manual session id in the CRDT tombstone register so
+    /// multi-device sync removes it instead of resurrecting it.
+    pub(crate) fn record_deleted_manual_session(&self, manual_id: &str) {
+        let mut state = self.state.lock();
+        let at = now_millis().max(state.clock + 1);
+        let device = state.device_id.clone();
+        merge::mark_deleted_manual_session(&mut state.registers, manual_id, at, &device);
+        state.clock = state.clock.max(at);
+        self.save(&state);
+    }
+
     fn save(&self, state: &SyncState) {
         if let Err(e) = json_store::write(&state_file(), state) {
             tracing::warn!("saving the sync state: {e:#}");
@@ -707,7 +718,7 @@ impl Svc {
                 .noted_game_settings_rev
                 .store(self.settings.game_settings_revision(), Ordering::Relaxed);
         }
-        if merged.sessions_added > 0 {
+        if merged.sessions_added > 0 || merged.sessions != local_sessions {
             sessions::replace_all(&merged.sessions)?;
         }
         state.registers = merged.registers.clone();

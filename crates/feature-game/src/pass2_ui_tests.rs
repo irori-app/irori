@@ -1015,96 +1015,27 @@ fn pass2_launch_options_and_playtime_edit_modals_persist_and_close(cx: &mut Test
         "-novid --fullscreen"
     );
 
-    // 2. Playtime edit modal: Escape closes without persisting; valid submit persists playtime.
+    // 2. Playtime edit delegation: `open_playtime_dialog` forwards the game id to `irori_ui::hooks`.
+    let opened: Arc<std::sync::Mutex<Option<GameId>>> = Arc::new(std::sync::Mutex::new(None));
+    let opened_hook = Arc::clone(&opened);
+    cx.update(|cx| {
+        let mut hooks = cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .cloned()
+            .unwrap_or_default();
+        hooks.open_playtime_dialog = Some(Arc::new(move |id, _, _| {
+            *opened_hook.lock().expect("lock opened") = Some(id);
+        }));
+        irori_ui::hooks::install(hooks, cx);
+    });
     cx.update_window(handle, |_, window, cx| {
         crate::open_playtime_dialog(steam_id.clone(), window, cx);
     })
-    .expect("open playtime dialog");
-    redraw(cx, handle);
-    assert!(
-        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("playtime dialog open")
+    .expect("open playtime dialog via hook");
+    assert_eq!(
+        opened.lock().expect("lock opened").as_ref(),
+        Some(&steam_id)
     );
-    press_escape(cx, handle);
-    assert!(
-        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("playtime dialog closed by escape")
-    );
-
-    cx.update_window(handle, |_, window, cx| {
-        crate::open_playtime_dialog(steam_id.clone(), window, cx);
-    })
-    .expect("reopen playtime dialog");
-    redraw(cx, handle);
-    // Hours input is focused on open: test invalid input keeps modal open, then valid save closes.
-    cx.update_window(handle, |_, window, cx| {
-        let focused = window
-            .focused_input(cx)
-            .expect("playtime hours input should be focused on open");
-        focused
-            .as_input()
-            .expect("hours InputState")
-            .update(cx, |s, cx| s.set_value("not-a-number", window, cx));
-    })
-    .expect("set invalid hours");
-    redraw(cx, handle);
-    cx.update_window(handle, |_, window, cx| {
-        window.dispatch_action(
-            Box::new(gpui_kit::component::input::Enter {
-                secondary: false,
-                shift: false,
-            }),
-            cx,
-        );
-    })
-    .expect("dispatch invalid playtime Enter");
-    redraw(cx, handle);
-    assert!(
-        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-            .expect("invalid playtime should keep dialog open")
-    );
-
-    cx.update_window(handle, |_, window, cx| {
-        let focused = window
-            .focused_input(cx)
-            .expect("playtime hours input still focused");
-        focused
-            .as_input()
-            .expect("hours InputState")
-            .update(cx, |s, cx| s.set_value("12", window, cx));
-    })
-    .expect("set valid hours");
-    redraw(cx, handle);
-    cx.update_window(handle, |_, window, cx| {
-        window.dispatch_action(
-            Box::new(gpui_kit::component::input::Enter {
-                secondary: false,
-                shift: false,
-            }),
-            cx,
-        );
-    })
-    .expect("dispatch valid playtime Enter");
-    cx.run_until_parked();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while cx
-        .update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-        .expect("dialog check")
-    {
-        assert!(
-            Instant::now() < deadline,
-            "playtime dialog never closed after saving"
-        );
-        settle();
-        cx.run_until_parked();
-    }
-    let saved_secs = backend
-        .userdata
-        .snapshot()
-        .playtime
-        .get(&steam_id.key())
-        .map_or(0, irori_services::userdata::record_seconds);
-    assert_eq!(saved_secs, 12 * 3600);
 }
 
 #[gpui_kit::test]

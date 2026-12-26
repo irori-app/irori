@@ -1,13 +1,74 @@
 //! Playtime and play-count CRDT merging for multi-device library sync.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use irori_core::game::PlaytimeRecord;
 
 use irori_services::sessions::Session;
 use irori_services::userdata::{UserData, adjusted, record_seconds};
 
-use super::{Millis, PlaytimeShare, Registers, Shared, parse_millis, seconds_by_game};
+use super::{Lww, Millis, PlaytimeShare, Registers, Shared, parse_millis};
+
+/// A session's identity across devices.
+fn session_id(s: &Session) -> (&str, Millis, &str, Option<&str>) {
+    // The same start written with another offset is the same session;
+    // manual entries carry an explicit id so multiple entries in one day/month stay distinct.
+    let at = parse_millis(&s.started).unwrap_or(Millis::MIN);
+    let raw = if at == Millis::MIN {
+        s.started.as_str()
+    } else {
+        ""
+    };
+    (s.game.as_str(), at, raw, s.manual_id.as_deref())
+}
+
+fn is_deleted_manual(s: &Session, deleted: &Lww<String, bool>) -> bool {
+    s.manual
+        && s.manual_id
+            .as_deref()
+            .is_some_and(|id| deleted.get(id).is_some_and(|r| r.value))
+}
+
+/// Every session of this device and the others (excluding tombstoned manual entries),
+/// oldest first, and how many came from the others.
+pub(super) fn union_sessions(
+    local: &[Session],
+    remotes: &[&Shared],
+    deleted_manual: &Lww<String, bool>,
+) -> (Vec<Session>, usize) {
+    let mut seen: BTreeSet<(&str, Millis, &str, Option<&str>)> = BTreeSet::new();
+    let mut all = Vec::with_capacity(local.len());
+    for s in local {
+        if !is_deleted_manual(s, deleted_manual) && seen.insert(session_id(s)) {
+            all.push(s.clone());
+        }
+    }
+    let mut added = 0;
+    for remote in remotes {
+        for s in &remote.sessions {
+            if !is_deleted_manual(s, deleted_manual) && seen.insert(session_id(s)) {
+                all.push(s.clone());
+                added += 1;
+            }
+        }
+    }
+    irori_core::util::sort_by(&mut all, |a, b| {
+        parse_millis(&a.started)
+            .unwrap_or(0)
+            .cmp(&parse_millis(&b.started).unwrap_or(0))
+            .then_with(|| a.game.cmp(&b.game))
+            .then_with(|| a.manual_id.cmp(&b.manual_id))
+    });
+    (all, added)
+}
+
+fn seconds_by_game(sessions: &[Session]) -> BTreeMap<&str, u64> {
+    let mut out: BTreeMap<&str, u64> = BTreeMap::new();
+    for s in sessions {
+        *out.entry(s.game.as_str()).or_default() += s.seconds;
+    }
+    out
+}
 
 /// The merged playtime records, and the shares this device publishes.
 /// Shares and totals count without the user's edits; `adjust`, the merged
@@ -25,6 +86,12 @@ pub(super) fn merge_playtime(
 ) {
     let mine = seconds_by_game(local_sessions);
     let all = seconds_by_game(all_sessions);
+    let mut deleted_local: BTreeMap<&str, u64> = BTreeMap::new();
+    for s in local_sessions {
+        if is_deleted_manual(s, &regs.deleted_manual_sessions) {
+            *deleted_local.entry(s.game.as_str()).or_default() += s.seconds;
+        }
+    }
     // The first and last session of each game; sessions are oldest first.
     let mut span: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for s in all_sessions {
@@ -67,8 +134,11 @@ pub(super) fn merge_playtime(
     let mut records = BTreeMap::new();
     for (key, share) in &shares {
         let local_record = local.playtime.get(key);
-        let counted = (share.floor_seconds + all.get(key.as_str()).copied().unwrap_or(0))
-            .max(local.counted_seconds(key));
+        let local_kept = local
+            .counted_seconds(key)
+            .saturating_sub(deleted_local.get(key.as_str()).copied().unwrap_or(0));
+        let counted =
+            (share.floor_seconds + all.get(key.as_str()).copied().unwrap_or(0)).max(local_kept);
         let seconds = adjusted(counted, adjust.get(key).copied().unwrap_or(0));
         let (first_session, last_session) = span
             .get(key.as_str())

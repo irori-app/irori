@@ -6868,6 +6868,7 @@ dependencies = [
  "irori-core",
  "irori-engines",
  "irori-services",
+ "irori-services-backups",
  "irori-ui",
  "parking_lot",
  "resvg 0.46.0",

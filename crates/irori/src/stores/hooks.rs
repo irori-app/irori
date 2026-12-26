@@ -80,6 +80,8 @@ pub fn hooks() -> Hooks {
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
+        #[cfg(feature = "feature-stats")]
+        open_playtime_dialog: Some(Arc::new(irori_stats::open_playtime_dialog)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
         #[cfg(feature = "feature-mods")]
         open_mod_store: Some(Arc::new(irori_manage::open_mod_store)),

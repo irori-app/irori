@@ -120,21 +120,24 @@ pub fn compute(
 ) -> Journeys {
     let period = shown_period(period);
     let end = period.end(today);
-    let mut by_game: HashMap<GameId, (BTreeMap<NaiveDate, u64>, usize)> = HashMap::new();
+    let mut by_game: HashMap<GameId, (BTreeMap<NaiveDate, u64>, u64, usize)> = HashMap::new();
     let mut games_by_day: BTreeMap<NaiveDate, BTreeSet<&GameId>> = BTreeMap::new();
     for p in history
         .between(period.start, end)
         .iter()
         .filter(|p| is_game(&p.game))
     {
-        let (days, count) = by_game.entry(p.game.clone()).or_default();
-        *days.entry(p.day).or_default() += p.seconds;
+        let (days, total_secs, count) = by_game.entry(p.game.clone()).or_default();
+        *total_secs += p.seconds;
         *count += usize::from(p.is_start);
-        games_by_day.entry(p.day).or_default().insert(&p.game);
+        if p.has_day() {
+            *days.entry(p.day).or_default() += p.seconds;
+            games_by_day.entry(p.day).or_default().insert(&p.game);
+        }
     }
     let mut lanes: Vec<Lane> = by_game
         .into_iter()
-        .map(|(id, (days, sessions))| {
+        .map(|(id, (days, seconds, sessions))| {
             let key = id.key();
             let last_set = |st| {
                 status_days(user, &key, st)
@@ -148,7 +151,6 @@ pub fn compute(
             let first_ever = history.first_played(&id, &user.playtime);
             let first = days.keys().next().copied().unwrap_or(period.start);
             let last = days.keys().next_back().copied().unwrap_or(first);
-            let seconds: u64 = days.values().sum();
             let weeks = (((last - first).num_days() + 1) as f32 / 7.).max(1.);
             Lane {
                 started_here: first_ever.is_none_or(|d| d >= period.start),
@@ -255,7 +257,7 @@ pub(super) fn axis_ticks(period: &Period, today: NaiveDate) -> Vec<(f32, SharedS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::model::tests::{day, history, session};
+    use crate::stats::model::tests::{day, history, manual_month_session, session};
     use irori_core::Runner;
     use irori_services::{PlayStatusRecord, StatusChange};
 
@@ -336,5 +338,29 @@ mod tests {
         let marks = ticks(&all, today);
         assert!(marks.iter().all(|d| d.month() == 1));
         assert_eq!(marks.first(), Some(&day("2021-01-01")));
+    }
+
+    #[test]
+    fn month_manual_entries_keep_lane_hours_without_inflating_daily_concurrency() {
+        let h = history(vec![
+            manual_month_session("gog:a", "2026-03", 10 * 60),
+            manual_month_session("gog:b", "2026-03", 5 * 60),
+            session("gog:c", "2026-03-01", 60),
+        ]);
+        let period = Period::containing(Span::Month, day("2026-03-15"), None);
+        let j = compute(
+            &h,
+            period,
+            &UserData::default(),
+            |_| true,
+            day("2026-03-20"),
+        );
+        assert_eq!(j.lanes.len(), 3);
+        assert_eq!(j.most_at_once, 1);
+        assert!(
+            j.lanes
+                .iter()
+                .any(|l| l.id == id("a") && l.seconds == 10 * 3600 && l.days.is_empty())
+        );
     }
 }

@@ -585,8 +585,7 @@ fn rules_on_dates_numbers_and_flags_read_their_part() {
         game: game.into(),
         started: "2026-10-01T10:00:00Z".into(),
         seconds,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let inputs = Inputs {
         hltb: HltbTimes {
