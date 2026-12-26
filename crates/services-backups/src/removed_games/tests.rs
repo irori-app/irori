@@ -210,11 +210,16 @@ fn installed_added_and_emulation_games_are_not_removed() {
             Runner::Emulation,
             vec![game(Runner::Emulation, "rm-keep-rom", "Rm Rom", false)],
         ),
+        (
+            Runner::Recomp,
+            vec![game(Runner::Recomp, "rm-keep-recomp", "Rm Recomp", false)],
+        ),
     ]);
     let ids = [
         GameId::new(Runner::Gog, "rm-keep-installed"),
         GameId::new(Runner::Sideload, "rm-keep-added"),
         GameId::new(Runner::Emulation, "rm-keep-rom"),
+        GameId::new(Runner::Recomp, "rm-keep-recomp"),
         GameId::new(Runner::Gog, "rm-not-owned"),
     ];
 
@@ -225,12 +230,12 @@ fn installed_added_and_emulation_games_are_not_removed() {
         RemovalReport {
             removed: 0,
             installed: 1,
-            not_removable: 3,
+            not_removable: 4,
         }
     );
     let user = b.userdata.snapshot();
     assert!(ids.iter().all(|id| !user.removed.contains_key(&id.key())));
-    for id in &ids[..3] {
+    for id in &ids[..4] {
         assert!(in_library(&b, id), "{id:?}");
     }
 }
