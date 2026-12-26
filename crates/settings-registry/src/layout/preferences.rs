@@ -35,6 +35,7 @@ pub fn area(f: &FieldSpec) -> &'static str {
         | "iroriLaunchersRescan"
         | "disablePlaytimeSync"
         | "iroriUi.trailerAutoplay" => "settings.pref.stores",
+        _ if f.group == "settings.group.game_page" => "settings.pref.game",
         _ => f.group,
     }
 }
@@ -107,6 +108,11 @@ mod tests {
                 .iter()
                 .find(|f| f.path == path)
                 .unwrap_or_else(|| panic!("missing appearance field {path}"));
+            assert_eq!(
+                area(spec),
+                "settings.pref.game",
+                "field {path} must belong to settings.pref.game so Appearance look_tab == 3 renders it"
+            );
             assert_eq!(
                 tab(area(spec)),
                 3,

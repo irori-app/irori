@@ -524,3 +524,37 @@ fn big_screen_backdrop_fields_open_via_search_and_reset_explicit_full_opacity(
         "Pending writes must be dropped"
     );
 }
+
+#[gpui_kit::test]
+fn appearance_game_page_tab_renders_1068_controls_and_theme_tab_does_not(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, _) = open(cx, |w, cx| SettingsView::new("appearance".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    redraw(&mut vcx);
+
+    let controls_1068 = [
+        "row-iroriUi.aboutSectionSize",
+        "row-iroriUi.showGamePageCompatBadges",
+        "panel-default-detail-rows",
+    ];
+    for sel in controls_1068 {
+        assert!(
+            vcx.debug_bounds(sel).is_none(),
+            "{sel} must not leak into Appearance -> Theme tab (look_tab == 0)"
+        );
+    }
+
+    click(&mut vcx, "look-tab-3");
+    for sel in [
+        "row-iroriUi.heroBannerStrength",
+        "row-iroriUi.showHeroLogos",
+        "row-iroriUi.aboutSectionSize",
+        "row-iroriUi.showGamePageCompatBadges",
+        "panel-default-detail-rows",
+    ] {
+        assert!(
+            vcx.debug_bounds(sel).is_some(),
+            "{sel} must render in Appearance -> Game page tab (look_tab == 3)"
+        );
+    }
+}
