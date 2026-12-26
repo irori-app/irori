@@ -62,7 +62,9 @@ fn page_bucket(route: &Route) -> PageBucket {
         {
             PageBucket::Stores
         }
-        Route::Settings(_) | Route::WineManager | Route::Emulators => PageBucket::Settings,
+        Route::Settings(_) | Route::WineManager | Route::WinePrefix(_) | Route::Emulators => {
+            PageBucket::Settings
+        }
         _ => PageBucket::Other,
     }
 }
@@ -347,6 +349,8 @@ impl Pages {
                 }
             },
             Route::WineManager => self.settings_view("wine-manager", window, cx),
+            Route::WinePrefix(p) => irori_ui::hooks::prefix_detail_view(p.clone(), window, cx)
+                .unwrap_or_else(|| self.settings_view("wine-manager", window, cx)),
             Route::Emulators => self.settings_view("emulators", window, cx),
             Route::Stores => self.stores_view(window, cx),
             Route::Settings(section)

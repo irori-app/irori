@@ -254,6 +254,11 @@ impl BigPictureView {
                 .as_ref()
                 .map(|t| t.render_system_sheet(SystemSheet::GameOsk, c, m, cx))
                 .unwrap_or_else(|| div().into_any_element()),
+            Overlay::Prefixes => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_system_sheet(SystemSheet::Prefixes, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
             Overlay::Power { action, choice } => Self::confirm_dialog(
                 "bp-power",
                 super::system::power_title(action),

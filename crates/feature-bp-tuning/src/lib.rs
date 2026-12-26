@@ -14,6 +14,8 @@ pub mod perf_studio;
 #[doc(hidden)]
 pub mod picker;
 #[doc(hidden)]
+pub mod prefixes;
+#[doc(hidden)]
 pub mod system_hub;
 
 use std::rc::Rc;
@@ -56,6 +58,8 @@ pub struct BpTuningView {
     pub system_hub: system_hub::SystemHubState,
     #[doc(hidden)]
     pub picker: Option<picker::PickerState>,
+    #[doc(hidden)]
+    pub prefixes: prefixes::BpPrefixState,
     _resume_task: Task<()>,
 }
 
@@ -73,6 +77,7 @@ impl BpTuningView {
             hud_customizer: None,
             system_hub: system_hub::SystemHubState::default(),
             picker: None,
+            prefixes: prefixes::BpPrefixState::default(),
             _resume_task: Self::spawn_resume_task(cx),
         }
     }
@@ -361,6 +366,11 @@ impl BpTuningView {
                 ),
                 close(),
             ]),
+            Overlay::Prefixes => Some(vec![
+                pair(Up, Down, "bigpicture.hint.choose"),
+                select(),
+                back(),
+            ]),
             _ => None,
         }
     }
@@ -588,6 +598,7 @@ impl BpTuningController for BpTuningHandle {
             SystemSheet::Wifi => this.open_wifi_sheet(cx),
             SystemSheet::Bluetooth => this.open_bluetooth_sheet(cx),
             SystemSheet::GameOsk => this.open_game_osk_modal(cx),
+            SystemSheet::Prefixes => this.open_prefixes_sheet(cx),
         });
     }
 
@@ -632,6 +643,7 @@ impl BpTuningController for BpTuningHandle {
             SystemSheet::Wifi => this.wifi_sheet_input(input, window, cx),
             SystemSheet::Bluetooth => this.bluetooth_sheet_input(input, window, cx),
             SystemSheet::GameOsk => this.game_osk_input(input, window, cx),
+            SystemSheet::Prefixes => this.prefixes_sheet_input(input, window, cx),
         });
     }
 
@@ -647,6 +659,7 @@ impl BpTuningController for BpTuningHandle {
             SystemSheet::Wifi => this.render_wifi_sheet(c, m, cx),
             SystemSheet::Bluetooth => this.render_bluetooth_sheet(c, m, cx),
             SystemSheet::GameOsk => this.render_game_osk_modal(c, m, cx),
+            SystemSheet::Prefixes => this.render_prefixes_sheet(c, m, cx),
         })
     }
 

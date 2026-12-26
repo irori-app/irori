@@ -179,6 +179,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/services-emulation` (`crates/services-emulation/src/lib.rs`)
 - `crates/services-media-tuning` (`crates/services-media-tuning/src/lib.rs`)
 - `crates/services-mods` (`crates/services-mods/src/lib.rs`)
+- `crates/services-prefixes` (`crates/services-prefixes/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/steam-controller` (`crates/steam-controller/src/lib.rs`)

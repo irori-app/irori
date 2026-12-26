@@ -310,6 +310,37 @@ pub(super) fn sync_saved_sideload_overrides(
     changed
 }
 
+pub(super) fn apply_saved_sideload_media(
+    own: &mut GameOverrides,
+    art: (Option<String>, Option<String>, Option<String>),
+    preview_video: Option<String>,
+    preview_audio: Option<String>,
+) -> bool {
+    let (sq, wide, logo) = art;
+    let mut changed = false;
+    if let Some(u) = sq {
+        own.art_square = Some(u);
+        changed = true;
+    }
+    if let Some(u) = wide {
+        own.art_wide = Some(u);
+        changed = true;
+    }
+    if let Some(u) = logo {
+        own.art_logo = Some(u);
+        changed = true;
+    }
+    if own.preview_video != preview_video {
+        own.preview_video = preview_video;
+        changed = true;
+    }
+    if own.preview_audio != preview_audio {
+        own.preview_audio = preview_audio;
+        changed = true;
+    }
+    changed
+}
+
 pub(super) fn is_unlinked_synced(editing: bool, app: &SideloadApp) -> bool {
     editing
         && app.platform != SideloadPlatform::Browser

@@ -11,10 +11,11 @@ use anyhow::{Result, bail};
 use irori_core::{Event, GameId, Notice, NoticeLevel, Runner, WineInstallation, WineKind, util};
 pub use irori_runtime::prefix::PrefixBackupOptions;
 use irori_runtime::prefix::{
-    PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixBackupEstimate, PrefixManifest,
-    PrefixManifestGame, detect_prefix_arch, estimate_prefix_backup, is_prefix_active, pack_prefix,
-    prefix_layout_tag, read_prefix_manifest, stop_prefix_servers, unpack_prefix,
-    validate_resolved_prefix_path,
+    ExternalSymlinkEntry, PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixBackupEstimate,
+    PrefixManifest, PrefixManifestGame, detect_prefix_arch, estimate_prefix_backup,
+    is_prefix_active, pack_prefix, prefix_layout_tag, read_prefix_manifest,
+    recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
+    stop_prefix_servers, unpack_prefix, validate_resolved_prefix_path,
 };
 
 use crate::Svc;
@@ -41,6 +42,8 @@ pub struct PrefixBackupInspection {
     pub wineserver_running: bool,
     /// Active Irori game sessions running inside this prefix.
     pub running_games: Vec<(GameId, String)>,
+    /// User-created external symlinks recorded by path/target only (payloads not copied).
+    pub external_symlinks: Vec<ExternalSymlinkEntry>,
 }
 
 impl PrefixBackupInspection {
@@ -69,6 +72,16 @@ pub struct PrefixRestoreGameMatch {
     pub has_settings: bool,
 }
 
+/// One external symlink recorded in a prefix backup manifest, inspected
+/// against this host before restore so the user can opt in to recreating it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreExternalSymlink {
+    pub rel_path: String,
+    pub target: String,
+    pub effective_target: PathBuf,
+    pub target_exists: bool,
+}
+
 /// Pre-restore inspection report read from a `.tar.zst` prefix archive.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrefixRestorePlan {
@@ -79,6 +92,7 @@ pub struct PrefixRestorePlan {
     pub suggested_dest_exists: bool,
     pub matched_games: Vec<PrefixRestoreGameMatch>,
     pub wine_build_installed: bool,
+    pub external_symlinks: Vec<RestoreExternalSymlink>,
 }
 
 /// Request to restore a `.tar.zst` prefix archive to `dest_dir`.
@@ -91,6 +105,9 @@ pub struct PrefixRestoreRequest {
     pub attach_games: Vec<GameId>,
     /// Library games that will also receive their settings from the manifest.
     pub apply_settings_games: Vec<GameId>,
+    /// Relative paths of external symlinks from the manifest that the user
+    /// explicitly opted in to recreate after restore (default empty).
+    pub recreate_external_symlinks: Vec<String>,
 }
 
 fn folder_name(path: &Path) -> String {
@@ -155,13 +172,20 @@ impl Svc {
             .collect();
 
         let prefix_owned = canonical.clone();
-        let (estimate, layout, arch, wineserver_running) = self
+        let (estimate, layout, arch, wineserver_running, external_symlinks) = self
             .spawn_blocking(move || -> Result<_> {
                 let estimate = estimate_prefix_backup(&prefix_owned, &install_dirs)?;
                 let layout = prefix_layout_tag(&prefix_owned).to_string();
                 let arch = detect_prefix_arch(&prefix_owned);
                 let active = is_prefix_active(&prefix_owned);
-                Ok((estimate, layout, arch, active))
+                let links = scan_external_symlinks(&prefix_owned)
+                    .into_iter()
+                    .map(|l| ExternalSymlinkEntry {
+                        rel_path: l.rel_path,
+                        target: l.target.display().to_string(),
+                    })
+                    .collect();
+                Ok((estimate, layout, arch, active, links))
             })
             .await??;
 
@@ -174,6 +198,7 @@ impl Svc {
             games,
             wineserver_running,
             running_games,
+            external_symlinks,
         })
     }
 
@@ -255,6 +280,12 @@ impl Svc {
             })
             .collect();
 
+        let (prefix_name, prefix_settings) = self
+            .extension::<irori_services::extensions::PrefixHooks>()
+            .and_then(|h| (h.export_meta)(&inspection.prefix))
+            .map(|(n, s)| (Some(n), s))
+            .unwrap_or_default();
+
         let manifest = PrefixManifest {
             format: PREFIX_BACKUP_FORMAT.into(),
             version: PREFIX_BACKUP_VERSION,
@@ -271,6 +302,9 @@ impl Svc {
             skipped_install_dirs: Vec::new(),
             skipped_caches: req.options.skip_caches,
             payload_bytes: inspection.estimate.estimated_bytes(&req.options),
+            prefix_name,
+            prefix_settings,
+            external_symlinks: inspection.external_symlinks.clone(),
         };
 
         let title = inspection.name.clone();
@@ -386,6 +420,32 @@ impl Svc {
                 .any(|b| b.installation.name == wanted.name && b.installation.kind == wanted.kind)
         });
 
+        let manifest_links = manifest.external_symlinks.clone();
+        let origin_home = manifest.origin_home.clone();
+        let external_symlinks = self
+            .spawn_blocking(move || {
+                let current_home = dirs::home_dir();
+                manifest_links
+                    .into_iter()
+                    .map(|e| {
+                        let effective_target = resolve_restore_link_target(
+                            &e.target,
+                            origin_home.as_deref(),
+                            current_home.as_deref(),
+                        );
+                        let target_exists = effective_target.exists();
+                        RestoreExternalSymlink {
+                            rel_path: e.rel_path,
+                            target: e.target,
+                            effective_target,
+                            target_exists,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_default();
+
         Ok(PrefixRestorePlan {
             archive: archive.to_path_buf(),
             manifest,
@@ -393,6 +453,7 @@ impl Svc {
             suggested_dest_exists,
             matched_games,
             wine_build_installed,
+            external_symlinks,
         })
     }
 
@@ -444,6 +505,42 @@ impl Svc {
 
             match res {
                 Ok(Ok(manifest)) => {
+                    if !req.recreate_external_symlinks.is_empty()
+                        && !manifest.external_symlinks.is_empty()
+                    {
+                        let dest_for_links = req.dest_dir.clone();
+                        let entries = manifest.external_symlinks.clone();
+                        let selected = req.recreate_external_symlinks.clone();
+                        let origin_home = manifest.origin_home.clone();
+                        let link_res = b
+                            .spawn_blocking(move || {
+                                let home = dirs::home_dir();
+                                recreate_external_symlinks(
+                                    &dest_for_links,
+                                    &entries,
+                                    &selected,
+                                    origin_home.as_deref(),
+                                    home.as_deref(),
+                                )
+                            })
+                            .await;
+                        if let Ok(results) = link_res {
+                            for (rel, outcome) in results {
+                                if let Err(e) = outcome {
+                                    tracing::warn!(
+                                        "recreating external symlink {rel} after restore: {e:#}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    if let Some(hooks) = b.extension::<irori_services::extensions::PrefixHooks>() {
+                        (hooks.import_meta)(
+                            &req.dest_dir,
+                            manifest.prefix_name.as_deref(),
+                            &manifest.prefix_settings,
+                        );
+                    }
                     b.apply_post_restore_attachments(
                         &req.dest_dir,
                         &manifest,
@@ -451,6 +548,7 @@ impl Svc {
                         &req.apply_settings_games,
                     )
                     .await;
+                    b.bus.emit(Event::PrefixesChanged);
                     b.bus.emit(Event::WineVersionsChanged);
                     b.finish_local_task(task_id, LocalTaskState::Done, None);
                     b.bus.notice(

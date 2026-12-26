@@ -603,6 +603,13 @@ impl BigPictureView {
                     }
                 });
             }
+            Overlay::Prefixes => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::Prefixes, input, w, cx);
+                    }
+                });
+            }
             Overlay::Power { action, choice } => match two_choice_step(input, choice) {
                 Some(TwoChoice::Toggle(c)) => {
                     self.overlay = Some(Overlay::Power { action, choice: c })

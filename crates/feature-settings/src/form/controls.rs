@@ -188,8 +188,17 @@ impl SettingsForm {
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
+                use irori_services_prefixes::PrefixServiceExt as _;
                 let overrides = b.settings.overrides(id);
-                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner.clone());
+                let prov = b.game_prefix_provenance(id);
+                self.shared_build_conflict = b.check_shared_build_override(id, None);
+                self.defaults = prov
+                    .as_ref()
+                    .map(|p| p.base_with_prefix.clone())
+                    .unwrap_or_else(|| {
+                        crate::store_sandbox::game_defaults_for(&app, id.runner.clone())
+                    });
+                self.prefix_provenance = prov;
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();

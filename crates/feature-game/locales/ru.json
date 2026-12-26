@@ -490,6 +490,7 @@
   "game.menu.mods": "Моды…",
   "game.menu.mods_store": "Моды",
   "game.menu.move": "Переместить установку…",
+  "game.menu.move_to_prefix": "Переместить в префикс...",
   "game.menu.no_collections": "Коллекций пока нет",
   "game.menu.open_install_folder": "Открыть папку установки",
   "game.menu.open_page": "Открыть страницу игры",

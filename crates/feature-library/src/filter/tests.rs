@@ -1064,3 +1064,136 @@ fn achievement_filters_narrow_games_and_convert_to_smart_category() {
             if statuses.contains(&AchievementStatus::InProgress)
     )));
 }
+
+#[test]
+fn prefix_grouping_filtering_and_tool_hiding_work_deterministically() {
+    use irori_services_prefixes::LibraryPrefixIndex;
+    use irori_services_prefixes::grouping::OWN_PREFIX_KEY;
+
+    let g1 = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "skyrim".into(),
+            title: "Skyrim".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let g2 = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "fallout".into(),
+            title: "Fallout".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let tool = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "mo2".into(),
+            title: "Mod Organizer 2".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let solo = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "solo".into(),
+            title: "Solo Indie".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let (id1, id2, tool_id, solo_id) = (g1.id(), g2.id(), tool.id(), solo.id());
+    let lib = snapshot(vec![g2, tool, g1, solo]);
+    let user = Arc::new(UserData::default());
+    let cats = Arc::new(CategoryIndex::default());
+    let none = Arc::new(HashSet::new());
+    let ach = Arc::new(AchievementIndex::default());
+
+    let mut index = LibraryPrefixIndex::default();
+    index.game_section.insert(id1.clone(), "bethesda".into());
+    index.game_section.insert(id2.clone(), "bethesda".into());
+    index
+        .game_section
+        .insert(solo_id.clone(), OWN_PREFIX_KEY.into());
+    index
+        .section_names
+        .insert("bethesda".into(), "Bethesda".into());
+    let mut keys = HashMap::new();
+    keys.insert(id1, vec!["bethesda".into(), "/prefixes/bethesda".into()]);
+    keys.insert(id2, vec!["bethesda".into(), "/prefixes/bethesda".into()]);
+    keys.insert(solo_id, vec!["/prefixes/solo".into()]);
+    index.game_prefix_keys = Arc::new(keys);
+    index.hidden_tools.insert(tool_id);
+    let index = Arc::new(index);
+
+    // Grouping::Prefix places Bethesda games together, collapses single unmanaged
+    // prefix into Own prefix, and hides !show_in_library prefix tools.
+    let mut cache = FilteredGames::default();
+    let f = ViewFilter {
+        group: Grouping::Prefix,
+        ..Default::default()
+    };
+    let games = cache.get_in_with_prefixes(
+        &f,
+        &[],
+        &lib,
+        &user,
+        &cats,
+        PrefixFilterExtras {
+            updates: &none,
+            missing: &none,
+            achievements: &ach,
+            prefixes: Some(&index),
+        },
+    );
+    assert_eq!(titles(&games), vec!["Fallout", "Skyrim", "Solo Indie"]);
+    let groups: Vec<_> = cache
+        .groups()
+        .iter()
+        .map(|g| (g.kind.clone(), g.range.clone()))
+        .collect();
+    assert_eq!(
+        groups,
+        vec![
+            (
+                GroupKind::Prefix("bethesda".into(), Some(Arc::from("Bethesda"))),
+                0..2
+            ),
+            (GroupKind::Prefix(OWN_PREFIX_KEY.into(), None), 2..3),
+        ]
+    );
+
+    // ViewFilter::prefix narrows strictly to games in that prefix, counts as 1
+    // active filter, round-trips JSON, and clears on reset_filters().
+    let mut filtered = ViewFilter {
+        prefix: Some("bethesda".into()),
+        ..Default::default()
+    };
+    assert_eq!(filtered.active_count(), 1);
+    let json = serde_json::to_string(&filtered).unwrap();
+    assert_eq!(serde_json::from_str::<ViewFilter>(&json).unwrap(), filtered);
+    let narrowed = cache.get_in_with_prefixes(
+        &filtered,
+        &[],
+        &lib,
+        &user,
+        &cats,
+        PrefixFilterExtras {
+            updates: &none,
+            missing: &none,
+            achievements: &ach,
+            prefixes: Some(&index),
+        },
+    );
+    assert_eq!(titles(&narrowed), vec!["Fallout", "Skyrim"]);
+    filtered.reset_filters();
+    assert!(filtered.prefix.is_none());
+}

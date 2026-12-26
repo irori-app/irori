@@ -176,7 +176,8 @@ impl BigPictureView {
             | Overlay::DisplaySheet
             | Overlay::WifiSheet
             | Overlay::BluetoothSheet
-            | Overlay::GameOsk => {
+            | Overlay::GameOsk
+            | Overlay::Prefixes => {
                 let _g = self.enter_bridge_read(cx);
                 self.tuning
                     .as_ref()

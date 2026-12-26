@@ -330,6 +330,12 @@ impl SmartEditor {
                     .children(chips)
                     .into_any_element()
             }
+            Rule::Prefix { prefix } => {
+                use irori_services_prefixes::PrefixServiceExt as _;
+                let idx = irori_ui::backend(cx).cached_library_prefix_index();
+                let options = super::picker::prefix_options(prefix, &idx.choices);
+                self.render_inline_or_overflow_chips(rctx, options, cx)
+            }
             Rule::Store { .. }
             | Rule::Status { .. }
             | Rule::AchievementStatus { .. }

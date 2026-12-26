@@ -28,6 +28,7 @@ default = [
     "services-discover",
     "services-media-tuning",
     "services-mods",
+    "services-prefixes",
     "steam-controller",
     "store-amazon",
     "store-emulation",
@@ -43,7 +44,7 @@ default = [
     "store-zoom",
 ]
 feature-bp-store = ["dep:irori-bp-store", "services-backups"]
-feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning"]
+feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning", "services-prefixes"]
 feature-controller = ["dep:irori-controller", "services-media-tuning"]
 feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
@@ -51,12 +52,13 @@ feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
 feature-hud = ["dep:irori-hud", "services-media-tuning"]
 feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot", "irori-bp-store?/feature-mods"]
 feature-stats = ["dep:irori-stats"]
-feature-wine = ["dep:irori-wine"]
+feature-wine = ["dep:irori-wine", "services-prefixes"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 services-backups = ["dep:irori-services-backups"]
 services-discover = ["dep:irori-services-discover"]
 services-media-tuning = ["dep:irori-services-media-tuning"]
 services-mods = ["dep:irori-services-mods"]
+services-prefixes = ["dep:irori-services-prefixes"]
 steam-controller = [
     "irori-bp-overlay/steam-controller",
     "irori-services-media-tuning?/steam-controller",
@@ -88,6 +90,7 @@ irori-services-backups = { workspace = true, optional = true }
 irori-services-discover = { workspace = true, optional = true }
 irori-services-media-tuning = { workspace = true, optional = true }
 irori-services-mods = { workspace = true, optional = true }
+irori-services-prefixes = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-import-dialogs.workspace = true
 irori-runtime.workspace = true

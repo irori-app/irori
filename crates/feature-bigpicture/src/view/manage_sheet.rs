@@ -27,6 +27,7 @@ pub(crate) enum ManageRow {
     BackupSaves,
     BackupPrefix,
     RestorePrefix,
+    WinePrefixes,
     ExportSettings,
     ImportSettings,
     CopySettingsFrom,
@@ -66,7 +67,11 @@ impl BigPictureView {
                         .unwrap_or(irori_core::InstallPlatform::Windows),
                 );
             if uses_wine {
-                rows.extend([ManageRow::BackupPrefix, ManageRow::RestorePrefix]);
+                rows.extend([
+                    ManageRow::WinePrefixes,
+                    ManageRow::BackupPrefix,
+                    ManageRow::RestorePrefix,
+                ]);
             }
             if managed && non_local {
                 rows.extend([ManageRow::Repair, ManageRow::MoveInstall]);
@@ -145,6 +150,9 @@ impl BigPictureView {
             }
             ManageRow::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
             ManageRow::RestorePrefix => self.open_bp_restore_prefix_picker(id, window, cx),
+            ManageRow::WinePrefixes => {
+                self.open_system_sheet(irori_ui_bigpicture::hooks::SystemSheet::Prefixes, cx);
+            }
             ManageRow::ExportSettings => self.open_bp_export_settings(id, window, cx),
             ManageRow::ImportSettings => self.open_bp_import_settings(id, window, cx),
             ManageRow::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
@@ -304,6 +312,12 @@ impl BigPictureView {
                 "bp-mng-restore-prefix",
                 IconName::ArchiveRestore,
                 "bigpicture.manage.restore_prefix",
+                false,
+            ),
+            ManageRow::WinePrefixes => (
+                "bp-mng-wine-prefixes",
+                IconName::Wine,
+                "bigpicture.prefixes.title",
                 false,
             ),
             ManageRow::ExportSettings => (

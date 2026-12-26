@@ -53,6 +53,7 @@ pub struct SettingsService {
     game_settings_rev: std::sync::atomic::AtomicU64,
     firewall_reconcile: Mutex<Option<FirewallHook>>,
     wine_version_changed: Mutex<Option<WineVersionHook>>,
+    extensions: Arc<crate::extensions::ExtensionHost>,
     bus: EventBus,
 }
 
@@ -80,7 +81,7 @@ fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
 }
 
 impl SettingsService {
-    pub(crate) fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus, extensions: Arc<crate::extensions::ExtensionHost>) -> Self {
         let path = Paths::get().settings_file();
         let onboarding_done = Paths::get().state_dir().join("onboarding-done");
         let fresh_install = !path.exists() && !onboarding_done.exists();
@@ -105,7 +106,25 @@ impl SettingsService {
             game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: Mutex::new(None),
             wine_version_changed: Mutex::new(None),
+            extensions,
             bus,
+        }
+    }
+
+    fn base_for_game(
+        &self,
+        app: &AppSettings,
+        id: &GameId,
+        o: &GameSettingsOverrides,
+    ) -> GameSettings {
+        let d = defaults_for_game(app, &id.runner);
+        match self
+            .extensions
+            .extension::<crate::extensions::PrefixHooks>()
+            .and_then(|h| (h.resolve_settings)(app, id, o))
+        {
+            Some(p) => p.apply(&d),
+            None => d,
         }
     }
 
@@ -237,10 +256,10 @@ impl SettingsService {
     }
 
     /// Effective settings of a game: global defaults (with per-store sandbox
-    /// defaults overlaid) plus its per-game overrides.
+    /// defaults and managed prefix settings overlaid) plus its per-game overrides.
     pub fn game(&self, id: &GameId) -> GameSettings {
-        let defaults = defaults_for_game(&self.app(), &id.runner);
-        self.overrides(id).apply(&defaults)
+        let o = self.overrides(id);
+        o.apply(&self.base_for_game(&self.app(), id, &o))
     }
 
     /// Set (`Some`) or reset to the global default (`None`) one setting key.
@@ -262,10 +281,16 @@ impl SettingsService {
     }
 
     /// Store effective settings for a game, keeping only what differs from
-    /// defaults (including per-store sandbox defaults).
+    /// defaults + managed prefix layer.
     pub fn set_game(&self, id: &GameId, effective: &GameSettings) {
-        let defaults = defaults_for_game(&self.app(), &id.runner);
-        let o = GameSettingsOverrides::diff(&defaults, effective);
+        let app = self.app();
+        let mut probe = self.overrides(id);
+        if effective.wine_prefix != app.game.wine_prefix {
+            probe.set("winePrefix", Value::String(effective.wine_prefix.clone()));
+        } else {
+            probe.reset("winePrefix");
+        }
+        let o = GameSettingsOverrides::diff(&self.base_for_game(&app, id, &probe), effective);
         self.store_overrides(id, o);
     }
 
@@ -425,11 +450,10 @@ impl SettingsService {
 
     fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
-        let defaults = defaults_for_game(&app, &id.runner);
         let (prev_sb, next_sb, wine_changed) = {
             let prev = self.overrides(id);
-            let prev_eff = prev.apply(&defaults);
-            let next_eff = o.apply(&defaults);
+            let prev_eff = prev.apply(&self.base_for_game(&app, id, &prev));
+            let next_eff = o.apply(&self.base_for_game(&app, id, &o));
             let changed = fire_wine_hook
                 && (prev_eff.wine_version.bin != next_eff.wine_version.bin
                     || prev_eff.wine_version.name != next_eff.wine_version.name

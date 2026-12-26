@@ -490,6 +490,7 @@
   "game.menu.mods": "模组…",
   "game.menu.mods_store": "Mods",
   "game.menu.move": "移动安装…",
+  "game.menu.move_to_prefix": "移动到前缀...",
   "game.menu.no_collections": "暂无合集",
   "game.menu.open_install_folder": "打开安装文件夹",
   "game.menu.open_page": "打开游戏页面",

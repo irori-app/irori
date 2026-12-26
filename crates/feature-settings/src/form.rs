@@ -151,6 +151,10 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     overridden: HashSet<String>,
+    /// Game target: 3-layer prefix provenance (Global -> Prefix -> Game).
+    prefix_provenance: Option<irori_services_prefixes::GamePrefixProvenance>,
+    /// Game target: warning when this game overrides `wineVersion` on a shared prefix.
+    shared_build_conflict: Option<irori_services_prefixes::SharedBuildConflict>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
     /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
@@ -309,6 +313,8 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             overridden: HashSet::new(),
+            prefix_provenance: None,
+            shared_build_conflict: None,
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
             texts: HashMap::new(),

@@ -40,6 +40,30 @@ pub fn open_add_emulated_game(system_id: String, window: &mut Window, cx: &mut A
     }
 }
 
+pub fn open_add_game_in_prefix(
+    prefix: PathBuf,
+    wine: Option<irori_core::WineInstallation>,
+    as_tool: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_add_game_in_prefix.clone())
+    {
+        open(prefix, wine, as_tool, window, cx);
+    }
+}
+
+pub fn open_move_to_prefix(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_move_to_prefix.clone())
+    {
+        open(id, window, cx);
+    }
+}
+
 /// Open the "Getting started" checklist modal when the hook is installed.
 pub fn open_getting_started(window: &mut Window, cx: &mut App) {
     if let Some(open) = cx
@@ -53,13 +77,9 @@ pub fn open_getting_started(window: &mut Window, cx: &mut App) {
 /// Show `unlocks` of the running game `id` over it; false without the hook
 /// or when nothing can show over the game.
 pub fn show_unlocks(id: GameId, unlocks: Vec<irori_core::Achievement>, cx: &mut App) -> bool {
-    match cx
-        .try_global::<Hooks>()
+    cx.try_global::<Hooks>()
         .and_then(|h| h.show_unlocks.clone())
-    {
-        Some(show) => show(id, unlocks, cx),
-        None => false,
-    }
+        .is_some_and(|show| show(id, unlocks, cx))
 }
 
 /// Play `id`, as its page does; without the hook, open the page, where

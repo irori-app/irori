@@ -28,6 +28,7 @@ use irori_ui::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
 
 use crate::groups;
+pub use crate::groups::{Grouping, PrefixFilterExtras};
 
 /// Which install states to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -91,117 +92,6 @@ impl ReleaseWindow {
             ReleaseWindow::Older => "library.filters.released.older",
         })
         .to_string()
-    }
-}
-
-/// How the shown games are split into sections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Grouping {
-    /// One list in the chosen order.
-    #[default]
-    None,
-    /// A section per play status, in [`GROUP_ORDER`]; the chosen order holds
-    /// within each.
-    Status,
-    /// A section per game mode, in [`MODE_GROUP_ORDER`]: each game in the
-    /// section of its most specific mode ([`mode_section`]).
-    Mode,
-    /// A section per genre, alphabetically: each game in the section of its
-    /// first genre, games without one last.
-    Genre,
-    /// A section per category of either kind, pinned ones first, then by
-    /// name: each game in the section of its first category, games in none
-    /// last ([`crate::categories::group_by_category`]).
-    Category,
-    /// A section per store, in the store switcher's order.
-    Store,
-    /// A section per platform: the build installed, else the one that
-    /// would be installed here ([`crate::groups::platform_section`]).
-    Platform,
-    /// A section per developer by name, games whose store names none last.
-    Developer,
-    /// A section per publisher, as [`Grouping::Developer`].
-    Publisher,
-    /// A section per release year, newest first.
-    Year,
-    /// Sections of playtime ([`crate::groups::PlaytimeBand`]), most played
-    /// first.
-    Playtime,
-    /// Sections of size on disk ([`crate::groups::SizeBand`]), largest
-    /// first, games not installed last.
-    Size,
-}
-
-impl Grouping {
-    /// Every grouping, in the order the Group by menu offers them.
-    pub const ALL: [Grouping; 12] = [
-        Grouping::None,
-        Grouping::Status,
-        Grouping::Mode,
-        Grouping::Genre,
-        Grouping::Category,
-        Grouping::Store,
-        Grouping::Platform,
-        Grouping::Developer,
-        Grouping::Publisher,
-        Grouping::Year,
-        Grouping::Playtime,
-        Grouping::Size,
-    ];
-
-    /// The groupings by a game's facts that the command palette offers by
-    /// name ([`Grouping::palette_label`]); the others have rows of their
-    /// own there.
-    pub const BY_FACT: [Grouping; 7] = [
-        Grouping::Store,
-        Grouping::Platform,
-        Grouping::Developer,
-        Grouping::Publisher,
-        Grouping::Year,
-        Grouping::Playtime,
-        Grouping::Size,
-    ];
-
-    /// The Group by menu's name for it.
-    pub fn label(self) -> String {
-        t(match self {
-            Grouping::None => "library.toolbar.group.none",
-            Grouping::Status => "library.toolbar.group.status",
-            Grouping::Mode => "library.toolbar.group.mode",
-            Grouping::Genre => "library.toolbar.group.genre",
-            Grouping::Category => "library.toolbar.group.category",
-            Grouping::Store => "library.toolbar.group.store",
-            Grouping::Platform => "library.toolbar.group.platform",
-            Grouping::Developer => "library.toolbar.group.developer",
-            Grouping::Publisher => "library.toolbar.group.publisher",
-            Grouping::Year => "library.toolbar.group.year",
-            Grouping::Playtime => "library.toolbar.group.playtime",
-            Grouping::Size => "library.toolbar.group.size",
-        })
-        .to_string()
-    }
-
-    /// The command palette's row for grouping by it: "Group the library by
-    /// store", or "Stop grouping the library" while it groups by it.
-    /// `None` for the groupings that have rows of their own.
-    pub fn palette_label(self, current: Grouping) -> Option<String> {
-        if !Grouping::BY_FACT.contains(&self) {
-            return None;
-        }
-        if current == self {
-            return Some(t("library.group.palette.stop").to_string());
-        }
-        let key = match self {
-            Grouping::Store => "library.group.palette.store",
-            Grouping::Platform => "library.group.palette.platform",
-            Grouping::Developer => "library.group.palette.developer",
-            Grouping::Publisher => "library.group.palette.publisher",
-            Grouping::Year => "library.group.palette.year",
-            Grouping::Playtime => "library.group.palette.playtime",
-            _ => "library.group.palette.size",
-        };
-        Some(t(key).to_string())
     }
 }
 
@@ -269,6 +159,7 @@ pub enum GroupKind {
     Year(Option<i32>),
     Playtime(crate::groups::PlaytimeBand),
     Size(crate::groups::SizeBand),
+    Prefix(String, Option<Arc<str>>),
 }
 
 /// How genres compare: stores spell the same one differently ("Action",
@@ -619,6 +510,9 @@ pub struct ViewFilter {
     pub developers: BTreeSet<String>,
     /// Games published by any of these, as [`ViewFilter::developers`].
     pub publishers: BTreeSet<String>,
+    /// Games inside this Wine/Proton prefix (managed id or canonical path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
     #[serde(deserialize_with = "deserialize_sort")]
     pub sort: LibrarySort,
     /// Review score provider used when `sort == LibrarySort::Score`.
@@ -700,6 +594,7 @@ impl ViewFilter {
             !self.tags.is_empty(),
             !self.developers.is_empty(),
             !self.publishers.is_empty(),
+            self.prefix.is_some(),
         ]
         .into_iter()
         .filter(|b| *b)
@@ -1213,6 +1108,30 @@ pub fn apply_in_with_achievements(
     missing: &HashSet<GameId>,
     achievements: &AchievementIndex,
 ) -> Vec<Arc<GameInfo>> {
+    apply_in_with_prefixes(
+        filter,
+        stores,
+        library,
+        user,
+        categories,
+        (updates, missing, achievements, None),
+    )
+}
+
+pub fn apply_in_with_prefixes(
+    filter: &ViewFilter,
+    stores: &[Runner],
+    library: &LibrarySnapshot,
+    user: &UserData,
+    categories: &CategoryIndex,
+    extras: (
+        &HashSet<GameId>,
+        &HashSet<GameId>,
+        &AchievementIndex,
+        Option<&irori_services_prefixes::LibraryPrefixIndex>,
+    ),
+) -> Vec<Arc<GameInfo>> {
+    let (updates, missing, achievements, prefixes) = extras;
     let mut games = filter
         .to_library_filter(stores)
         .apply(library, user, updates);
@@ -1388,6 +1307,9 @@ pub fn apply_in_with_achievements(
             }
         });
     }
+    if let Some(px) = prefixes {
+        games.retain(|g| px.retains_game(&g.id(), filter.prefix.as_deref()));
+    }
     games
 }
 
@@ -1399,6 +1321,7 @@ struct CacheKey {
     updates: usize,
     missing: usize,
     achievements: usize,
+    prefixes: usize,
     /// The play history's revision, for sorting by times played.
     plays: u64,
     stores: Vec<Runner>,
@@ -1455,25 +1378,38 @@ impl FilteredGames {
             static EMPTY_ACH: Arc<AchievementIndex> = Arc::default();
         }
         let empty = EMPTY_ACH.with(Arc::clone);
-        self.get_in_with_achievements(
-            filter, stores, library, user, categories, updates, missing, &empty,
+        self.get_in_with_prefixes(
+            filter,
+            stores,
+            library,
+            user,
+            categories,
+            PrefixFilterExtras {
+                updates,
+                missing,
+                achievements: &empty,
+                prefixes: None,
+            },
         )
     }
 
-    /// Current list for these inputs including achievement filters, recomputed
-    /// only when one changed.
-    #[allow(clippy::too_many_arguments, reason = "one input per arg, all compared")]
-    pub fn get_in_with_achievements(
+    /// Current list for these inputs including achievement and prefix indexes,
+    /// recomputed only when one changed.
+    pub fn get_in_with_prefixes(
         &mut self,
         filter: &ViewFilter,
         stores: &[Runner],
         library: &LibrarySnapshot,
         user: &Arc<UserData>,
         categories: &Arc<CategoryIndex>,
-        updates: &Arc<HashSet<GameId>>,
-        missing: &Arc<HashSet<GameId>>,
-        achievements: &Arc<AchievementIndex>,
+        extras: PrefixFilterExtras<'_>,
     ) -> Arc<[Arc<GameInfo>]> {
+        let PrefixFilterExtras {
+            updates,
+            missing,
+            achievements,
+            prefixes,
+        } = extras;
         let key = CacheKey {
             revision: library.revision,
             user: Arc::as_ptr(user) as usize,
@@ -1481,20 +1417,19 @@ impl FilteredGames {
             updates: Arc::as_ptr(updates) as usize,
             missing: Arc::as_ptr(missing) as usize,
             achievements: Arc::as_ptr(achievements) as usize,
+            prefixes: prefixes.map_or(0, |p| Arc::as_ptr(p) as usize),
             plays: irori_services::sessions::stats().revision,
             stores: stores.to_vec(),
             filter: filter.clone(),
         };
         if self.key.as_ref() != Some(&key) {
-            let mut games = apply_in_with_achievements(
+            let mut games = apply_in_with_prefixes(
                 filter,
                 stores,
                 library,
                 user,
                 categories,
-                updates,
-                missing,
-                achievements,
+                (updates, missing, achievements, prefixes.map(Arc::as_ref)),
             );
             self.groups = match filter.group {
                 Grouping::None => Arc::from(Vec::new()),
@@ -1518,6 +1453,18 @@ impl FilteredGames {
                 Grouping::Year => groups::group_by_year_in(&mut games, library).into(),
                 Grouping::Playtime => groups::group_by_playtime(&mut games, user).into(),
                 Grouping::Size => groups::group_by_size(&mut games).into(),
+                Grouping::Prefix => match prefixes {
+                    Some(px) => px
+                        .sort_and_bucket_games(&mut games)
+                        .into_iter()
+                        .map(|(k, name, range)| StatusGroup {
+                            kind: GroupKind::Prefix(k, name),
+                            range,
+                        })
+                        .collect::<Vec<_>>()
+                        .into(),
+                    None => Arc::from(Vec::new()),
+                },
             };
             let games: Arc<[Arc<GameInfo>]> = games.into();
             self.positions = games.iter().enumerate().map(|(i, g)| (g.id(), i)).collect();

@@ -16,6 +16,7 @@ pub mod logo_backdrop;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
+pub mod popover_controls;
 pub mod restore_list_dialog;
 pub mod section_card;
 pub mod setting_row;

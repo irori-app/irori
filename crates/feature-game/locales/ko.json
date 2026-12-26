@@ -490,6 +490,7 @@
   "game.menu.mods": "모드…",
   "game.menu.mods_store": "모드",
   "game.menu.move": "설치 이동…",
+  "game.menu.move_to_prefix": "프리픽스로 이동...",
   "game.menu.no_collections": "아직 컬렉션이 없습니다",
   "game.menu.open_install_folder": "설치 폴더 열기",
   "game.menu.open_page": "게임 페이지 열기",

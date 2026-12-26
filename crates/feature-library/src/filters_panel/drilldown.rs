@@ -40,6 +40,7 @@ pub(super) enum Facet {
     Developer,
     ReleaseYear,
     System,
+    Prefix,
 }
 
 impl Facet {
@@ -51,6 +52,7 @@ impl Facet {
             Facet::Developer => "dev:",
             Facet::ReleaseYear => "year:",
             Facet::System => "system:",
+            Facet::Prefix => "prefix:",
         }
     }
 
@@ -62,6 +64,7 @@ impl Facet {
             Facet::Developer => t("library.filters.section.developer"),
             Facet::ReleaseYear => t("library.filters.section.release_year"),
             Facet::System => t("library.filters.section.system"),
+            Facet::Prefix => t("library.filters.section.prefix"),
         }
     }
 
@@ -75,6 +78,7 @@ impl Facet {
                 f.release_years.len() + usize::from(f.released != ReleaseWindow::Any)
             }
             Facet::System => f.systems.len() + f.exo_collections.len(),
+            Facet::Prefix => usize::from(f.prefix.is_some()),
         }
     }
 
@@ -95,6 +99,7 @@ impl Facet {
                 f.systems.clear();
                 f.exo_collections.clear();
             }
+            Facet::Prefix => f.prefix = None,
         }
     }
 }
@@ -386,6 +391,43 @@ fn tag_rows(
     )
 }
 
+pub(super) fn has_prefix_choices(cx: &App) -> bool {
+    use irori_services_prefixes::PrefixServiceExt as _;
+    !irori_ui::backend(cx)
+        .cached_library_prefix_index()
+        .choices
+        .is_empty()
+}
+
+fn prefix_rows(
+    f: &ViewFilter,
+    query_lower: &str,
+    model: &Entity<FilterModel>,
+    cx: &App,
+) -> Vec<DrillRow> {
+    use irori_services_prefixes::PrefixServiceExt as _;
+    let index = irori_ui::backend(cx).cached_library_prefix_index();
+    let picked: HashSet<String> = f.prefix.iter().cloned().collect();
+    keyed_rows(
+        index
+            .choices
+            .iter()
+            .map(|c| (c.key.clone(), c.game_count, c.name.clone())),
+        &picked,
+        "drill-prefix-",
+        query_lower,
+        true,
+        model,
+        |f, key, _| {
+            if f.prefix.as_deref() == Some(key) {
+                f.prefix = None;
+            } else {
+                f.prefix = Some(key.to_owned());
+            }
+        },
+    )
+}
+
 /// Parameters for [`render_drilldown`].
 pub(super) struct DrilldownSpec<'a> {
     pub(super) facet: Facet,
@@ -427,6 +469,7 @@ pub(super) fn render_drilldown(
         Facet::Developer => developer_rows(f, &snapshot, &query_lower, model),
         Facet::ReleaseYear => release_year_rows(f, &snapshot, &query_lower, model),
         Facet::System => system_rows(f, &snapshot, &query_lower, model),
+        Facet::Prefix => prefix_rows(f, &query_lower, model, cx),
     };
     let exo_rows = if facet == Facet::System {
         exo_collection_rows(f, &snapshot, &query_lower, model)
@@ -434,15 +477,14 @@ pub(super) fn render_drilldown(
         Vec::new()
     };
 
-    let c = UiColors::of(cx);
-    let theme = cx.theme();
+    let (c, theme) = (UiColors::of(cx), cx.theme());
     let (primary_fg, hover_bg) = (theme.primary_foreground, irori_ui::surface::hover_wash(cx));
-    let active_fg = active_accent(cx);
-    let row_bg = c.secondary.opacity(0.42);
-    let mono = theme.mono_font_family.clone();
-
-    let count_active = facet.active_count(f);
-    let clear_model = model.clone();
+    let (active_fg, row_bg) = (active_accent(cx), c.secondary.opacity(0.42));
+    let (mono, count_active, clear_model) = (
+        theme.mono_font_family.clone(),
+        facet.active_count(f),
+        model.clone(),
+    );
     let header = h_flex()
         .w_full()
         .items_center()
@@ -647,4 +689,73 @@ pub(super) fn render_drilldown(
                 .into_any_element(),
         ))
         .into_any_element()
+}
+
+pub(super) struct FacetPresence {
+    pub has_stores: bool,
+    pub has_collections: bool,
+    pub has_devs: bool,
+    pub has_years: bool,
+    pub has_systems: bool,
+}
+
+pub(super) fn facet_specs(
+    f: &ViewFilter,
+    p: FacetPresence,
+    cx: &App,
+) -> [(bool, &'static str, Facet, IconName, Hsla); 7] {
+    let theme = cx.theme();
+    let has_prefixes = has_prefix_choices(cx);
+    [
+        (
+            p.has_stores || !f.selected_stores().is_empty(),
+            "filter-facet-store",
+            Facet::Store,
+            IconName::Store,
+            theme.info,
+        ),
+        (
+            p.has_collections,
+            "filter-facet-collection",
+            Facet::Collection,
+            IconName::FolderOpen,
+            theme.chart_5,
+        ),
+        // Tags is always offered with the full library + POPULAR_TAGS catalog.
+        (
+            true,
+            "filter-facet-tags",
+            Facet::Tags,
+            IconName::Tags,
+            theme.success,
+        ),
+        (
+            p.has_devs || !f.developers.is_empty(),
+            "filter-facet-developer",
+            Facet::Developer,
+            IconName::Building2,
+            theme.warning,
+        ),
+        (
+            p.has_years || f.released != ReleaseWindow::Any || !f.release_years.is_empty(),
+            "filter-facet-year",
+            Facet::ReleaseYear,
+            IconName::CalendarDays,
+            theme.info,
+        ),
+        (
+            p.has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty(),
+            "filter-facet-system",
+            Facet::System,
+            IconName::Cpu,
+            theme.chart_5,
+        ),
+        (
+            has_prefixes || f.prefix.is_some(),
+            "filter-facet-prefix",
+            Facet::Prefix,
+            IconName::Wine,
+            theme.primary,
+        ),
+    ]
 }

@@ -70,6 +70,7 @@ irori-services-discover = { path = "crates/services-discover" }
 irori-services-emulation = { path = "crates/services-emulation" }
 irori-services-backups = { path = "crates/services-backups" }
 irori-services-media-tuning = { path = "crates/services-media-tuning" }
+irori-services-prefixes = { path = "crates/services-prefixes" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
