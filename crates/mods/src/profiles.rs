@@ -131,7 +131,8 @@ pub fn delete_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
         bail!("Unknown mod profile '{profile_id}'");
     }
     if was_active && let Some(next) = list.profiles.first().map(|p| p.id.clone()) {
-        list.active_profile = None;
+        // The deleted id stays active until the switch: with none, it would
+        // pick `next` itself and leave the deleted profile's mods on.
         switch_profile(list, &next)?;
     }
     Ok(())
@@ -366,6 +367,21 @@ mod tests {
         assert_eq!(doc.name, "Default");
         assert!(doc.mods.iter().find(|m| m.id == "b-2").unwrap().enabled);
         assert!(doc.disabled_files.is_empty());
+    }
+
+    #[test]
+    fn deleting_the_active_profile_applies_the_next_one() {
+        let mut list = ModList {
+            mods: vec![entry("a-1", "Alpha", true)],
+            ..Default::default()
+        };
+        let empty = create_clean_profile(&mut list, "Empty").unwrap();
+        assert!(!list.get("a-1").unwrap().enabled);
+
+        delete_profile(&mut list, &empty.id).unwrap();
+
+        assert_eq!(list.active_profile.as_deref(), Some(DEFAULT_PROFILE_ID));
+        assert!(list.get("a-1").unwrap().enabled);
     }
 
     #[test]
