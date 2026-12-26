@@ -107,11 +107,13 @@ pub fn modal_footer(
         .gap_3()
         .child(
             div()
+                .debug_selector(|| "modal-footer-hint".into())
                 .flex_1()
-                .min_w_0()
+                .min_w(gpui_kit::rems(12.))
+                .max_w_full()
+                .whitespace_normal()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .truncate()
                 .child(hint),
         )
         .child(right)

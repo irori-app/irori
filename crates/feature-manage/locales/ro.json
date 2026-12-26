@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Clonează prefixul",
   "manage.wine.prefixes.clone.copying": "Se clonează prefixul...",
   "manage.wine.prefixes.clone.cta": "Clonează prefixul",
+  "manage.wine.prefixes.clone.default_name": "{name} (copie)",
   "manage.wine.prefixes.clone.done": "Prefixul \"{name}\" a fost clonat",
   "manage.wine.prefixes.clone.failed": "Nu s-a putut clona prefixul",
   "manage.wine.prefixes.clone.title": "Clonează prefix Wine",

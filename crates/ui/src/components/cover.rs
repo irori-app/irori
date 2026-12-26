@@ -4,9 +4,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Hsla, Img, IntoElement, ObjectFit, ParentElement, Pixels, Rems,
-    RenderOnce, SharedString, Styled, StyledImage as _, Window, div, img, linear_color_stop,
-    linear_gradient, px, rems, rgb,
+    AnyElement, App, ElementId, Hsla, Img, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement, Pixels, Rems, RenderOnce, SharedString, Styled, StyledImage as _, Window, div,
+    img, linear_color_stop, linear_gradient, px, rems, rgb,
 };
 use irori_core::GameInfo;
 use irori_core::settings::{CoverCorners, CoverShape};
@@ -169,7 +169,12 @@ fn catalog_color(hex: &str) -> Option<Hsla> {
 /// The generated cover of an emulated game without box art: the system's
 /// colours, its short name and the title. Like box art, it carries its own
 /// colours in every theme, with text that stays legible on them.
-fn system_cover(system: &str, title: &SharedString, small: bool) -> Option<AnyElement> {
+fn system_cover(
+    system: &str,
+    title: &SharedString,
+    small: bool,
+    compact_h: bool,
+) -> Option<AnyElement> {
     let sys = irori_engines::systems::get(system)?;
     let (base, accent) = (
         catalog_color(&sys.colors[0])?,
@@ -184,7 +189,7 @@ fn system_cover(system: &str, title: &SharedString, small: bool) -> Option<AnyEl
         v_flex()
             .size_full()
             .justify_between()
-            .p_3()
+            .when_else(compact_h, |d| d.px_2().py_1().gap_0p5(), |d| d.p_3())
             .bg(linear_gradient(
                 160.,
                 linear_color_stop(base, 0.55),
@@ -193,16 +198,28 @@ fn system_cover(system: &str, title: &SharedString, small: bool) -> Option<AnyEl
             .text_color(text)
             .child(
                 div()
-                    .text_xs()
+                    .when_else(
+                        compact_h,
+                        |d| d.text_size(rems(0.625)).line_height(rems(0.75)),
+                        |d| d.text_xs(),
+                    )
                     .font_bold()
                     .opacity(0.85)
                     .child(sys.short.clone()),
             )
             .child(
                 div()
-                    .when_else(small, |d| d.text_sm(), |d| d.text_lg())
+                    .debug_selector(|| "cover-placeholder-title".into())
+                    .min_w_0()
+                    .when_else(
+                        compact_h,
+                        |d| d.text_xs().line_height(rems(0.9)).truncate(),
+                        |d| {
+                            d.when_else(small, |d| d.text_sm(), |d| d.text_lg())
+                                .line_clamp(4)
+                        },
+                    )
                     .font_bold()
-                    .line_clamp(4)
                     .child(title.clone()),
             )
             .into_any_element(),
@@ -444,31 +461,51 @@ impl RenderOnce for GameCover {
             ArtImage::Missing if self.width.0 < 5. => base.child(art_missing(cx)),
             ArtImage::Missing
                 if let Some(cover) = self.game.system.as_deref().and_then(|s| {
-                    system_cover(s, &self.game.title.clone().into(), self.width.0 < 9.)
+                    system_cover(
+                        s,
+                        &self.game.title.clone().into(),
+                        self.width.0 < 9.,
+                        box_height.0 < 4.5,
+                    )
                 }) =>
             {
                 base.child(cover)
             }
-            ArtImage::Missing => base.child(
-                v_flex()
-                    .size_full()
-                    .justify_between()
-                    .p_3()
-                    .bg(missing_art_fill(cx))
-                    .child(
-                        Icon::new(IconName::Gamepad2)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .when_else(self.width.0 < 9., |d| d.text_sm(), |d| d.text_lg())
-                            .font_bold()
-                            .line_clamp(4)
-                            .text_color(theme.foreground)
-                            .child(self.game.title.clone()),
-                    ),
-            ),
+            ArtImage::Missing => {
+                let compact_h = box_height.0 < 4.5;
+                base.child(
+                    v_flex()
+                        .size_full()
+                        .justify_between()
+                        .when_else(compact_h, |d| d.px_2().py_1().gap_0p5(), |d| d.p_3())
+                        .bg(missing_art_fill(cx))
+                        .child(
+                            Icon::new(IconName::Gamepad2)
+                                .when_else(compact_h, |i| i.xsmall(), |i| i.small())
+                                .text_color(theme.muted_foreground),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "cover-placeholder-title".into())
+                                .min_w_0()
+                                .when_else(
+                                    compact_h,
+                                    |d| d.text_xs().line_height(rems(0.9)).truncate(),
+                                    |d| {
+                                        d.when_else(
+                                            self.width.0 < 9.,
+                                            |d| d.text_sm(),
+                                            |d| d.text_lg(),
+                                        )
+                                        .line_clamp(4)
+                                    },
+                                )
+                                .font_bold()
+                                .text_color(theme.foreground)
+                                .child(self.game.title.clone()),
+                        ),
+                )
+            }
         }
     }
 }
@@ -513,5 +550,65 @@ mod tests {
         // Invalid inputs never trigger contain.
         assert!(!should_contain_emulated_cover(portrait, 0.0));
         assert!(!should_contain_emulated_cover(portrait, f32::NAN));
+    }
+
+    #[gpui_kit::test]
+    fn banner_mini_card_system_cover_keeps_title_inside_card_bounds(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{
+            AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds,
+            WindowOptions, px, size,
+        };
+
+        struct MiniCardView(Arc<GameInfo>);
+        impl Render for MiniCardView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().debug_selector(|| "mini-card-outer".into()).child(
+                    GameCover::new(self.0.clone())
+                        .shape(CoverShape::Banner)
+                        .width(rems(5.8)),
+                )
+            }
+        }
+
+        cx.update(gpui_kit::init);
+        let game = Arc::new(GameInfo {
+            runner: Some(irori_core::Runner::Emulation),
+            app_name: "ps2-irori".into(),
+            title: "Irori".into(),
+            system: Some("ps2".into()),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(640.), px(480.)),
+                    cx,
+                ))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                w.set_rem_size(px(18.));
+                cx.new(|_| MiniCardView(game))
+            })
+            .expect("open cover test window")
+        });
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let card = vcx
+            .debug_bounds("mini-card-outer")
+            .expect("mini card rendered");
+        let title = vcx
+            .debug_bounds("cover-placeholder-title")
+            .expect("placeholder title rendered");
+        assert!(
+            title.bottom() <= card.bottom() + px(0.5),
+            "mini-card title {title:?} clipped past card bottom {card:?}"
+        );
     }
 }

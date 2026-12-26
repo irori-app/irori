@@ -66,7 +66,11 @@ impl ClonePrefixModal {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let default_name = format!("{src_name} Copy");
+        let default_name = t_args(
+            "manage.wine.prefixes.clone.default_name",
+            &[("name", &src_name)],
+        )
+        .to_string();
         let root = irori_runtime::prefixes_root(&models(cx).settings.read(cx).app);
         let default_dest = root.join(irori_core::paths::sanitize(&default_name));
         let name_input = cx.new(|cx| InputState::new(window, cx).default_value(default_name));
@@ -240,5 +244,29 @@ impl Render for ClonePrefixModal {
                             .on_click(cx.listener(|this, _, w, cx| this.submit(w, cx))),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_ui::i18n::{set_language, t_args};
+
+    #[test]
+    fn clone_default_name_is_localized_in_pt_br() {
+        struct RestoreLang;
+        impl Drop for RestoreLang {
+            fn drop(&mut self) {
+                set_language("en");
+            }
+        }
+        let _lang = RestoreLang;
+        crate::i18n::register();
+        set_language("pt_BR");
+        let name = t_args(
+            "manage.wine.prefixes.clone.default_name",
+            &[("name", "blood-west")],
+        );
+        assert_eq!(name, "blood-west (cópia)");
+        assert!(!name.contains("Copy"));
     }
 }

@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Prefix klonen",
   "manage.wine.prefixes.clone.copying": "Prefix klonen...",
   "manage.wine.prefixes.clone.cta": "Prefix klonen",
+  "manage.wine.prefixes.clone.default_name": "{name} (kopie)",
   "manage.wine.prefixes.clone.done": "Prefix \"{name}\" gekloond",
   "manage.wine.prefixes.clone.failed": "Kon prefix niet klonen",
   "manage.wine.prefixes.clone.title": "Wine-prefix klonen",

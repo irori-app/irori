@@ -188,6 +188,62 @@ impl CoresDialog {
             .child(text)
             .into_any_element()
     }
+    fn render_filter_bar(
+        &self,
+        total: usize,
+        installed_count: usize,
+        available_count: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let search_icon = Icon::new(IconName::Search)
+            .xsmall()
+            .flex_shrink_0()
+            .text_color(c.muted)
+            .into_any_element();
+        let filters = segmented_track(cx)
+            .child(self.pill(
+                "cores-filter-all",
+                t("manage.emulators.filter.all"),
+                total,
+                CoreFilter::All,
+                cx,
+            ))
+            .child(self.pill(
+                "cores-filter-installed",
+                t("manage.emulators.filter.installed"),
+                installed_count,
+                CoreFilter::Installed,
+                cx,
+            ))
+            .child(self.pill(
+                "cores-filter-available",
+                t("manage.emulators.filter.available"),
+                available_count,
+                CoreFilter::Available,
+                cx,
+            ));
+        let search_box = div()
+            .debug_selector(|| "retroarch-cores-search".into())
+            .min_w(rems(16.))
+            .flex_1()
+            .max_w(rems(20.))
+            .child(capsule_input(
+                &self.search,
+                Some(search_icon),
+                true,
+                true,
+                window,
+                cx,
+            ));
+        row_between()
+            .gap_2()
+            .flex_wrap()
+            .child(filters)
+            .child(search_box)
+            .into_any_element()
+    }
 }
 
 impl Render for CoresDialog {
@@ -343,51 +399,15 @@ impl Render for CoresDialog {
                     })
                     .collect();
 
-                let search_icon = Icon::new(IconName::Search)
-                    .xsmall()
-                    .flex_shrink_0()
-                    .text_color(c.muted)
-                    .into_any_element();
-
                 v_flex()
                     .gap_3()
-                    .child(
-                        row_between()
-                            .gap_2()
-                            .flex_wrap()
-                            .child(
-                                segmented_track(cx)
-                                    .child(self.pill(
-                                        "cores-filter-all",
-                                        t("manage.emulators.filter.all"),
-                                        total,
-                                        CoreFilter::All,
-                                        cx,
-                                    ))
-                                    .child(self.pill(
-                                        "cores-filter-installed",
-                                        t("manage.emulators.filter.installed"),
-                                        installed_count,
-                                        CoreFilter::Installed,
-                                        cx,
-                                    ))
-                                    .child(self.pill(
-                                        "cores-filter-available",
-                                        t("manage.emulators.filter.available"),
-                                        available_count,
-                                        CoreFilter::Available,
-                                        cx,
-                                    )),
-                            )
-                            .child(div().w(rems(13.)).flex_shrink_0().child(capsule_input(
-                                &self.search,
-                                Some(search_icon),
-                                true,
-                                true,
-                                window,
-                                cx,
-                            ))),
-                    )
+                    .child(self.render_filter_bar(
+                        total,
+                        installed_count,
+                        available_count,
+                        window,
+                        cx,
+                    ))
                     .child(scrollable_viewport(
                         "retroarch-cores-viewport",
                         dialog_scroll_height(26., 16., window),

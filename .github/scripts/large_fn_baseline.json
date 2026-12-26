@@ -32,7 +32,6 @@
   "crates/feature-downloads/src/downloads/web_completed.rs::render_completed_web_row": 296,
   "crates/feature-downloads/src/downloads/web_section.rs::render_active_web_row": 214,
   "crates/feature-emulators/src/emulators/card.rs::render_platform_card": 231,
-  "crates/feature-emulators/src/emulators/cores.rs::render": 232,
   "crates/feature-emulators/src/emulators/platform_dialog/render.rs::render": 230,
   "crates/feature-emulators/src/emulators/setup/render.rs::render": 208,
   "crates/feature-emulators/src/recomps/catalog_list.rs::render_ready_body": 259,

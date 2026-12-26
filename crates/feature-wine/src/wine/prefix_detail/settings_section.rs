@@ -126,6 +126,8 @@ impl PrefixDetailView {
         list.push(DllOverride { dll, mode });
         self.dll_name_input
             .update(cx, |s, cx| s.set_value("", window, cx));
+        self.dll_mode_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
         if let Ok(json) = serde_json::to_value(list) {
             self.write_prefix_setting("iroriDllOverrides", Some(json), window, cx);
         }

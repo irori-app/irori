@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "複製前綴",
   "manage.wine.prefixes.clone.copying": "正在複製前綴...",
   "manage.wine.prefixes.clone.cta": "複製前綴",
+  "manage.wine.prefixes.clone.default_name": "{name} 副本",
   "manage.wine.prefixes.clone.done": "已複製前綴「{name}」",
   "manage.wine.prefixes.clone.failed": "無法複製前綴",
   "manage.wine.prefixes.clone.title": "複製 Wine 前綴",

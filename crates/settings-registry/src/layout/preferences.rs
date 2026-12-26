@@ -47,7 +47,7 @@ pub fn tab(key: &str) -> usize {
         "settings.group.interface"
         | "settings.group.library_look"
         | "settings.big_screen.navigation" => 2,
-        "settings.big_screen.during" | "settings.pref.game" => 3,
+        "settings.big_screen.during" | "settings.pref.game" | "settings.group.game_page" => 3,
         _ => 0,
     }
 }
@@ -86,5 +86,33 @@ pub fn position(key: &str) -> (u8, bool) {
         | "settings.pref.stores" => (1, true),
         "settings.field.panel_removed_games.label" | "settings.group.danger_zone" => (2, false),
         _ => (0, false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_page_preferences_map_to_game_page_tab() {
+        assert_eq!(tab("settings.group.game_page"), 3);
+        for path in [
+            "iroriUi.aboutSectionSize",
+            "iroriUi.showGamePageCompatBadges",
+            "panel.default-detail-rows",
+            "iroriUi.heroBannerStrength",
+            "iroriUi.showHeroLogos",
+        ] {
+            let spec = crate::FIELDS
+                .iter()
+                .find(|f| f.path == path)
+                .unwrap_or_else(|| panic!("missing appearance field {path}"));
+            assert_eq!(
+                tab(area(spec)),
+                3,
+                "field {path} (group={}) must live in Appearance -> Game page tab (3)",
+                spec.group
+            );
+        }
     }
 }
