@@ -24,6 +24,7 @@ use gpui_kit::{
 use irori_services::art_cache::paths::{BUCKETS, bucket, digest};
 use irori_services::art_cache::pipeline;
 pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
+pub use irori_services_media_tuning::logo_art::LogoTone;
 
 mod cache;
 mod cover;

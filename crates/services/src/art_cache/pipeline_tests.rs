@@ -170,3 +170,40 @@ fn original_downloads_share_only_the_same_source() {
     drop(guard);
     assert!(super::pipeline::inflight_lock("same").try_lock().is_ok());
 }
+
+#[test]
+fn ambient_sharp_preserves_high_res_detail_without_blur() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("sharp_src.png");
+    let sharp_img = dir.path().join("sharp.jpg");
+    let sharp_rgb = dir.path().join("sharp.rgb");
+    let std_img = dir.path().join("std.jpg");
+    let std_rgb = dir.path().join("std.rgb");
+
+    let img = image::RgbImage::from_fn(1200, 675, |x, _| {
+        if x < 600 {
+            image::Rgb([20, 30, 40])
+        } else {
+            image::Rgb([230, 235, 240])
+        }
+    });
+    img.save(&src).expect("save src");
+
+    assert_eq!(AmbientBlur::Sharp.sigma(), 0.0);
+    assert_eq!(AmbientBlur::Sharp.cache_suffix(), "ambient11-sharp");
+    assert_ne!(
+        AmbientBlur::Sharp.cache_suffix(),
+        AmbientBlur::Standard.cache_suffix()
+    );
+
+    let sharp = write_ambient(&src, AmbientBlur::Sharp, &sharp_img, &sharp_rgb).expect("sharp");
+    let std = write_ambient(&src, AmbientBlur::Standard, &std_img, &std_rgb).expect("standard");
+    assert_eq!(read_ambient(&sharp_img, &sharp_rgb), Some(sharp.clone()));
+    assert!(sharp.lightest[0] > 200 && sharp.darkest[0] < 40);
+
+    let sharp_dims = image::image_dimensions(&sharp_img).expect("sharp dims");
+    let std_dims = image::image_dimensions(&std_img).expect("std dims");
+    assert_eq!(sharp_dims.0, 1200);
+    assert_eq!(std_dims.0, super::ambient::AMBIENT_WIDTH);
+    assert_ne!(sharp.backdrop, std.backdrop);
+}

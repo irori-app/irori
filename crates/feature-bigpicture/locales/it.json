@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Desktop",
   "bigpicture.quick.steam_controller_game": "Gioco",
-  "bigpicture.quick.steam_controller_mode": "Modalità Steam Controller: {value}"
+  "bigpicture.quick.steam_controller_mode": "Modalità Steam Controller: {value}",
+  "bigpicture.editor.backdrop_blur": "Sfocatura grafica",
+  "bigpicture.editor.backdrop_blur_auto": "Auto",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Predefinito per vista",
+  "bigpicture.editor.backdrop_blur_desc": "Scegli quanto sfocare la grafica di gioco in Home, Libreria e Dettagli gioco.",
+  "bigpicture.editor.backdrop_blur_off": "Disattivata",
+  "bigpicture.editor.backdrop_blur_off_desc": "Grafica nitida",
+  "bigpicture.editor.backdrop_blur_soft": "Morbida",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Sfocatura ambientale intensa",
+  "bigpicture.editor.backdrop_blur_standard": "Leggera",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Sfocatura ambientale lieve",
+  "bigpicture.editor.backdrop_opacity": "Opacità grafica",
+  "bigpicture.editor.backdrop_opacity_auto": "Auto",
+  "bigpicture.editor.backdrop_opacity_custom": "Opacità personalizzata",
+  "bigpicture.editor.backdrop_opacity_desc": "Regola quanto è visibile la grafica di gioco in Home, Libreria e Dettagli gioco."
 }

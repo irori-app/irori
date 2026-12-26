@@ -11,6 +11,9 @@ fn preference_tabs_follow_registry_paths() {
         ("panel.overlay", 3),
         ("iroriUi.wallpaperColorsFile", 0),
         ("iroriUi.translucency", 1),
+        ("iroriUi.libraryBackgroundBlur", 1),
+        ("iroriUi.heroBannerStrength", 3),
+        ("iroriUi.showHeroLogos", 3),
         ("iroriUi.libraryAutoLayout", 2),
     ] {
         assert_eq!(
@@ -347,6 +350,12 @@ fn appearance_sliders_accept_home_end_after_pointer_focus(cx: &mut TestAppContex
             0.,
             100.,
         ),
+        (
+            "iroriUi.heroBannerStrength",
+            "slider-iroriUi.heroBannerStrength",
+            0.,
+            100.,
+        ),
         ("iroriUi.fontSize", "slider-iroriUi.fontSize", 12., 24.),
     ] {
         vcx.update(|w, cx| {
@@ -372,10 +381,146 @@ fn appearance_sliders_accept_home_end_after_pointer_focus(cx: &mut TestAppContex
                 match path {
                     "iroriUi.libraryBackgroundStrength" => prefs.library_background_strength as f32,
                     "iroriUi.libraryBackgroundDim" => prefs.library_background_dim as f32,
+                    "iroriUi.heroBannerStrength" => prefs.hero_banner_strength as f32,
                     _ => prefs.font_size,
                 }
             });
             assert_eq!(actual, wanted, "{path} {key}, row {row:?}");
         }
     }
+}
+
+#[gpui_kit::test]
+fn appearance_hero_search_controls_are_independent_of_library_background(cx: &mut TestAppContext) {
+    use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur};
+    let (h, view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.library_background = LibraryBackground::None;
+            s.ui.hero_banner_strength = 15;
+            s.ui.show_hero_logos = true;
+        });
+        SettingsView::new("field:iroriUi.heroBannerStrength".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    vcx.simulate_resize(size(px(960.), px(1000.)));
+    redraw(&mut vcx);
+    let prefs =
+        |vcx: &VisualTestContext| vcx.read(|cx| irori_ui::backend(cx).settings.app().ui.clone());
+    let slider = vcx
+        .debug_bounds("slider-iroriUi.heroBannerStrength")
+        .unwrap();
+    let logos = vcx.debug_bounds("row-iroriUi.showHeroLogos").unwrap();
+    let games = vcx.debug_bounds("pref-game-pages").unwrap();
+    assert!(slider.bottom() <= logos.top() && logos.bottom() <= games.top());
+    assert!(logos.right() <= px(960.) && slider.left() >= px(0.));
+    click(&mut vcx, "default-iroriUi.heroBannerStrength");
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(550));
+    redraw(&mut vcx);
+    assert_eq!(prefs(&vcx).hero_banner_strength, 70);
+    let logos = vcx.debug_bounds("row-iroriUi.showHeroLogos").unwrap();
+    vcx.simulate_click(
+        gpui_kit::point(logos.right() - px(34.), logos.center().y),
+        Default::default(),
+    );
+    redraw(&mut vcx);
+    assert!(!prefs(&vcx).show_hero_logos, "toggle {logos:?}");
+    click(&mut vcx, "look-tab-1");
+    assert!(
+        vcx.debug_bounds("row-iroriUi.libraryBackgroundBlur")
+            .is_none()
+    );
+    click(&mut vcx, "seg-iroriUi.libraryBackground-s:game_art");
+    click(&mut vcx, "look-tab-3");
+    vcx.simulate_resize(size(px(1440.), px(1400.)));
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.set_section("field:iroriUi.libraryBackgroundBlur", w, cx)
+        })
+    });
+    redraw(&mut vcx);
+    for (selector, expected) in [
+        (
+            "seg-iroriUi.libraryBackgroundBlur-s:soft",
+            LibraryBackgroundBlur::Soft,
+        ),
+        (
+            "seg-iroriUi.libraryBackgroundBlur-s:standard",
+            LibraryBackgroundBlur::Standard,
+        ),
+        (
+            "seg-iroriUi.libraryBackgroundBlur-s:sharp",
+            LibraryBackgroundBlur::Sharp,
+        ),
+    ] {
+        click(&mut vcx, selector);
+        assert_eq!(prefs(&vcx).library_background_blur, expected);
+    }
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.set_section("field:iroriUi.showHeroLogos", w, cx)
+        })
+    });
+    redraw(&mut vcx);
+    assert!(vcx.debug_bounds("row-iroriUi.showHeroLogos").is_some());
+    assert!(!prefs(&vcx).show_hero_logos);
+    assert_eq!(prefs(&vcx).hero_banner_strength, 70);
+}
+
+#[gpui_kit::test]
+fn big_screen_backdrop_fields_open_via_search_and_reset_explicit_full_opacity(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open(cx, |w, cx| {
+        SettingsView::new("field:iroriBigPicture.backdropOpacity".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(960.), px(1120.)));
+    redraw(&mut vcx);
+    let prefs = |vcx: &VisualTestContext| {
+        vcx.read(|cx| irori_ui::backend(cx).settings.app().big_picture.clone())
+    };
+    let opacity = "iroriBigPicture.backdropOpacity";
+    assert_eq!(prefs(&vcx).backdrop_opacity, None);
+    vcx.read(|cx| {
+        assert_eq!(
+            crate::search_catalog::current_value_preview(opacity, cx),
+            Some(t("settings.option.bp_backdrop_opacity.auto"))
+        );
+    });
+    let blur = vcx
+        .debug_bounds("row-iroriBigPicture.backdropBlur")
+        .unwrap();
+    let slider = vcx
+        .debug_bounds("slider-iroriBigPicture.backdropOpacity")
+        .unwrap();
+    assert!(blur.right() <= px(960.) && slider.right() <= px(960.));
+    click(&mut vcx, "seg-iroriBigPicture.backdropBlur-s:soft");
+    assert_eq!(prefs(&vcx).backdrop_blur.as_deref(), Some("soft"));
+    click(&mut vcx, "slider-iroriBigPicture.backdropOpacity");
+    for (key, value) in [("home", 0), ("end", 100)] {
+        vcx.simulate_keystrokes(key);
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(550));
+        redraw(&mut vcx);
+        assert_eq!(prefs(&vcx).backdrop_opacity, Some(value));
+    }
+    click(&mut vcx, "default-iroriBigPicture.backdropOpacity");
+    assert_eq!(prefs(&vcx).backdrop_opacity, None);
+    assert_eq!(prefs(&vcx).backdrop_blur.as_deref(), Some("soft"));
+    click(&mut vcx, "seg-iroriBigPicture.backdropBlur-null");
+    assert_eq!(prefs(&vcx).backdrop_blur, None);
+    click(&mut vcx, "slider-iroriBigPicture.backdropOpacity");
+    vcx.simulate_keystrokes("left");
+    redraw(&mut vcx);
+    click(&mut vcx, "default-iroriBigPicture.backdropOpacity");
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(550));
+    redraw(&mut vcx);
+    assert_eq!(
+        prefs(&vcx).backdrop_opacity,
+        None,
+        "Pending writes must be dropped"
+    );
 }

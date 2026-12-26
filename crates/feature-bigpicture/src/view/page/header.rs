@@ -202,6 +202,7 @@ fn logo_heading(
             irori_ui::components::LogoMediaHooks {
                 on_logo_bounds: on_bounds,
                 media_transform: None,
+                ..Default::default()
             },
         ))
         .into_any_element()

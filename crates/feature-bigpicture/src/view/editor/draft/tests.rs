@@ -1,4 +1,6 @@
 use super::*;
+use crate::theme::{Background, Rgb, ShelfKind, Theme};
+use irori_ui_bigpicture::editor_draft::gradient_for;
 
 #[test]
 fn curated_accent_options_include_default_and_twelve_hues() {
@@ -47,4 +49,73 @@ fn gradients_follow_the_theme_colours() {
     };
     assert_eq!(from, Rgb([0xf3, 0xed, 0xe2]));
     assert!(to.hsla().l > 0.5, "light themes get a light gradient");
+}
+
+#[test]
+fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
+    use crate::layout::HomeLayout;
+    use crate::theme::gallery;
+    use crate::theme::store::ThemeRef;
+    use irori_ui_bigpicture::backdrop_style::BackdropBlur;
+
+    let base = gallery::all()[0].theme.clone();
+    let mut ed = Editor {
+        draft: base.clone(),
+        base,
+        layout: HomeLayout::default(),
+        source: ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
+        cover_shape_override: None,
+        accent_override: None,
+        auto_accent: false,
+        expand_focused_cover: false,
+        sound_pack: None,
+        backdrop_override: None,
+        backdrop_blur: BackdropBlur::Auto,
+        backdrop_opacity: None,
+        shelves_override: None,
+        ix: 0,
+        history: Vec::new(),
+        undone: Vec::new(),
+    };
+
+    let art_rows = ed.rows();
+    let bg_ix = art_rows
+        .iter()
+        .position(|r| *r == EditorRow::Backdrop)
+        .expect("Backdrop row");
+    assert_eq!(art_rows.get(bg_ix + 1), Some(&EditorRow::BackdropBlur));
+    assert_eq!(art_rows.get(bg_ix + 2), Some(&EditorRow::BackdropOpacity));
+
+    // Switching to Solid or Gradient hides blur and opacity controls.
+    ed.record(true, |s| s.backdrop_override = Some("solid".into()));
+    assert!(!ed.rows().contains(&EditorRow::BackdropBlur));
+    assert!(!ed.rows().contains(&EditorRow::BackdropOpacity));
+    ed.record(true, |s| s.backdrop_override = Some("gradient".into()));
+    assert!(!ed.rows().contains(&EditorRow::BackdropBlur));
+    assert!(!ed.rows().contains(&EditorRow::BackdropOpacity));
+
+    // Returning to Art restores both rows, and undo/redo/reset track blur + opacity.
+    ed.record(true, |s| s.backdrop_override = Some("art".into()));
+    assert!(ed.rows().contains(&EditorRow::BackdropBlur));
+    assert!(ed.rows().contains(&EditorRow::BackdropOpacity));
+
+    ed.record(false, |s| {
+        s.backdrop_blur = BackdropBlur::Soft;
+        s.backdrop_opacity = Some(55);
+    });
+    assert_eq!(ed.backdrop_blur, BackdropBlur::Soft);
+    assert_eq!(ed.backdrop_opacity, Some(55));
+
+    assert!(ed.swap_history(false));
+    assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
+    assert_eq!(ed.backdrop_opacity, None);
+
+    assert!(ed.swap_history(true));
+    assert_eq!(ed.backdrop_blur, BackdropBlur::Soft);
+    assert_eq!(ed.backdrop_opacity, Some(55));
+
+    assert!(ed.reset_to_defaults());
+    assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
+    assert_eq!(ed.backdrop_opacity, None);
+    assert!(!ed.reset_to_defaults());
 }

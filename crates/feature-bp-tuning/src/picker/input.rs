@@ -91,6 +91,11 @@ impl BpTuningView {
             cx.notify();
             return;
         }
+        if visual_row == Some(EditorRow::BackdropOpacity) {
+            self.handle_backdrop_opacity_picker_input(input, last, window, cx);
+            cx.notify();
+            return;
+        }
         match input {
             GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right
                 if visual_row.is_some()
@@ -252,6 +257,104 @@ impl BpTuningView {
                 self.apply_picker_selection(
                     PickerKind::EditorChoice {
                         row: EditorRow::Accent,
+                    },
+                    ix,
+                    window,
+                    cx,
+                );
+            }
+            GamepadInput::Back | GamepadInput::Menu => self.cancel_visual_picker(cx),
+            _ => {}
+        }
+    }
+
+    fn handle_backdrop_opacity_picker_input(
+        &mut self,
+        input: GamepadInput,
+        last: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on_slider = self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.backdrop_opacity_slider_focus);
+        if on_slider {
+            let pct = self.picker.as_ref().map_or(100, |p| p.backdrop_opacity_pct);
+            match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.picker.as_mut() {
+                        p.backdrop_opacity_slider_focus = false;
+                    }
+                }
+                GamepadInput::Left
+                | GamepadInput::Right
+                | GamepadInput::PrevPage
+                | GamepadInput::NextPage => {
+                    let delta: i16 = match input {
+                        GamepadInput::Left => -5,
+                        GamepadInput::Right => 5,
+                        GamepadInput::PrevPage => -1,
+                        _ => 1,
+                    };
+                    let next = (i16::from(pct) + delta).clamp(0, 100) as u8;
+                    self.editor_apply_backdrop_opacity(Some(next), cx);
+                }
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    self.editor_apply_backdrop_opacity(Some(pct), cx);
+                    self.commit_visual_picker_history(cx);
+                    self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
+                    self.close_picker(cx);
+                }
+                GamepadInput::Back | GamepadInput::Menu => self.cancel_visual_picker(cx),
+                _ => {}
+            }
+            return;
+        }
+        match input {
+            GamepadInput::Left | GamepadInput::Right => {
+                let mut next_ix = None;
+                if let Some(p) = self.picker.as_mut() {
+                    let prev = p.ix;
+                    p.ix = if input == GamepadInput::Left {
+                        prev.saturating_sub(1)
+                    } else {
+                        (prev + 1).min(last)
+                    };
+                    if p.ix != prev {
+                        next_ix = Some(p.ix);
+                    }
+                }
+                if let Some(ix) = next_ix {
+                    if let Some(Some(preset_pct)) =
+                        irori_ui_bigpicture::backdrop_style::BACKDROP_OPACITY_PRESETS
+                            .get(ix)
+                            .copied()
+                        && let Some(p) = self.picker.as_mut()
+                    {
+                        p.backdrop_opacity_pct = preset_pct;
+                    }
+                    self.host.run_app_action(
+                        BpHostAction::PreviewEditorChoice {
+                            row: EditorRow::BackdropOpacity,
+                            ix,
+                        },
+                        cx,
+                    );
+                }
+            }
+            GamepadInput::Down => {
+                let pct = self.picker.as_ref().map_or(100, |p| p.backdrop_opacity_pct);
+                if let Some(p) = self.picker.as_mut() {
+                    p.backdrop_opacity_slider_focus = true;
+                }
+                self.editor_apply_backdrop_opacity(Some(pct), cx);
+            }
+            GamepadInput::Confirm | GamepadInput::Alt => {
+                let ix = self.picker.as_ref().map_or(0, |p| p.ix).min(last);
+                self.apply_picker_selection(
+                    PickerKind::EditorChoice {
+                        row: EditorRow::BackdropOpacity,
                     },
                     ix,
                     window,

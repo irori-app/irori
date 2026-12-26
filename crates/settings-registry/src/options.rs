@@ -1,4 +1,4 @@
-use super::primitives::{num_opt, num_raw, raw_opt, str_opt};
+use super::primitives::{null_opt, num_opt, num_raw, raw_opt, str_opt};
 use super::types::{
     ChoiceOption, ChoiceValue, Condition,
     Label::{Key, Verbatim},
@@ -90,6 +90,13 @@ pub(super) const BIG_PICTURE_SCALE: &[ChoiceOption] = &[
     num_raw(200, "200%"),
 ];
 
+pub(super) const BP_BACKDROP_BLUR: &[ChoiceOption] = &[
+    null_opt("settings.option.bp_backdrop_blur.auto"),
+    str_opt("off", "settings.option.bp_backdrop_blur.off"),
+    str_opt("standard", "settings.option.bp_backdrop_blur.standard"),
+    str_opt("soft", "settings.option.bp_backdrop_blur.soft"),
+];
+
 pub(super) const NAV_SOUNDS: &[ChoiceOption] = &[
     str_opt("off", "settings.option.nav_sounds.off"),
     str_opt("soft", "settings.option.nav_sounds.soft"),
@@ -157,6 +164,15 @@ pub(super) const LIBRARY_BACKGROUND: &[ChoiceOption] = &[
     str_opt("none", "settings.option.library_background.none"),
     str_opt("game_art", "settings.option.library_background.game_art"),
     str_opt("picture", "settings.option.library_background.picture"),
+];
+
+pub(super) const LIBRARY_BACKGROUND_BLUR: &[ChoiceOption] = &[
+    str_opt("soft", "settings.option.library_background_blur.soft"),
+    str_opt(
+        "standard",
+        "settings.option.library_background_blur.standard",
+    ),
+    str_opt("sharp", "settings.option.library_background_blur.sharp"),
 ];
 
 pub(super) const STEAM_RUNTIME: &[ChoiceOption] = &[

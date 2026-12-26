@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Ponechat zvlášť",
   "manage.mod_store.groups.shared": "Sdíleno mezi profily hry",
   "manage.mod_store.groups.suggest": "Stejná stránka modu · {mods}",
-  "manage.mod_store.groups.title": "Skupiny"
+  "manage.mod_store.groups.title": "Skupiny",
+  "manage.mod_store.config.invalid_toml": "Neplatný TOML na řádku {line} ve sloupci {column}. Změny zůstaly v editoru.",
+  "manage.mod_store.config.write_denied": "Konfiguraci nelze uložit. Zkontrolujte oprávnění k zápisu do souboru a složky."
 }

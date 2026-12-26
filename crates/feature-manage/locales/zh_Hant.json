@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "保持獨立",
   "manage.mod_store.groups.shared": "此遊戲的所有設定檔共用",
   "manage.mod_store.groups.suggest": "同一模組頁面 · {mods}",
-  "manage.mod_store.groups.title": "群組"
+  "manage.mod_store.groups.title": "群組",
+  "manage.mod_store.config.invalid_toml": "TOML 第 {line} 行、第 {column} 欄有誤。所做的變更仍保留在編輯器中。",
+  "manage.mod_store.config.write_denied": "無法儲存設定。請檢查檔案和資料夾的寫入權限。"
 }

@@ -116,6 +116,7 @@ fn is_studio_jump_panel(kind: FieldKind) -> bool {
         kind,
         FieldKind::Panel(
             PanelKind::PerformanceHud
+                | PanelKind::WebDebrid
                 | PanelKind::Replay
                 | PanelKind::Optiscaler
                 | PanelKind::SaveBackups
@@ -242,7 +243,14 @@ impl SettingsForm {
             .map(|(section, items)| BucketGroup {
                 open_btn_id: format!("search-open-global-{}", section.id()),
                 icon: section.icon(),
-                label: section.label(),
+                label: if items
+                    .iter()
+                    .all(|f| crate::layout::subtab_of(f) == Some("downloads"))
+                {
+                    t("settings.group.downloads")
+                } else {
+                    section.label()
+                },
                 items,
             });
         self.render_search_buckets(groups, false, window, cx)

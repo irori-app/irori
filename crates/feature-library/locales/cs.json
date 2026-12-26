@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "nová rozehraná hra",
   "library.year.word.new_games_other": "nových rozehraných her",
   "library.year.word.sessions_one": "relace",
-  "library.year.word.sessions_other": "relací"
+  "library.year.word.sessions_other": "relací",
+  "library.look.bg_blur": "Rozmazání",
+  "library.look.bg_blur_soft": "Jemné",
+  "library.look.bg_blur_standard": "Standardní",
+  "library.look.bg_blur_sharp": "Ostré"
 }

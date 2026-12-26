@@ -45,6 +45,7 @@ const SCREEN: [(&str, &str); 4] = [
 
 fn area(f: &FieldSpec) -> &'static str {
     match f.path {
+        "iroriUi.heroBannerStrength" | "iroriUi.showHeroLogos" => "settings.pref.game",
         "panel.web-debrid" => "settings.pref.debrid",
         "iroriWebDownloads.bittorrent" | "iroriWebDownloads.aria2Path" | "downloadNoHttps" => {
             "settings.pref.torrents"
@@ -88,7 +89,7 @@ fn tab(key: &str) -> usize {
         "settings.group.interface"
         | "settings.group.library_look"
         | "settings.big_screen.navigation" => 2,
-        "settings.big_screen.during" => 3,
+        "settings.big_screen.during" | "settings.pref.game" => 3,
         _ => 0,
     }
 }
@@ -318,9 +319,9 @@ impl SettingsForm {
             "settings.field.nav_sounds.label" => (IconName::Volume2, c.info, key),
             "settings.field.idle_screen.label" => (IconName::Moon, c.success, key),
             "settings.group.theme" => (IconName::Palette, c.primary, "settings.pref.palettes"),
-            "settings.field.ui_wallpaper_colors.label" | "settings.group.background" => {
-                (IconName::Image, c.success, key)
-            }
+            "settings.field.ui_wallpaper_colors.label"
+            | "settings.group.background"
+            | "settings.pref.game" => (IconName::Image, c.success, key),
             "settings.field.ui_accent_color.label" => (IconName::Palette, c.info, key),
             "settings.group.big_picture" => (IconName::Layers, c.primary, "settings.pref.visual"),
             _ => (IconName::Folder, c.primary, key),
@@ -568,7 +569,9 @@ impl SettingsForm {
             out = out.child(self.library_modes(cx));
         }
         if appearance && self.look_tab == 3 {
-            return out.child(self.game_pages(cx));
+            return out
+                .child(self.preference_group("settings.pref.game", fields, false, window, cx))
+                .child(self.game_pages(cx));
         }
         let filtered: Vec<_> = fields
             .iter()

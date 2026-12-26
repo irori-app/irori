@@ -7,6 +7,9 @@ use gpui_kit::{Context, SharedString, Window};
 use irori_core::GameId;
 use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
+use irori_ui_bigpicture::backdrop_style::{
+    BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label,
+};
 use irori_ui_bigpicture::hooks::PickerOption;
 use irori_ui_bigpicture::layout::HomeLayout;
 use irori_ui_bigpicture::model::GameAction;
@@ -312,6 +315,20 @@ impl BigPictureView {
                 }),
                 slice_index(&BACKDROP_KINDS, &editor.draft.background.kind()),
             ),
+            EditorRow::BackdropBlur => BackdropBlur::ALL
+                .into_iter()
+                .map(|blur| {
+                    opt_sub(
+                        blur.label(),
+                        Some(blur.description()),
+                        blur == editor.backdrop_blur,
+                    )
+                })
+                .collect(),
+            EditorRow::BackdropOpacity => BACKDROP_OPACITY_PRESETS
+                .into_iter()
+                .map(|pct| opt(backdrop_opacity_label(pct), pct == editor.backdrop_opacity))
+                .collect(),
             EditorRow::HomeShelves => ShelfKind::PRIMARY
                 .into_iter()
                 .map(|kind| opt(kind.label(), editor.draft.shelves.contains(&kind)))

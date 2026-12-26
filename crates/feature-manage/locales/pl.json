@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Zachowaj osobno",
   "manage.mod_store.groups.shared": "Wspólne dla profili gry",
   "manage.mod_store.groups.suggest": "Ta sama strona moda · {mods}",
-  "manage.mod_store.groups.title": "Grupy"
+  "manage.mod_store.groups.title": "Grupy",
+  "manage.mod_store.config.invalid_toml": "Nieprawidłowy TOML w wierszu {line}, w kolumnie {column}. Zmiany pozostały w edytorze.",
+  "manage.mod_store.config.write_denied": "Nie można zapisać ustawień. Sprawdź uprawnienia do zapisu pliku i folderu."
 }

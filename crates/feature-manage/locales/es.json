@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Mantener separados",
   "manage.mod_store.groups.shared": "Compartido entre perfiles del juego",
   "manage.mod_store.groups.suggest": "Misma página de mod · {mods}",
-  "manage.mod_store.groups.title": "Grupos"
+  "manage.mod_store.groups.title": "Grupos",
+  "manage.mod_store.config.invalid_toml": "TOML no válido en la línea {line}, columna {column}. Tus cambios siguen en el editor.",
+  "manage.mod_store.config.write_denied": "No se pudo guardar la configuración. Revisa los permisos de escritura del archivo y de la carpeta."
 }

@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "nytt spel påbörjat",
   "library.year.word.new_games_other": "nya spel påbörjade",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessioner"
+  "library.year.word.sessions_other": "sessioner",
+  "library.look.bg_blur": "Oskärpa",
+  "library.look.bg_blur_soft": "Mjuk",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Skarp"
 }

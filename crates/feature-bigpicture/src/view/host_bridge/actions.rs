@@ -211,6 +211,9 @@ impl BigPictureView {
             BpHostAction::ApplyEditorAccentHue { hue_deg } => {
                 self.editor_apply_accent_hue(hue_deg, cx);
             }
+            BpHostAction::ApplyEditorBackdropOpacity { opacity } => {
+                self.editor_apply_backdrop_opacity(opacity, cx);
+            }
             BpHostAction::CommitVisualPickerHistory => self.commit_visual_picker_history(),
             BpHostAction::CancelVisualPicker => self.cancel_visual_picker(cx),
             BpHostAction::ApplyInstallChoice { row, ix } => self.apply_install_choice(row, ix, cx),

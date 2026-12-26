@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Desktop",
   "bigpicture.quick.steam_controller_game": "Spiel",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller-Modus: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller-Modus: {value}",
+  "bigpicture.editor.backdrop_blur": "Artwork-Unschärfe",
+  "bigpicture.editor.backdrop_blur_auto": "Automatisch",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Standard je Ansicht",
+  "bigpicture.editor.backdrop_blur_desc": "Lege fest, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails weichgezeichnet wird.",
+  "bigpicture.editor.backdrop_blur_off": "Aus",
+  "bigpicture.editor.backdrop_blur_off_desc": "Scharfes Artwork",
+  "bigpicture.editor.backdrop_blur_soft": "Weich",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Starke Umgebungsunschärfe",
+  "bigpicture.editor.backdrop_blur_standard": "Dezent",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Leichte Umgebungsunschärfe",
+  "bigpicture.editor.backdrop_opacity": "Artwork-Deckkraft",
+  "bigpicture.editor.backdrop_opacity_auto": "Automatisch",
+  "bigpicture.editor.backdrop_opacity_custom": "Eigene Deckkraft",
+  "bigpicture.editor.backdrop_opacity_desc": "Passe an, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails sichtbar ist."
 }

@@ -263,6 +263,9 @@ impl GameSettingsView {
                 this.open(initial, window, cx);
             }
         }
+        if section == "launch" {
+            this.content_focus.focus(window, cx);
+        }
         this
     }
 

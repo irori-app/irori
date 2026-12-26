@@ -9,8 +9,10 @@
 #![forbid(unsafe_code)]
 
 pub mod ach_cache;
+pub mod backdrop_style;
 pub mod colors;
 pub mod display_modes;
+pub mod editor_draft;
 pub mod emu_cheats;
 pub mod emu_textures;
 pub mod gamepad_ext;
@@ -45,6 +47,11 @@ use irori_ui::Route;
 use irori_ui::gamepad;
 use irori_ui::nav::{self, navigator};
 
+pub use backdrop_style::{
+    ART_OPACITY, BACKDROP_OPACITY_PRESETS, BackdropArtInputs, BackdropArtSource, BackdropBlur,
+    BackdropViewKind, REDUCE_TRANSPARENCY_VEIL, ResolvedBackdropArt, VEIL, art_opacity,
+    backdrop_opacity_label, pack_dim_to_opacity_pct, resolve_backdrop_art, resolve_backdrop_source,
+};
 pub use colors::Colors;
 pub use grid::{FocusGrid, GridMove};
 pub use types::{

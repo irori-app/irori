@@ -24,7 +24,6 @@
   "crates/launchers/src/xbox.rs": 1579,
   "crates/ludusavi/src/client.rs": 1293,
   "crates/mods/src/bethesda.rs": 843,
-  "crates/mods/src/config_editor.rs": 922,
   "crates/msixvc/src/streaming.rs": 1069,
   "crates/msixvc/src/xvd.rs": 1275,
   "crates/msstore/src/ops/license.rs": 1138,

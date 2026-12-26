@@ -40,17 +40,24 @@ impl SettingsForm {
             return div().into_any_element();
         };
         let v = state.read(cx).value().start();
-        let label = match kind {
-            CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.),
-            _ => format!("{v:.0}%"),
+        let optional_opacity = path == "iroriBigPicture.backdropOpacity";
+        let is_auto = optional_opacity
+            && !self.slider_writes.contains_key(path)
+            && self.value(path).and_then(Value::as_f64).is_none();
+        let label: SharedString = match kind {
+            CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.).into(),
+            _ if is_auto => t("settings.option.bp_backdrop_opacity.auto"),
+            _ => format!("{v:.0}%").into(),
         };
         let defaults = UiPrefs::default();
         let ambient = irori_core::settings::AmbientMediaPrefs::default();
         let reset_value = match path {
             "iroriUi.fontSize" => defaults.font_size,
             "iroriUi.libraryBackgroundStrength" => defaults.library_background_strength as f32,
+            "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
             "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
             "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
+            "iroriBigPicture.backdropOpacity" => 100.0,
             _ => defaults.library_background_dim as f32,
         };
         let mut reset_btn = capsule_btn(
@@ -63,12 +70,28 @@ impl SettingsForm {
                 if let Some(s) = this.sliders.get(path) {
                     s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
                 }
-                this.slider_changed(path, reset_value, true, window, cx);
+                if optional_opacity {
+                    this.slider_writes.remove(path);
+                    this.slider_seen.remove(path);
+                    this.write(path, Value::Null, window, cx);
+                } else {
+                    this.slider_changed(path, reset_value, true, window, cx);
+                }
             })),
         );
-        reset_btn.tooltip = Some(t("settings.field.default_size"));
+        reset_btn.debug_id = Some(format!("default-{path}").into());
+        reset_btn.tooltip = Some(t(if kind == CustomKind::FontSize {
+            "settings.field.default_size"
+        } else {
+            "settings.field.use_default"
+        }));
         let inactive = path.starts_with("iroriAmbientMedia.") && row.disabled_reason.is_some();
-        reset_btn.disabled = inactive || (v - reset_value).abs() < f32::EPSILON;
+        reset_btn.disabled = inactive
+            || if optional_opacity {
+                is_auto
+            } else {
+                (v - reset_value).abs() < f32::EPSILON
+            };
         h_flex()
             .gap_3()
             .w_80()
@@ -83,7 +106,7 @@ impl SettingsForm {
             })
             .child(
                 div()
-                    .w_16()
+                    .w(if is_auto { rems(6.5) } else { rems(4.) })
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_sm()

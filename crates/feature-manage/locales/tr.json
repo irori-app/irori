@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Ayrı tut",
   "manage.mod_store.groups.shared": "Oyunun profilleri arasında paylaşılır",
   "manage.mod_store.groups.suggest": "Aynı mod sayfası · {mods}",
-  "manage.mod_store.groups.title": "Gruplar"
+  "manage.mod_store.groups.title": "Gruplar",
+  "manage.mod_store.config.invalid_toml": "TOML geçersiz ({line}. satır, {column}. sütun). Değişiklikleriniz düzenleyicide duruyor.",
+  "manage.mod_store.config.write_denied": "Ayarlar kaydedilemedi. Dosya ve klasör için yazma izinlerini kontrol edin."
 }

@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "새로 시작한 게임",
   "library.year.word.new_games_other": "새로 시작한 게임",
   "library.year.word.sessions_one": "세션",
-  "library.year.word.sessions_other": "세션"
+  "library.year.word.sessions_other": "세션",
+  "library.look.bg_blur": "흐림",
+  "library.look.bg_blur_soft": "부드럽게",
+  "library.look.bg_blur_standard": "표준",
+  "library.look.bg_blur_sharp": "선명하게"
 }

@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "따로 유지",
   "manage.mod_store.groups.shared": "이 게임의 모든 프로필에서 공유",
   "manage.mod_store.groups.suggest": "같은 모드 페이지 · {mods}",
-  "manage.mod_store.groups.title": "그룹"
+  "manage.mod_store.groups.title": "그룹",
+  "manage.mod_store.config.invalid_toml": "TOML의 {line}행 {column}열에 오류가 있습니다. 변경 사항은 편집기에 남아 있습니다.",
+  "manage.mod_store.config.write_denied": "설정을 저장할 수 없습니다. 파일과 폴더의 쓰기 권한을 확인하세요."
 }

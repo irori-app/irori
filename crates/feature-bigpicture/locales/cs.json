@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Plocha",
   "bigpicture.quick.steam_controller_game": "Hra",
-  "bigpicture.quick.steam_controller_mode": "Režim Steam Controller: {value}"
+  "bigpicture.quick.steam_controller_mode": "Režim Steam Controller: {value}",
+  "bigpicture.editor.backdrop_blur": "Rozmazání grafiky",
+  "bigpicture.editor.backdrop_blur_auto": "Automaticky",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Výchozí pro každé zobrazení",
+  "bigpicture.editor.backdrop_blur_desc": "Zvolte míru rozmazání herní grafiky v Domů, Knihovně a podrobnostech hry.",
+  "bigpicture.editor.backdrop_blur_off": "Vypnuto",
+  "bigpicture.editor.backdrop_blur_off_desc": "Ostrá grafika",
+  "bigpicture.editor.backdrop_blur_soft": "Měkké",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Silné ambientní rozmazání",
+  "bigpicture.editor.backdrop_blur_standard": "Jemné",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Lehké ambientní rozmazání",
+  "bigpicture.editor.backdrop_opacity": "Průhlednost grafiky",
+  "bigpicture.editor.backdrop_opacity_auto": "Automaticky",
+  "bigpicture.editor.backdrop_opacity_custom": "Vlastní krytí",
+  "bigpicture.editor.backdrop_opacity_desc": "Nastavte viditelnost herní grafiky v Domů, Knihovně a podrobnostech hry."
 }

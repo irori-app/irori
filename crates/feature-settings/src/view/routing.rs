@@ -277,7 +277,15 @@ impl SettingsView {
             crate::registry::Scope::Shared => self.ensure_defaults_form(window, cx),
             crate::registry::Scope::GameOnly => return false,
         };
-        let revealed = form.update(cx, |f, cx| f.reveal_field(spec, window, cx));
+        // The recorder owns its fields, including the explanation when replay
+        // is off. Keep the user on Clips rather than opening a second search.
+        let destination = if spec.path.starts_with("iroriReplay.") {
+            crate::registry::find("panel.replay").unwrap_or(spec)
+        } else {
+            spec
+        };
+        self.content_focus.focus(window, cx);
+        let revealed = form.update(cx, |f, cx| f.reveal_field(destination, window, cx));
         if !revealed {
             let label = spec.label_text().to_string();
             self.search

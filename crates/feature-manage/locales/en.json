@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Keep separate",
   "manage.mod_store.groups.shared": "Groups are shared across profiles. Each profile keeps its own enabled mods and load order.",
   "manage.mod_store.groups.suggest": "Same mod page · {mods}",
-  "manage.mod_store.groups.title": "Groups"
+  "manage.mod_store.groups.title": "Groups",
+  "manage.mod_store.config.invalid_toml": "Invalid TOML at line {line}, column {column}. Your changes are still in the editor.",
+  "manage.mod_store.config.write_denied": "Couldn’t save the configuration. Check write permissions for the file and folder."
 }

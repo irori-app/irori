@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "デスクトップ",
   "bigpicture.quick.steam_controller_game": "ゲーム",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller モード: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller モード: {value}",
+  "bigpicture.editor.backdrop_blur": "アートワークのぼかし",
+  "bigpicture.editor.backdrop_blur_auto": "自動",
+  "bigpicture.editor.backdrop_blur_auto_desc": "画面ごとの既定値",
+  "bigpicture.editor.backdrop_blur_desc": "ホーム、ライブラリ、ゲーム詳細でゲームアートをどの程度ぼかすか選択します。",
+  "bigpicture.editor.backdrop_blur_off": "オフ",
+  "bigpicture.editor.backdrop_blur_off_desc": "くっきり表示",
+  "bigpicture.editor.backdrop_blur_soft": "ソフト",
+  "bigpicture.editor.backdrop_blur_soft_desc": "強い環境ぼかし",
+  "bigpicture.editor.backdrop_blur_standard": "控えめ",
+  "bigpicture.editor.backdrop_blur_standard_desc": "軽い環境ぼかし",
+  "bigpicture.editor.backdrop_opacity": "アートワークの不透明度",
+  "bigpicture.editor.backdrop_opacity_auto": "自動",
+  "bigpicture.editor.backdrop_opacity_custom": "カスタム不透明度",
+  "bigpicture.editor.backdrop_opacity_desc": "ホーム、ライブラリ、ゲーム詳細でのゲームアートの濃さを調整します。"
 }

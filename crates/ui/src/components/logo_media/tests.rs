@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     Bounds, Image, ImageFormat, IntoElement, ParentElement as _, Pixels, Render, Styled as _, div,
-    img, px,
+    img, px, rems,
 };
 
 use super::*;
@@ -14,6 +14,35 @@ fn test_svg(w: u32, h: u32, fill: &str) -> Arc<Image> {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="{fill}"/></svg>"#
     );
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+}
+
+#[test]
+fn logo_backdrop_for_picks_adaptive_scrim_only_on_clash() {
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Dark), true),
+        LogoBackdrop::LightHalo
+    );
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Light), true),
+        LogoBackdrop::None
+    );
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Light), false),
+        LogoBackdrop::DarkScrim
+    );
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Dark), false),
+        LogoBackdrop::None
+    );
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Mixed), false),
+        LogoBackdrop::None
+    );
+    assert_eq!(
+        logo_backdrop_for(Some(LogoTone::Mixed), true),
+        LogoBackdrop::None
+    );
+    assert_eq!(logo_backdrop_for(None, false), LogoBackdrop::None);
 }
 
 #[gpui_kit::test]
@@ -55,6 +84,7 @@ fn logo_with_media_overlaps_behind_right_edge_and_honors_alignment(
                             .child(m)
                             .into_any_element()
                     })),
+                    backdrop: LogoBackdrop::None,
                 },
             );
             div()
@@ -162,6 +192,7 @@ fn logo_with_media_renders_async_file_pngs_with_nonzero_bounds(cx: &mut gpui_kit
                 LogoMediaHooks {
                     on_logo_bounds: Some(Box::new(move |b| lb.set(b))),
                     media_transform: None,
+                    backdrop: LogoBackdrop::None,
                 },
             );
             let measured = div()
@@ -244,4 +275,61 @@ fn logo_with_media_renders_async_file_pngs_with_nonzero_bounds(cx: &mut gpui_kit
         logo_rect.right() <= outer_rect.right() + px(1.),
         "logo must stay inside hero column: logo={logo_rect:?}, outer={outer_rect:?}"
     );
+}
+
+#[gpui_kit::test]
+fn logo_backdrop_renders_scrim_and_halo_selectors(cx: &mut gpui_kit::TestAppContext) {
+    struct ScrimHarness {
+        logo: Arc<Image>,
+        backdrop: LogoBackdrop,
+    }
+
+    impl Render for ScrimHarness {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+                .w(px(500.0))
+                .h(px(140.0))
+                .child(logo_with_media_custom(
+                    img(self.logo.clone()),
+                    None,
+                    4.5,
+                    24.0,
+                    false,
+                    None,
+                    LogoMediaHooks {
+                        backdrop: self.backdrop,
+                        ..Default::default()
+                    },
+                ))
+        }
+    }
+
+    let logo = test_svg(240, 80, "#ffffff");
+    for (backdrop, selector) in [
+        (LogoBackdrop::DarkScrim, Some("logo-backdrop-dark-scrim")),
+        (LogoBackdrop::LightHalo, Some("logo-backdrop-light-halo")),
+        (LogoBackdrop::None, None),
+    ] {
+        let l = logo.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| ScrimHarness { logo: l, backdrop });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        match selector {
+            Some(sel) => assert!(
+                vcx.debug_bounds(sel).is_some(),
+                "expected selector {sel} for {backdrop:?}"
+            ),
+            None => {
+                assert!(vcx.debug_bounds("logo-backdrop-dark-scrim").is_none());
+                assert!(vcx.debug_bounds("logo-backdrop-light-halo").is_none());
+            }
+        }
+    }
 }

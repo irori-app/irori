@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "款新開始的遊戲",
   "library.year.word.new_games_other": "款新開始的遊戲",
   "library.year.word.sessions_one": "次遊玩",
-  "library.year.word.sessions_other": "次遊玩"
+  "library.year.word.sessions_other": "次遊玩",
+  "library.look.bg_blur": "模糊",
+  "library.look.bg_blur_soft": "柔和",
+  "library.look.bg_blur_standard": "標準",
+  "library.look.bg_blur_sharp": "清晰"
 }

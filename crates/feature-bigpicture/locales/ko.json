@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "데스크톱",
   "bigpicture.quick.steam_controller_game": "게임",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller 모드: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller 모드: {value}",
+  "bigpicture.editor.backdrop_blur": "아트워크 흐림",
+  "bigpicture.editor.backdrop_blur_auto": "자동",
+  "bigpicture.editor.backdrop_blur_auto_desc": "화면별 기본값",
+  "bigpicture.editor.backdrop_blur_desc": "홈, 라이브러리 및 게임 상세 화면의 게임 아트워크 흐림 강도를 선택합니다.",
+  "bigpicture.editor.backdrop_blur_off": "끔",
+  "bigpicture.editor.backdrop_blur_off_desc": "선명한 아트워크",
+  "bigpicture.editor.backdrop_blur_soft": "부드럽게",
+  "bigpicture.editor.backdrop_blur_soft_desc": "깊은 배경 흐림",
+  "bigpicture.editor.backdrop_blur_standard": "은은하게",
+  "bigpicture.editor.backdrop_blur_standard_desc": "가벼운 배경 흐림",
+  "bigpicture.editor.backdrop_opacity": "아트워크 불투명도",
+  "bigpicture.editor.backdrop_opacity_auto": "자동",
+  "bigpicture.editor.backdrop_opacity_custom": "사용자 지정 불투명도",
+  "bigpicture.editor.backdrop_opacity_desc": "홈, 라이브러리 및 게임 상세 화면에서 게임 아트워크의 선명도를 조절합니다."
 }

@@ -137,6 +137,18 @@ fn hidden_by_parent_follows_parent_state() {
         &off
     ));
     assert!(is_hidden_by_parent(
+        find("iroriUi.libraryBackgroundBlur").unwrap(),
+        &off
+    ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.heroBannerStrength").unwrap(),
+        &off
+    ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.showHeroLogos").unwrap(),
+        &off
+    ));
+    assert!(is_hidden_by_parent(
         find("gamescope.gameWidth").unwrap(),
         &off
     ));
@@ -152,6 +164,11 @@ fn hidden_by_parent_follows_parent_state() {
         find("iroriUi.libraryBackgroundStrength").unwrap(),
         &game_art
     ));
+    assert!(!is_hidden_by_parent(
+        find("iroriUi.libraryBackgroundBlur").unwrap(),
+        &game_art
+    ));
+    assert!(is_segmented_choice("iroriUi.libraryBackgroundBlur"));
 
     let picture = serde_json::json!({
         "iroriUi": { "libraryBackground": "picture", "quickLaunchShortcut": true },
@@ -203,6 +220,30 @@ fn hidden_by_parent_follows_parent_state() {
         find("gamescope.gameWidth").unwrap(),
         &picture
     ));
+
+    // Big Picture backdrop blur/opacity hide only when Background is Gradient or Solid.
+    for bg in ["", "art"] {
+        let snap = serde_json::json!({ "iroriUi": { "bigPictureBackdrop": bg } });
+        assert!(!is_hidden_by_parent(
+            find("iroriBigPicture.backdropBlur").unwrap(),
+            &snap
+        ));
+        assert!(!is_hidden_by_parent(
+            find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+    }
+    for bg in ["gradient", "solid"] {
+        let snap = serde_json::json!({ "iroriUi": { "bigPictureBackdrop": bg } });
+        assert!(is_hidden_by_parent(
+            find("iroriBigPicture.backdropBlur").unwrap(),
+            &snap
+        ));
+        assert!(is_hidden_by_parent(
+            find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+    }
 }
 
 #[test]

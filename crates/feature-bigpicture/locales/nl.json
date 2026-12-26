@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Bureaublad",
   "bigpicture.quick.steam_controller_game": "Spel",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller-modus: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller-modus: {value}",
+  "bigpicture.editor.backdrop_blur": "Artwork-vervaging",
+  "bigpicture.editor.backdrop_blur_auto": "Automatisch",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Standaard per weergave",
+  "bigpicture.editor.backdrop_blur_desc": "Kies hoe sterk game-artwork vervaagt op Start, Bibliotheek en Speldetails.",
+  "bigpicture.editor.backdrop_blur_off": "Uit",
+  "bigpicture.editor.backdrop_blur_off_desc": "Scherp artwork",
+  "bigpicture.editor.backdrop_blur_soft": "Zacht",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Diepe omgevingsvervaging",
+  "bigpicture.editor.backdrop_blur_standard": "Subtiel",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Lichte omgevingsvervaging",
+  "bigpicture.editor.backdrop_opacity": "Artwork-dekking",
+  "bigpicture.editor.backdrop_opacity_auto": "Automatisch",
+  "bigpicture.editor.backdrop_opacity_custom": "Aangepaste dekking",
+  "bigpicture.editor.backdrop_opacity_desc": "Stel in hoe duidelijk game-artwork zichtbaar is op Start, Bibliotheek en Speldetails."
 }

@@ -433,7 +433,7 @@ impl SettingsView {
         let pane = div().flex_1().min_w_0().min_h_0();
         if matches!(
             self.section,
-            SettingsSection::Media | SettingsSection::General
+            SettingsSection::Media | SettingsSection::General | SettingsSection::Appearance
         ) && !searching
         {
             let app = self.app_form.read(cx);

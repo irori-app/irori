@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "nieuwe game begonnen",
   "library.year.word.new_games_other": "nieuwe games begonnen",
   "library.year.word.sessions_one": "sessie",
-  "library.year.word.sessions_other": "sessies"
+  "library.year.word.sessions_other": "sessies",
+  "library.look.bg_blur": "Vervaging",
+  "library.look.bg_blur_soft": "Zacht",
+  "library.look.bg_blur_standard": "Standaard",
+  "library.look.bg_blur_sharp": "Scherp"
 }

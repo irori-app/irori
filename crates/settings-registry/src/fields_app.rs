@@ -1,7 +1,7 @@
 use super::options::{
     ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
-    LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL,
-    THEME_MODE, TRANSLUCENCY,
+    LIBRARY_BACKGROUND_BLUR, LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT,
+    NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
 };
 use super::types::{
     ActionKind, CustomKind,
@@ -215,6 +215,38 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
     )
     .tooltip("settings.field.ui_library_background_dim.tip")
     .keywords(&["background", "dim", "darken", "fade"]),
+    ui(
+        "iroriUi.libraryBackgroundBlur",
+        "settings.field.ui_library_background_blur.label",
+        G_BG,
+        Choice(LIBRARY_BACKGROUND_BLUR),
+    )
+    .tooltip("settings.field.ui_library_background_blur.tip")
+    .keywords(&["background", "blur", "sharp", "clear", "crisp", "soft"]),
+    ui(
+        "iroriUi.heroBannerStrength",
+        "settings.field.ui_hero_banner_strength.label",
+        G_BG,
+        Custom(CustomKind::Percent),
+    )
+    .tooltip("settings.field.ui_hero_banner_strength.tip")
+    .keywords(&[
+        "hero",
+        "banner",
+        "strength",
+        "opacity",
+        "brightness",
+        "light",
+        "game page",
+    ]),
+    ui(
+        "iroriUi.showHeroLogos",
+        "settings.field.ui_show_hero_logos.label",
+        G_BG,
+        Toggle,
+    )
+    .tooltip("settings.field.ui_show_hero_logos.tip")
+    .keywords(&["logo", "logos", "hero", "title", "game page", "artwork"]),
     ui(
         "panel.library-look-shortcut",
         "settings.appearance.look_shortcut_title",

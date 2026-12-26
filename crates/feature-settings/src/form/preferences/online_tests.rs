@@ -486,3 +486,23 @@ fn activate_next(vcx: &mut VisualTestContext) {
     vcx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
     vcx.run_until_parked();
 }
+
+#[gpui_kit::test]
+fn direct_replay_quality_opens_recorder_even_when_disabled(cx: &mut TestAppContext) {
+    let (h, v) = open(cx, |w, c| {
+        SettingsView::new("general/downloads".into(), w, c)
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 960.);
+    vcx.update(|w, c| v.update(c, |v, c| v.set_section("field:iroriReplay.quality", w, c)));
+    resize(&mut vcx, 960.);
+    vcx.read(|c| {
+        let view = v.read(c);
+        assert!(
+            view.query().is_empty(),
+            "unexpected fallback: {}",
+            view.query()
+        );
+        assert_eq!(view.defaults_tab, "replay");
+    });
+}

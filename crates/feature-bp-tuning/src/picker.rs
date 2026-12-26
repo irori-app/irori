@@ -40,6 +40,11 @@ pub struct PickerState {
     pub accent_hue_focus: bool,
     /// Current hue degree (`0..360`) on the Accent picker's Hue bar.
     pub accent_hue_deg: u16,
+    /// True when focus in the visual Opacity picker is on the slider bar
+    /// below the quick preset chips.
+    pub backdrop_opacity_slider_focus: bool,
+    /// Current opacity percent (`0..=100`) on the Opacity picker's slider bar.
+    pub backdrop_opacity_pct: u8,
     /// Parent overlay to restore when this picker closes (e.g. `PerfStudio`,
     /// `HudCustomizer`, `Overlay::Menu`, `InstallSheet`, `ManageGame`).
     pub return_overlay: Option<Overlay>,

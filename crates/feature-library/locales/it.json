@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "nuovo gioco iniziato",
   "library.year.word.new_games_other": "nuovi giochi iniziati",
   "library.year.word.sessions_one": "sessione",
-  "library.year.word.sessions_other": "sessioni"
+  "library.year.word.sessions_other": "sessioni",
+  "library.look.bg_blur": "Sfocatura",
+  "library.look.bg_blur_soft": "Morbida",
+  "library.look.bg_blur_standard": "Predefinita",
+  "library.look.bg_blur_sharp": "Nitida"
 }

@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Skrivbord",
   "bigpicture.quick.steam_controller_game": "Spel",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller-läge: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller-läge: {value}",
+  "bigpicture.editor.backdrop_blur": "Oskärpa för grafik",
+  "bigpicture.editor.backdrop_blur_auto": "Auto",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Standard per vy",
+  "bigpicture.editor.backdrop_blur_desc": "Välj hur mycket spelgrafiken suddas ut i Hem, Bibliotek och Speldetaljer.",
+  "bigpicture.editor.backdrop_blur_off": "Av",
+  "bigpicture.editor.backdrop_blur_off_desc": "Skarp grafik",
+  "bigpicture.editor.backdrop_blur_soft": "Mjuk",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Djup bakgrundsoskärpa",
+  "bigpicture.editor.backdrop_blur_standard": "Subtil",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Lätt bakgrundsoskärpa",
+  "bigpicture.editor.backdrop_opacity": "Opacitet för grafik",
+  "bigpicture.editor.backdrop_opacity_auto": "Auto",
+  "bigpicture.editor.backdrop_opacity_custom": "Anpassad opacitet",
+  "bigpicture.editor.backdrop_opacity_desc": "Justera hur tydligt spelgrafiken syns i Hem, Bibliotek och Speldetaljer."
 }

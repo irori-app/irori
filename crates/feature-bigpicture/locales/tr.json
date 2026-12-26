@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Masaüstü",
   "bigpicture.quick.steam_controller_game": "Oyun",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller modu: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller modu: {value}",
+  "bigpicture.editor.backdrop_blur": "Görsel bulanıklığı",
+  "bigpicture.editor.backdrop_blur_auto": "Otomatik",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Görünüme özel varsayılan",
+  "bigpicture.editor.backdrop_blur_desc": "Ana ekran, Kütüphane ve Oyun ayrıntılarında oyun görselinin ne kadar bulanıklaşacağını seçin.",
+  "bigpicture.editor.backdrop_blur_off": "Kapalı",
+  "bigpicture.editor.backdrop_blur_off_desc": "Net görsel",
+  "bigpicture.editor.backdrop_blur_soft": "Yumuşak",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Yoğun ortam bulanıklığı",
+  "bigpicture.editor.backdrop_blur_standard": "Hafif",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Hafif ortam bulanıklığı",
+  "bigpicture.editor.backdrop_opacity": "Görsel opaklığı",
+  "bigpicture.editor.backdrop_opacity_auto": "Otomatik",
+  "bigpicture.editor.backdrop_opacity_custom": "Özel opaklık",
+  "bigpicture.editor.backdrop_opacity_desc": "Ana ekran, Kütüphane ve Oyun ayrıntılarında oyun görselinin görünürlüğünü ayarlayın."
 }

@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "別々に保持",
   "manage.mod_store.groups.shared": "このゲームの全プロファイルで共有",
   "manage.mod_store.groups.suggest": "同じ MOD ページ · {mods}",
-  "manage.mod_store.groups.title": "グループ"
+  "manage.mod_store.groups.title": "グループ",
+  "manage.mod_store.config.invalid_toml": "TOML の {line} 行 {column} 列に誤りがあります。変更内容はエディターに残っています。",
+  "manage.mod_store.config.write_denied": "設定を保存できません。ファイルとフォルダーの書き込み権限を確認してください。"
 }

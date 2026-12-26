@@ -1,6 +1,7 @@
 use super::*;
 use gpui_kit::Rgba;
 use irori_ui::style::{TEXT_CONTRAST, contrast};
+use irori_ui_bigpicture::backdrop_style::{ART_OPACITY, VEIL, art_opacity};
 
 fn srgb([r, g, b]: [u8; 3]) -> Hsla {
     Rgba {
@@ -64,4 +65,16 @@ fn a_light_theme_holds_dark_art_back() {
     for ink in inks {
         assert!(contrast(ink, top([0; 3], bg, opacity)) >= TEXT_CONTRAST);
     }
+}
+
+#[test]
+fn semi_transparent_or_missing_art_always_paints_layer_background() {
+    // Opaque art with paint_bg=false can skip the redundant fill.
+    assert!(!should_paint_layer_bg(false, true, 1.0));
+    // Semi-transparent, zero-opacity, or missing art must paint c.background so
+    // any previous crossfade layer beneath it cannot bleed through.
+    assert!(should_paint_layer_bg(false, true, 0.5));
+    assert!(should_paint_layer_bg(false, true, 0.0));
+    assert!(should_paint_layer_bg(false, false, 1.0));
+    assert!(should_paint_layer_bg(true, true, 1.0));
 }

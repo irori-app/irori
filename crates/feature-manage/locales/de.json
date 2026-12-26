@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Getrennt lassen",
   "manage.mod_store.groups.shared": "Für alle Profile dieses Spiels",
   "manage.mod_store.groups.suggest": "Gleiche Mod-Seite · {mods}",
-  "manage.mod_store.groups.title": "Gruppen"
+  "manage.mod_store.groups.title": "Gruppen",
+  "manage.mod_store.config.invalid_toml": "Ungültiges TOML in Zeile {line}, Spalte {column}. Deine Änderungen bleiben im Editor.",
+  "manage.mod_store.config.write_denied": "Speichern fehlgeschlagen. Prüfe die Schreibrechte für die Datei und den Ordner."
 }

@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "новая начатая игра",
   "library.year.word.new_games_other": "новых начатых игр",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансов"
+  "library.year.word.sessions_other": "сеансов",
+  "library.look.bg_blur": "Размытие",
+  "library.look.bg_blur_soft": "Мягкое",
+  "library.look.bg_blur_standard": "Обычное",
+  "library.look.bg_blur_sharp": "Чёткое"
 }

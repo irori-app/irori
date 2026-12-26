@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Área de trabalho",
   "bigpicture.quick.steam_controller_game": "Jogo",
-  "bigpicture.quick.steam_controller_mode": "Modo Steam Controller: {value}"
+  "bigpicture.quick.steam_controller_mode": "Modo Steam Controller: {value}",
+  "bigpicture.editor.backdrop_blur": "Desfoque da arte",
+  "bigpicture.editor.backdrop_blur_auto": "Automático",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Padrão por tela",
+  "bigpicture.editor.backdrop_blur_desc": "Escolha o nível de desfoque da arte do jogo no Início, Biblioteca e Detalhes do jogo.",
+  "bigpicture.editor.backdrop_blur_off": "Desativado",
+  "bigpicture.editor.backdrop_blur_off_desc": "Arte nítida",
+  "bigpicture.editor.backdrop_blur_soft": "Suave",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Desfoque ambiente intenso",
+  "bigpicture.editor.backdrop_blur_standard": "Sutil",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Desfoque ambiente leve",
+  "bigpicture.editor.backdrop_opacity": "Opacidade da arte",
+  "bigpicture.editor.backdrop_opacity_auto": "Automático",
+  "bigpicture.editor.backdrop_opacity_custom": "Opacidade personalizada",
+  "bigpicture.editor.backdrop_opacity_desc": "Ajuste a intensidade da arte do jogo no Início, Biblioteca e Detalhes do jogo."
 }

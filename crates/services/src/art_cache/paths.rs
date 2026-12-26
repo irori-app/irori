@@ -122,6 +122,7 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     let suffixes = [
         AmbientBlur::Standard.cache_suffix(),
         AmbientBlur::Soft.cache_suffix(),
+        AmbientBlur::Sharp.cache_suffix(),
         "ambient",
         "ambient2",
         "ambient3",

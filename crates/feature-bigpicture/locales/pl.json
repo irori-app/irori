@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Pulpit",
   "bigpicture.quick.steam_controller_game": "Gra",
-  "bigpicture.quick.steam_controller_mode": "Tryb Steam Controller: {value}"
+  "bigpicture.quick.steam_controller_mode": "Tryb Steam Controller: {value}",
+  "bigpicture.editor.backdrop_blur": "Rozmycie grafiki",
+  "bigpicture.editor.backdrop_blur_auto": "Automatycznie",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Domyślne dla widoku",
+  "bigpicture.editor.backdrop_blur_desc": "Wybierz siłę rozmycia grafik gier na ekranie głównym, w bibliotece i szczegółach gry.",
+  "bigpicture.editor.backdrop_blur_off": "Wyłączone",
+  "bigpicture.editor.backdrop_blur_off_desc": "Ostra grafika",
+  "bigpicture.editor.backdrop_blur_soft": "Miękkie",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Głębokie rozmycie tła",
+  "bigpicture.editor.backdrop_blur_standard": "Subtelne",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Lekkie rozmycie tła",
+  "bigpicture.editor.backdrop_opacity": "Krycie grafiki",
+  "bigpicture.editor.backdrop_opacity_auto": "Automatycznie",
+  "bigpicture.editor.backdrop_opacity_custom": "Własne krycie",
+  "bigpicture.editor.backdrop_opacity_desc": "Dostosuj widoczność grafik gier na ekranie głównym, w bibliotece i szczegółach gry."
 }

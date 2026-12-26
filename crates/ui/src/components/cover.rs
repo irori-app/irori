@@ -55,6 +55,11 @@ pub fn art_logo_aspect(url: &str, cx: &App) -> Option<f32> {
     crate::art::try_art_store(cx).and_then(|s| s.read(cx).logo_aspect(url))
 }
 
+/// Non-blocking lookup of a trimmed logo's perceptual lightness tone.
+pub fn art_logo_tone(url: &str, cx: &App) -> Option<crate::art::LogoTone> {
+    crate::art::try_art_store(cx).and_then(|s| s.read(cx).logo_tone(url))
+}
+
 /// Thumbnail of `url` sized to fill a `width × height` physical-pixel container
 /// under `ObjectFit::Cover` without upscaling either axis.
 pub fn art_image_cover(

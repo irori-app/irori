@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "nowa rozpoczęta gra",
   "library.year.word.new_games_other": "nowych rozpoczętych gier",
   "library.year.word.sessions_one": "sesja",
-  "library.year.word.sessions_other": "sesji"
+  "library.year.word.sessions_other": "sesji",
+  "library.look.bg_blur": "Rozmycie",
+  "library.look.bg_blur_soft": "Miękkie",
+  "library.look.bg_blur_standard": "Standardowe",
+  "library.look.bg_blur_sharp": "Ostre"
 }

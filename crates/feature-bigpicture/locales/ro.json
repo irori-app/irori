@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Desktop",
   "bigpicture.quick.steam_controller_game": "Joc",
-  "bigpicture.quick.steam_controller_mode": "Mod Steam Controller: {value}"
+  "bigpicture.quick.steam_controller_mode": "Mod Steam Controller: {value}",
+  "bigpicture.editor.backdrop_blur": "Estompare grafică",
+  "bigpicture.editor.backdrop_blur_auto": "Automat",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Implicit per vizualizare",
+  "bigpicture.editor.backdrop_blur_desc": "Alege cât de mult se estompează grafica jocurilor în Acasă, Bibliotecă și Detalii joc.",
+  "bigpicture.editor.backdrop_blur_off": "Oprit",
+  "bigpicture.editor.backdrop_blur_off_desc": "Grafică clară",
+  "bigpicture.editor.backdrop_blur_soft": "Moale",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Estompare ambientală intensă",
+  "bigpicture.editor.backdrop_blur_standard": "Subtilă",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Estompare ambientală ușoară",
+  "bigpicture.editor.backdrop_opacity": "Opacitate grafică",
+  "bigpicture.editor.backdrop_opacity_auto": "Automat",
+  "bigpicture.editor.backdrop_opacity_custom": "Opacitate personalizată",
+  "bigpicture.editor.backdrop_opacity_desc": "Reglează cât de puternic apare grafica jocurilor în Acasă, Bibliotecă și Detalii joc."
 }

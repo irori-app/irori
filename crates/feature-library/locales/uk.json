@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "нова розпочата гра",
   "library.year.word.new_games_other": "нових розпочатих ігор",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансів"
+  "library.year.word.sessions_other": "сеансів",
+  "library.look.bg_blur": "Розмиття",
+  "library.look.bg_blur_soft": "М'яке",
+  "library.look.bg_blur_standard": "Стандартне",
+  "library.look.bg_blur_sharp": "Чітке"
 }

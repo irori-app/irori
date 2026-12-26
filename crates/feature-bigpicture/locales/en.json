@@ -1259,5 +1259,19 @@
   "bigpicture.controller.steam_controller": "Steam Controller",
   "bigpicture.quick.steam_controller_desktop": "Desktop",
   "bigpicture.quick.steam_controller_game": "Game",
-  "bigpicture.quick.steam_controller_mode": "Steam Controller mode: {value}"
+  "bigpicture.quick.steam_controller_mode": "Steam Controller mode: {value}",
+  "bigpicture.editor.backdrop_blur": "Artwork blur",
+  "bigpicture.editor.backdrop_blur_auto": "Auto",
+  "bigpicture.editor.backdrop_blur_auto_desc": "Per-view default",
+  "bigpicture.editor.backdrop_blur_desc": "Choose how strongly game artwork blurs across Home, Library, and Game details.",
+  "bigpicture.editor.backdrop_blur_off": "Off",
+  "bigpicture.editor.backdrop_blur_off_desc": "Crisp artwork",
+  "bigpicture.editor.backdrop_blur_soft": "Soft",
+  "bigpicture.editor.backdrop_blur_soft_desc": "Deep ambient blur",
+  "bigpicture.editor.backdrop_blur_standard": "Subtle",
+  "bigpicture.editor.backdrop_blur_standard_desc": "Light ambient blur",
+  "bigpicture.editor.backdrop_opacity": "Artwork opacity",
+  "bigpicture.editor.backdrop_opacity_auto": "Auto",
+  "bigpicture.editor.backdrop_opacity_custom": "Custom opacity",
+  "bigpicture.editor.backdrop_opacity_desc": "Adjust how strongly game artwork shows across Home, Library, and Game details."
 }

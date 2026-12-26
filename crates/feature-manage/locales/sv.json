@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Håll isär",
   "manage.mod_store.groups.shared": "Delas av spelets profiler",
   "manage.mod_store.groups.suggest": "Samma modsida · {mods}",
-  "manage.mod_store.groups.title": "Grupper"
+  "manage.mod_store.groups.title": "Grupper",
+  "manage.mod_store.config.invalid_toml": "Ogiltig TOML på rad {line}, kolumn {column}. Dina ändringar finns kvar i redigeraren.",
+  "manage.mod_store.config.write_denied": "Det gick inte att spara. Kontrollera skrivbehörigheterna för filen och mappen."
 }

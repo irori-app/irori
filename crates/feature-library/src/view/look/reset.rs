@@ -48,6 +48,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.library_background = source.library_background;
             u.library_background_strength = source.library_background_strength;
             u.library_background_dim = source.library_background_dim;
+            u.library_background_blur = source.library_background_blur;
             u.library_info_panel_solid = source.library_info_panel_solid;
             u.translucency = source.translucency;
         }
@@ -279,6 +280,24 @@ impl LibraryView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backdrop_reset_undo_preserves_game_page_and_distinct_blur_choice() {
+        use irori_core::settings::LibraryBackgroundBlur;
+        let mut ui = UiPrefs {
+            library_background_blur: LibraryBackgroundBlur::Sharp,
+            hero_banner_strength: 0,
+            show_hero_logos: false,
+            ..UiPrefs::default()
+        };
+        let original = ui.clone();
+        copy_section(&mut ui, &Default::default(), LookTab::Backdrop);
+        assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
+        assert_eq!(ui.hero_banner_strength, 0);
+        assert!(!ui.show_hero_logos);
+        copy_section(&mut ui, &original, LookTab::Backdrop);
+        assert_eq!(ui, original);
+    }
+
     #[test]
     fn cards_reset_preserves_density_and_sort() {
         let mut prefs = TabViewPrefs {

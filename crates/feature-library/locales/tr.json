@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "yeni oyuna başlandı",
   "library.year.word.new_games_other": "yeni oyuna başlandı",
   "library.year.word.sessions_one": "oturum",
-  "library.year.word.sessions_other": "oturum"
+  "library.year.word.sessions_other": "oturum",
+  "library.look.bg_blur": "Bulanıklık",
+  "library.look.bg_blur_soft": "Yumuşak",
+  "library.look.bg_blur_standard": "Standart",
+  "library.look.bg_blur_sharp": "Keskin"
 }

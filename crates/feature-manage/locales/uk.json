@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Залишити окремо",
   "manage.mod_store.groups.shared": "Для всіх профілів гри",
   "manage.mod_store.groups.suggest": "Спільна сторінка мода · {mods}",
-  "manage.mod_store.groups.title": "Групи"
+  "manage.mod_store.groups.title": "Групи",
+  "manage.mod_store.config.invalid_toml": "Помилка TOML у рядку {line}, стовпці {column}. Зміни залишилися в редакторі.",
+  "manage.mod_store.config.write_denied": "Не вдалося зберегти налаштування. Перевірте дозволи на запис у файл і теку."
 }

@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Păstrează separat",
   "manage.mod_store.groups.shared": "Comun tuturor profilurilor jocului",
   "manage.mod_store.groups.suggest": "Aceeași pagină · {mods}",
-  "manage.mod_store.groups.title": "Grupuri"
+  "manage.mod_store.groups.title": "Grupuri",
+  "manage.mod_store.config.invalid_toml": "TOML nevalid la linia {line}, coloana {column}. Modificările rămân în editor.",
+  "manage.mod_store.config.write_denied": "Nu s-a putut salva configurația. Verifică permisiunile de scriere pentru fișier și dosar."
 }

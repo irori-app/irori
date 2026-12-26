@@ -661,7 +661,12 @@ impl SettingsForm {
             self.gamescope_advanced_expanded = true;
         }
         if matches!(self.target, FormTarget::App) {
-            self.prefs_scroll.reveal.set(Some(spec.path));
+            let anchor = match spec.path {
+                "iroriAutoUpdateUntil" => "iroriAutoUpdateFrom",
+                "iroriOverlay.toggleTrigger" => "panel.overlay",
+                path => path,
+            };
+            self.prefs_scroll.reveal.set(Some(anchor));
         }
         self.highlighted_field = Some(spec.path);
         let path = spec.path;

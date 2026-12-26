@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Manter separados",
   "manage.mod_store.groups.shared": "Os grupos são compartilhados. Cada perfil mantém seus mods ativos e a ordem de carregamento.",
   "manage.mod_store.groups.suggest": "Mesma página de mod · {mods}",
-  "manage.mod_store.groups.title": "Grupos"
+  "manage.mod_store.groups.title": "Grupos",
+  "manage.mod_store.config.invalid_toml": "TOML inválido na linha {line}, coluna {column}. As alterações continuam no editor.",
+  "manage.mod_store.config.write_denied": "Não foi possível guardar. Verifique as permissões de escrita do ficheiro e da pasta."
 }

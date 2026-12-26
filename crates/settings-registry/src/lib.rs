@@ -30,6 +30,7 @@ pub mod game_changes;
 pub mod game_sections;
 pub mod layout;
 mod options;
+pub mod preview;
 mod primitives;
 pub mod sections;
 mod types;

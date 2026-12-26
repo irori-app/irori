@@ -1631,5 +1631,9 @@
   "library.year.word.new_games_one": "new game started",
   "library.year.word.new_games_other": "new games started",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessions"
+  "library.year.word.sessions_other": "sessions",
+  "library.look.bg_blur": "Blur",
+  "library.look.bg_blur_soft": "Soft",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Sharp"
 }

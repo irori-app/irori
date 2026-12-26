@@ -2274,5 +2274,7 @@
   "manage.mod_store.groups.separate": "Apart houden",
   "manage.mod_store.groups.shared": "Gedeeld door alle spelprofielen",
   "manage.mod_store.groups.suggest": "Zelfde modpagina · {mods}",
-  "manage.mod_store.groups.title": "Groepen"
+  "manage.mod_store.groups.title": "Groepen",
+  "manage.mod_store.config.invalid_toml": "Ongeldige TOML op regel {line}, kolom {column}. Je wijzigingen staan nog in de editor.",
+  "manage.mod_store.config.write_denied": "Opslaan mislukt. Controleer of je het bestand en de map mag wijzigen."
 }

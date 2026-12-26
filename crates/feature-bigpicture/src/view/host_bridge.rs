@@ -360,6 +360,7 @@ impl BigPictureView {
             .or(self.look.accent)
             .map(irori_ui_bigpicture::theme::looks::hue_from_rgb)
             .unwrap_or(24);
+        let editor_backdrop_opacity = self.look.backdrop_opacity();
         let editor_theme_choices = if self.look.editor.is_some() {
             self.look
                 .choices()
@@ -421,6 +422,7 @@ impl BigPictureView {
             has_bp_store: self.store.is_some(),
             has_mod_store: self.store.as_ref().is_some_and(|s| s.supports_mod_store()),
             editor_accent_hue_deg,
+            editor_backdrop_opacity,
             editor_theme_choices,
         }
     }

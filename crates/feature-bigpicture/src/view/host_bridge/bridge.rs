@@ -106,6 +106,8 @@ impl BigPictureView {
                 EditorRow::Theme,
                 EditorRow::Accent,
                 EditorRow::Backdrop,
+                EditorRow::BackdropBlur,
+                EditorRow::BackdropOpacity,
                 EditorRow::HomeShelves,
             ] {
                 editor_options.insert(row, self.editor_choice_options(row));
