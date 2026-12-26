@@ -73,9 +73,8 @@ pub(crate) use helpers::InstallerRun;
 pub(crate) use helpers::parse_env_vars;
 use helpers::{
     ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
-    effective_sideload_art, env_placeholder, game_overrides, is_unlinked_synced, path_str,
-    persist_app, persist_kind, platform_icon, platform_label, sync_saved_sideload_overrides,
-    validate_for_kind,
+    effective_sideload_art, env_placeholder, is_unlinked_synced, path_str, persist_app,
+    persist_kind, platform_icon, platform_label, validate_for_kind,
 };
 pub use helpers::{SaveMode, save_mode};
 pub use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
@@ -124,6 +123,7 @@ struct SideloadState {
     fetching_art: bool,
     preview_video: Option<String>,
     preview_audio: Option<String>,
+    preview_audio_main_track: Option<String>,
     video_probe: super::media_picker::SlotProbe,
     audio_probe: super::media_picker::SlotProbe,
     _fetch_art_task: Option<Task<()>>,
@@ -152,6 +152,9 @@ impl SideloadState {
             pending_logo: user_ov.and_then(|o| o.art_logo.clone()),
             preview_video: user_ov.and_then(|o| o.preview_video.clone()),
             preview_audio: user_ov.and_then(|o| o.preview_audio.clone()),
+            preview_audio_main_track: user_ov.and_then(|o| {
+                irori_core::game::sanitize_track_filename(o.preview_audio_main_track.as_deref())
+            }),
             ..Default::default()
         };
         if let Some(stub) = flatpak::selected_from_existing(existing) {
@@ -662,8 +665,11 @@ impl SideloadDialog {
         let saved_working_dir = flatpak_mode
             .then(|| optional_text(&self.working_dir, cx))
             .flatten();
-        let (preview_video, preview_audio) =
-            (self.s.preview_video.clone(), self.s.preview_audio.clone());
+        let (preview_video, preview_audio, preview_audio_main_track) = (
+            self.s.preview_video.clone(),
+            self.s.preview_audio.clone(),
+            self.s.preview_audio_main_track.clone(),
+        );
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
@@ -706,32 +712,13 @@ impl SideloadDialog {
                     );
                 }
             }
-            let mut own = game_overrides(&b, &id).unwrap_or_default();
-            let mut ov_changed = sync_saved_sideload_overrides(&mut own, modes);
-            let (sq, wide, logo) = pending_extra_art;
-            if let Some(u) = sq {
-                own.art_square = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = wide {
-                own.art_wide = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = logo {
-                own.art_logo = Some(u);
-                ov_changed = true;
-            }
-            if own.preview_video != preview_video {
-                own.preview_video = preview_video;
-                ov_changed = true;
-            }
-            if own.preview_audio != preview_audio {
-                own.preview_audio = preview_audio;
-                ov_changed = true;
-            }
-            if ov_changed {
-                b.userdata.set_overrides(&id, own);
-            }
+            media::persist_sideload_overrides(
+                &b,
+                &id,
+                modes,
+                pending_extra_art,
+                (preview_video, preview_audio, preview_audio_main_track),
+            );
             apply_pending_links(&b, &id, &pending_links);
             if pending_extra != irori_services::FetchedApply::default() {
                 b.apply_fetched_metadata(&id, pending_extra).await;

@@ -97,6 +97,42 @@ impl FolderQueue {
         self.cursor = 0;
     }
 
+    pub(super) fn contains_file_name(&self, file_name: &str) -> bool {
+        self.find_file_name(file_name).is_some()
+    }
+
+    fn find_file_name(&self, file_name: &str) -> Option<usize> {
+        self.tracks
+            .iter()
+            .position(|p| p.file_name().and_then(|n| n.to_str()) == Some(file_name))
+    }
+
+    /// Pin `file_name` as the first track and shuffle the remaining tracks so
+    /// the next track is guaranteed to differ (when `len >= 2`). Falls back to
+    /// normal shuffle when `file_name` is missing.
+    pub(super) fn start_with_main_track(&mut self, file_name: &str) -> Option<PathBuf> {
+        if self.tracks.is_empty() {
+            return None;
+        }
+        let Some(main_ix) = self.find_file_name(file_name) else {
+            self.reshuffle();
+            return self.next_track();
+        };
+        let n = self.tracks.len();
+        let mut rest: Vec<usize> = (0..n).filter(|&i| i != main_ix).collect();
+        for i in (1..rest.len()).rev() {
+            let j = (next_u64() as usize) % (i + 1);
+            rest.swap(i, j);
+        }
+        self.order.clear();
+        self.order.reserve(n);
+        self.order.push(main_ix);
+        self.order.extend(rest);
+        self.cursor = 1;
+        self.last_played = Some(main_ix);
+        self.tracks.get(main_ix).cloned()
+    }
+
     pub(super) fn next_track(&mut self) -> Option<PathBuf> {
         if self.tracks.is_empty() {
             return None;
