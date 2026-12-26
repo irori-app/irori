@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use super::gdrive::GoogleDrive;
 use super::rclone::{self, Rclone, Scratch};
 
 /// The folder Irori uses inside the chosen one.
@@ -41,6 +42,8 @@ pub enum Target {
         rclone: Rclone,
         remote: String,
     },
+    /// Native Google Drive transport (`drive.file` scope).
+    GoogleDrive(GoogleDrive),
 }
 
 /// Whether `name` is a device file (`<id>.json`, or a copy a sync program
@@ -115,6 +118,7 @@ impl Target {
                 names.sort();
                 Ok(names)
             }
+            Target::GoogleDrive(gd) => gd.list().await,
         }
     }
 
@@ -146,6 +150,7 @@ impl Target {
                     .await
                     .context("Cannot read what rclone fetched")
             }
+            Target::GoogleDrive(gd) => gd.read(name).await,
         }
     }
 
@@ -195,6 +200,7 @@ impl Target {
                     )
                     .await
             }
+            Target::GoogleDrive(gd) => gd.write(name, bytes).await,
         }
     }
 }
@@ -263,6 +269,7 @@ impl Target {
                     is_dir: e.is_dir,
                 })
                 .collect()),
+            Target::GoogleDrive(gd) => gd.list_dir(rel).await,
         }
     }
 
@@ -315,6 +322,7 @@ impl Target {
                     .upload(from, &rclone::remote_path(remote, &format!("{DIR}/{rel}")))
                     .await
             }
+            Target::GoogleDrive(gd) => gd.put_file(rel, from).await,
         }
     }
 
@@ -362,6 +370,7 @@ impl Target {
                     .download(&rclone::remote_path(remote, &format!("{DIR}/{rel}")), to)
                     .await
             }
+            Target::GoogleDrive(gd) => gd.get_file(rel, to).await,
         }
     }
 
@@ -372,6 +381,9 @@ impl Target {
             Target::Folder(root) => format!("folder:{}", root.display()),
             Target::WebDav { url, login } => format!("webdav:{}@{url}", login.username),
             Target::Rclone { remote, .. } => format!("rclone:{remote}"),
+            Target::GoogleDrive(gd) => {
+                format!("gdrive:{}:{}", gd.account_email(), gd.root_folder())
+            }
         }
     }
 }
