@@ -105,6 +105,7 @@ fn rollback_warning_is_shown_even_when_available_is_some() {
 
 #[test]
 fn flatpak_and_linux_system_packages_support_manual_check_and_commands() {
+    let _guard = crate::lock_test_settings();
     crate::i18n::register();
     let mut pacman = status(
         InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
@@ -140,6 +141,7 @@ fn flatpak_and_linux_system_packages_support_manual_check_and_commands() {
 
 #[test]
 fn channel_labels_cover_manual_and_package_managers() {
+    let _guard = crate::lock_test_settings();
     crate::i18n::register();
     let mut s = status(InstallKind::Manual, SelfInstall::Idle);
     s.self_update_channel = Some(SelfUpdateChannel::AppImage);
@@ -246,4 +248,44 @@ fn about_update_install_restart_and_terminal_confirm_before_acting(
             current
         );
     }
+}
+
+#[test]
+fn unreachable_github_update_error_is_localized_in_pt_br() {
+    let _guard = crate::lock_test_settings();
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _lang = RestoreLang;
+    crate::i18n::register();
+    irori_ui::i18n::set_language("pt_BR");
+
+    let idle = status(InstallKind::Manual, SelfInstall::Idle);
+    let (check_text, check_tone) = status_presentation(&idle, Some("Could not reach GitHub"));
+    assert_eq!(check_tone, StatusTone::Danger);
+    assert!(
+        check_text.contains("Não foi possível conectar ao GitHub"),
+        "expected localized pt_BR GitHub error, got: {check_text}"
+    );
+    assert!(
+        !check_text.contains("Could not reach GitHub"),
+        "English error leaked into pt_BR status: {check_text}"
+    );
+
+    let failed = status(
+        InstallKind::Manual,
+        SelfInstall::Failed {
+            error: "Could not reach GitHub".into(),
+        },
+    );
+    let (install_text, install_tone) = status_presentation(&failed, None);
+    assert_eq!(install_tone, StatusTone::Danger);
+    assert!(
+        install_text.contains("Não foi possível conectar ao GitHub"),
+        "expected localized pt_BR install error, got: {install_text}"
+    );
+    assert!(!install_text.contains("Could not reach GitHub"));
 }

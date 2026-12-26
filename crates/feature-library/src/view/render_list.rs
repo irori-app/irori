@@ -207,7 +207,9 @@ impl LibraryView {
                         IconName::Tag,
                         genre.map_or_else(|| t("library.group.no_genre"), |g| g.to_string().into()),
                     ),
-                    GroupKind::Store(runner) => (IconName::Store, runner.store_name().into()),
+                    GroupKind::Store(runner) => {
+                        (IconName::Store, irori_ui::i18n::runner_name(&runner))
+                    }
                     GroupKind::Platform(p) => (IconName::Monitor, filter::platform_label(p).into()),
                     GroupKind::Company(company, name) => {
                         let (icon, unknown) = match company {

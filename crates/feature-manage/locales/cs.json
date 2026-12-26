@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Klonovat prefix",
   "manage.wine.prefixes.clone.copying": "Klonování prefixu...",
   "manage.wine.prefixes.clone.cta": "Klonovat prefix",
+  "manage.wine.prefixes.clone.default_name": "{name} (kopie)",
   "manage.wine.prefixes.clone.done": "Prefix \"{name}\" naklonován",
   "manage.wine.prefixes.clone.failed": "Prefix se nepodařilo naklonovat",
   "manage.wine.prefixes.clone.title": "Klonovat Wine prefix",

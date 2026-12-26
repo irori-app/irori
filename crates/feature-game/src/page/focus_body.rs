@@ -225,6 +225,7 @@ impl GamePage {
 
         let capsules = h_flex()
             .w_full()
+            .flex_wrap()
             .gap_1p5()
             .child(mini_capsule(
                 last_played,
@@ -611,7 +612,16 @@ impl GamePage {
                 None => card_value("—", pm, cx),
             },
             (None, _) if matches!(self.compat, crate::load::Load::Failed(_)) => {
-                sm(t("game.hltb.search_failed"), pm).into_any_element()
+                if irori_ui::backend(cx).is_online() {
+                    sm(t("game.hltb.search_failed"), pm)
+                        .debug_selector(|| "focus-bento-hltb-search-failed".into())
+                        .into_any_element()
+                } else {
+                    div()
+                        .debug_selector(|| "focus-bento-hltb-offline".into())
+                        .child(card_value("—", pm, cx))
+                        .into_any_element()
+                }
             }
             (None, _) if compat_ready => sm(t("game.hltb.none_found"), pm).into_any_element(),
             (None, _) => card_value("—", pm, cx),
@@ -632,5 +642,10 @@ impl GamePage {
         .id("focus-bento-hltb")
         .debug_selector(|| "focus-bento-hltb".into())
         .into_any_element()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_compat_failed_for_test(&mut self, msg: &'static str) {
+        self.compat = crate::load::Load::Failed(msg.into());
     }
 }

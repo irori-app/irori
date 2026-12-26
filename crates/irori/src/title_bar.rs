@@ -399,7 +399,7 @@ fn search_pill(
         .into_any_element()
 }
 
-fn viewer_mode_pill(cx: &App) -> AnyElement {
+fn viewer_mode_pill(compact: bool, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
     let pill_bg = c.primary.opacity(if dark { 0.18 } else { 0.12 });
@@ -410,9 +410,8 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
         .id("viewer-mode-pill")
         .debug_selector(|| "viewer-mode-pill".into())
         .keyboard_focusable(cx)
-        .h(rems(1.95))
-        .px_2p5()
-        .gap_1p5()
+        .when(compact, |el| el.size(rems(1.95)).justify_center())
+        .when(!compact, |el| el.h(rems(1.95)).px_2p5().gap_1p5())
         .items_center()
         .flex_shrink_0()
         .rounded_full()
@@ -434,7 +433,7 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
             irori_ui::models::set_viewer_mode(false, cx);
         })
         .child(Icon::new(IconName::Eye).size(rems(1.0)))
-        .child(t("shell.viewer_mode"))
+        .when(!compact, |el| el.child(t("shell.viewer_mode")))
         .into_any_element()
 }
 
@@ -548,13 +547,14 @@ pub(crate) fn content(
                         .when(!onboarding, |status| {
                             status
                                 .children(playing)
-                                .when(viewer_mode, |this| this.child(viewer_mode_pill(cx)))
+                                .when(viewer_mode, |this| {
+                                    this.child(viewer_mode_pill(compact, cx))
+                                })
                                 .when(working_offline, |this| {
                                     // The user's choice, so it is a button that undoes it.
                                     this.child(
                                         div()
-                                            .min_w_0()
-                                            .flex_shrink(1.)
+                                            .flex_shrink_0()
                                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                                 window.prevent_default();
                                                 cx.stop_propagation();
@@ -570,7 +570,10 @@ pub(crate) fn content(
                                                         Icon::new(IconName::WifiOff)
                                                             .size(rems(1.0)),
                                                     )
-                                                    .label(t("shell.working_offline"))
+                                                    .accessibility_label(t("shell.working_offline"))
+                                                    .when(!compact, |b| {
+                                                        b.label(t("shell.working_offline"))
+                                                    })
                                                     .tooltip(t("shell.working_offline.tooltip"))
                                                     .on_click(|_, _, cx| {
                                                         cx.stop_propagation();
@@ -585,20 +588,23 @@ pub(crate) fn content(
                                     this.child(
                                         h_flex()
                                             .id("offline")
-                                            .h(rems(1.95))
-                                            .min_w_0()
+                                            .flex_shrink_0()
+                                            .when(compact, |el| {
+                                                el.size(rems(1.95)).justify_center()
+                                            })
+                                            .when(!compact, |el| el.h(rems(1.95)).px_2().gap_1p5())
                                             .items_center()
-                                            .gap_1p5()
-                                            .px_2()
                                             .text_xs()
                                             .text_color(cx.theme().warning)
                                             .child(Icon::new(IconName::WifiOff).size(rems(1.0)))
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .child(t("shell.offline")),
-                                            )
+                                            .when(!compact, |el| {
+                                                el.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .child(t("shell.offline")),
+                                                )
+                                            })
                                             .tooltip(|window, cx| {
                                                 Tooltip::new(t("shell.offline.tooltip"))
                                                     .build(window, cx)

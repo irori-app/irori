@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Ön eki klonla",
   "manage.wine.prefixes.clone.copying": "Ön ek klonlanıyor...",
   "manage.wine.prefixes.clone.cta": "Ön eki klonla",
+  "manage.wine.prefixes.clone.default_name": "{name} (kopya)",
   "manage.wine.prefixes.clone.done": "\"{name}\" ön eki klonlandı",
   "manage.wine.prefixes.clone.failed": "Ön ek klonlanamadı",
   "manage.wine.prefixes.clone.title": "Wine ön ekini klonla",

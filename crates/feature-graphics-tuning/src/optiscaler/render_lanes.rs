@@ -242,9 +242,12 @@ impl OptiscalerPanel {
             )
             .child(
                 div()
+                    .debug_selector(move || format!("{id}-value"))
                     .min_w_0()
+                    .when(!narrow, |d| d.w_full())
                     .max_w_full()
-                    .truncate()
+                    .whitespace_normal()
+                    .line_clamp(2)
                     .text_size(rems(0.7))
                     .text_color(if selected { ink } else { c.muted })
                     .child(value),

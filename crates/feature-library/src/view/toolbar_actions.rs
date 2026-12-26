@@ -145,7 +145,11 @@ impl LibraryView {
                     .dropdown_caret(true)
                     .when(!compact, |b| b.label(t("library.header.add")))
                     .when(compact, |b| {
-                        b.accessibility_label(t("library.header.add_game"))
+                        // Override gpui-component's square icon-only `size_6()` width so
+                        // both the Plus icon and dropdown caret fit unclipped inside the pill.
+                        b.w_auto()
+                            .px_2()
+                            .accessibility_label(t("library.header.add_game"))
                             .tooltip(t("library.header.add_game"))
                     })
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {

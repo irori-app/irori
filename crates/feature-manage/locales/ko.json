@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "프리픽스 복제",
   "manage.wine.prefixes.clone.copying": "프리픽스 복제 중...",
   "manage.wine.prefixes.clone.cta": "프리픽스 복제",
+  "manage.wine.prefixes.clone.default_name": "{name} 사본",
   "manage.wine.prefixes.clone.done": "\"{name}\" 프리픽스를 복제했습니다",
   "manage.wine.prefixes.clone.failed": "프리픽스를 복제할 수 없습니다",
   "manage.wine.prefixes.clone.title": "Wine 프리픽스 복제",

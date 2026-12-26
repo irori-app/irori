@@ -213,7 +213,8 @@ pub(super) fn mini_capsule(
     let mono = cx.theme().mono_font_family.clone();
     between_row()
         .flex_1()
-        .min_w_0()
+        .min_w(rems(8.5))
+        .max_w_full()
         .h(rems(CAPSULE_ROW_REM))
         .gap_1p5()
         .px_2p5()

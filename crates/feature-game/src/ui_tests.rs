@@ -1933,3 +1933,45 @@ fn play_button_label_never_truncates_in_hero_sticky_or_drawer(cx: &mut TestAppCo
         );
     }
 }
+
+#[gpui_kit::test]
+fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (b, handle, page) = open_page(cx, test_game().id());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Offline);
+    vcx.update(|w, cx| {
+        page.update(cx, |p, cx| {
+            p.set_compat_failed_for_test("offline");
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-offline").is_some(),
+        "offline HLTB failure must show neutral dash"
+    );
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-search-failed").is_none(),
+        "offline HLTB failure must not show search-failed error copy"
+    );
+
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Online);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-search-failed").is_some(),
+        "online HLTB failure should still report search-failed copy"
+    );
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Auto);
+}

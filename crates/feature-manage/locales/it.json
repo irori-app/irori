@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Clona prefisso",
   "manage.wine.prefixes.clone.copying": "Clonazione del prefisso...",
   "manage.wine.prefixes.clone.cta": "Clona prefisso",
+  "manage.wine.prefixes.clone.default_name": "{name} (copia)",
   "manage.wine.prefixes.clone.done": "Prefisso \"{name}\" clonato",
   "manage.wine.prefixes.clone.failed": "Impossibile clonare il prefisso",
   "manage.wine.prefixes.clone.title": "Clona prefisso Wine",

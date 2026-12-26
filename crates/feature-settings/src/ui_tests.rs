@@ -4425,3 +4425,215 @@ fn settings_sidebars_keep_widened_rail_and_single_line_italian_labels(cx: &mut T
         ],
     );
 }
+
+#[gpui_kit::test]
+fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut TestAppContext) {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use gpui_kit::{Bounds, VisualTestContext, WindowBounds, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+    };
+
+    struct UpscalingHeaderStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for UpscalingHeaderStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    struct RestoreLanguage(String);
+    impl Drop for RestoreLanguage {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language(&self.0);
+        }
+    }
+
+    let _guard = crate::lock_test_settings();
+    let _restore_lang = RestoreLanguage(irori_ui::i18n::language());
+
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let game_dir = tmp.path().join("upscaling-header-game");
+    std::fs::create_dir_all(&game_dir).expect("game dir");
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "upscaling-header-game".into(),
+            title: "Blood West".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: game_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let game_id = game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(UpscalingHeaderStore { games: vec![game] }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.game(&game_id).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&game_id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+        irori_ui::i18n::set_language("pt_BR");
+    });
+
+    // 1440x900 viewport minus collapsed main sidebar rail (~1364 px).
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1364.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            window.set_rem_size(px(18.));
+            cx.new(|cx| crate::GameSettingsView::new(game_id, "upscaling".into(), window, cx))
+        })
+        .expect("open game settings upscaling window")
+    });
+    cx.run_until_parked();
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.set_rem_size(px(18.));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let title = vcx
+        .debug_bounds("game-settings-header-title")
+        .expect("game-settings-header-title rendered");
+    // "Redimensionar imagem" must stay wide and untruncated at 1440x900 after
+    // tightening the inline search box from 19 rem to 13.5 rem.
+    assert!(
+        title.size.width >= px(280.),
+        "GameSettings H1 title starved at 1440x900: {title:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn game_settings_sidebar_origin_label_localizes_emulation_in_pt_br(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _lang = RestoreLang;
+    let (handle, view) = open(cx, |window, cx| {
+        irori_ui::i18n::set_language("pt_BR");
+        crate::GameSettingsView::new(
+            GameId::new(Runner::Emulation, "teste-ps2"),
+            "general".into(),
+            window,
+            cx,
+        )
+    });
+    let vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let label = vcx.read(|cx| view.read(cx).origin_label());
+    assert_eq!(label, "Emulado");
+    assert_ne!(label, "Emulated");
+}

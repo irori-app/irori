@@ -209,10 +209,9 @@ impl AppShell {
         let nav = navigator(cx);
         let saved_views_model = irori_library::saved_views(cx);
         let mut subs = vec![
-            cx.observe_in(&nav, window, |this, _, window, cx| {
-                this.sync_glass(window, cx);
-                anim_art::evict_active_slots(cx);
-                cx.notify();
+            cx.observe_in(&nav, window, |this, nav, window, cx| {
+                let in_big_picture = *nav.read(cx).current() == Route::BigPicture;
+                this.on_route_changed(in_big_picture, window, cx);
             }),
             cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
@@ -389,6 +388,23 @@ impl AppShell {
             library_filters: None,
             _subscriptions: subs,
         }
+    }
+
+    /// Keep translucency, backdrop slots, and keyboard focus in sync when the
+    /// active route changes so unmounted child controls never strand focus
+    /// outside `AppShell`'s key context.
+    fn on_route_changed(
+        &mut self,
+        in_big_picture: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sync_glass(window, cx);
+        anim_art::evict_active_slots(cx);
+        if !in_big_picture && !self.sidebar_focus.contains_focused(window, cx) {
+            self.content_focus.focus(window, cx);
+        }
+        cx.notify();
     }
 
     /// Correct the first route and sweep startup allocations once stores finish loading.

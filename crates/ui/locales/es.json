@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} carpetas externas vinculadas se registrarán en el manifiesto sin copiar sus archivos.",
   "ui.prefix_backup.restore_link_missing": "Destino ausente en este dispositivo: {target}",
   "ui.prefix_backup.restore_link_target": "Apunta a {target}",
-  "ui.prefix_backup.restore_links_header": "Recrear carpetas externas vinculadas (opcional)"
+  "ui.prefix_backup.restore_links_header": "Recrear carpetas externas vinculadas (opcional)",
+  "ui.store.emulation": "Emulado",
+  "ui.store.launchers": "Otros lanzadores",
+  "ui.store.sideload": "Añadido manualmente"
 }

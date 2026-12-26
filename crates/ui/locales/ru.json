@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "Связанные внешние папки ({count}) будут записаны в манифест без копирования их файлов.",
   "ui.prefix_backup.restore_link_missing": "Цель отсутствует на этом устройстве: {target}",
   "ui.prefix_backup.restore_link_target": "Указывает на {target}",
-  "ui.prefix_backup.restore_links_header": "Воссоздать связанные внешние папки (необязательно)"
+  "ui.prefix_backup.restore_links_header": "Воссоздать связанные внешние папки (необязательно)",
+  "ui.store.emulation": "Эмулируемая",
+  "ui.store.launchers": "Другие лаунчеры",
+  "ui.store.sideload": "Добавлено вручную"
 }

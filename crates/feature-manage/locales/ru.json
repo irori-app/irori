@@ -2193,6 +2193,7 @@
   "manage.wine.prefixes.clone.action": "Клонировать префикс",
   "manage.wine.prefixes.clone.copying": "Клонирование префикса...",
   "manage.wine.prefixes.clone.cta": "Клонировать префикс",
+  "manage.wine.prefixes.clone.default_name": "{name} (копия)",
   "manage.wine.prefixes.clone.done": "Префикс «{name}» клонирован",
   "manage.wine.prefixes.clone.failed": "Не удалось клонировать префикс",
   "manage.wine.prefixes.clone.title": "Клонировать префикс Wine",

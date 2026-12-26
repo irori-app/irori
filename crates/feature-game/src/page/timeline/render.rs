@@ -142,7 +142,8 @@ impl GamePage {
             .child(
                 crate::page::section_title(t("game.timeline.title"), ink.text)
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(11.))
+                    .max_w_full()
                     .truncate(),
             )
             .when_some(summary, |row, s| row.child(trunc_xs(s, ink.muted)))

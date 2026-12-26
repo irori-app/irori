@@ -164,15 +164,17 @@ fn status_presentation(
         _ => {}
     }
     match &status.install {
-        SelfInstall::Downloading { percent } => {
-            let text = match percent {
-                Some(p) => t_args(
+        SelfInstall::Downloading { percent: Some(p) } => {
+            return (
+                t_args(
                     "settings.about.update.downloading_percent",
                     &[("percent", &p.to_string())],
                 ),
-                None => t("settings.about.update.downloading"),
-            };
-            return (text, StatusTone::Normal);
+                StatusTone::Normal,
+            );
+        }
+        SelfInstall::Downloading { percent: None } => {
+            return (t("settings.about.update.downloading"), StatusTone::Normal);
         }
         SelfInstall::Ready { version } => {
             return (
@@ -185,30 +187,33 @@ fn status_presentation(
     if status.checking {
         return (t("settings.about.update.checking"), StatusTone::Normal);
     }
-    match &status.install {
-        SelfInstall::Failed { error } => {
-            return (
-                t_args("settings.about.update.install_failed", &[("error", error)]),
-                StatusTone::Danger,
-            );
+    let localize_err = |e: &str| {
+        if e.trim() == "Could not reach GitHub" {
+            t("settings.about.update.unreachable_github")
+        } else {
+            e.to_owned().into()
         }
-        SelfInstall::RolledBack { version } => {
-            return (
-                t_args(
-                    "settings.about.update.rolled_back",
-                    &[("version", version), ("current", &status.current)],
-                ),
-                StatusTone::Warning,
-            );
-        }
-        SelfInstall::Idle
-        | SelfInstall::Unavailable
-        | SelfInstall::Downloading { .. }
-        | SelfInstall::Ready { .. } => {}
+    };
+    if let SelfInstall::Failed { error } = &status.install {
+        let e = localize_err(error);
+        return (
+            t_args("settings.about.update.install_failed", &[("error", &e)]),
+            StatusTone::Danger,
+        );
+    }
+    if let SelfInstall::RolledBack { version } = &status.install {
+        return (
+            t_args(
+                "settings.about.update.rolled_back",
+                &[("version", version), ("current", &status.current)],
+            ),
+            StatusTone::Warning,
+        );
     }
     if let Some(error) = error {
+        let e = localize_err(error);
         return (
-            t_args("settings.about.update.failed", &[("error", error)]),
+            t_args("settings.about.update.failed", &[("error", &e)]),
             StatusTone::Danger,
         );
     }

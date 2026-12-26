@@ -458,7 +458,9 @@ impl WineChoice {
             .label(t("ui.wine.change"))
             .icon(IconName::ChevronDown)
             .dropdown_menu(move |mut menu, window, _| {
-                menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                menu = menu
+                    .scrollable(true)
+                    .max_h(crate::style::clamped_dropdown_max_h(24.0, window));
                 let mut had_section = false;
 
                 if let Some(ref shared_path) = shared {

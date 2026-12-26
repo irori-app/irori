@@ -836,6 +836,10 @@ impl SteamStore {
 
     /// Fetch missing store-page art once per app and persist in main library cache.
     async fn refresh_missing_art(&self) -> Result<bool> {
+        let app = (self.settings)();
+        if app.network_mode == irori_core::net::NetworkMode::Offline {
+            return Ok(false);
+        }
         let missing: Vec<u32> = self
             .library
             .read()
@@ -849,7 +853,7 @@ impl SteamStore {
         let Some(client) = &self.client else {
             return Ok(false);
         };
-        let language = entries::store_language(&(self.settings)().ui_language);
+        let language = entries::store_language(&app.ui_language);
         let found = match entries::fetch_store_assets(client, &missing, language).await {
             Ok(found) => found,
             Err(e) => {

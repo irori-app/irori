@@ -955,5 +955,8 @@
   "ui.prefix_backup.linked_folders_note_other": "{count} powiązanych folderów zewnętrznych zostanie zapisanych w manifeście bez kopiowania ich plików.",
   "ui.prefix_backup.restore_link_missing": "Brak celu na tym urządzeniu: {target}",
   "ui.prefix_backup.restore_link_target": "Wskazuje na {target}",
-  "ui.prefix_backup.restore_links_header": "Odtwórz powiązane foldery zewnętrzne (opcjonalnie)"
+  "ui.prefix_backup.restore_links_header": "Odtwórz powiązane foldery zewnętrzne (opcjonalnie)",
+  "ui.store.emulation": "Emulowana",
+  "ui.store.launchers": "Inne launchery",
+  "ui.store.sideload": "Dodane ręcznie"
 }

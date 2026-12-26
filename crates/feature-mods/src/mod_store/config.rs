@@ -248,7 +248,7 @@ impl ModStoreSection {
                     let doc = match result {
                         Ok(d) => d,
                         Err(e) => {
-                            ui::push_error_toast(&e, w, cx);
+                            push_config_error_toast(&e, true, w, cx);
                             return;
                         }
                     };
@@ -394,42 +394,7 @@ impl ModStoreSection {
                         }
                         this.open_config_file(path, label, w, cx);
                     }
-                    Err(e) => {
-                        if raw && let Some(err) = e.downcast_ref::<serde_json::Error>() {
-                            irori_ui::toast::Toast::error(t_args(
-                                "manage.mod_store.config.invalid_json",
-                                &[
-                                    ("line", &err.line().to_string()),
-                                    ("column", &err.column().to_string()),
-                                ],
-                            ))
-                            .push(w, cx);
-                        } else if let Some(err) =
-                            e.downcast_ref::<irori_mods::config_editor::TomlLocation>()
-                        {
-                            irori_ui::toast::Toast::error(t_args(
-                                "manage.mod_store.config.invalid_toml",
-                                &[
-                                    ("line", &err.line.to_string()),
-                                    ("column", &err.column.to_string()),
-                                ],
-                            ))
-                            .push(w, cx);
-                        } else if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
-                            matches!(
-                                io.kind(),
-                                std::io::ErrorKind::PermissionDenied
-                                    | std::io::ErrorKind::ReadOnlyFilesystem
-                            )
-                        }) {
-                            irori_ui::toast::Toast::error(t(
-                                "manage.mod_store.config.write_denied",
-                            ))
-                            .push(w, cx);
-                        } else {
-                            ui::push_error_toast(&e, w, cx);
-                        }
-                    }
+                    Err(e) => push_config_error_toast(&e, raw, w, cx),
                 }
             });
         })
@@ -767,6 +732,52 @@ impl ModStoreSection {
             }));
 
         mode_switch.into_any_element()
+    }
+}
+
+pub(super) fn config_error_toast_message(
+    e: &anyhow::Error,
+    include_json: bool,
+) -> Option<SharedString> {
+    if include_json && let Some(err) = e.downcast_ref::<serde_json::Error>() {
+        return Some(t_args(
+            "manage.mod_store.config.invalid_json",
+            &[
+                ("line", &err.line().to_string()),
+                ("column", &err.column().to_string()),
+            ],
+        ));
+    }
+    if let Some(err) = e.downcast_ref::<irori_mods::config_editor::TomlLocation>() {
+        return Some(t_args(
+            "manage.mod_store.config.invalid_toml",
+            &[
+                ("line", &err.line.to_string()),
+                ("column", &err.column.to_string()),
+            ],
+        ));
+    }
+    if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+        matches!(
+            io.kind(),
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+        )
+    }) {
+        return Some(t("manage.mod_store.config.write_denied"));
+    }
+    None
+}
+
+fn push_config_error_toast(
+    e: &anyhow::Error,
+    include_json: bool,
+    w: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    if let Some(msg) = config_error_toast_message(e, include_json) {
+        irori_ui::toast::Toast::error(msg).push(w, cx);
+    } else {
+        ui::push_error_toast(e, w, cx);
     }
 }
 

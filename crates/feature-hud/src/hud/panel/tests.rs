@@ -1213,3 +1213,128 @@ fn check_hidden_legacy(cx: &mut TestAppContext, id: Option<GameId>) {
     })
     .unwrap();
 }
+
+struct DummyFrameRateHost;
+
+impl irori_ui::hooks::tuning::FrameRateHost for DummyFrameRateHost {
+    fn gamescope(&self, _: &gpui_kit::App) -> bool {
+        false
+    }
+    fn cap(&self, _: &gpui_kit::App) -> Option<u32> {
+        None
+    }
+    fn render(&self, _: &mut gpui_kit::Window, _: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+        gpui_kit::IntoElement::into_any_element(gpui_kit::div())
+    }
+    fn open_gamescope(&self, _: &mut gpui_kit::App) {}
+    fn observe(
+        &self,
+        _: irori_ui::hooks::tuning::AppCallback,
+        _: &mut gpui_kit::App,
+    ) -> Option<gpui_kit::Subscription> {
+        None
+    }
+}
+
+struct HudContentColumn(gpui_kit::Entity<HudPanel>);
+
+impl gpui_kit::Render for HudContentColumn {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{ParentElement as _, Styled as _};
+        gpui_kit::div()
+            .w(gpui_kit::px(1020.))
+            .h_full()
+            .child(self.0.clone())
+    }
+}
+
+struct RestoreLang;
+impl Drop for RestoreLang {
+    fn drop(&mut self) {
+        irori_ui::i18n::set_language("en");
+    }
+}
+
+#[gpui_kit::test]
+fn hud_studio_custom_preset_card_fits_on_one_row_without_truncating_at_1440x900(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let _lang = RestoreLang;
+    cx.executor().allow_parking();
+    let backend = test_backend();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+        irori_ui::i18n::set_language("pt_BR");
+    });
+    // Full 1440x900 window with the HUD panel constrained to the ~1020 px
+    // content column beside the collapsed main rail + 17.5 rem Settings sidebar.
+    let options = WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            Default::default(),
+            gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, panel) = cx.update(|cx| {
+        let mut created_panel = None;
+        let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+            let panel = cx.new(|cx| {
+                let mut p = HudPanel::new(
+                    HudPanelScope::Global,
+                    Some(HudBackend::MangoHud),
+                    window,
+                    cx,
+                );
+                p.bind_frame_rate(std::rc::Rc::new(DummyFrameRateHost), cx);
+                p
+            });
+            created_panel = Some(panel.clone());
+            cx.new(|_| HudContentColumn(panel))
+        })
+        .expect("open 1440x900 hud studio window");
+        (handle, created_panel.expect("hud panel created"))
+    });
+    cx.run_until_parked();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    for _ in 0..2 {
+        vcx.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+
+    let fps = vcx
+        .debug_bounds("hud-preset-minimal")
+        .expect("FPS preset card rendered");
+    let custom = vcx
+        .debug_bounds("hud-preset-custom")
+        .expect("Personalizado preset card rendered");
+
+    assert!(
+        (f32::from(custom.top()) - f32::from(fps.top())).abs() < 2.0,
+        "all 5 presets must remain on a single row at 1440x900: fps={fps:?} custom={custom:?}"
+    );
+    assert!(
+        custom.size.width > fps.size.width,
+        "Personalizado card {custom:?} should expand past short FPS card {fps:?} via flex_grow"
+    );
+    assert!(
+        custom.size.width >= gpui_kit::px(82.),
+        "Personalizado card {custom:?} too narrow and risks truncating label"
+    );
+}
