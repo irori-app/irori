@@ -312,8 +312,9 @@ impl GameSettingsView {
                 cx,
             ));
         v_flex()
+            .debug_selector(|| "game-settings-sidebar".into())
             .track_focus(&self.nav_focus)
-            .w(rems(15.))
+            .w(rems(17.5))
             .h_full()
             .flex_shrink_0()
             .min_h_0()

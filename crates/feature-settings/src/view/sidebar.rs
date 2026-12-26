@@ -150,8 +150,9 @@ impl SettingsView {
             .child(highlight_btn)
             .child(folder_btn);
         v_flex()
+            .debug_selector(|| "settings-sidebar".into())
             .track_focus(&self.nav_focus)
-            .w(rems(15.))
+            .w(rems(17.5))
             .h_full()
             .min_h_0()
             .flex_shrink_0()

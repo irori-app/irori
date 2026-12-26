@@ -306,14 +306,23 @@ fn render_nav_button(
             .bg(warning)
             .into_any_element()
     });
+    let nav_selector = match &id {
+        ElementId::Name(name) => Some(name.clone()),
+        _ => None,
+    };
+    let label_selector = nav_selector.as_ref().map(|name| format!("{name}-label"));
     let has_trailing = status_el.is_some() || changed_el.is_some();
     Button::new(id)
+        .when_some(nav_selector, |b, sel| {
+            b.debug_selector(move || sel.to_string())
+        })
         .ghost()
         .large()
         .h_9()
         .w_full()
         .rounded(CAPSULE_RADIUS)
         .accessibility_label(label.clone())
+        .tooltip(label.clone())
         .child(
             h_flex()
                 .flex_1()
@@ -321,7 +330,16 @@ fn render_nav_button(
                 .items_center()
                 .gap_2()
                 .child(icon_badge)
-                .child(div().flex_1().min_w_0().text_ellipsis().child(label))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when_some(label_selector, |d, sel| {
+                            d.debug_selector(move || sel.clone())
+                        })
+                        .child(label),
+                )
                 .when(has_trailing, |row| {
                     row.child(
                         h_flex()
@@ -392,7 +410,8 @@ pub fn highlight_changed_button(spec: HighlightChangedBtnSpec, cx: &App) -> Butt
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_ellipsis()
+                        .truncate()
+                        .debug_selector(move || format!("{selector}-label"))
                         .text_xs()
                         .child(spec.label),
                 )
@@ -536,4 +555,117 @@ fn render_capsule_choice_gated(
                 })
         }))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{
+        AppContext as _, Context, Render, TestAppContext, VisualTestContext, Window, WindowBounds,
+        WindowOptions, px, size,
+    };
+
+    use super::*;
+
+    struct NarrowNavRail;
+
+    impl Render for NarrowNavRail {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .w(rems(9.))
+                .gap_1()
+                .p_2()
+                .child(nav_button(
+                    "narrow-nav-long",
+                    IconName::Settings,
+                    "Predefiniti dei giochi e configurazione avanzata",
+                    true,
+                    cx,
+                    |_, _, _| {},
+                ))
+                .child(highlight_changed_button(
+                    HighlightChangedBtnSpec {
+                        id: "narrow-highlight-long",
+                        label: SharedString::new_static(
+                            "Evidenzia tutte le impostazioni modificate",
+                        ),
+                        tooltip: SharedString::new_static("Tooltip"),
+                        checked: true,
+                        has_changes: true,
+                        count_badge: Some(3),
+                        on_click: Box::new(|_, _, _| {}),
+                    },
+                    cx,
+                ))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn nav_and_highlight_labels_truncate_single_line_without_vertical_clip(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(400.), px(240.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| NarrowNavRail))
+                .expect("open test window")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let rem = vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+            w.rem_size()
+        });
+        vcx.run_until_parked();
+
+        for (btn_sel, label_sel) in [
+            ("narrow-nav-long", "narrow-nav-long-label"),
+            ("narrow-highlight-long", "narrow-highlight-long-label"),
+        ] {
+            let btn = vcx
+                .debug_bounds(btn_sel)
+                .unwrap_or_else(|| panic!("missing button {btn_sel}"));
+            let label = vcx
+                .debug_bounds(label_sel)
+                .unwrap_or_else(|| panic!("missing label {label_sel}"));
+            assert!(
+                label.size.height > px(0.) && label.size.height <= btn.size.height,
+                "{label_sel} height {:?} must fit inside button height {:?}",
+                label.size.height,
+                btn.size.height
+            );
+            // Single line of text must not wrap to 2+ lines inside the fixed-height button.
+            assert!(
+                label.size.height <= rem * 1.6,
+                "{label_sel} wrapped vertically: height {:?} > 1.6 rem ({:?})",
+                label.size.height,
+                rem * 1.6
+            );
+            assert!(
+                label.left() >= btn.left() && label.right() <= btn.right(),
+                "{label_sel} horizontal bounds {:?}..{:?} overflow button {:?}..{:?}",
+                label.left(),
+                label.right(),
+                btn.left(),
+                btn.right()
+            );
+        }
+
+        // Hover the nav button so the button tooltip path executes cleanly.
+        let nav_bounds = vcx
+            .debug_bounds("narrow-nav-long")
+            .expect("narrow-nav-long bounds");
+        vcx.simulate_mouse_move(nav_bounds.center(), None, gpui_kit::Modifiers::default());
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    }
 }
