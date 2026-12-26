@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "テーマ曲",
   "library.media.tracks_one": "{count} 曲",
   "library.media.tracks_other": "{count} 曲",
+  "library.media.main_track": "メイントラック",
+  "library.media.main_track_none": "なし (シャッフル)",
   "library.scrape.account_heading": "アカウント",
   "library.scrape.api_id": "API の ID",
   "library.scrape.api_password": "API パスワード",

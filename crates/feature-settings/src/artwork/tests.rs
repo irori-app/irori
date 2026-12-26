@@ -549,3 +549,112 @@ fn physical_media_variant_strip_renders_and_switches_override_on_click(
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[gpui_kit::test]
+fn settings_artwork_panel_main_track_persists_and_clears_on_folder_change(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let paths_root =
+        std::env::temp_dir().join(format!("irori-settings-art-{}", std::process::id()));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(&paths_root));
+    let dir_a = tempfile::tempdir().expect("music dir a");
+    let dir_b = tempfile::tempdir().expect("music dir b");
+    std::fs::write(dir_a.path().join("01_title.mp3"), b"fake").unwrap();
+    std::fs::write(dir_a.path().join("02_boss.mp3"), b"fake").unwrap();
+    let path_a = dir_a.path().to_string_lossy().into_owned();
+    let path_b = dir_b.path().to_string_lossy().into_owned();
+
+    let id = irori_core::GameId::new(Runner::Gog, "hades-audio");
+    let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    backend.userdata.set_overrides(
+        &id,
+        GameOverrides {
+            preview_audio: Some(path_a.clone()),
+            ..Default::default()
+        },
+    );
+
+    let (handle, panel) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        gpui_kit::open_window(
+            gpui_kit::WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(
+                    gpui_kit::Bounds::centered(
+                        None,
+                        gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(640.)),
+                        cx,
+                    ),
+                )),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| ArtworkPanel::new(id.clone(), window, cx)),
+        )
+        .expect("open window")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let tracks = panel.read_with(&vcx, |p, _| p.media.audio.tracks.clone());
+        if tracks.len() == 2 {
+            assert_eq!(tracks, vec!["01_title.mp3", "02_boss.mp3"]);
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out loading folder tracks (got {tracks:?})"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    // Select main track and verify it persists in GameOverrides.
+    panel.update(&mut vcx, |p, cx| {
+        p.set_main_track(Some("02_boss.mp3".into()), cx);
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let saved = backend
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .and_then(|o| o.preview_audio_main_track.clone());
+        if saved.as_deref() == Some("02_boss.mp3") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "main track did not persist (got {saved:?})"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    // Changing the folder clears preview_audio_main_track automatically.
+    panel.update(&mut vcx, |p, cx| {
+        p.set_media(media_io::MediaKind::Audio, Some(path_b.clone()), cx);
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let ov = backend
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .cloned()
+            .unwrap_or_default();
+        if ov.preview_audio.as_deref() == Some(path_b.as_str()) {
+            assert_eq!(ov.preview_audio_main_track, None);
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "folder change did not persist (got {ov:?})"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

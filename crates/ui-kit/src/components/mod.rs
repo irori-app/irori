@@ -13,6 +13,7 @@ pub mod ext_slot;
 pub mod form_controls;
 pub mod layout;
 pub mod logo_backdrop;
+pub mod media_card;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
@@ -21,6 +22,7 @@ pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
 pub mod status_card;
+pub mod track_select;
 
 pub use action_button::{
     CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
@@ -55,6 +57,10 @@ pub use layout::{
     responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
 };
 pub use logo_backdrop::{LogoBackdrop, logo_backdrop_shell};
+pub use media_card::{
+    MusicCapsuleVisual, ffmpeg_hint_banner, media_card_body_text, media_card_shell,
+    media_card_thumb_frame, music_capsule_shell,
+};
 pub use modal_shell::{
     ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,
     open_confirm_modal,
@@ -73,3 +79,4 @@ pub use setting_row::{
     label_with_tooltip,
 };
 pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
+pub use track_select::{TrackSelectFn, TrackSelectLabels, track_select};

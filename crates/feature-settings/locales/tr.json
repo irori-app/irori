@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "ffmpeg indir",
   "settings.art.media.ffmpeg_missing": "Önizlemeleri ve müziği oynatmak için ffmpeg kurun.",
   "settings.art.media.folder": "Klasör",
+  "settings.art.media.main_track": "Ana parça",
+  "settings.art.media.main_track_none": "Yok (karışık)",
   "settings.art.media.missing": "Eksik",
   "settings.art.media.missing_tip": "Dosya bulunamadı. Tekrar seçin veya bu alanı temizleyin.",
   "settings.art.media.pick_audio": "Ses dosyası seç",

@@ -81,22 +81,21 @@ impl LibraryModel {
 
     /// Manual preview video and theme music overrides for `id`, if configured.
     pub fn preview_media(&self, id: &GameId) -> (Option<&str>, Option<&str>) {
+        fn clean(s: &Option<String>) -> Option<&str> {
+            s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        }
         self.user
             .overrides
             .get(&id.key())
             .map_or((None, None), |o| {
-                let v = o
-                    .preview_video
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let a = o
-                    .preview_audio
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                (v, a)
+                (clean(&o.preview_video), clean(&o.preview_audio))
             })
+    }
+
+    /// Preferred main track filename for a game's theme music folder.
+    pub fn preview_audio_main_track(&self, id: &GameId) -> Option<&str> {
+        let o = self.user.overrides.get(&id.key())?;
+        irori_core::game::valid_track_filename(o.preview_audio_main_track.as_deref()?)
     }
 
     /// The categories of both kinds the game is in, as (name, colour),

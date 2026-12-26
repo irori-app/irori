@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Música-tema",
   "library.media.tracks_one": "{count} faixa",
   "library.media.tracks_other": "{count} faixas",
+  "library.media.main_track": "Faixa principal",
+  "library.media.main_track_none": "Nenhuma (aleatório)",
   "library.scrape.account_heading": "Conta",
   "library.scrape.api_id": "ID da API",
   "library.scrape.api_password": "Senha da API",

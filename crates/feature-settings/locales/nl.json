@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "ffmpeg downloaden",
   "settings.art.media.ffmpeg_missing": "Installeer ffmpeg om voorbeelden en muziek af te spelen.",
   "settings.art.media.folder": "Map",
+  "settings.art.media.main_track": "Hoofdnummer",
+  "settings.art.media.main_track_none": "Geen (willekeurig)",
   "settings.art.media.missing": "Ontbreekt",
   "settings.art.media.missing_tip": "Bestand niet gevonden. Kies het opnieuw of maak dit vak leeg.",
   "settings.art.media.pick_audio": "Kies een audiobestand",

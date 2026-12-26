@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Stáhnout ffmpeg",
   "settings.art.media.ffmpeg_missing": "Pro přehrávání ukázek a hudby nainstalujte ffmpeg.",
   "settings.art.media.folder": "Složka",
+  "settings.art.media.main_track": "Hlavní skladba",
+  "settings.art.media.main_track_none": "Žádná (náhodně)",
   "settings.art.media.missing": "Chybí",
   "settings.art.media.missing_tip": "Soubor nebyl nalezen. Vyberte jej znovu nebo toto pole vymažte.",
   "settings.art.media.pick_audio": "Vybrat zvukový soubor",

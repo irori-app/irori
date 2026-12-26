@@ -8,8 +8,52 @@ use irori_ui::backend;
 use irori_ui::store_ports::sideload::SideloadApp;
 use irori_ui::wine_choice::WineChoice;
 
-use super::super::media_picker::MediaKind;
+use super::super::media_picker::{MediaKind, probe_slot};
+use super::helpers::{game_overrides, sync_saved_sideload_overrides};
 use super::{SideloadDialog, openers};
+
+pub(super) fn persist_sideload_overrides(
+    b: &irori_services::Backend,
+    id: &GameId,
+    modes: Option<Vec<irori_core::GameMode>>,
+    extra_art: (Option<String>, Option<String>, Option<String>),
+    media: (Option<String>, Option<String>, Option<String>),
+) {
+    let mut own = game_overrides(b, id).unwrap_or_default();
+    let mut changed = sync_saved_sideload_overrides(&mut own, modes);
+    let (sq, wide, logo) = extra_art;
+    if let Some(u) = sq {
+        own.art_square = Some(u);
+        changed = true;
+    }
+    if let Some(u) = wide {
+        own.art_wide = Some(u);
+        changed = true;
+    }
+    if let Some(u) = logo {
+        own.art_logo = Some(u);
+        changed = true;
+    }
+    let (preview_video, preview_audio, preview_audio_main_track) = media;
+    if own.preview_video != preview_video {
+        own.preview_video = preview_video;
+        changed = true;
+    }
+    if own.preview_audio != preview_audio {
+        own.set_preview_audio(preview_audio);
+        changed = true;
+    }
+    let sanitized_main = own.preview_audio.as_ref().and_then(|_| {
+        irori_core::game::sanitize_track_filename(preview_audio_main_track.as_deref())
+    });
+    if own.preview_audio_main_track != sanitized_main {
+        own.preview_audio_main_track = sanitized_main;
+        changed = true;
+    }
+    if changed {
+        b.userdata.set_overrides(id, own);
+    }
+}
 
 pub(super) fn init_wine_choice(
     editing: Option<&str>,
@@ -59,25 +103,15 @@ impl SideloadDialog {
             slot.path = path.clone();
             slot.info = None;
             slot.poster = None;
+            slot.tracks.clear();
             if path.is_empty() {
                 continue;
             }
             let b = backend(cx);
             let p = PathBuf::from(path.clone());
-            let task = irori_ui::state::run_infallible(cx, async move {
-                let info = b.probe_local_media(p.clone()).await;
-                let poster = if kind == MediaKind::Video && info.exists {
-                    b.video_poster(p)
-                        .await
-                        .ok()
-                        .map(|x| x.to_string_lossy().into_owned())
-                } else {
-                    None
-                };
-                (info, poster)
-            });
+            let task = irori_ui::state::run_infallible(cx, probe_slot(b, kind, p));
             cx.spawn(async move |this, cx| {
-                let Some((info, poster)) = task.await else {
+                let Some((info, poster, tracks)) = task.await else {
                     return;
                 };
                 this.update(cx, |this, cx| {
@@ -86,8 +120,7 @@ impl SideloadDialog {
                         MediaKind::Audio => &mut this.s.audio_probe,
                     };
                     if slot.path == path {
-                        slot.info = Some(info);
-                        slot.poster = poster;
+                        (slot.info, slot.poster, slot.tracks) = (Some(info), poster, tracks);
                         cx.notify();
                     }
                 })

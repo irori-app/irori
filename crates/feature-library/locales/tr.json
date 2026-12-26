@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Tema müziği",
   "library.media.tracks_one": "{count} parça",
   "library.media.tracks_other": "{count} parça",
+  "library.media.main_track": "Ana parça",
+  "library.media.main_track_none": "Yok (karışık)",
   "library.scrape.account_heading": "Hesap",
   "library.scrape.api_id": "API kimliği",
   "library.scrape.api_password": "API parolası",

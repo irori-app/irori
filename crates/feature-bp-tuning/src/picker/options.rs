@@ -433,6 +433,31 @@ impl BpTuningView {
         })
     }
 
+    fn theme_main_track_options(
+        &self,
+        id: &GameId,
+        tracks: &[String],
+        cx: &App,
+    ) -> Vec<PickerOption> {
+        let cur = irori_ui::models(cx)
+            .library
+            .read(cx)
+            .preview_audio_main_track(id)
+            .map(str::to_owned);
+        let mut opts = vec![opt_sub(
+            t("bigpicture.media.main_track_none"),
+            Some(t("bigpicture.media.main_track_none_desc")),
+            cur.is_none(),
+        )];
+        opts.extend(tracks.iter().map(|track| {
+            opt(
+                SharedString::from(track.clone()),
+                cur.as_deref() == Some(track.as_str()),
+            )
+        }));
+        opts
+    }
+
     pub(super) fn picker_options(
         &self,
         kind: &PickerKind,
@@ -622,6 +647,9 @@ impl BpTuningView {
                 } else {
                     vec![cancel, confirm("bigpicture.perf.steam_confirm_btn")]
                 }
+            }
+            PickerKind::ThemeMainTrack { id, tracks } => {
+                self.theme_main_track_options(id, tracks, cx)
             }
             PickerKind::RestoreConfirm { .. }
             | PickerKind::Slider { .. }

@@ -19,8 +19,8 @@ mod system_logo;
 
 pub use irori_ui_kit::components::{
     action_button, bp_layout_preview, capsule_controls, dialog_controls, dialog_helpers, ext_slot,
-    form_controls, layout, modal_shell, pill, restore_list_dialog, section_card, setting_row,
-    status_card,
+    form_controls, layout, media_card, modal_shell, pill, restore_list_dialog, section_card,
+    setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -67,6 +67,7 @@ pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,
 };
+pub use irori_ui_kit::components::track_select::{TrackSelectFn, TrackSelectLabels, track_select};
 pub use layout::{
     GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
     divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,
@@ -79,6 +80,10 @@ pub use logo_media::{
 pub use match_dialog::{
     MatchAfterSaveFn, MatchCandidate, MatchDialogLabels, MatchDialogSpec, MatchSaveFn,
     MatchSearchFn, open_match_dialog,
+};
+pub use media_card::{
+    MusicCapsuleVisual, ffmpeg_hint_banner, media_card_body_text, media_card_shell,
+    media_card_thumb_frame, music_capsule_shell,
 };
 pub use modal_shell::{
     ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,

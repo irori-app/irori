@@ -298,6 +298,46 @@ impl BigPictureView {
         )
     }
 
+    fn describe_theme_option(
+        &self,
+        item: &OptionItem,
+        id: &irori_core::GameId,
+        cx: &App,
+    ) -> RowView {
+        let lib = irori_ui::models(cx).library.read(cx);
+        let (icon, title, desc, label) = if matches!(item, OptionItem::ThemeMusic) {
+            let v = lib
+                .preview_media(id)
+                .1
+                .map(|p| irori_ui::ambient_media::display_name(std::path::Path::new(p)))
+                .unwrap_or_else(|| t("bigpicture.toggle.off"));
+            (
+                IconName::Music,
+                "bigpicture.media.theme_music",
+                "bigpicture.media.theme_music_desc",
+                v,
+            )
+        } else {
+            let v = lib
+                .preview_audio_main_track(id)
+                .map(|s| SharedString::from(s.to_owned()))
+                .unwrap_or_else(|| t("bigpicture.media.main_track_none"));
+            (
+                IconName::Star,
+                "bigpicture.media.main_track",
+                "bigpicture.media.main_track_desc",
+                v,
+            )
+        };
+        desc_row(
+            icon,
+            title,
+            desc,
+            None,
+            ControlDisplay::Picker { label, fill: None },
+        )
+    }
+
     pub(super) fn describe_option_row(
         &self,
         item: &OptionItem,
@@ -386,6 +426,9 @@ impl BigPictureView {
             | OptionItem::BackupPrefix
             | OptionItem::RestorePrefix
             | OptionItem::Diagnostics => describe_static_manage_item(item),
+            OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => {
+                self.describe_theme_option(item, &id, cx)
+            }
             OptionItem::HideFromLibrary => desc_row(
                 IconName::EyeOff,
                 "bigpicture.options.hide_from_library",

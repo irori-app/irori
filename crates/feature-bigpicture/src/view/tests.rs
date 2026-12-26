@@ -5450,3 +5450,117 @@ fn console_layouts_navigate_dock_bar_crossbar_and_tiles_cleanly(cx: &mut TestApp
         draw(cx);
     }
 }
+
+#[gpui_kit::test]
+fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppContext) {
+    use super::page::options::OptionItem;
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    };
+    let (alpha, alpha_id) = cx.read(|cx| {
+        let g = view.read(cx).library.games.first().unwrap().clone();
+        (g.clone(), g.id())
+    });
+
+    // Open game page -> Options -> Manage.
+    view.update(cx, |v, cx| {
+        v.open_page(alpha_id.clone(), cx);
+        v.enter_options_view(&alpha, cx);
+        if let Some(p) = v.page.as_mut() {
+            p._load_task = None;
+            p.extras.theme_tracks = vec!["01_only.mp3".into()];
+        }
+        cx.notify();
+    });
+    let state = cx.read(|cx| view.read(cx).page_state(&alpha, cx));
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Manage, cx);
+        assert!(items.contains(&OptionItem::ThemeMusic));
+        assert!(
+            !items.contains(&OptionItem::ThemeMainTrack),
+            "single-track folder must not show ThemeMainTrack"
+        );
+    });
+
+    // Folder with >= 2 tracks shows ThemeMainTrack immediately below ThemeMusic.
+    view.update(cx, |v, cx| {
+        if let Some(p) = v.page.as_mut() {
+            p.extras.theme_tracks = vec![
+                "01_intro.mp3".into(),
+                "02_main_theme.flac".into(),
+                "03_credits.ogg".into(),
+            ];
+        }
+        cx.notify();
+    });
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Manage, cx);
+        let tm_ix = items
+            .iter()
+            .position(|i| *i == OptionItem::ThemeMusic)
+            .expect("ThemeMusic row");
+        assert_eq!(items.get(tm_ix + 1), Some(&OptionItem::ThemeMainTrack));
+    });
+    draw(cx);
+
+    // Activating ThemeMainTrack opens PickerKind::ThemeMainTrack; Down x2 + Confirm picks track #2.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(OptionItem::ThemeMainTrack, &alpha, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(matches!(
+            view.read(cx).overlay,
+            Some(super::Overlay::Picker)
+        ))
+    });
+    draw(cx);
+
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    wait_for(cx, |cx| {
+        irori_ui::models(cx)
+            .library
+            .read(cx)
+            .preview_audio_main_track(&alpha_id)
+            == Some("02_main_theme.flac")
+    });
+    cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
+    // Opening ThemeMusic file picker from Options and pressing Back returns to Options (not ManageGame).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(OptionItem::ThemeMusic, &alpha, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(matches!(
+            view.read(cx).overlay,
+            Some(super::Overlay::FilePicker)
+        ))
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert!(
+            view.read(cx).overlay.is_none(),
+            "closing ThemeMusic picker from Options must return to PageView::Options"
+        );
+        assert_eq!(
+            view.read(cx).page.as_ref().map(|p| p.view),
+            Some(super::PageView::Options)
+        );
+    });
+}

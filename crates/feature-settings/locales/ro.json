@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Descarcă ffmpeg",
   "settings.art.media.ffmpeg_missing": "Instalează ffmpeg pentru a reda previzualizări și muzică.",
   "settings.art.media.folder": "Dosar",
+  "settings.art.media.main_track": "Piesă principală",
+  "settings.art.media.main_track_none": "Niciuna (aleatoriu)",
   "settings.art.media.missing": "Lipsește",
   "settings.art.media.missing_tip": "Fișierul nu a fost găsit. Alege-l din nou sau golește acest câmp.",
   "settings.art.media.pick_audio": "Alege un fișier audio",

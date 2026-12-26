@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Muzică tematică",
   "library.media.tracks_one": "{count} piesă",
   "library.media.tracks_other": "{count} piese",
+  "library.media.main_track": "Piesă principală",
+  "library.media.main_track_none": "Niciuna (aleatoriu)",
   "library.scrape.account_heading": "Cont",
   "library.scrape.api_id": "ID API",
   "library.scrape.api_password": "Parolă API",

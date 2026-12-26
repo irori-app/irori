@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "下載 ffmpeg",
   "settings.art.media.ffmpeg_missing": "請安裝 ffmpeg 以播放預覽與音樂。",
   "settings.art.media.folder": "資料夾",
+  "settings.art.media.main_track": "主曲目",
+  "settings.art.media.main_track_none": "無 (隨機播放)",
   "settings.art.media.missing": "遺失",
   "settings.art.media.missing_tip": "找不到檔案。請重新選擇或清除此欄位。",
   "settings.art.media.pick_audio": "選擇音訊檔案",

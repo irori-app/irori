@@ -65,6 +65,88 @@ async fn apply_opt<T>(
     }
 }
 
+async fn load_fast_extras(
+    b: irori_services::Backend,
+    read_id: GameId,
+    game: Option<Arc<GameInfo>>,
+    related: Vec<irori_services::related::Related>,
+    lang: String,
+    theme_audio_path: Option<String>,
+) -> page::PageExtras {
+    let key = read_id.key();
+    let wiki = match game.as_ref() {
+        Some(g) => b.cached_wiki_info(g).await,
+        None => None,
+    };
+    let compat = match game.as_ref() {
+        Some(g) => b
+            .cached_compat(g)
+            .await
+            .flatten()
+            .or_else(|| wiki.as_ref().and_then(|w| w.steam.clone()))
+            .map(|c| {
+                filter_compat(
+                    c.protondb.map(|t| t.label()),
+                    c.steam_deck.map(|d| d.label()),
+                )
+            }),
+        None => None,
+    };
+    let achievements = b.achievement_index().await.games.get(&key).cloned();
+    let achievement_list = b.achievements(&read_id, &lang).await.ok();
+    let (mods_id, b_mods) = (read_id.clone(), b.clone());
+    let mods = b
+        .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
+        .await
+        .unwrap_or_default();
+    let offer = b.first_launch_offer(&read_id).await;
+    let hltb = resolve_hltb(
+        wiki.as_ref()
+            .and_then(|w| w.howlongtobeat.as_ref())
+            .map(|h| (h.main_story, h.main_extra, h.completionist)),
+        b.hltb_times().hours.get(&key).copied(),
+    );
+    let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
+        b.wine_installations(),
+        b.ludusavi(),
+        load_sc_controller_status(b.clone()),
+    )
+    .await;
+    let theme_tracks = match theme_audio_path.as_deref() {
+        Some(p) => {
+            irori_ui::media_picker::probe_slot(
+                b,
+                irori_ui::media_picker::MediaKind::Audio,
+                p.into(),
+            )
+            .await
+            .2
+        }
+        None => Vec::new(),
+    };
+    page::PageExtras {
+        compat,
+        extra: game.as_ref().and_then(|g| g.extra.clone()),
+        achievements,
+        achievement_list,
+        hltb,
+        related,
+        mods,
+        needs_prepare: offer.should_prompt,
+        matched_bundled: offer
+            .matched_bundled
+            .into_iter()
+            .map(|r| r.rel_path)
+            .collect(),
+        wine_builds,
+        ludusavi_installed: Some(ludusavi_opt.is_some()),
+        sc_controller,
+        theme_tracks_path: theme_audio_path,
+        theme_tracks,
+        ..Default::default()
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn menu(&self, cx: &App) -> Vec<MenuItem> {
         let (total_active, _, paused) = Self::downloads_pause_state(cx);
@@ -191,74 +273,25 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let news_enabled = models(cx).settings.read(cx).app.news;
         let lang = irori_ui::i18n::language().to_string();
-        let (key, read_id) = (id.key(), id.clone());
-        let (b_fast, game_fast, key_fast, read_id_fast) =
-            (b.clone(), game.clone(), key, read_id.clone());
+        let theme_audio_path = models(cx)
+            .library
+            .read(cx)
+            .preview_media(&id)
+            .1
+            .map(str::to_owned);
+        let read_id = id.clone();
+        let (b_fast, game_fast, read_id_fast) = (b.clone(), game.clone(), read_id.clone());
 
         let fast_task = irori_ui::run(cx, async move {
-            let wiki = match game_fast.as_ref() {
-                Some(g) => b_fast.cached_wiki_info(g).await,
-                None => None,
-            };
-            let compat = match game_fast.as_ref() {
-                Some(g) => b_fast
-                    .cached_compat(g)
-                    .await
-                    .flatten()
-                    .or_else(|| wiki.as_ref().and_then(|w| w.steam.clone()))
-                    .map(|c| {
-                        filter_compat(
-                            c.protondb.map(|t| t.label()),
-                            c.steam_deck.map(|d| d.label()),
-                        )
-                    }),
-                None => None,
-            };
-            let achievements = b_fast
-                .achievement_index()
-                .await
-                .games
-                .get(&key_fast)
-                .cloned();
-            let achievement_list = b_fast.achievements(&read_id_fast, &lang).await.ok();
-            let (mods_id, b_mods) = (read_id_fast.clone(), b_fast.clone());
-            let mods = b_fast
-                .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
-                .await
-                .unwrap_or_default();
-            let offer = b_fast.first_launch_offer(&read_id_fast).await;
-            let hltb = resolve_hltb(
-                wiki.as_ref()
-                    .and_then(|w| w.howlongtobeat.as_ref())
-                    .map(|h| (h.main_story, h.main_extra, h.completionist)),
-                b_fast.hltb_times().hours.get(&key_fast).copied(),
-            );
-            let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
-                b_fast.wine_installations(),
-                b_fast.ludusavi(),
-                load_sc_controller_status(b_fast.clone()),
-            )
-            .await;
-            Ok(page::PageExtras {
-                compat,
-                extra: game_fast.as_ref().and_then(|g| g.extra.clone()),
-                achievements,
-                achievement_list,
-                hltb,
-                news: None,
+            Ok(load_fast_extras(
+                b_fast,
+                read_id_fast,
+                game_fast,
                 related,
-                mods,
-                needs_prepare: offer.should_prompt,
-                matched_bundled: offer
-                    .matched_bundled
-                    .into_iter()
-                    .map(|r| r.rel_path)
-                    .collect(),
-                wine_builds,
-                ludusavi_installed: Some(ludusavi_opt.is_some()),
-                ludusavi_backups: None,
-                sc_controller,
-            })
+                lang,
+                theme_audio_path,
+            )
+            .await)
         });
 
         let (b_e, id_e, b_w, g_w, b_n, g_n) = (
@@ -385,5 +418,42 @@ impl BigPictureView {
             )
             .await;
         })
+    }
+
+    pub(crate) fn reload_page_theme_tracks(
+        &mut self,
+        id: &GameId,
+        path: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(page) = self.page.as_mut().filter(|p| &p.id == id) else {
+            return;
+        };
+        (page.extras.theme_tracks_path, page.extras.theme_tracks) = (path.clone(), Vec::new());
+        let Some(path) = path else { return };
+        let (b, target_id, want) = (irori_ui::backend(cx), id.clone(), path.clone());
+        let task = irori_ui::state::run_infallible(cx, async move {
+            irori_ui::media_picker::probe_slot(
+                b,
+                irori_ui::media_picker::MediaKind::Audio,
+                path.into(),
+            )
+            .await
+            .2
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(tracks) = task.await else { return };
+            this.update(cx, |this, cx| {
+                if let Some(p) = this.page.as_mut().filter(|p| {
+                    p.id == target_id
+                        && p.extras.theme_tracks_path.as_deref() == Some(want.as_str())
+                }) {
+                    p.extras.theme_tracks = tracks;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }

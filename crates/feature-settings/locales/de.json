@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "ffmpeg herunterladen",
   "settings.art.media.ffmpeg_missing": "Installiere ffmpeg, um Vorschauen und Musik abzuspielen.",
   "settings.art.media.folder": "Ordner",
+  "settings.art.media.main_track": "Haupttitel",
+  "settings.art.media.main_track_none": "Keiner (Zufallswiedergabe)",
   "settings.art.media.missing": "Fehlt",
   "settings.art.media.missing_tip": "Datei nicht gefunden. Wähle sie erneut aus oder leere dieses Feld.",
   "settings.art.media.pick_audio": "Audiodatei auswählen",
