@@ -590,7 +590,7 @@ fn right_stick_scroll_and_y_search_route_cleanly(cx: &mut TestAppContext) {
                 .size_full()
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, _| {
-                    if ev.keystroke.key == "k" && ev.keystroke.modifiers.control {
+                    if ev.keystroke.key == "k" && ev.keystroke.modifiers.secondary() {
                         this.ctrl_ks += 1;
                     }
                 }))

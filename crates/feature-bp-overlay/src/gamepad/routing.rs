@@ -146,11 +146,11 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
             if window.is_action_available(&irori_ui::focus_zones::FocusSearch, cx) {
                 window.dispatch_action(Box::new(irori_ui::focus_zones::FocusSearch), cx);
             } else if !press(window, "ctrl-f", cx) {
-                press(window, "ctrl-k", cx);
+                press(window, "secondary-k", cx);
             }
         }
         GamepadInput::Menu => {
-            press(window, "ctrl-k", cx);
+            press(window, "secondary-k", cx);
         }
         GamepadInput::PrevPage => {
             if window.is_action_available(&irori_ui::focus_zones::PrevTab, cx) {
