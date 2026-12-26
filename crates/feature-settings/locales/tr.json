@@ -59,6 +59,7 @@
   "settings.about.update.run_in_terminal": "Terminalde güncelle",
   "settings.about.update.source": "Bu Irori kopyası kaynak koddan derlendi, bu yüzden yeni sürüm aramaz.",
   "settings.about.update.system": "Irori'yi sisteminizin paket yöneticisi güncel tutar.",
+  "settings.about.update.unreachable_github": "GitHub’a ulaşılamadı",
   "settings.about.update.up_to_date": "Irori güncel.",
   "settings.about.view_logs": "Günlükleri görüntüle",
   "settings.accent.custom": "Özel",

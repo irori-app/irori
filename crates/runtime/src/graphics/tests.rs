@@ -75,6 +75,35 @@ fn cards_come_from_drm_and_pci_ids() {
 }
 
 #[test]
+fn amdgpu_ids_refines_shared_pci_id_by_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let drm = dir.path();
+    write_card(
+        drm,
+        "card0",
+        "DRIVER=amdgpu\nPCI_ID=1002:7550\nPCI_SLOT_NAME=0000:03:00.0\n",
+        Some("1\n"),
+    );
+    std::fs::write(drm.join("card0/device/revision"), "0xc0\n").unwrap();
+
+    let pci_ids = "\
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+\t7550  Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]
+";
+    let amdgpu_ids = "\
+# List of AMDGPU IDs
+1.0.0
+7550,\tC0,\tAMD Radeon RX 9070 XT
+7550,\tC1,\tAMD Radeon RX 9070
+";
+    let generic = adapters_in(drm, Some(pci_ids));
+    assert_eq!(generic[0].name(), "AMD Radeon RX 9070/9070 XT/9070 GRE");
+
+    let resolved = adapters_in_with_ids(drm, Some(pci_ids), Some(amdgpu_ids));
+    assert_eq!(resolved[0].name(), "AMD Radeon RX 9070 XT");
+}
+
+#[test]
 fn pci_ids_lookup_stays_within_the_vendor() {
     let names = model_names(PCI_IDS_SAMPLE, &[(0x1002, 0x164e), (0x10de, 0x2684)]);
     assert_eq!(names[&(0x1002, 0x164e)], "Raphael");

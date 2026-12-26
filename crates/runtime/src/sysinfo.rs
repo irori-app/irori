@@ -16,7 +16,7 @@ use regex::Regex;
 use serde::Serialize;
 use tokio::sync::Mutex;
 
-mod pci;
+pub(crate) mod pci;
 use pci::name_gpus_with_lspci;
 pub use pci::{name_amd_gpus, name_gpus, read_gpus};
 

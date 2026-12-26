@@ -4612,3 +4612,28 @@ fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut T
         "GameSettings H1 title starved at 1440x900: {title:?}"
     );
 }
+
+#[gpui_kit::test]
+fn game_settings_sidebar_origin_label_localizes_emulation_in_pt_br(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _lang = RestoreLang;
+    let (handle, view) = open(cx, |window, cx| {
+        irori_ui::i18n::set_language("pt_BR");
+        crate::GameSettingsView::new(
+            GameId::new(Runner::Emulation, "teste-ps2"),
+            "general".into(),
+            window,
+            cx,
+        )
+    });
+    let vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let label = vcx.read(|cx| view.read(cx).origin_label());
+    assert_eq!(label, "Emulado");
+    assert_ne!(label, "Emulated");
+}

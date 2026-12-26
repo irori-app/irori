@@ -59,6 +59,7 @@
   "settings.about.update.run_in_terminal": "Zaktualizuj w terminalu",
   "settings.about.update.source": "Ta kopia Irori została zbudowana z kodu źródłowego, więc nie szuka nowych wersji.",
   "settings.about.update.system": "Menedżer pakietów systemu dba o aktualność Irori.",
+  "settings.about.update.unreachable_github": "Nie udało się połączyć z GitHubem",
   "settings.about.update.up_to_date": "Irori jest aktualne.",
   "settings.about.view_logs": "Zobacz logi",
   "settings.accent.custom": "Własny",

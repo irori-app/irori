@@ -91,85 +91,81 @@ fn driver_version(driver: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn pci_ids_file() -> Option<PathBuf> {
-    [
+fn first_file(paths: &[&str]) -> Option<PathBuf> {
+    paths.iter().map(PathBuf::from).find(|p| p.is_file())
+}
+
+pub(crate) fn pci_ids_file() -> Option<PathBuf> {
+    first_file(&[
         "/usr/share/hwdata/pci.ids",
         "/usr/share/misc/pci.ids",
         "/usr/share/pci.ids",
         "/run/host/usr/share/hwdata/pci.ids",
-    ]
-    .iter()
-    .map(PathBuf::from)
-    .find(|p| p.is_file())
+    ])
 }
 
-fn amdgpu_ids_file() -> Option<PathBuf> {
-    [
+pub(crate) fn amdgpu_ids_file() -> Option<PathBuf> {
+    first_file(&[
         "/usr/share/libdrm/amdgpu.ids",
         "/run/host/usr/share/libdrm/amdgpu.ids",
         "/usr/lib/x86_64-linux-gnu/GL/default/share/libdrm/amdgpu.ids",
         "/usr/lib/aarch64-linux-gnu/GL/default/share/libdrm/amdgpu.ids",
-    ]
-    .iter()
-    .map(PathBuf::from)
-    .find(|p| p.is_file())
+    ])
 }
 
-fn parse_hex_id(raw: &str) -> Option<u32> {
+pub(crate) fn parse_hex_id(raw: &str) -> Option<u32> {
     let s = raw.trim();
-    let s = s
-        .strip_prefix("0x")
-        .or_else(|| s.strip_prefix("0X"))
-        .unwrap_or(s);
-    u32::from_str_radix(s, 16).ok()
+    u32::from_str_radix(
+        s.strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .unwrap_or(s),
+        16,
+    )
+    .ok()
+}
+
+pub(crate) fn amd_gpu_names(amdgpu_ids: &str, wanted: &[(u16, u8)]) -> HashMap<(u16, u8), String> {
+    let mut names = HashMap::new();
+    if wanted.is_empty() {
+        return names;
+    }
+    for line in amdgpu_ids
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        let mut p = line.splitn(3, ',');
+        let (Some(d), Some(r), Some(n)) = (p.next(), p.next(), p.next()) else {
+            continue;
+        };
+        let (Some(d), Some(r), n) = (
+            parse_hex_id(d).and_then(|v| u16::try_from(v).ok()),
+            parse_hex_id(r).and_then(|v| u8::try_from(v).ok()),
+            n.trim(),
+        ) else {
+            continue;
+        };
+        if !n.is_empty() && wanted.contains(&(d, r)) {
+            names.entry((d, r)).or_insert_with(|| n.to_string());
+        }
+    }
+    names
 }
 
 /// Refine AMD (`1002`) GPU device names from libdrm's `amdgpu.ids` using
 /// `(device_id, revision_id)`, overriding generic `pci.ids` grouped names.
 pub fn name_amd_gpus(amdgpu_ids: &str, gpus: &mut [GpuInfo]) {
-    let mut targets: Vec<(usize, u32, u32)> = gpus
-        .iter()
-        .enumerate()
-        .filter(|(_, g)| g.vendor_id.eq_ignore_ascii_case("1002"))
-        .filter_map(|(i, g)| {
-            Some((
-                i,
-                parse_hex_id(&g.device_id)?,
-                parse_hex_id(g.revision_id.as_deref()?)?,
-            ))
-        })
-        .collect();
-    if targets.is_empty() {
-        return;
-    }
-    for line in amdgpu_ids.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.splitn(3, ',');
-        let (Some(dev), Some(rev), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let (Some(dev), Some(rev)) = (parse_hex_id(dev), parse_hex_id(rev)) else {
-            continue;
-        };
-        let name = name.trim();
-        if name.is_empty() {
-            continue;
-        }
-        targets.retain(|&(idx, t_dev, t_rev)| {
-            if t_dev == dev && t_rev == rev {
-                if let Some(gpu) = gpus.get_mut(idx) {
-                    gpu.device_name = Some(name.to_string());
-                }
-                false
-            } else {
-                true
-            }
-        });
-        if targets.is_empty() {
-            break;
+    let key = |g: &GpuInfo| -> Option<(u16, u8)> {
+        g.vendor_id.eq_ignore_ascii_case("1002").then_some(())?;
+        let d = u16::try_from(parse_hex_id(&g.device_id)?).ok()?;
+        let r = u8::try_from(parse_hex_id(g.revision_id.as_deref()?)?).ok()?;
+        Some((d, r))
+    };
+    let wanted: Vec<_> = gpus.iter().filter_map(key).collect();
+    let names = amd_gpu_names(amdgpu_ids, &wanted);
+    for g in gpus.iter_mut() {
+        if let Some(name) = key(g).and_then(|k| names.get(&k)) {
+            g.device_name = Some(name.clone());
         }
     }
 }
@@ -221,21 +217,20 @@ pub fn name_gpus(pci_ids: &str, gpus: &mut [GpuInfo]) {
     }
     for g in gpus.iter_mut() {
         g.vendor_name = vendor_names.get(&g.vendor_id).cloned();
-        let base = device_names
-            .get(&(g.vendor_id.clone(), g.device_id.clone()))
-            .cloned();
-        let sub = match (&g.subvendor_id, &g.subdevice_id) {
-            (Some(sv), Some(sd)) => sub_names
-                .get(&(
+        let base = device_names.get(&(g.vendor_id.clone(), g.device_id.clone()));
+        let sub = g
+            .subvendor_id
+            .as_ref()
+            .zip(g.subdevice_id.as_ref())
+            .and_then(|(sv, sd)| {
+                sub_names.get(&(
                     g.vendor_id.clone(),
                     g.device_id.clone(),
                     sv.clone(),
                     sd.clone(),
                 ))
-                .cloned(),
-            _ => None,
-        };
-        g.device_name = sub.or(base);
+            });
+        g.device_name = sub.or(base).cloned();
     }
 }
 

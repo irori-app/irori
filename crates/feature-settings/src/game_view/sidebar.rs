@@ -286,11 +286,11 @@ impl GameSettingsView {
         list
     }
 
-    fn origin_label(&self) -> gpui_kit::SharedString {
+    pub(crate) fn origin_label(&self) -> gpui_kit::SharedString {
         if self.id.runner == irori_core::Runner::Sideload {
             t("settings.game.manual_origin")
         } else {
-            self.id.runner.store_name().into()
+            irori_ui::i18n::runner_name(&self.id.runner)
         }
     }
     pub(super) fn render_sidebar(

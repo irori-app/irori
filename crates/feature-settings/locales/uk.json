@@ -59,6 +59,7 @@
   "settings.about.update.run_in_terminal": "Оновити в терміналі",
   "settings.about.update.source": "Цю копію Irori зібрано з вихідного коду, тому вона не шукає нових версій.",
   "settings.about.update.system": "Irori оновлюється менеджером пакунків вашої системи.",
+  "settings.about.update.unreachable_github": "Не вдалося підключитися до GitHub",
   "settings.about.update.up_to_date": "У вас остання версія Irori.",
   "settings.about.view_logs": "Переглянути журнали",
   "settings.accent.custom": "Власний",

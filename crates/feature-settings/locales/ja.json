@@ -59,6 +59,7 @@
   "settings.about.update.run_in_terminal": "ターミナルで更新",
   "settings.about.update.source": "この Irori はソースからビルドされたため、新しいバージョンを確認しません。",
   "settings.about.update.system": "Irori はシステムのパッケージマネージャーで最新の状態に保たれます。",
+  "settings.about.update.unreachable_github": "GitHub に接続できませんでした",
   "settings.about.update.up_to_date": "Irori は最新です。",
   "settings.about.view_logs": "ログを表示",
   "settings.accent.custom": "カスタム",

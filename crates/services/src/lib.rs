@@ -965,7 +965,7 @@ impl Backend {
     /// Update the anticheat and known-fixes databases when their published
     /// checksums change (at most once per 24 hours when both cache files exist).
     pub(crate) async fn refresh_compat_data(&self) {
-        if cfg!(windows) || self.working_offline() {
+        if cfg!(windows) || !self.is_online() {
             return;
         }
         const TTL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);

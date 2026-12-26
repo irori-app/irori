@@ -59,6 +59,7 @@
   "settings.about.update.run_in_terminal": "在終端機中更新",
   "settings.about.update.source": "此 Irori 副本由原始碼建置，因此不會檢查新版本。",
   "settings.about.update.system": "系統的套件管理員會讓 Irori 保持最新。",
+  "settings.about.update.unreachable_github": "無法連線至 GitHub",
   "settings.about.update.up_to_date": "Irori 已是最新版本。",
   "settings.about.view_logs": "檢視記錄檔",
   "settings.accent.custom": "自訂",
