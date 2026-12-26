@@ -1,3 +1,4 @@
+mod inspector;
 mod roundtrip;
 
 use irori_services::gpu_hide::Adapter;

@@ -7,12 +7,12 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::archive::{self, ArchiveFormat, ExtractOptions, ExtractOutcome};
 use anyhow::{Context as _, Result, bail};
 use irori_core::InstallProgress;
 use irori_core::github_releases;
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
-use irori_depot::archive::{self, ArchiveFormat, ExtractOptions, ExtractOutcome};
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::AsyncWriteExt;
 
@@ -205,7 +205,11 @@ pub async fn download_hashed(
             })
         }
         Err(e) => {
-            let _ = tokio::fs::remove_file(&part).await;
+            if let Err(error) = tokio::fs::remove_file(&part).await
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::debug!(%error, "could not remove incomplete download");
+            }
             Err(e)
         }
     }
@@ -340,8 +344,8 @@ pub fn checksum_matches(expected: &str, actual: &str) -> bool {
 }
 
 #[cfg(test)]
-use irori_depot::archive::strip_components;
-pub use irori_depot::archive::{Compression, detect_compression};
+use crate::archive::strip_components;
+pub use crate::archive::{Compression, detect_compression};
 
 /// Extract a (compressed) tarball into `dest`, dropping the first `strip`
 /// path components of every entry (like `tar --strip-components`). Blocking:

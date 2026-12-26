@@ -227,7 +227,12 @@ impl GameSettingsView {
             return group_panel(cx)
                 .p_4()
                 .gap_3()
-                .child(t("settings.compat.pending"))
+                .children(
+                    self.proton
+                        .awaiting_confirmation()
+                        .then(|| t("settings.compat.pending")),
+                )
+                .child(self.render_proton(cx))
                 .child(self.compat_link(
                     "compatibility",
                     "settings.compat.environment",

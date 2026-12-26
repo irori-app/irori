@@ -1,9 +1,13 @@
 //! Responsive compatibility cards for game overrides and global defaults.
 
+mod layers;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
+pub(super) use layers::library_setting;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::select::Select;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Size, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -13,12 +17,9 @@ use irori_ui::components::{CapsuleBtnVariant, label_with_tooltip};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend};
-use serde_json::Value;
 
 use crate::registry::FieldSpec;
-use crate::widgets::{
-    SegmentedOption, capsule_input_shell, neutral_pill_tag, segmented_choice, semantic_pill_tag,
-};
+use crate::widgets::{SegmentedOption, segmented_choice};
 
 use super::render::{GroupLayout, capsule_btn, reset_icon_btn, viewport_rem};
 use super::{FormTarget, PrefixAction, SettingsForm, wave_card::card};
@@ -384,7 +385,6 @@ impl SettingsForm {
                     .child(
                         div()
                             .min_w_0()
-                            .truncate()
                             .text_xs()
                             .font_family(mono_font)
                             .text_color(c.muted)
@@ -393,198 +393,6 @@ impl SettingsForm {
             )
             .child(btn)
             .into_any_element()
-    }
-
-    /// Render the consolidated Runtime tuning card for Compatibility settings.
-    fn render_wine_tuning_card(
-        &self,
-        fields: &[&'static FieldSpec],
-        first_tight: bool,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let has = |path: &str| fields.iter().any(|f| f.path == path);
-        let sync_paths: Vec<&'static str> =
-            ["iroriNtsync", "enableEsync", "enableFsync", "enableMsync"]
-                .into_iter()
-                .filter(|p| has(p))
-                .collect();
-        let gfx_rows: [(&'static str, Option<&'static str>); 8] = [
-            ("autoInstallDxvk", Some("iroriDxvkVersion")),
-            ("autoInstallVkd3d", Some("iroriVkd3dVersion")),
-            ("iroriUseDxmt", Some("iroriDxmtVersion")),
-            ("autoInstallDxvkNvapi", None),
-            ("iroriDescriptorHeap", None),
-            ("preferSystemLibs", None),
-            ("iroriRetinaMode", None),
-            ("iroriMetalFxDlss", None),
-        ];
-        if sync_paths.is_empty() && !gfx_rows.iter().any(|(p, _)| has(p)) {
-            return None;
-        }
-
-        let c = UiColors::of(cx);
-        let mut rows = Vec::new();
-        for (toggle_path, version_path) in gfx_rows {
-            if !has(toggle_path) {
-                continue;
-            }
-            let Some(spec) = crate::registry::find(toggle_path) else {
-                continue;
-            };
-            let checked = self.bool_value(toggle_path);
-            let tip = spec.tooltip_text();
-            let disabled = self.disabled_reason(spec).is_some();
-            let vspec = version_path.and_then(crate::registry::find);
-            let overridden =
-                self.is_overridden(spec) || vspec.is_some_and(|v| self.is_overridden(v));
-            let changed_default = self.is_changed_from_default(spec)
-                || vspec.is_some_and(|v| self.is_changed_from_default(v));
-            let highlighted = self.highlighted_field == Some(toggle_path)
-                || version_path.is_some_and(|vp| self.highlighted_field == Some(vp));
-
-            let version_select = version_path.filter(|vp| has(vp) && checked).and_then(|vp| {
-                let state = self.choices.get(vp)?;
-                let vspec = crate::registry::find(vp)?;
-                Some(
-                    capsule_input_shell(cx).w(rems(8.5)).child(
-                        Select::new(state)
-                            .id(vp)
-                            .appearance(false)
-                            .accessibility_label(vspec.label_text()),
-                    ),
-                )
-            });
-            let reset_btn = (overridden || changed_default).then(|| {
-                let mut paths = vec![toggle_path];
-                if let Some(vp) = version_path {
-                    paths.push(vp);
-                }
-                self.wine_reset_button(format!("reset-{toggle_path}"), paths, cx)
-            });
-            rows.push(
-                h_flex()
-                    .id(ElementId::Name(format!("row-{toggle_path}").into()))
-                    .w_full()
-                    .flex_wrap()
-                    .px_4()
-                    .py_3()
-                    .gap_2p5()
-                    .items_center()
-                    .justify_between()
-                    .when(highlighted, |d| d.bg(c.primary.opacity(0.14)))
-                    .when(!highlighted && changed_default, |d| {
-                        d.bg(c.warning.opacity(0.08))
-                            .border_l_2()
-                            .border_color(c.warning)
-                    })
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(label_with_tooltip(
-                                spec.label_text(),
-                                (!tip.is_empty())
-                                    .then(|| (SharedString::new_static(toggle_path), tip)),
-                                cx,
-                            ))
-                            .children(spec.tag.map(|tag| neutral_pill_tag(tag.text(), cx)))
-                            .when(overridden, |r| {
-                                r.child(semantic_pill_tag(
-                                    t("settings.field.overridden"),
-                                    c.warning,
-                                    cx,
-                                ))
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .children(reset_btn)
-                            .children(version_select)
-                            .child(
-                                Switch::new(ElementId::Name(
-                                    format!("wine-sw-{toggle_path}").into(),
-                                ))
-                                .checked(checked)
-                                .disabled(disabled)
-                                .on_click(cx.listener(
-                                    move |this, val: &bool, window, cx| {
-                                        this.write(toggle_path, Value::Bool(*val), window, cx);
-                                    },
-                                )),
-                            )
-                            .children(self.pin_menu(spec, cx)),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-        let graphics = (!rows.is_empty()).then(|| {
-            card(
-                t("settings.group.graphics_translation"),
-                IconName::Package,
-                first_tight && sync_paths.is_empty(),
-                rows,
-                cx,
-            )
-        });
-        let sync = (!sync_paths.is_empty()).then(|| {
-            let line = h_flex().w_full().flex_wrap().gap_2().p_3().children(
-                sync_paths.iter().copied().filter_map(|path| {
-                    let spec = crate::registry::find(path)?;
-                    let tip = spec.tooltip_text();
-                    let mut chip = h_flex()
-                        .flex_1()
-                        .min_w(rems(9.))
-                        .items_center()
-                        .gap_1p5()
-                        .p_2p5()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(c.hairline)
-                        .bg(c.bg.opacity(0.45))
-                        .child(div().flex_1().text_sm().child(label_with_tooltip(
-                            spec.label_text(),
-                            (!tip.is_empty()).then(|| (SharedString::new_static(path), tip)),
-                            cx,
-                        )))
-                        .child(
-                            Switch::new(ElementId::Name(format!("wine-sync-{path}").into()))
-                                .checked(self.bool_value(path))
-                                .disabled(self.disabled_reason(spec).is_some())
-                                .on_click(cx.listener(move |this, val: &bool, w, cx| {
-                                    this.write(path, Value::Bool(*val), w, cx)
-                                })),
-                        );
-                    if self.is_overridden(spec) || self.is_changed_from_default(spec) {
-                        chip = chip.child(self.reset_path_btn(path, cx));
-                    } else if let Some(btn) = self.pin_menu(spec, cx) {
-                        chip = chip.child(btn);
-                    }
-                    Some(chip)
-                }),
-            );
-            super::wave_card::card_with_action(
-                t("settings.group.wine_sync"),
-                IconName::Activity,
-                first_tight,
-                vec![line.into_any_element()],
-                self.group_reset("reset-wine-sync", sync_paths, cx),
-                cx,
-            )
-        });
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .children(sync)
-                .children(graphics),
-        )
     }
 
     fn group_reset(
@@ -645,6 +453,11 @@ impl SettingsForm {
             (A::Winetricks, IconName::Package, "Winetricks".into()),
             (A::Manage, IconName::Layers, t("settings.compat.components")),
             (
+                A::Backups,
+                IconName::RotateCcw,
+                t("settings.compat.backups"),
+            ),
+            (
                 A::Shaders,
                 IconName::Activity,
                 t("settings.game.section.shaders_hdr"),
@@ -658,6 +471,9 @@ impl SettingsForm {
                 }
                 line = line.child(
                     Button::new(("prefix-shortcut", i * 2 + j))
+                        .when(matches!(action, A::Backups), |button| {
+                            button.debug_selector(|| "prefix-backups-shortcut".into())
+                        })
                         .outline()
                         .flex_1()
                         .min_w(rems(12.))
@@ -679,6 +495,7 @@ impl SettingsForm {
                 .gap_2()
                 .child(
                     Button::new("prefix-advanced")
+                        .debug_selector(|| "prefix-advanced".into())
                         .ghost()
                         .w_full()
                         .justify_start()
@@ -687,7 +504,7 @@ impl SettingsForm {
                         } else {
                             IconName::ChevronDown
                         })
-                        .label(t("settings.wine.runtime_tuning"))
+                        .label(t("settings.compat.maintenance"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.maintenance_open = !this.maintenance_open;
                             cx.notify();
@@ -696,6 +513,7 @@ impl SettingsForm {
                 .when(expanded, |v| {
                     v.child(
                         Button::new("prefix-stop")
+                            .debug_selector(|| "prefix-stop".into())
                             .outline()
                             .icon(IconName::CircleStop)
                             .label(t("settings.tools.kill_prefix.action"))

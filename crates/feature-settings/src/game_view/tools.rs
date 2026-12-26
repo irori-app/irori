@@ -2,15 +2,12 @@
 //! sections of `GameSettingsView`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, rems,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{InstallPlatform, OpContext};
@@ -18,12 +15,9 @@ use irori_runtime::{DxTool, Target};
 use irori_services::games::PrefixComponents as _;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
 
 use super::GameSettingsView;
-use crate::widgets::{
-    CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, semantic_pill_tag};
 
 /// Prefix tools offered for Windows games managed by Irori.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -136,6 +130,15 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Tool::Dx(dx, install) = tool {
+            if self.form.read(cx).running_dx.contains_key(&dx) {
+                return;
+            }
+            self.form.update(cx, |form, cx| {
+                form.running_dx.insert(dx, install);
+                cx.notify();
+            });
+        }
         if !self.running.insert(tool) {
             return;
         }
@@ -208,6 +211,12 @@ impl GameSettingsView {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {
                 this.running.remove(&tool);
+                if let Tool::Dx(dx, _) = tool {
+                    this.form.update(cx, |form, cx| {
+                        form.running_dx.remove(&dx);
+                        cx.notify();
+                    });
+                }
                 match result {
                     Err(e) => window.push_notification(
                         Notification::error(format!("{e:#}")).title(t("settings.tools.failed")),
@@ -333,64 +342,7 @@ impl GameSettingsView {
     }
 
     pub(super) fn dx_tools(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let c = UiColors::of(cx);
-        let enabled = self.uses_wine(cx);
-        let is_proton = backend(cx).settings.game(&self.id).wine_version.is_proton();
-        let reason = (!enabled).then(|| t("settings.tools.windows_only"));
-        let dx_block = (!is_proton).then(|| {
-            let dx_card =
-                DxTool::ALL
-                    .into_iter()
-                    .enumerate()
-                    .fold(group_panel(cx), |card, (ix, dx)| {
-                        let row = RowState {
-                            label: dx.label().into(),
-                            disabled_reason: reason.clone(),
-                            ..Default::default()
-                        };
-                        let busy = self.running.contains(&Tool::Dx(dx, true))
-                            || self.running.contains(&Tool::Dx(dx, false));
-                        let dx_btn = |install: bool, cx: &mut Context<Self>| {
-                            let (prefix, key) = if install {
-                                ("dx-install-", "settings.common.install")
-                            } else {
-                                ("dx-remove-", "settings.common.remove")
-                            };
-                            let btn =
-                                Button::new(ElementId::Name(format!("{prefix}{}", dx.id()).into()))
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .label(t(key))
-                                    .loading(self.running.contains(&Tool::Dx(dx, install)))
-                                    .disabled(!enabled || busy)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.run_tool(Tool::Dx(dx, install), window, cx)
-                                    }));
-                            if install { btn.outline() } else { btn.ghost() }
-                        };
-                        let buttons = h_flex()
-                            .gap_1p5()
-                            .child(dx_btn(true, cx))
-                            .child(dx_btn(false, cx))
-                            .into_any_element();
-                        card.child(
-                            div()
-                                .when(ix > 0, |d| d.border_t_1().border_color(c.hairline))
-                                .child(field_row(row, buttons, cx)),
-                        )
-                    });
-            v_flex()
-                .w_full()
-                .child(group_header(
-                    t("settings.tools.group.translation_layers"),
-                    None,
-                    false,
-                    cx,
-                ))
-                .child(dx_card)
-        });
-
-        dx_block.map(IntoElement::into_any_element)
+        self.form.update(cx, |form, cx| form.dx_tools(cx))
     }
 }
 

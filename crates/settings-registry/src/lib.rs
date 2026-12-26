@@ -16,6 +16,7 @@
 //! The registry drives rendering order, grouping and the settings search.
 
 pub mod catalog;
+pub mod changed_defaults;
 mod fields_app;
 mod fields_big_picture;
 mod fields_controller;
@@ -25,11 +26,14 @@ mod fields_gpu;
 mod fields_launch;
 mod fields_runtime;
 mod fields_wine;
+pub mod game_changes;
+pub mod game_sections;
 pub mod layout;
 mod options;
 mod primitives;
 pub mod sections;
 mod types;
+pub mod value;
 pub mod values;
 
 pub use options::NETWORK_MODE;

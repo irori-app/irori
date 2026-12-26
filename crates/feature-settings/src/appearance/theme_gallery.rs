@@ -3,7 +3,9 @@
 //! multiple flavours for the current colour mode (such as Catppuccin Frappe,
 //! Macchiato, and Mocha or Tokyo Night, Storm, and Moon).
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, notification::Notification, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -53,6 +55,19 @@ fn pick_theme_name(name: String, window: &mut Window, cx: &mut App) {
     let followed = irori_ui::theme::followed_desktop(cx).is_some();
     let dark_mode = cx.theme().mode.is_dark();
     let target_dark = irori_ui::theme::is_dark_theme(&name, cx);
+    let notice = target_dark
+        .filter(|mode| *mode != dark_mode && !name.is_empty())
+        .map(|dark| {
+            let mode = t(if dark {
+                "settings.option.theme_mode.dark"
+            } else {
+                "settings.option.theme_mode.light"
+            });
+            t_args(
+                "settings.theme.switched_mode",
+                &[("theme", &name), ("mode", &mode)],
+            )
+        });
     set_ui(window, cx, |ui| {
         if name.is_empty() && followed {
             ui.theme = ThemePreference::System;
@@ -67,6 +82,9 @@ fn pick_theme_name(name: String, window: &mut Window, cx: &mut App) {
         }
         ui.theme_name = name;
     });
+    if let Some(notice) = notice {
+        window.push_notification(Notification::info(notice), cx);
+    }
 }
 
 fn family_subtitle(fam: &ThemeFamilyPreview) -> SharedString {

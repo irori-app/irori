@@ -40,3 +40,20 @@ fn steam_prefix_actions_require_verified_mapping() {
     p.failed = true;
     assert!(p.blocked());
 }
+
+#[test]
+fn steam_prefix_waits_for_an_installed_proton_or_verified_default() {
+    let mut p = SteamProton {
+        saved: Some(CompatTools {
+            current: Some("proton_9".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(p.blocked(), "the saved version is no longer installed");
+    let state = p.saved.as_mut().unwrap();
+    state.installed.push(("proton_9".into(), "Proton 9".into()));
+    assert!(!p.blocked());
+    p.saved.as_mut().unwrap().current = None;
+    assert!(!p.blocked());
+}

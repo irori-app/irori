@@ -51,7 +51,7 @@ fn environment_text_reads_lines_and_launch_lines() {
 
 #[test]
 fn environment_text_names_the_line_it_cannot_read() {
-    crate::i18n::register();
+    irori_ui::i18n::register(crate::CATALOGS);
     let err = parse_env_text("A=1\njust words").unwrap_err();
     assert!(err.contains('2'), "{err}");
     assert!(parse_env_text("=value").is_err());

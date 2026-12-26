@@ -104,6 +104,7 @@ pub(crate) struct LaunchPresetsPanel {
     has_nvidia_gpu: Option<bool>,
     /// Selected preset id whose tonal preview shelf is expanded.
     selected: Option<String>,
+    choosing: bool,
     /// The "Save as preset" name field while it is open.
     naming: Option<Entity<InputState>>,
     draft: LaunchPreset,
@@ -145,6 +146,7 @@ impl LaunchPresetsPanel {
             presets: backend(cx).settings.launch_presets(),
             has_nvidia_gpu: None,
             selected: None,
+            choosing: false,
             naming: None,
             draft: LaunchPreset::default(),
             omitted: Default::default(),
@@ -248,6 +250,7 @@ impl LaunchPresetsPanel {
         ));
         input.focus_handle(cx).focus(window, cx);
         self.selected = None;
+        self.choosing = false;
         self.naming = Some(input);
         self.error = None;
         cx.notify();
@@ -304,6 +307,7 @@ impl LaunchPresetsPanel {
             return;
         }
         self.close_naming(cx);
+        self.choosing = true;
         self.selected = Some(preset.id.clone());
         window.push_notification(
             Notification::success(t_args(
@@ -348,6 +352,9 @@ impl LaunchPresetsPanel {
         let id = preset.id.clone();
         h_flex()
             .id(ElementId::Name(format!("preset-chip-{ix}").into()))
+            .debug_selector(move || format!("preset-chip-{ix}"))
+            .role(gpui_kit::Role::Button)
+            .aria_label(preset_name(preset))
             .keyboard_focusable(cx)
             .cursor_pointer()
             .items_center()
@@ -522,6 +529,7 @@ impl LaunchPresetsPanel {
             );
         h_flex()
             .id(ElementId::Name(format!("preset-row-{ix}").into()))
+            .debug_selector(move || format!("preset-row-{ix}"))
             .w_full()
             .items_start()
             .justify_between()
@@ -574,18 +582,14 @@ impl Render for LaunchPresetsPanel {
             .cloned()
             .collect();
         let chips = h_flex()
-            .flex_1()
-            .min_w_0()
+            .w_full()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(c.hairline)
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(c.muted)
-                    .child(t("settings.group.presets").to_uppercase()),
-            )
             .when(presets.is_empty(), |row| {
                 row.child(
                     div()
@@ -613,10 +617,52 @@ impl Render for LaunchPresetsPanel {
             .gap_2p5()
             .px_4()
             .py_2p5()
-            .child(chips)
+            .child(irori_ui::surface::icon_halo(
+                IconName::Layers,
+                c.primary,
+                rems(2.),
+                cx,
+            ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(13.))
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(t("settings.group.presets")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(t("settings.launch.preset_hint")),
+                    ),
+            )
+            .child(
+                Button::new("preset-choose")
+                    .debug_selector(|| "preset-choose".into())
+                    .outline()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(if self.choosing {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .label(t("settings.launch.preset_title"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.choosing = !this.choosing;
+                        this.selected = None;
+                        this.close_naming(cx);
+                    })),
+            )
             .child(
                 Button::new("preset-new")
-                    .outline()
+                    .debug_selector(|| "preset-new".into())
+                    .ghost()
                     .xsmall()
                     .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Plus)
@@ -704,6 +750,7 @@ impl Render for LaunchPresetsPanel {
             .id("launch-presets")
             .w_full()
             .child(header)
+            .children(self.choosing.then_some(chips))
             .children(selected_shelf)
             .children(naming_shelf)
     }

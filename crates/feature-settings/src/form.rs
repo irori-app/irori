@@ -39,6 +39,8 @@ pub(crate) enum PrefixAction {
     Run,
     Winetricks,
     Manage,
+    Backups,
+    Dx(irori_runtime::DxTool, bool),
     Shaders,
     Stop,
 }
@@ -163,7 +165,9 @@ struct WinePicker {
 pub struct SettingsForm {
     pub(crate) prefix_actions: bool,
     pub(crate) prefix_shaders: bool,
+    pub(crate) running_dx: HashMap<irori_runtime::DxTool, bool>,
     maintenance_open: bool,
+    inspector: changed_view::Inspector,
     changed_expansion: HashMap<&'static str, bool>,
     reset_selection: std::collections::BTreeSet<&'static str>,
     target: FormTarget,
@@ -343,7 +347,9 @@ impl SettingsForm {
         let mut this = Self {
             prefix_actions: false,
             prefix_shaders: false,
+            running_dx: HashMap::new(),
             maintenance_open: false,
+            inspector: Default::default(),
             changed_expansion: HashMap::new(),
             reset_selection: Default::default(),
             upscalers_expanded: matches!(&target, FormTarget::Game(_)),
@@ -524,9 +530,16 @@ impl SettingsForm {
         (panel.set_telemetry_active)(visible, cx);
     }
 
+    pub(crate) fn focus_text(&self, path: &str, w: &mut Window, cx: &mut gpui_kit::App) {
+        use gpui_kit::Focusable as _;
+        if let Some(input) = self.texts.get(path) {
+            input.read(cx).focus_handle(cx).focus(w, cx);
+        }
+    }
     /// Show only these sections (in this order).
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
         self.reset_selection.clear();
+        self.inspector = Default::default();
         self.filter = FormFilter::Sections(sections);
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -536,6 +549,7 @@ impl SettingsForm {
     /// target), grouped by section, each with its reset.
     pub fn set_changed_only(&mut self, cx: &mut Context<Self>) {
         self.reset_selection.clear();
+        self.inspector = Default::default();
         self.filter = FormFilter::Changed;
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -571,6 +585,7 @@ impl SettingsForm {
     /// Show the fields matching a search query, grouped by section.
     pub fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
         self.reset_selection.clear();
+        self.inspector = Default::default();
         self.filter = FormFilter::Query(query.to_string());
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -611,6 +626,12 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> bool {
         self.reveal_preference(spec);
+        if spec.section == FieldSection::Launch {
+            self.reveal_launch(spec);
+        }
+        if wine_tuning::library_setting(spec.path) {
+            self.pref_open.insert("wine-libraries");
+        }
         if crate::layout::subtab_of(spec) == Some("artwork") {
             self.media.reveal(spec.path);
         }
@@ -656,13 +677,7 @@ impl SettingsForm {
 }
 
 /// Enabling the limit and setting its value are a single user action.
-pub(crate) fn preference_count<'a>(keys: impl Iterator<Item = &'a str>) -> usize {
-    let mut seen = false;
-    keys.filter(|k| {
-        !matches!(*k, "enableDXVKFpsLimit" | "DXVKFpsCap") || !std::mem::replace(&mut seen, true)
-    })
-    .count()
-}
+pub(crate) use irori_settings_registry::game_changes::preference_count;
 
 impl Render for SettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

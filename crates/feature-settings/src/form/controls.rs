@@ -299,6 +299,15 @@ impl SettingsForm {
         if let Some(reason) = spec.needs.iter().find_map(|n| n.blocker(&need)) {
             return Some(t(reason));
         }
+        // A manual installation uses this version even when automatic installation is off.
+        if self.prefix_actions
+            && cfg!(target_os = "linux")
+            && matches!(spec.path, "iroriDxvkVersion" | "iroriVkd3dVersion")
+            && !self.effective.wine_version.is_proton()
+            && !self.bool_value("iroriNoWine")
+        {
+            return None;
+        }
         spec.requires
             .iter()
             .find(|c| self.bool_value(c.path) != c.equals)

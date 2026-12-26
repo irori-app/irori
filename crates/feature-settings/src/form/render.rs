@@ -80,7 +80,9 @@ impl SettingsForm {
 
     /// A field's help, followed by what the displays say about it.
     pub(super) fn field_help(&self, spec: &FieldSpec) -> SharedString {
-        let help = spec.help_text();
+        let help = self
+            .wine_field_help(spec)
+            .unwrap_or_else(|| spec.help_text());
         let Some(hint) = self
             .displays
             .as_deref()
@@ -241,14 +243,9 @@ impl SettingsForm {
             error: self.errors.get(spec.path).cloned(),
             stacked: matches!(
                 path,
-                "winePrefix"
-                    | "iroriUmuId"
-                    | "launcherArgs"
-                    | "targetExe"
-                    | "iroriWorkingDir"
-                    | "beforeLaunchScriptPath"
-                    | "afterLaunchScriptPath"
-            ) || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
+                "iroriUmuId" | "iroriDxvkVersion" | "iroriVkd3dVersion" | "iroriDxmtVersion"
+            ) || super::render_controls::full_width_text(path)
+                || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
             ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);

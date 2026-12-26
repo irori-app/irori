@@ -23,13 +23,30 @@ pub(super) struct SteamProton {
 }
 
 impl SteamProton {
+    fn missing_build(&self) -> bool {
+        self.saved.as_ref().is_some_and(|saved| {
+            saved
+                .current
+                .as_ref()
+                .is_some_and(|id| !saved.installed.iter().any(|(key, _)| key == id))
+        })
+    }
+
+    fn retry_read(&self) -> bool {
+        self.failed || (self.pending.is_none() && (self.saved.is_none() || self.missing_build()))
+    }
+
     pub(super) fn blocked(&self) -> bool {
-        self.busy || self.pending.is_some() || self.failed || self.saved.is_none()
+        self.busy || self.pending.is_some() || self.retry_read()
+    }
+
+    pub(super) fn awaiting_confirmation(&self) -> bool {
+        !self.busy && !self.failed && self.pending.is_some()
     }
     fn show_save(&self) -> bool {
         !self.busy
             && !self.confirm
-            && (self.failed
+            && (self.retry_read()
                 || (self.pending.is_some()
                     && !self
                         .saved
@@ -152,7 +169,13 @@ impl GameSettingsView {
                     .iter()
                     .find(|(id, _)| id == key)
                     .map(|(_, label)| label.clone())
-                    .unwrap_or_else(|| key.clone().unwrap_or_default())
+                    .unwrap_or_else(|| {
+                        t_args(
+                            "settings.wine.build_missing",
+                            &[("name", key.as_deref().unwrap_or_default())],
+                        )
+                        .to_string()
+                    })
             };
             let current = p.pending.as_ref().unwrap_or(&s.current).clone();
             let view = cx.entity().downgrade();
@@ -171,7 +194,7 @@ impl GameSettingsView {
                 .h(rems(2.5))
                 .label(label)
                 .dropdown_caret(true);
-            let picker = if p.busy {
+            let picker = if p.busy || p.failed {
                 picker.into_any_element()
             } else {
                 picker
@@ -199,7 +222,6 @@ impl GameSettingsView {
                                             } else {
                                                 drafts.remove(&this.id);
                                             }
-                                            p.failed = false;
                                             p.confirm = false;
                                             cx.notify();
                                         })
@@ -256,7 +278,6 @@ impl GameSettingsView {
                             cx.default_global::<Drafts>().0.remove(&this.id);
                             this.proton.pending = None;
                             this.proton.confirm = false;
-                            this.proton.failed = false;
                             cx.notify();
                         })),
                 );
@@ -266,18 +287,20 @@ impl GameSettingsView {
                     Button::new("steam-proton-save")
                         .primary()
                         .rounded_full()
-                        .label(t(if p.failed {
+                        .label(t(if p.retry_read() {
                             "settings.common.retry"
+                        } else if self.wine_tab != "compatibility" {
+                            "settings.compat.save_continue"
                         } else {
                             "settings.common.save"
                         }))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.refresh_proton(true, false, window, cx)
+                            this.refresh_proton(!this.proton.retry_read(), false, window, cx)
                         })),
                 );
             }
         }
-        if !p.busy && (p.failed || p.pending.is_some()) {
+        if !p.busy && (p.retry_read() || p.pending.is_some()) {
             card = card.child(actions);
         }
         card.into_any_element()

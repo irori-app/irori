@@ -31,6 +31,7 @@ pub(crate) struct HowItStartsPanel {
     id: GameId,
     load: Load,
     revision: u64,
+    pending: Option<gpui_kit::Task<()>>,
     expanded: bool,
     cmd_expanded: bool,
     vars_expanded: bool,
@@ -54,6 +55,7 @@ impl HowItStartsPanel {
             load: Load::Loading,
             revision: models(cx).settings.read(cx).game_revision,
             expanded: false,
+            pending: None,
             cmd_expanded: false,
             vars_expanded: false,
             scroll: UniformListScrollHandle::new(),
@@ -69,17 +71,20 @@ impl HowItStartsPanel {
         cx.notify();
         let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move { b.how_it_starts(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
+        // Replacing this task cancels the old waiter. Slower previews cannot
+        // overwrite the command after a newer edit.
+        self.pending = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.load = match result {
-                    Ok(how) => Load::Ready(how),
-                    Err(e) => Load::Failed(format!("{e:#}").into()),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
+            if let Some(panel) = this.upgrade() {
+                panel.update(cx, |this, cx| {
+                    this.load = match result {
+                        Ok(how) => Load::Ready(how),
+                        Err(e) => Load::Failed(format!("{e:#}").into()),
+                    };
+                    cx.notify();
+                });
+            }
+        }));
     }
 
     fn copy(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -99,9 +104,8 @@ impl HowItStartsPanel {
 impl Render for HowItStartsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let loading = matches!(self.load, Load::Loading);
-        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let c = UiColors::of(cx);
         let vars_btn = self.variables_button(cx);
-        let vars_expanded = self.vars_expanded;
         let header = h_flex()
             .w_full()
             .flex_wrap()
@@ -117,48 +121,68 @@ impl Render for HowItStartsPanel {
                 c.muted,
             ))
             .child(
-                h_flex()
-                    .items_center()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .child(
-                        CapsuleBtn::ghost(
-                            "how-toggle",
-                            t(if self.expanded {
-                                "settings.preview.hide"
-                            } else {
-                                "settings.preview.show"
-                            }),
-                        )
-                        .xs()
-                        .btn_icon(if self.expanded {
-                            IconName::ChevronUp
+                h_flex().items_center().flex_wrap().gap_1p5().child(
+                    CapsuleBtn::ghost(
+                        "how-toggle",
+                        t(if self.expanded {
+                            "settings.preview.hide"
                         } else {
-                            IconName::ChevronDown
-                        })
-                        .on_press(cx.listener(|this, _, _, cx| {
-                            this.expanded = !this.expanded;
-                            cx.notify();
-                        })),
+                            "settings.preview.show"
+                        }),
                     )
-                    .children(vars_btn.filter(|_| self.expanded))
-                    .child(
-                        CapsuleBtn::new("how-it-starts-refresh".into(), CapsuleBtnVariant::Outline)
-                            .xs()
-                            .btn_icon(IconName::RefreshCw)
-                            .tip_a11y(t("settings.how_it_starts.refresh"))
-                            .busy(loading)
-                            .on_press(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-                    )
-                    .child(
-                        CapsuleBtn::outline("how-it-starts-copy", t("settings.how_it_starts.copy"))
-                            .xs()
-                            .btn_icon(IconName::Copy)
-                            .off(!matches!(&self.load, Load::Ready(h) if !h.handed_over))
-                            .on_press(cx.listener(|this, _, window, cx| this.copy(window, cx))),
-                    ),
+                    .xs()
+                    .debug("how-toggle")
+                    .btn_icon(if self.expanded {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .on_press(cx.listener(|this, _, _, cx| {
+                        this.expanded = !this.expanded;
+                        cx.notify();
+                    })),
+                ),
             );
-        let body = match &self.load {
+        let actions = h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap_1p5()
+            .children(vars_btn)
+            .child(
+                CapsuleBtn::new("how-it-starts-refresh".into(), CapsuleBtnVariant::Outline)
+                    .xs()
+                    .debug("how-it-starts-refresh")
+                    .btn_icon(IconName::RefreshCw)
+                    .tip_a11y(t("settings.how_it_starts.refresh"))
+                    .busy(loading)
+                    .on_press(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+            )
+            .child(
+                CapsuleBtn::outline("how-it-starts-copy", t("settings.how_it_starts.copy"))
+                    .xs()
+                    .debug("how-it-starts-copy")
+                    .btn_icon(IconName::Copy)
+                    .off(!matches!(&self.load, Load::Ready(h) if !h.handed_over))
+                    .on_press(cx.listener(|this, _, window, cx| this.copy(window, cx))),
+            );
+        if !self.expanded {
+            return v_flex().w_full().min_w_0().child(header);
+        }
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2p5()
+            .child(header)
+            .child(self.body(cx))
+            .child(actions)
+    }
+}
+
+impl HowItStartsPanel {
+    fn body(&self, cx: &Context<Self>) -> AnyElement {
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let vars_expanded = self.vars_expanded;
+        match &self.load {
             Load::Loading => muted(t("settings.how_it_starts.loading"), cx)
                 .text_xs()
                 .into_any_element(),
@@ -213,6 +237,7 @@ impl Render for HowItStartsPanel {
                     .child(
                         div()
                             .id("how-it-starts-cmd")
+                            .debug_selector(|| "how-it-starts-cmd".into())
                             .cursor_pointer()
                             .w_full()
                             .min_w_0()
@@ -225,6 +250,57 @@ impl Render for HowItStartsPanel {
                             }))
                             .child(command),
                     )
+                    .child(
+                        h_flex().child(
+                            CapsuleBtn::ghost(
+                                "how-it-starts-details",
+                                t(if cmd_expanded {
+                                    "settings.launch.collapse"
+                                } else {
+                                    "settings.launch.details"
+                                }),
+                            )
+                            .debug("how-it-starts-details")
+                            .xs()
+                            .btn_icon(if cmd_expanded {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .on_press(cx.listener(|this, _, _, cx| {
+                                this.cmd_expanded = !this.cmd_expanded;
+                                cx.notify();
+                            })),
+                        ),
+                    )
+                    .when(cmd_expanded, |col| {
+                        col.child(
+                            v_flex()
+                                .id("how-it-starts-parts")
+                                .debug_selector(|| "how-it-starts-parts".into())
+                                .gap_1()
+                                .w_full()
+                                .min_w_0()
+                                .children(how.command.iter().enumerate().map(|(index, word)| {
+                                    h_flex()
+                                        .items_start()
+                                        .gap_2()
+                                        .text_xs()
+                                        .child(
+                                            div()
+                                                .text_color(c.muted)
+                                                .child((index + 1).to_string()),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .font_family(mono.clone())
+                                                .child(word.clone()),
+                                        )
+                                })),
+                        )
+                    })
                     .when(count > 0 && vars_expanded, |col| {
                         col.child(
                             div()
@@ -275,17 +351,9 @@ impl Render for HowItStartsPanel {
                     )
                     .into_any_element()
             }
-        };
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2p5()
-            .child(header)
-            .children(self.expanded.then_some(body))
+        }
     }
-}
 
-impl HowItStartsPanel {
     fn variables_button(&self, cx: &Context<Self>) -> Option<CapsuleBtn> {
         let env_count = match &self.load {
             Load::Ready(how) if !how.handed_over => how.env.len(),
@@ -307,6 +375,7 @@ impl HowItStartsPanel {
             )
             .xs()
             .btn_icon(vars_icon)
+            .debug("how-it-starts-vars")
             .on_press(cx.listener(|this, _, _, cx| {
                 this.vars_expanded = !this.vars_expanded;
                 cx.notify();
@@ -314,3 +383,6 @@ impl HowItStartsPanel {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -35,6 +35,12 @@ fn hidden_for_wine_kind_hides_manual_dxvk_vkd3d_for_proton_and_proton_fields_for
         assert!(hidden_for_wine_kind(spec, &wine), "{path}");
         assert!(!hidden_for_wine_kind(spec, &unset), "{path}");
     }
+
+    // cnc-ddraw applies to both Wine and Proton prefixes.
+    let cnc_ddraw = registry::find("iroriCncDdraw").unwrap();
+    assert!(!hidden_for_wine_kind(cnc_ddraw, &proton));
+    assert!(!hidden_for_wine_kind(cnc_ddraw, &wine));
+    assert!(!hidden_for_wine_kind(cnc_ddraw, &unset));
 }
 
 #[test]

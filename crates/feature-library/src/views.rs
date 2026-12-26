@@ -624,6 +624,19 @@ impl ViewsModel {
         &self.views
     }
 
+    /// Values from the same tab edited by the library's appearance controls.
+    pub fn active_look(&self) -> irori_ui::hooks::ActiveLibraryLook {
+        let prefs = self
+            .views
+            .active_tab
+            .as_ref()
+            .and_then(|key| self.views.prefs_for(key));
+        irori_ui::hooks::ActiveLibraryLook {
+            layout: prefs.and_then(|p| p.layout),
+            shape: prefs.and_then(|p| p.cover_shape),
+        }
+    }
+
     /// Change the views; saves and notifies when something changed.
     pub fn update<R>(&mut self, f: impl FnOnce(&mut SavedViews) -> R, cx: &mut Context<Self>) -> R {
         let before = self.views.clone();

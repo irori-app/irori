@@ -5,7 +5,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::slider::Slider;
+use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -33,6 +33,7 @@ impl SettingsForm {
         spec: &'static FieldSpec,
         kind: CustomKind,
         row: &RowState,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = spec.path;
@@ -72,12 +73,15 @@ impl SettingsForm {
         h_flex()
             .gap_3()
             .w_80()
-            .child(
+            .child(if inactive {
                 Slider::new(state)
-                    .disabled(inactive)
+                    .disabled(true)
                     .accessibility_label(spec.label_text())
-                    .flex_1(),
-            )
+                    .flex_1()
+                    .into_any_element()
+            } else {
+                self.keyboard_slider(spec, state, window, cx)
+            })
             .child(
                 div()
                     .w_16()
@@ -88,6 +92,66 @@ impl SettingsForm {
                     .child(label),
             )
             .child(reset_btn)
+            .into_any_element()
+    }
+
+    fn keyboard_slider(
+        &self,
+        spec: &'static FieldSpec,
+        state: &gpui_kit::Entity<SliderState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use irori_ui::style::KeyboardFocusable as _;
+        let path = spec.path;
+        let focus = window
+            .use_keyed_state(("slider-focus", state.entity_id()), cx, |_, cx| {
+                cx.focus_handle()
+            })
+            .read(cx)
+            .clone();
+        h_flex()
+            .id(("slider-keys", state.entity_id()))
+            .track_focus(&focus)
+            .keyboard_focusable(cx)
+            .debug_selector(move || format!("slider-{path}"))
+            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, w, cx| {
+                focus.focus(w, cx)
+            })
+            .capture_key_down(cx.listener(
+                move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if event.keystroke.modifiers != Default::default() {
+                        return;
+                    }
+                    let Some(slider) = this.sliders.get(path) else {
+                        return;
+                    };
+                    let live = slider.read(cx);
+                    let (min, max, step, current) = (
+                        live.min_value(),
+                        live.max_value(),
+                        live.step_value(),
+                        live.value().start(),
+                    );
+                    let next = match event.keystroke.key.as_str() {
+                        "home" => min,
+                        "end" => max,
+                        "up" | "right" => (current + step).min(max),
+                        "down" | "left" => (current - step).max(min),
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    slider.update(cx, |s, cx| s.set_value(next, window, cx));
+                    this.slider_changed(path, next, true, window, cx);
+                },
+            ))
+            .flex_1()
+            .child(
+                Slider::new(state)
+                    .accessibility_label(spec.label_text())
+                    .flex_1(),
+            )
             .into_any_element()
     }
 
@@ -222,6 +286,7 @@ impl SettingsForm {
                         Select::new(state)
                             .id(path)
                             .appearance(false)
+                            .disabled(row.disabled_reason.is_some())
                             .accessibility_label(spec.label_text()),
                     )
                     .into_any_element(),
@@ -255,7 +320,9 @@ impl SettingsForm {
                 || div().into_any_element(),
                 |v| v.clone().into_any_element(),
             ),
-            CustomKind::FontSize | CustomKind::Percent => self.render_slider(spec, kind, row, cx),
+            CustomKind::FontSize | CustomKind::Percent => {
+                self.render_slider(spec, kind, row, window, cx)
+            }
             CustomKind::EnvVars
             | CustomKind::DllOverrides
             | CustomKind::Wrappers

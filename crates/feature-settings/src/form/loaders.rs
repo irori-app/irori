@@ -370,14 +370,7 @@ impl SettingsForm {
             cx.spawn_in(window, async move |this, cx| {
                 let result = task.await;
                 this.update_in(cx, |this, window, cx| {
-                    match result {
-                        Ok(tags) => {
-                            this.tool_versions.insert(path, tags);
-                        }
-                        Err(e) => {
-                            this.errors.insert(path, format!("{e:#}").into());
-                        }
-                    }
+                    this.record_tool_versions(path, result);
                     let items = this.tool_version_items(path);
                     let current: SharedString = value_to_text(this.value(path)).into();
                     if let Some(state) = this.choices.get(path) {
@@ -391,6 +384,24 @@ impl SettingsForm {
                 .ok();
             })
             .detach();
+        }
+    }
+
+    pub(super) fn record_tool_versions(
+        &mut self,
+        path: &'static str,
+        result: anyhow::Result<Vec<String>>,
+    ) {
+        match result {
+            Ok(tags) => {
+                self.errors.remove(path);
+                self.tool_versions.insert(path, tags);
+            }
+            Err(e) => {
+                tracing::warn!("Could not load {path} releases: {e:#}");
+                self.errors
+                    .insert(path, t("settings.tool_version.unavailable"));
+            }
         }
     }
 

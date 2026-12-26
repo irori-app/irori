@@ -610,6 +610,7 @@ impl FieldSpec {
                     | "autoInstallDxvkNvapi"
                     | "iroriDxvkVersion"
                     | "iroriVkd3dVersion"
+                    | "iroriCncDdraw"
                     | "iroriDescriptorHeap"
                     | "iroriDlssUpgrade"
                     | "iroriDlssIndicator"

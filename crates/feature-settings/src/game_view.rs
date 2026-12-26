@@ -135,6 +135,8 @@ impl GameSettingsView {
                 let tool = match action {
                     A::Folder => return this.open_prefix_folder(w, cx),
                     A::Manage => return this.set_active_subtab("tools", w, cx),
+                    A::Backups => return this.set_active_subtab("prefix-backups", w, cx),
+                    A::Dx(dx, install) => Tool::Dx(*dx, *install),
                     A::Shaders => return this.open(GameSection::ShadersHdr, w, cx),
                     A::Create => Tool::CreatePrefix,
                     A::Winecfg => Tool::Winecfg,

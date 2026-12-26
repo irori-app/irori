@@ -161,6 +161,11 @@ pub struct GameSettings {
     pub auto_install_dxvk: bool,
     pub auto_install_vkd3d: bool,
     pub auto_install_dxvk_nvapi: bool,
+    /// Linux: install `cnc-ddraw` (`FunkyFr3sh/cnc-ddraw`) into the Wine or
+    /// Proton prefix and merge `ddraw=n,b` into `WINEDLLOVERRIDES` for classic
+    /// DirectDraw games. Irori-only.
+    #[serde(default, rename = "iroriCncDdraw")]
+    pub enable_cnc_ddraw: bool,
     pub auto_sync_saves: bool,
     pub battl_eye_runtime: bool,
     #[serde(rename = "DXVKFpsCap")]
@@ -666,6 +671,7 @@ impl Default for GameSettings {
             auto_install_dxvk: true,
             auto_install_vkd3d: true,
             auto_install_dxvk_nvapi: true,
+            enable_cnc_ddraw: false,
             auto_sync_saves: false,
             battl_eye_runtime: true,
             dxvk_fps_cap: String::new(),

@@ -257,7 +257,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
 impl GameSettingsView {
     pub(super) fn render_changed(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let form = self.form.read(cx);
-        let has_form_rows = form.visible_count() > 0;
+        let has_form_rows = form.visible_count() > 0 || form.has_undo(cx);
         let wide = has_form_rows && form.changed_wide(window);
         let unmatched = form.unmatched_overridden_keys();
         if unmatched.is_empty() {

@@ -57,10 +57,10 @@ pub use types::{
     SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
 };
 pub use views::{
-    downloads_view, emulators_view, found_sources, game_panel, game_settings, game_setup,
-    global_settings_view, open_emulated_library, open_library_look, open_library_with_status,
-    open_mod_store, open_steam_store, open_store_page, set_wine_manager_tab, stats_view,
-    stores_view, wine_manager_view,
+    ActiveLibraryLook, active_library_look, downloads_view, emulators_view, found_sources,
+    game_panel, game_settings, game_setup, global_settings_view, open_emulated_library,
+    open_library_look, open_library_with_status, open_mod_store, open_steam_store, open_store_page,
+    set_wine_manager_tab, stats_view, stores_view, wine_manager_view,
 };
 
 use types::{
@@ -88,6 +88,8 @@ pub struct Hooks {
     pub download_launchbox: Option<OpenFn>,
     /// Navigate to the Library screen with the Look popover already open.
     pub open_library_look: Option<OpenFn>,
+    /// Observe the active library tab without depending on the library feature.
+    pub active_library_look: Option<fn(&mut App) -> gpui_kit::Entity<ActiveLibraryLook>>,
     /// Open the "Getting started" checklist modal.
     pub open_getting_started: Option<OpenFn>,
     pub import_from_lutris: Option<LutrisFn>,

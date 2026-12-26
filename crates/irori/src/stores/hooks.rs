@@ -27,6 +27,20 @@ pub fn hooks() -> Hooks {
         import_from_heroic: Some(Arc::new(import_from_heroic)),
         download_launchbox: Some(Arc::new(irori_library::download_launchbox)),
         open_library_look: Some(Arc::new(|_, cx| irori_library::open_look(cx))),
+        active_library_look: Some(|cx| {
+            let tabs = irori_library::saved_views(cx);
+            cx.new(|cx| {
+                cx.observe(&tabs, |look, tabs, cx| {
+                    let next = tabs.read(cx).active_look();
+                    if *look != next {
+                        *look = next;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                tabs.read(cx).active_look()
+            })
+        }),
         open_getting_started: Some(Arc::new(irori_onboarding::open_getting_started)),
         import_from_lutris: Some(Arc::new(|cx| {
             let b = irori_ui::backend(cx);

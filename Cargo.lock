@@ -6801,12 +6801,14 @@ dependencies = [
 name = "irori-settings-registry"
 version = "1.6.8"
 dependencies = [
+ "anyhow",
  "gpui-kit",
  "irori-core",
  "irori-runtime",
  "irori-services",
  "irori-ui",
  "once_cell",
+ "serde",
  "serde_json",
 ]
 

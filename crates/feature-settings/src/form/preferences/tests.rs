@@ -327,3 +327,55 @@ fn undo_returns_keyboard_focus_to_the_restored_switch(cx: &mut TestAppContext) {
         "Space must toggle the restored switch"
     );
 }
+
+#[gpui_kit::test]
+fn appearance_sliders_accept_home_end_after_pointer_focus(cx: &mut TestAppContext) {
+    let (h, view) = open(cx, |w, cx| SettingsView::new("appearance".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    vcx.simulate_resize(size(px(1440.), px(1900.)));
+    redraw(&mut vcx);
+    for (path, selector, min, max) in [
+        (
+            "iroriUi.libraryBackgroundStrength",
+            "slider-iroriUi.libraryBackgroundStrength",
+            0.,
+            100.,
+        ),
+        (
+            "iroriUi.libraryBackgroundDim",
+            "slider-iroriUi.libraryBackgroundDim",
+            0.,
+            100.,
+        ),
+        ("iroriUi.fontSize", "slider-iroriUi.fontSize", 12., 24.),
+    ] {
+        vcx.update(|w, cx| {
+            view.update(cx, |view, cx| {
+                view.set_section(&format!("field:{path}"), w, cx)
+            })
+        });
+        redraw(&mut vcx);
+        let row = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("Missing {selector}"));
+        let track = row.center();
+        vcx.simulate_click(track, Default::default());
+        redraw(&mut vcx);
+        for (key, wanted) in [("end", max), ("home", min)] {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(550));
+            redraw(&mut vcx);
+            let actual = vcx.read(|cx| {
+                let prefs = &irori_ui::backend(cx).settings.app().ui;
+                match path {
+                    "iroriUi.libraryBackgroundStrength" => prefs.library_background_strength as f32,
+                    "iroriUi.libraryBackgroundDim" => prefs.library_background_dim as f32,
+                    _ => prefs.font_size,
+                }
+            });
+            assert_eq!(actual, wanted, "{path} {key}, row {row:?}");
+        }
+    }
+}

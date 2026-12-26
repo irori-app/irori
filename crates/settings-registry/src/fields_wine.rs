@@ -174,6 +174,23 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&["vkd3d", "version", "release"])
     .requires(NEEDS_VKD3D),
     wine(
+        "iroriCncDdraw",
+        "settings.field.cnc_ddraw.label",
+        G_GFX,
+        Toggle,
+    )
+    .tooltip("settings.field.cnc_ddraw.tip")
+    .keywords(&[
+        "cnc-ddraw",
+        "ddraw",
+        "directdraw",
+        "classic",
+        "retro",
+        "2d",
+        "opengl",
+        "gdi",
+    ]),
+    wine(
         "iroriDescriptorHeap",
         "settings.field.descriptor_heap.label",
         G_GFX,

@@ -526,8 +526,11 @@ impl GameSettingsView {
         }
         let (section, subtab) = super::changed_index::home_for_spec(spec);
         self.open_with_subtab(section, subtab, window, cx);
-        self.form
-            .update(cx, |f, cx| f.reveal_field(spec, window, cx));
+        self.form.update(cx, |f, cx| {
+            if f.reveal_field(spec, window, cx) {
+                f.focus_text(spec.path, window, cx);
+            }
+        });
     }
 
     pub(super) fn search_matches_highlight_changed(&self) -> bool {
@@ -715,7 +718,11 @@ impl GameSettingsView {
             && (self.wine_tab != "compatibility" || self.official_proton(cx))
         {
             self.render_compatibility(window, cx)
-        } else if !searching && self.section == GameSection::Changed && overridden == 0 {
+        } else if !searching
+            && self.section == GameSection::Changed
+            && overridden == 0
+            && !self.form.read(cx).has_undo(cx)
+        {
             EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
                 .description(t("settings.game.changed.none"))
                 .into_any_element()

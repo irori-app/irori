@@ -25,6 +25,21 @@ use crate::widgets::{
 use super::SettingsForm;
 use super::render::capsule_btn;
 
+pub(super) fn full_width_text(path: &str) -> bool {
+    matches!(
+        path,
+        "winePrefix"
+            | "beforeLaunchScriptPath"
+            | "afterLaunchScriptPath"
+            | "launcherArgs"
+            | "language"
+            | "targetExe"
+            | "iroriWorkingDir"
+            | "iroriSessionTrackProcess"
+            | "iroriSessionTrackFolder"
+    )
+}
+
 fn is_stacked_custom_kind(kind: crate::registry::CustomKind) -> bool {
     use crate::registry::CustomKind as K;
     matches!(
@@ -406,10 +421,7 @@ impl SettingsForm {
                     kind,
                     TextKind::Plain | TextKind::Directory | TextKind::File | TextKind::Secret
                 );
-                let full_path = matches!(
-                    path,
-                    "winePrefix" | "beforeLaunchScriptPath" | "afterLaunchScriptPath"
-                ) || (path == "language" && compact_pair);
+                let full_path = full_width_text(path);
                 capsule_input_shell(cx)
                     .when(full_path, |d| d.w_full())
                     .when(!full_path && wide && !compact_pair, |d| d.w_80())

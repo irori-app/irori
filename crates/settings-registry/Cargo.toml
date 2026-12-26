@@ -13,6 +13,8 @@ irori-services.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
 gpui-kit.workspace = true
+serde.workspace = true
+anyhow.workspace = true
 serde_json.workspace = true
 once_cell.workspace = true
 

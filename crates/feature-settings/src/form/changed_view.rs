@@ -5,6 +5,7 @@
 //! control, provides 1-click per-section Reset, and collapses dormant
 //! Gamescope child overrides when Gamescope itself is off.
 
+mod toolbar;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
@@ -21,6 +22,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::icon_halo;
 use serde_json::Value;
+pub(super) use toolbar::Inspector;
 
 use crate::registry::{CustomKind, FieldKind, FieldSection, FieldSpec};
 use crate::value::get_path;
@@ -164,7 +166,11 @@ impl SettingsForm {
                     })
                     .unwrap_or_default();
                 Some(if s.is_empty() {
-                    t("settings.gamescope.auto_short")
+                    match spec.path {
+                        "launcherArgs" => t("settings.github.not_set"),
+                        "language" => t("settings.game.sidebar.system"),
+                        _ => t("settings.gamescope.auto_short"),
+                    }
                 } else {
                     SharedString::from(abbreviate_home(&s))
                 })
@@ -191,7 +197,7 @@ impl SettingsForm {
         let disabled_reason = self.disabled_reason(spec);
         let disabled = disabled_reason.is_some();
         let path = spec.path;
-        let reset = self.reset_path_btn(path, cx);
+        let reset = self.row_actions(spec, cx);
         let tooltip = spec.tooltip_text();
         let default_help = self
             .format_default_value(spec, cx)
@@ -256,7 +262,8 @@ impl SettingsForm {
             hide_overridden_pill: true,
             disabled_reason,
             error: self.errors.get(path).cloned(),
-            stacked: path == "winePrefix" || matches!(spec.kind, FieldKind::Choice(_)),
+            stacked: path == "winePrefix"
+                || matches!(spec.kind, FieldKind::Choice(_) | FieldKind::Text(_)),
             ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
@@ -400,15 +407,35 @@ impl SettingsForm {
             }
         }
 
+        let groups: Vec<_> = buckets.iter().map(|(g, _)| *g).collect();
+        let section = self.inspector.section.filter(|g| groups.contains(g));
+        let search = self
+            .inspector
+            .search
+            .as_ref()
+            .map(|i| i.read(cx).value())
+            .unwrap_or_default();
+        let query = search.trim();
+        let mut visible = Vec::new();
         let gamescope_dormant = !self.bool_value("gamescope.iroriEnabled");
         let mut selected = Vec::new();
         let mut any_expanded = false;
         let mut cards: Vec<Div> = Vec::with_capacity(buckets.len());
-        for (bucket, list) in buckets {
+        for (bucket, mut list) in buckets {
+            if section.is_some_and(|s| s != bucket) {
+                continue;
+            }
+            let reset_paths: Vec<_> = list.iter().map(|s| s.path).collect();
+            if !query.is_empty() {
+                list.retain(|s| s.matches(query));
+                if list.is_empty() {
+                    continue;
+                }
+            }
             let (slug, label, icon, tone) = bucket.meta(cx);
             let mut body_rows: Vec<AnyElement> = Vec::new();
             let mut dormant_gs_added = false;
-            let reset_paths: Vec<&'static str> = list.iter().map(|s| s.path).collect();
+
             let first_spec = list.first().copied();
             let is_dormant_gs_card = bucket == ChangedBucket::Gamescope && gamescope_dormant;
 
@@ -418,7 +445,7 @@ impl SettingsForm {
             } else {
                 list.len()
             };
-            let expanded = self.changed_expanded(slug, count);
+            let expanded = !query.is_empty() || self.changed_expanded(slug, count);
             any_expanded |= expanded;
             let selected_before = selected.len();
             if expanded && bucket == ChangedBucket::Hud {
@@ -441,12 +468,13 @@ impl SettingsForm {
                 }
                 let path = spec.path;
                 let checked = self.reset_selection.contains(path);
-                if checked {
+                if checked && expanded {
                     selected.push(path);
                 }
                 if !expanded {
                     continue;
                 }
+                visible.push(path);
                 let toggle = Checkbox::new(ElementId::Name(format!("select-reset-{path}").into()))
                     .checked(checked)
                     .on_click(cx.listener(move |this, on: &bool, _, cx| {
@@ -462,7 +490,7 @@ impl SettingsForm {
                         .w_full()
                         .items_center()
                         .pl_3()
-                        .child(toggle)
+                        .children(self.inspector.search.is_some().then_some(toggle))
                         .child(
                             div()
                                 .flex_1()
@@ -473,43 +501,6 @@ impl SettingsForm {
                 );
             }
             let checked_count = selected.len() - selected_before;
-            let open_btn = first_spec
-                .filter(|_| matches!(self.target, super::FormTarget::Game(_)))
-                .map(|target_spec| {
-                    let mut btn = capsule_btn(
-                        ElementId::Name(format!("changed-open-sec-{slug}").into()),
-                        CapsuleBtnVariant::Outline,
-                        Size::XSmall,
-                        None,
-                        Some(t("settings.game.changed.open_panel")),
-                        Box::new(cx.listener(move |_, _, _, cx| {
-                            cx.emit(super::JumpToField(target_spec));
-                        })),
-                    );
-                    btn.debug_id = Some(format!("changed-open-sec-{slug}").into());
-                    btn
-                });
-            let mut reset_btn = capsule_btn(
-                ElementId::Name(format!("changed-reset-sec-{slug}").into()),
-                CapsuleBtnVariant::Ghost,
-                Size::XSmall,
-                Some(IconName::RotateCcw),
-                Some(t("settings.game.reset_all.confirm")),
-                Box::new(cx.listener(move |this, _, window, cx| {
-                    if is_dormant_gs_card {
-                        if let super::FormTarget::Game(id) = &this.target {
-                            backend(cx).settings.set_game_value(id, "gamescope", None);
-                            this.reload(window, cx);
-                        }
-                    } else {
-                        for p in &reset_paths {
-                            this.reset_field(p, window, cx);
-                        }
-                    }
-                })),
-            );
-            reset_btn.tooltip = Some(t("settings.game.changed.reset_section_tip"));
-
             let hover = cx.theme().primary.opacity(0.08);
             let header = h_flex()
                 .w_full()
@@ -556,14 +547,14 @@ impl SettingsForm {
                                 .then(|| semantic_pill_tag(format!("✓ {checked_count}"), tone, cx)),
                         ),
                 )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_2()
-                        .children(open_btn)
-                        .child(reset_btn),
-                )
+                .child(self.inspector_actions(
+                    slug,
+                    first_spec,
+                    is_dormant_gs_card,
+                    reset_paths,
+                    !query.is_empty(),
+                    cx,
+                ))
                 .into_any_element();
 
             let mut all_rows = Vec::with_capacity(count + 1);
@@ -572,18 +563,85 @@ impl SettingsForm {
             cards.push(divided_card(all_rows, cx));
         }
 
-        self.changed_cards(cards, any_expanded, selected, window, cx)
+        let toolbar = self.inspector_bar(groups, visible, selected, cx);
+        let mut body = self.changed_cards(cards, any_expanded, toolbar, window, cx);
+        if !query.is_empty()
+            && !any_expanded
+            && !fields
+                .iter()
+                .any(|s| section.is_none_or(|g| g == ChangedBucket::of(s)) && s.matches(query))
+        {
+            body = body.child(
+                div()
+                    .text_sm()
+                    .child(t_args("settings.common.no_match", &[("query", query)])),
+            );
+        }
+        body
     }
 
+    fn inspector_actions(
+        &self,
+        slug: &'static str,
+        first_spec: Option<&'static FieldSpec>,
+        is_dormant_gs_card: bool,
+        reset_paths: Vec<&'static str>,
+        filtered: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let open_btn = first_spec
+            .filter(|_| matches!(self.target, super::FormTarget::Game(_)))
+            .map(|target_spec| {
+                let mut btn = capsule_btn(
+                    ElementId::Name(format!("changed-open-sec-{slug}").into()),
+                    CapsuleBtnVariant::Outline,
+                    Size::XSmall,
+                    None,
+                    Some(t("settings.game.changed.open_panel")),
+                    Box::new(cx.listener(move |_, _, _, cx| {
+                        cx.emit(super::JumpToField(target_spec));
+                    })),
+                );
+                btn.debug_id = Some(format!("changed-open-sec-{slug}").into());
+                btn
+            });
+        let mut reset_btn = capsule_btn(
+            ElementId::Name(format!("changed-reset-sec-{slug}").into()),
+            CapsuleBtnVariant::Ghost,
+            Size::XSmall,
+            Some(IconName::RotateCcw),
+            Some(t("settings.game.reset_all.confirm")),
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.reset_inspected(
+                    if is_dormant_gs_card {
+                        &["gamescope"]
+                    } else {
+                        &reset_paths
+                    },
+                    window,
+                    cx,
+                );
+            })),
+        );
+        reset_btn.debug_id = Some(format!("changed-reset-sec-{slug}").into());
+        reset_btn.tooltip = Some(t("settings.game.changed.reset_section_tip"));
+
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .children(open_btn)
+            .children((!filtered).then_some(reset_btn))
+    }
     fn changed_cards(
         &self,
         cards: Vec<Div>,
         any_expanded: bool,
-        selected: Vec<&'static str>,
+        toolbar: Div,
         window: &Window,
         cx: &Context<Self>,
     ) -> Div {
-        let mut body = v_flex().w_full().max_w(rems(84.)).gap_4();
+        let mut body = v_flex().w_full().max_w(rems(84.)).gap_3().child(toolbar);
         if viewport_rem(window) >= 68. && any_expanded {
             body = body.child(
                 h_flex()
@@ -598,39 +656,7 @@ impl SettingsForm {
                     .child(div().flex_1().child(t("settings.sync.game_settings"))),
             );
         }
-        let body = body.children(cards);
-        if selected.is_empty() {
-            return body;
-        }
-        let reset = capsule_btn(
-            "reset-selected",
-            CapsuleBtnVariant::Outline,
-            Size::Small,
-            Some(IconName::RotateCcw),
-            Some(format!("{} ({})", t("settings.game.reset_selected"), selected.len()).into()),
-            Box::new(cx.listener(move |this, _, window, cx| {
-                this.reset_selection.clear();
-                for path in &selected {
-                    this.reset_field(path, window, cx);
-                }
-            })),
-        );
-        let cancel = capsule_btn(
-            "reset-select-cancel",
-            CapsuleBtnVariant::Ghost,
-            Size::Small,
-            None,
-            Some(t("settings.common.cancel")),
-            Box::new(cx.listener(|this, _, _, cx| {
-                this.reset_selection.clear();
-                cx.notify();
-            })),
-        );
-        v_flex()
-            .w_full()
-            .gap_2()
-            .child(h_flex().gap_2().child(reset).child(cancel))
-            .child(body)
+        body.children(cards)
     }
 
     pub(crate) fn changed_wide(&self, window: &Window) -> bool {
