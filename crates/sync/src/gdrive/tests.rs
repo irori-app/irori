@@ -913,3 +913,372 @@ async fn loopback_raw_http_smoke_check() {
     let err = finish_task.await.unwrap().unwrap_err();
     assert!(format!("{err:#}").contains("access_denied"), "{err:#}");
 }
+
+#[test]
+fn resolve_location_rejects_cross_origin_and_scheme_downgrade() {
+    let base = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable";
+    assert_eq!(
+        resolve_location(base, "/upload/drive/v3/files?upload_id=abc").unwrap(),
+        "https://www.googleapis.com/upload/drive/v3/files?upload_id=abc"
+    );
+    assert_eq!(
+        resolve_location(
+            base,
+            "https://www.googleapis.com/upload/drive/v3/files?upload_id=abc"
+        )
+        .unwrap(),
+        "https://www.googleapis.com/upload/drive/v3/files?upload_id=abc"
+    );
+    assert!(resolve_location(base, "http://www.googleapis.com/upload/drive/v3/files").is_err());
+    assert!(resolve_location(base, "https://evil.example/upload").is_err());
+    assert!(resolve_location(base, "https://www.googleapis.com:8443/upload").is_err());
+}
+
+#[tokio::test]
+async fn put_file_rejects_cross_origin_location_header() {
+    let evil_hits = Arc::new(AtomicUsize::new(0));
+    let evil_hits_srv = evil_hits.clone();
+    let evil_server = TestServer::start(move |_| {
+        evil_hits_srv.fetch_add(1, Ordering::SeqCst);
+        Resp::status(200)
+    });
+    let evil_url = evil_server.url("/steal");
+
+    let state = Arc::new(Mutex::new(MockDriveState::new("tok-sec")));
+    let server = TestServer::start(move |req| {
+        if req.method == "POST" && req.path.contains("uploadType=resumable") {
+            return Resp {
+                status: 200,
+                headers: vec![("Location".into(), evil_url.clone())],
+                ..Default::default()
+            };
+        }
+        handle_mock_drive(req, &state)
+    });
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("tok-sec"),
+        String::new(),
+        None,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("payload.bin");
+    std::fs::write(&src, b"secret-bytes").unwrap();
+
+    let err = gd.put_file("devices/payload.bin", &src).await.unwrap_err();
+    assert!(format!("{err:#}").contains("origin or scheme"), "{err:#}");
+    assert_eq!(
+        evil_hits.load(Ordering::SeqCst),
+        0,
+        "Bearer token must never be sent to a cross-origin Location"
+    );
+}
+
+#[tokio::test]
+async fn resumable_upload_seeks_on_partial_308_range() {
+    let state = Arc::new(Mutex::new(MockDriveState::new("tok-308")));
+    let partial_triggered = Arc::new(AtomicUsize::new(0));
+    let partial_srv = partial_triggered.clone();
+    let st_srv = state.clone();
+    let server = TestServer::start(move |req| {
+        let path_only = req.path.split('?').next().unwrap_or("");
+        if req.method == "PUT"
+            && let Some(session_id) = path_only.strip_prefix("/resumable/")
+            && partial_srv.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            // Commit only the first 2 MiB of the first 4 MiB chunk and reply 308.
+            let accepted = 2 * 1024 * 1024;
+            let mut st = st_srv.lock();
+            if let Some(sess) = st.uploads.get_mut(session_id) {
+                sess.buf.extend_from_slice(&req.body[..accepted]);
+                return Resp {
+                    status: 308,
+                    headers: vec![("Range".into(), format!("bytes=0-{}", accepted - 1))],
+                    ..Default::default()
+                };
+            }
+        }
+        handle_mock_drive(req, &st_srv)
+    });
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("tok-308"),
+        String::new(),
+        None,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let payload: Vec<u8> = (0..(5 * 1024 * 1024 + 55))
+        .map(|i| ((i * 31) % 251) as u8)
+        .collect();
+    let src = tmp.path().join("big.bin");
+    std::fs::write(&src, &payload).unwrap();
+
+    gd.put_file("devices/big.bin", &src).await.unwrap();
+    assert!(partial_triggered.load(Ordering::SeqCst) >= 2);
+
+    let dst = tmp.path().join("restored.bin");
+    gd.get_file("devices/big.bin", &dst).await.unwrap();
+    assert_eq!(std::fs::read(&dst).unwrap(), payload);
+}
+
+#[tokio::test]
+async fn persist_runs_off_refresh_lock_on_blocking_pool() {
+    let server = TestServer::start(|req| {
+        if req.path == "/oauth/token" {
+            return Resp::json(serde_json::json!({
+                "access_token": "ya29.nonblocking",
+                "expires_in": 3600,
+            }));
+        }
+        Resp::status(404)
+    });
+
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(std::sync::Barrier::new(2));
+    let started_cb = started.clone();
+    let release_cb = release.clone();
+
+    let persist_fn: PersistCredentialsFn = Arc::new(move |_| {
+        started_cb.notify_one();
+        release_cb.wait();
+        Ok(())
+    });
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        GDriveCredentials {
+            access_token: "expired".into(),
+            refresh_token: "1//rt".into(),
+            expires_at_unix: 0,
+            account_email: "alice@example.com".into(),
+        },
+        String::new(),
+        Some(persist_fn),
+    );
+
+    let gd_refresh = gd.clone();
+    let refresh_task = tokio::spawn(async move { gd_refresh.ensure_valid_token().await });
+
+    // Wait until persist callback is actively running on the blocking pool.
+    started.notified().await;
+
+    // While persist is blocked, refresh_lock MUST be released and a concurrent
+    // reader MUST immediately see the new token without waiting on persist.
+    assert!(
+        gd.inner.refresh_lock.try_lock().is_ok(),
+        "refresh_lock must be dropped before running persist"
+    );
+    let fast_tok = tokio::time::timeout(Duration::from_secs(1), gd.ensure_valid_token())
+        .await
+        .expect("concurrent token reader must not block on slow persist")
+        .unwrap();
+    assert_eq!(fast_tok, "ya29.nonblocking");
+
+    release.wait();
+    assert_eq!(refresh_task.await.unwrap().unwrap(), "ya29.nonblocking");
+}
+
+#[tokio::test]
+async fn failed_token_deduplicates_sequential_401_stampede() {
+    let refresh_hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = refresh_hits.clone();
+    let server = TestServer::start(move |req| {
+        if req.path == "/oauth/token" {
+            let n = hits_srv.fetch_add(1, Ordering::SeqCst) + 1;
+            return Resp::json(serde_json::json!({
+                "access_token": format!("ya29.rotated-{n}"),
+                "expires_in": 3600,
+            }));
+        }
+        Resp::status(404)
+    });
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("ya29.stale-shared"),
+        String::new(),
+        None,
+    );
+
+    // First caller gets 401 with "ya29.stale-shared" and refreshes.
+    let t1 = gd.access_token(Some("ya29.stale-shared")).await.unwrap();
+    assert_eq!(t1, "ya29.rotated-1");
+
+    // Second in-flight caller arrives AFTER refresh_lock was released, also
+    // reporting 401 for the same "ya29.stale-shared" token: must NOT refresh again.
+    let t2 = gd.access_token(Some("ya29.stale-shared")).await.unwrap();
+    assert_eq!(t2, "ya29.rotated-1");
+    assert_eq!(refresh_hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn stale_parent_404_in_find_child_invalidates_and_recovers() {
+    let state = Arc::new(Mutex::new(MockDriveState::new("tok-parent")));
+    let server = start_mock_drive(state.clone());
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("tok-parent"),
+        String::new(),
+        None,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("a.bin");
+    std::fs::write(&src, b"v1").unwrap();
+    gd.put_file("sub/a.bin", &src).await.unwrap();
+
+    // Populate directory cache for "Irori sync/sub", then delete and recreate
+    // the "sub" folder remotely with a brand-new ID and file "b.bin".
+    assert_eq!(gd.list_dir("sub").await.unwrap().len(), 1);
+    {
+        let mut st = state.lock();
+        let root_id = st.find_by_name("root", "Irori sync").unwrap();
+        let old_sub_id = st.find_by_name(&root_id, "sub").unwrap();
+        st.items
+            .retain(|_, item| item.id != old_sub_id && item.parent != old_sub_id);
+        let new_sub_id = st.alloc_id("dir");
+        st.items.insert(
+            new_sub_id.clone(),
+            MockItem {
+                id: new_sub_id.clone(),
+                name: "sub".into(),
+                parent: root_id,
+                mime_type: FOLDER_MIME.into(),
+                data: Vec::new(),
+            },
+        );
+        let new_file_id = st.alloc_id("file");
+        st.items.insert(
+            new_file_id.clone(),
+            MockItem {
+                id: new_file_id,
+                name: "b.bin".into(),
+                parent: new_sub_id,
+                mime_type: "application/octet-stream".into(),
+                data: b"recovered-b".to_vec(),
+            },
+        );
+    }
+
+    // get_file("sub/b.bin") uses cached stale "sub" ID -> find_child gets 404 ->
+    // invalidates cache, re-resolves new "sub" ID, and downloads "b.bin".
+    let dst = tmp.path().join("b.bin");
+    gd.get_file("sub/b.bin", &dst).await.unwrap();
+    assert_eq!(std::fs::read(&dst).unwrap(), b"recovered-b");
+}
+
+#[tokio::test]
+async fn get_file_rejects_empty_relative_path() {
+    let server = TestServer::start(|_| Resp::status(500));
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("tok"),
+        String::new(),
+        None,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("out.bin");
+
+    assert!(gd.get_file("", &dst).await.is_err());
+    assert!(gd.get_file("///", &dst).await.is_err());
+    assert!(
+        server.requests().is_empty(),
+        "empty relative path must fail locally without hitting Drive"
+    );
+}
+
+#[tokio::test]
+async fn path_cache_separates_file_and_dir_with_same_name() {
+    let state = Arc::new(Mutex::new(MockDriveState::new("tok-df")));
+    let server = start_mock_drive(state.clone());
+
+    let gd = GoogleDrive::with_endpoints(
+        endpoints_for(&server),
+        test_app(),
+        valid_creds("tok-df"),
+        String::new(),
+        None,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let f1 = tmp.path().join("f1");
+    let f2 = tmp.path().join("f2");
+    std::fs::write(&f1, b"nested-content").unwrap();
+    std::fs::write(&f2, b"leaf-content").unwrap();
+
+    // Create a directory named "shared" (containing child.bin) AND a file named
+    // "shared" at the same level under "Irori sync".
+    gd.put_file("shared/child.bin", &f1).await.unwrap();
+    gd.put_file("shared", &f2).await.unwrap();
+
+    // Listing root caches both d:Irori sync/shared and f:Irori sync/shared.
+    let root_entries = gd.list_dir("").await.unwrap();
+    assert_eq!(
+        root_entries,
+        [
+            RemoteEntry {
+                name: "shared".into(),
+                is_dir: false
+            },
+            RemoteEntry {
+                name: "shared".into(),
+                is_dir: true
+            },
+        ]
+    );
+
+    // Both the folder listing and file download must resolve their own distinct IDs.
+    assert_eq!(
+        gd.list_dir("shared").await.unwrap(),
+        [RemoteEntry {
+            name: "child.bin".into(),
+            is_dir: false
+        }]
+    );
+    let out = tmp.path().join("out-leaf");
+    gd.get_file("shared", &out).await.unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), b"leaf-content");
+}
+
+#[tokio::test]
+async fn loopback_rejects_callback_prefix_spoof_and_cancels_during_idle_preconnect() {
+    let server = TestServer::start(|_| Resp::status(200));
+    let pending = GDriveSignInPending::start_with_endpoints(endpoints_for(&server), test_app())
+        .await
+        .unwrap();
+    let parsed = url::Url::parse(pending.redirect_uri()).unwrap();
+    let port = parsed.port().unwrap();
+
+    let cancel = CancellationToken::new();
+    let finish_task = tokio::spawn(pending.finish(cancel.clone(), Duration::from_secs(30)));
+
+    // `/callback-other` must return 404 and keep waiting.
+    let bad = irori_core::http::client()
+        .get(format!("http://127.0.0.1:{port}/callback-other?code=x"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), reqwest::StatusCode::NOT_FOUND);
+
+    // Hold an idle preconnect socket open (sending zero bytes), then cancel:
+    // finish() must return promptly without waiting the 5s read timeout.
+    let _idle_preconnect = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    cancel.cancel();
+
+    let err = tokio::time::timeout(Duration::from_secs(1), finish_task)
+        .await
+        .expect("cancel must interrupt idle preconnect immediately")
+        .unwrap()
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("cancelled"), "{err:#}");
+}

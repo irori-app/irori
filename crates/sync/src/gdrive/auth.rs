@@ -288,8 +288,12 @@ async fn await_callback(
             res = listener.accept() => res,
         };
         let (mut stream, _) = accepted.context("Loopback OAuth accept failed")?;
-        let head = match read_http_head(&mut stream, deadline).await {
+        let head = match read_http_head(&mut stream, cancel, deadline).await {
             Ok(head) => head,
+            Err(err) if cancel.is_cancelled() => {
+                drop(listener);
+                return Err(err);
+            }
             Err(err) => {
                 tracing::debug!("Ignoring unreadable loopback OAuth connection: {err:#}");
                 continue;
@@ -299,7 +303,7 @@ async fn await_callback(
             write_http_reply(&mut stream, "405 Method Not Allowed", "Method not allowed").await;
             continue;
         };
-        if !path.starts_with("/callback") {
+        if path != "/callback" && !path.starts_with("/callback?") {
             write_http_reply(&mut stream, "404 Not Found", "Not found").await;
             continue;
         }
@@ -311,6 +315,7 @@ async fn await_callback(
 
 async fn read_http_head(
     stream: &mut tokio::net::TcpStream,
+    cancel: &CancellationToken,
     deadline: tokio::time::Instant,
 ) -> Result<String> {
     let mut buf = vec![0u8; MAX_CALLBACK_HEAD_BYTES];
@@ -323,11 +328,15 @@ async fn read_http_head(
         let Some(slice) = buf.get_mut(len..) else {
             break;
         };
-        let read_fut = stream.read(slice);
-        let n = tokio::time::timeout(remaining.min(Duration::from_secs(5)), read_fut)
-            .await
-            .context("Timed out reading loopback OAuth request")?
-            .context("Failed reading loopback OAuth request")?;
+        let timeout_dur = remaining.min(Duration::from_secs(5));
+        let n = tokio::select! {
+            biased;
+            () = cancel.cancelled() => bail!("Google Drive sign-in was cancelled"),
+            res = tokio::time::timeout(timeout_dur, stream.read(slice)) => {
+                res.context("Timed out reading loopback OAuth request")?
+                    .context("Failed reading loopback OAuth request")?
+            }
+        };
         if n == 0 {
             break;
         }
@@ -631,30 +640,35 @@ impl GoogleDrive {
     /// Return a valid access token, proactively refreshing in a single-flight
     /// section when within 60 seconds of expiry.
     pub async fn ensure_valid_token(&self) -> Result<String> {
-        self.access_token(false).await
+        self.access_token(None).await
     }
 
     /// Force a single-flight token refresh (for example after an HTTP 401
     /// response from Drive).
     pub async fn force_refresh(&self) -> Result<String> {
-        self.access_token(true).await
+        let current = self.inner.creds.read().access_token.clone();
+        self.access_token(Some(&current)).await
     }
 
-    pub(crate) async fn access_token(&self, force: bool) -> Result<String> {
-        if !force {
+    pub(crate) async fn access_token(&self, failed_token: Option<&str>) -> Result<String> {
+        {
             let guard = self.inner.creds.read();
-            if !guard.needs_refresh(now_unix()) {
+            let already_rotated = failed_token
+                .is_none_or(|ft| !guard.access_token.is_empty() && guard.access_token != ft);
+            if already_rotated && !guard.needs_refresh(now_unix()) {
                 return Ok(guard.access_token.clone());
             }
         }
-        let stale_token = self.inner.creds.read().access_token.clone();
+        let stale_token = failed_token
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| self.inner.creds.read().access_token.clone());
 
-        let _refresh_guard = self.inner.refresh_lock.lock().await;
+        let refresh_guard = self.inner.refresh_lock.lock().await;
 
         {
             let guard = self.inner.creds.read();
             let rotated = !guard.access_token.is_empty() && guard.access_token != stale_token;
-            if (!force || rotated) && !guard.needs_refresh(now_unix()) {
+            if (failed_token.is_none() || rotated) && !guard.needs_refresh(now_unix()) {
                 return Ok(guard.access_token.clone());
             }
         }
@@ -682,10 +696,18 @@ impl GoogleDrive {
             let mut guard = self.inner.creds.write();
             *guard = refreshed.clone();
         }
-        if let Some(persist) = &self.inner.on_persist
-            && let Err(err) = persist(&refreshed)
-        {
-            tracing::warn!("Failed to persist refreshed Google Drive credentials: {err:#}");
+        drop(refresh_guard);
+
+        if let Some(persist) = self.inner.on_persist.clone() {
+            match irori_core::task::spawn_blocking(move || persist(&refreshed)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    tracing::warn!("Failed to persist refreshed Google Drive credentials: {err:#}");
+                }
+                Err(err) => {
+                    tracing::warn!("Google Drive credential persistence task failed: {err:#}");
+                }
+            }
         }
         Ok(new_access_token)
     }

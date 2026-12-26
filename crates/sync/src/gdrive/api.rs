@@ -1,14 +1,16 @@
 //! Google Drive API v3 transport operations: directory resolution, bounded
 //! pagination, multipart/resumable uploads, and streaming downloads.
 
+use std::io::SeekFrom;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use reqwest::StatusCode;
 use serde::Deserialize;
+use tokio::io::AsyncSeekExt as _;
 
 use super::{
-    GoogleDrive, cache_key, encode_segment, escape_q, is_stale_status, read_bounded_body,
+    DriveOutcome, FileIdResponse, GoogleDrive, dir_cache_key, encode_segment, escape_q,
+    file_cache_key, is_stale_status, parse_optional_id, parse_range_next_offset, read_bounded_body,
     read_full_chunk, resolve_location, stream_to_part_and_rename, validate_leaf_name, without_url,
 };
 use crate::target::{RemoteEntry, is_device_file};
@@ -38,33 +40,23 @@ struct FileListResponse {
     next_page_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct FileIdResponse {
-    id: String,
-}
-
-/// Distinguishes a stale cached Drive ID (404/410) from a hard failure so
-/// callers can invalidate the cache and retry once cleanly.
-enum DriveOutcome<T> {
-    Ok(T),
-    NotFound,
-}
-
 impl GoogleDrive {
     /// Device JSON filenames inside the root sync folder (empty if the folder
     /// has not been created yet).
     pub async fn list(&self) -> Result<Vec<String>> {
         for attempt in 0..2 {
-            let Some(root_id) = self.resolve_dir_id(&self.inner.root_segments).await? else {
-                return Ok(Vec::new());
+            let root_id = match self.resolve_dir_id(&self.inner.root_segments).await? {
+                DriveOutcome::Ok(Some(id)) => id,
+                DriveOutcome::Ok(None) => return Ok(Vec::new()),
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => return Ok(Vec::new()),
             };
             match self.list_children(&root_id).await? {
                 DriveOutcome::Ok(files) => {
-                    let pairs: Vec<(&str, &str)> = files
-                        .iter()
-                        .map(|f| (f.name.as_str(), f.id.as_str()))
-                        .collect();
-                    self.cache_entries(&self.inner.root_segments, &pairs);
+                    self.cache_drive_files(&self.inner.root_segments, &files);
                     let mut names: Vec<String> = files
                         .into_iter()
                         .filter(|f| f.mime_type != FOLDER_MIME && is_device_file(&f.name))
@@ -74,9 +66,7 @@ impl GoogleDrive {
                     names.dedup();
                     return Ok(names);
                 }
-                DriveOutcome::NotFound if attempt == 0 => {
-                    self.invalidate_all();
-                }
+                DriveOutcome::NotFound if attempt == 0 => self.invalidate_all(),
                 DriveOutcome::NotFound => return Ok(Vec::new()),
             }
         }
@@ -90,8 +80,14 @@ impl GoogleDrive {
         segments.push(name.to_string());
 
         for attempt in 0..2 {
-            let Some(file_id) = self.resolve_file_id(&segments).await? else {
-                bail!("File '{name}' not found on Google Drive");
+            let file_id = match self.resolve_file_id(&segments).await? {
+                DriveOutcome::Ok(Some(id)) => id,
+                DriveOutcome::Ok(None) => bail!("File '{name}' not found on Google Drive"),
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => bail!("File '{name}' not found on Google Drive"),
             };
             let url = format!(
                 "{}/files/{}?alt=media",
@@ -119,13 +115,23 @@ impl GoogleDrive {
         validate_leaf_name(name)?;
         let mut full_segments = self.inner.root_segments.clone();
         full_segments.push(name.to_string());
-        let full_key = cache_key(&full_segments);
+        let full_key = file_cache_key(&full_segments);
 
         for attempt in 0..2 {
             let parent_id = self.ensure_dir(&self.inner.root_segments).await?;
-            let existing_id = self
+            let existing_id = match self
                 .resolve_existing_file_id(&parent_id, name, &full_key)
-                .await?;
+                .await?
+            {
+                DriveOutcome::Ok(id) => id,
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => {
+                    bail!("Google Drive upload target disappeared for '{name}'");
+                }
+            };
 
             let outcome = match existing_id {
                 Some(file_id) => self.patch_media(&file_id, &bytes).await?,
@@ -136,9 +142,7 @@ impl GoogleDrive {
                     self.cache_insert(full_key, id);
                     return Ok(());
                 }
-                DriveOutcome::NotFound if attempt == 0 => {
-                    self.invalidate_all();
-                }
+                DriveOutcome::NotFound if attempt == 0 => self.invalidate_all(),
                 DriveOutcome::NotFound => {
                     bail!("Google Drive upload target disappeared for '{name}'");
                 }
@@ -152,16 +156,18 @@ impl GoogleDrive {
     pub async fn list_dir(&self, rel: &str) -> Result<Vec<RemoteEntry>> {
         let segments = self.join_rel_segments(rel)?;
         for attempt in 0..2 {
-            let Some(dir_id) = self.resolve_dir_id(&segments).await? else {
-                return Ok(Vec::new());
+            let dir_id = match self.resolve_dir_id(&segments).await? {
+                DriveOutcome::Ok(Some(id)) => id,
+                DriveOutcome::Ok(None) => return Ok(Vec::new()),
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => return Ok(Vec::new()),
             };
             match self.list_children(&dir_id).await? {
                 DriveOutcome::Ok(files) => {
-                    let pairs: Vec<(&str, &str)> = files
-                        .iter()
-                        .map(|f| (f.name.as_str(), f.id.as_str()))
-                        .collect();
-                    self.cache_entries(&segments, &pairs);
+                    self.cache_drive_files(&segments, &files);
                     let mut out: Vec<RemoteEntry> = files
                         .into_iter()
                         .filter(|f| !f.name.is_empty())
@@ -176,9 +182,7 @@ impl GoogleDrive {
                     out.dedup();
                     return Ok(out);
                 }
-                DriveOutcome::NotFound if attempt == 0 => {
-                    self.invalidate_all();
-                }
+                DriveOutcome::NotFound if attempt == 0 => self.invalidate_all(),
                 DriveOutcome::NotFound => return Ok(Vec::new()),
             }
         }
@@ -198,13 +202,23 @@ impl GoogleDrive {
         let parent_segments = all_segments;
         let mut full_segments = parent_segments.clone();
         full_segments.push(file_name.clone());
-        let full_key = cache_key(&full_segments);
+        let full_key = file_cache_key(&full_segments);
 
         for attempt in 0..2 {
             let parent_id = self.ensure_dir(&parent_segments).await?;
-            let existing_id = self
+            let existing_id = match self
                 .resolve_existing_file_id(&parent_id, &file_name, &full_key)
-                .await?;
+                .await?
+            {
+                DriveOutcome::Ok(id) => id,
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => {
+                    bail!("Google Drive upload destination disappeared for '{rel}'");
+                }
+            };
             let file = tokio::fs::File::open(from)
                 .await
                 .with_context(|| format!("Cannot read {}", from.display()))?;
@@ -243,6 +257,9 @@ impl GoogleDrive {
     /// atomically rename it to `to`.
     pub async fn get_file(&self, rel: &str, to: &Path) -> Result<()> {
         let segments = self.join_rel_segments(rel)?;
+        if segments.len() <= self.inner.root_segments.len() {
+            bail!("Google Drive download path must include a file name");
+        }
         if let Some(parent) = to.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
@@ -250,8 +267,14 @@ impl GoogleDrive {
         }
 
         for attempt in 0..2 {
-            let Some(file_id) = self.resolve_file_id(&segments).await? else {
-                bail!("File '{rel}' not found on Google Drive");
+            let file_id = match self.resolve_file_id(&segments).await? {
+                DriveOutcome::Ok(Some(id)) => id,
+                DriveOutcome::Ok(None) => bail!("File '{rel}' not found on Google Drive"),
+                DriveOutcome::NotFound if attempt == 0 => {
+                    self.invalidate_all();
+                    continue;
+                }
+                DriveOutcome::NotFound => bail!("File '{rel}' not found on Google Drive"),
             };
             let url = format!(
                 "{}/files/{}?alt=media",
@@ -278,72 +301,65 @@ impl GoogleDrive {
         bail!("File '{rel}' not found on Google Drive")
     }
 
-    /// Execute an authenticated Drive request, retrying once after a forced
-    /// single-flight token refresh if Drive answers HTTP 401.
-    async fn send_authed<F>(&self, build: F) -> Result<reqwest::Response>
-    where
-        F: Fn(&str) -> reqwest::RequestBuilder,
-    {
-        let token = self.access_token(false).await?;
-        let resp = build(&token)
-            .send()
-            .await
-            .map_err(|e| without_url(e, "Could not reach Google Drive"))?;
-        if resp.status() != StatusCode::UNAUTHORIZED {
-            return Ok(resp);
-        }
-        let refreshed = self.access_token(true).await?;
-        build(&refreshed)
-            .send()
-            .await
-            .map_err(|e| without_url(e, "Could not reach Google Drive"))
+    fn cache_drive_files(&self, parent_segments: &[String], files: &[DriveFile]) {
+        let triples: Vec<(&str, &str, bool)> = files
+            .iter()
+            .map(|f| (f.name.as_str(), f.id.as_str(), f.mime_type == FOLDER_MIME))
+            .collect();
+        self.cache_entries(parent_segments, &triples);
     }
 
-    async fn resolve_dir_id(&self, segments: &[String]) -> Result<Option<String>> {
+    async fn resolve_dir_id(&self, segments: &[String]) -> Result<DriveOutcome<Option<String>>> {
         if segments.is_empty() {
-            return Ok(Some("root".to_string()));
+            return Ok(DriveOutcome::Ok(Some("root".to_string())));
         }
-        let full = cache_key(segments);
+        let full = dir_cache_key(segments);
         if let Some(id) = self.cache_get(&full) {
-            return Ok(Some(id));
+            return Ok(DriveOutcome::Ok(Some(id)));
         }
 
         let mut parent_id = "root".to_string();
-        let mut cum = String::new();
+        let mut prefix: Vec<String> = Vec::with_capacity(segments.len());
         for seg in segments {
-            if !cum.is_empty() {
-                cum.push('/');
-            }
-            cum.push_str(seg);
-            if let Some(cached) = self.cache_get(&cum) {
+            prefix.push(seg.clone());
+            let key = dir_cache_key(&prefix);
+            if let Some(cached) = self.cache_get(&key) {
                 parent_id = cached;
                 continue;
             }
-            let Some(found) = self.find_child(&parent_id, seg, true).await? else {
-                return Ok(None);
-            };
-            self.cache_insert(cum.clone(), found.clone());
-            parent_id = found;
+            match self.find_child(&parent_id, seg, true).await? {
+                DriveOutcome::Ok(Some(found)) => {
+                    self.cache_insert(key, found.clone());
+                    parent_id = found;
+                }
+                DriveOutcome::Ok(None) => return Ok(DriveOutcome::Ok(None)),
+                DriveOutcome::NotFound => return Ok(DriveOutcome::NotFound),
+            }
         }
-        Ok(Some(parent_id))
+        Ok(DriveOutcome::Ok(Some(parent_id)))
     }
 
-    async fn resolve_file_id(&self, segments: &[String]) -> Result<Option<String>> {
+    async fn resolve_file_id(&self, segments: &[String]) -> Result<DriveOutcome<Option<String>>> {
         let Some((file_name, parent_segments)) = segments.split_last() else {
-            return Ok(None);
+            return Ok(DriveOutcome::Ok(None));
         };
-        let full = cache_key(segments);
+        let full = file_cache_key(segments);
         if let Some(id) = self.cache_get(&full) {
-            return Ok(Some(id));
+            return Ok(DriveOutcome::Ok(Some(id)));
         }
-        let Some(parent_id) = self.resolve_dir_id(parent_segments).await? else {
-            return Ok(None);
+        let parent_id = match self.resolve_dir_id(parent_segments).await? {
+            DriveOutcome::Ok(Some(id)) => id,
+            DriveOutcome::Ok(None) => return Ok(DriveOutcome::Ok(None)),
+            DriveOutcome::NotFound => return Ok(DriveOutcome::NotFound),
         };
-        let Some(id) = self.find_child(&parent_id, file_name, false).await? else {
-            return Ok(None);
-        };
-        self.cache_insert(full, id.clone());
-        Ok(Some(id))
+        match self.find_child(&parent_id, file_name, false).await? {
+            DriveOutcome::Ok(Some(id)) => {
+                self.cache_insert(full, id.clone());
+                Ok(DriveOutcome::Ok(Some(id)))
+            }
+            DriveOutcome::Ok(None) => Ok(DriveOutcome::Ok(None)),
+            DriveOutcome::NotFound => Ok(DriveOutcome::NotFound),
+        }
     }
 
     async fn resolve_existing_file_id(
@@ -351,15 +367,19 @@ impl GoogleDrive {
         parent_id: &str,
         file_name: &str,
         full_key: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<DriveOutcome<Option<String>>> {
         if let Some(cached) = self.cache_get(full_key) {
-            return Ok(Some(cached));
+            return Ok(DriveOutcome::Ok(Some(cached)));
         }
-        let found = self.find_child(parent_id, file_name, false).await?;
-        if let Some(ref id) = found {
-            self.cache_insert(full_key.to_string(), id.clone());
+        match self.find_child(parent_id, file_name, false).await? {
+            DriveOutcome::Ok(found) => {
+                if let Some(ref id) = found {
+                    self.cache_insert(full_key.to_string(), id.clone());
+                }
+                Ok(DriveOutcome::Ok(found))
+            }
+            DriveOutcome::NotFound => Ok(DriveOutcome::NotFound),
         }
-        Ok(found)
     }
 
     /// Ensure every folder in `segments` exists, serializing folder creation
@@ -368,7 +388,7 @@ impl GoogleDrive {
         if segments.is_empty() {
             return Ok("root".to_string());
         }
-        let full = cache_key(segments);
+        let full = dir_cache_key(segments);
         if let Some(id) = self.cache_get(&full) {
             return Ok(id);
         }
@@ -381,9 +401,7 @@ impl GoogleDrive {
         for attempt in 0..2 {
             match self.ensure_dir_walk(segments).await? {
                 DriveOutcome::Ok(id) => return Ok(id),
-                DriveOutcome::NotFound if attempt == 0 => {
-                    self.invalidate_all();
-                }
+                DriveOutcome::NotFound if attempt == 0 => self.invalidate_all(),
                 DriveOutcome::NotFound => {
                     bail!("Google Drive parent folder disappeared while creating directories");
                 }
@@ -394,25 +412,23 @@ impl GoogleDrive {
 
     async fn ensure_dir_walk(&self, segments: &[String]) -> Result<DriveOutcome<String>> {
         let mut parent_id = "root".to_string();
-        let mut cum = String::new();
+        let mut prefix: Vec<String> = Vec::with_capacity(segments.len());
         for seg in segments {
-            if !cum.is_empty() {
-                cum.push('/');
-            }
-            cum.push_str(seg);
-            if let Some(cached) = self.cache_get(&cum) {
+            prefix.push(seg.clone());
+            let key = dir_cache_key(&prefix);
+            if let Some(cached) = self.cache_get(&key) {
                 parent_id = cached;
                 continue;
             }
-            let id = if let Some(found) = self.find_child(&parent_id, seg, true).await? {
-                found
-            } else {
-                match self.create_folder(&parent_id, seg).await? {
+            let id = match self.find_child(&parent_id, seg, true).await? {
+                DriveOutcome::Ok(Some(found)) => found,
+                DriveOutcome::Ok(None) => match self.create_folder(&parent_id, seg).await? {
                     DriveOutcome::Ok(created) => created,
                     DriveOutcome::NotFound => return Ok(DriveOutcome::NotFound),
-                }
+                },
+                DriveOutcome::NotFound => return Ok(DriveOutcome::NotFound),
             };
-            self.cache_insert(cum.clone(), id.clone());
+            self.cache_insert(key, id.clone());
             parent_id = id;
         }
         Ok(DriveOutcome::Ok(parent_id))
@@ -454,7 +470,7 @@ impl GoogleDrive {
         parent_id: &str,
         name: &str,
         is_dir: bool,
-    ) -> Result<Option<String>> {
+    ) -> Result<DriveOutcome<Option<String>>> {
         let mime_clause = if is_dir {
             format!("and mimeType = '{FOLDER_MIME}'")
         } else {
@@ -481,7 +497,7 @@ impl GoogleDrive {
             .await?;
         let status = resp.status();
         if is_stale_status(status) {
-            return Ok(None);
+            return Ok(DriveOutcome::NotFound);
         }
         if !status.is_success() {
             bail!("Google Drive lookup failed for '{name}' with HTTP {status}");
@@ -490,7 +506,9 @@ impl GoogleDrive {
             .json()
             .await
             .map_err(|e| without_url(e, "Invalid Google Drive lookup response"))?;
-        Ok(parsed.files.into_iter().next().map(|f| f.id))
+        Ok(DriveOutcome::Ok(
+            parsed.files.into_iter().next().map(|f| f.id),
+        ))
     }
 
     async fn list_children(&self, parent_id: &str) -> Result<DriveOutcome<Vec<DriveFile>>> {
@@ -543,84 +561,6 @@ impl GoogleDrive {
             }
         }
         Ok(DriveOutcome::Ok(all))
-    }
-
-    async fn patch_media(&self, file_id: &str, bytes: &[u8]) -> Result<DriveOutcome<String>> {
-        let url = format!(
-            "{}/files/{}?uploadType=media&fields=id",
-            self.upload_base(),
-            encode_segment(file_id)
-        );
-        let resp = self
-            .send_authed(|token| {
-                irori_core::http::client()
-                    .patch(&url)
-                    .bearer_auth(token)
-                    .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(bytes.to_vec())
-            })
-            .await?;
-        let status = resp.status();
-        if is_stale_status(status) {
-            return Ok(DriveOutcome::NotFound);
-        }
-        if !status.is_success() {
-            bail!("Google Drive file update failed with HTTP {status}");
-        }
-        let parsed: FileIdResponse = resp
-            .json()
-            .await
-            .map_err(|e| without_url(e, "Invalid Google Drive update response"))?;
-        Ok(DriveOutcome::Ok(parsed.id))
-    }
-
-    async fn create_multipart(
-        &self,
-        parent_id: &str,
-        name: &str,
-        bytes: &[u8],
-    ) -> Result<DriveOutcome<String>> {
-        let boundary = format!("irori_{}", uuid::Uuid::new_v4().simple());
-        let meta_bytes = serde_json::to_vec(&serde_json::json!({
-            "name": name,
-            "parents": [parent_id],
-        }))
-        .context("Cannot encode file metadata")?;
-        let mut body = Vec::with_capacity(meta_bytes.len() + bytes.len() + 256);
-        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-        body.extend_from_slice(b"Content-Type: application/json; charset=UTF-8\r\n\r\n");
-        body.extend_from_slice(&meta_bytes);
-        body.extend_from_slice(format!("\r\n--{boundary}\r\n").as_bytes());
-        body.extend_from_slice(b"Content-Type: application/json\r\n\r\n");
-        body.extend_from_slice(bytes);
-        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-        let url = format!(
-            "{}/files?uploadType=multipart&fields=id",
-            self.upload_base()
-        );
-        let content_type = format!("multipart/related; boundary={boundary}");
-        let resp = self
-            .send_authed(|token| {
-                irori_core::http::client()
-                    .post(&url)
-                    .bearer_auth(token)
-                    .header(reqwest::header::CONTENT_TYPE, &content_type)
-                    .body(body.clone())
-            })
-            .await?;
-        let status = resp.status();
-        if is_stale_status(status) {
-            return Ok(DriveOutcome::NotFound);
-        }
-        if !status.is_success() {
-            bail!("Google Drive multipart upload failed for '{name}' with HTTP {status}");
-        }
-        let parsed: FileIdResponse = resp
-            .json()
-            .await
-            .map_err(|e| without_url(e, "Invalid Google Drive upload response"))?;
-        Ok(DriveOutcome::Ok(parsed.id))
     }
 
     async fn start_resumable_session(
@@ -719,14 +659,23 @@ impl GoogleDrive {
         let mut offset: u64 = 0;
 
         while offset < total_len {
-            let read = read_full_chunk(&mut file, &mut buf).await?;
-            if read == 0 {
-                bail!("Local file shrank during Google Drive upload");
+            let remaining = total_len - offset;
+            let to_read = usize::try_from(remaining)
+                .unwrap_or(buf.len())
+                .min(buf.len());
+            let Some(read_slice) = buf.get_mut(..to_read) else {
+                bail!("Google Drive upload chunk buffer out of bounds");
+            };
+            let read = read_full_chunk(&mut file, read_slice).await?;
+            if read < to_read {
+                bail!(
+                    "Local file shrank during Google Drive upload (expected {to_read} bytes, read {read})"
+                );
             }
             let chunk = buf.get(..read).unwrap_or_default();
-            let end = offset + (read as u64) - 1;
-            let content_range = format!("bytes {offset}-{end}/{total_len}");
-            let is_final = offset + (read as u64) >= total_len;
+            let sent_end_exclusive = offset + (read as u64);
+            let content_range = format!("bytes {offset}-{}/{total_len}", sent_end_exclusive - 1);
+            let is_final = sent_end_exclusive >= total_len;
 
             let resp = self
                 .send_authed(|token| {
@@ -743,28 +692,25 @@ impl GoogleDrive {
                 return Ok(parse_optional_id(resp).await);
             }
             if status.as_u16() == 308 && !is_final {
-                offset += read as u64;
+                let next_offset = resp
+                    .headers()
+                    .get(reqwest::header::RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_range_next_offset)
+                    .unwrap_or(sent_end_exclusive);
+                if next_offset <= offset || next_offset > sent_end_exclusive {
+                    bail!("Google Drive returned invalid resumable upload Range offset");
+                }
+                if next_offset != sent_end_exclusive {
+                    file.seek(SeekFrom::Start(next_offset))
+                        .await
+                        .context("Cannot seek local file after partial Google Drive chunk")?;
+                }
+                offset = next_offset;
                 continue;
             }
             bail!("Google Drive resumable chunk upload failed with HTTP {status}");
         }
         Ok(None)
     }
-}
-
-async fn parse_optional_id(resp: reqwest::Response) -> Option<String> {
-    let bytes = match resp.bytes().await {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            tracing::debug!(
-                "Could not read upload completion response: {}",
-                err.without_url()
-            );
-            return None;
-        }
-    };
-    serde_json::from_slice::<FileIdResponse>(&bytes)
-        .ok()
-        .map(|r| r.id)
-        .filter(|id| !id.is_empty())
 }
