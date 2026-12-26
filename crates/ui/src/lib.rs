@@ -83,7 +83,7 @@ pub mod wine_installs;
 mod xbox_problem;
 
 pub use irori_rich_text::web_url::{web_url, web_url_display};
-pub use irori_ui_kit::{focus_zones, middle_scroll, motion, popovers, tooltip};
+pub use irori_ui_kit::{focus_zones, middle_scroll, motion, pointer_activity, popovers, tooltip};
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
 pub use state::{BackendTask, backend, run};

@@ -48,6 +48,7 @@ use irori_services::{AppUpdateStatus, SelfInstall, WebDownloadId, WebDownloadSta
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{GameCover, StoreBadge};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
@@ -88,12 +89,14 @@ pub(super) fn game_row_body(
     game_id: GameId,
     game: Arc<GameInfo>,
     title: String,
-    subtitle: AnyElement,
-    extra: Option<AnyElement>,
+    (subtitle, extra): (AnyElement, Option<AnyElement>),
+    cx: &App,
 ) -> AnyElement {
     let runner = game_id.runner.clone();
     h_flex()
         .id(open_id)
+        .keyboard_focusable(cx)
+        .rounded(cx.theme().radius)
         .when_some(debug_sel, |el, sel| el.debug_selector(move || sel.clone()))
         .flex_1()
         .min_w_0()
@@ -605,6 +608,12 @@ impl Render for DownloadsView {
         )
         .w_full()
         .h_0();
+        irori_ui::focus_zones::register_zone(
+            irori_ui::focus_zones::ZoneSlot::Content,
+            &self.focus,
+            window,
+            cx,
+        );
         v_flex()
             .relative()
             .track_focus(&self.focus)
