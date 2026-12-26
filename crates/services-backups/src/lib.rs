@@ -41,6 +41,7 @@ pub use backup::{
 };
 pub use backup_restore::remap_from_located;
 pub use backup_schedule::{BackupEntry, BackupKind, BackupStatus};
+pub use irori_sync::GDriveOAuthApp;
 pub use ludusavi::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
 };
@@ -290,6 +291,17 @@ pub trait BackupsServiceExt {
     fn restore_dismissed_sideloads(&self);
     fn webdav_username(&self) -> Option<String>;
     fn set_webdav_login(&self, login: Option<WebDavLogin>) -> Result<()>;
+    fn gdrive_account(&self) -> Option<String>;
+    fn gdrive_has_builtin_oauth(&self) -> bool;
+    fn gdrive_has_custom_oauth(&self) -> bool;
+    fn gdrive_oauth_configured(&self) -> bool;
+    fn gdrive_custom_client_id(&self) -> Option<String>;
+    fn set_gdrive_oauth_app(&self, app: Option<GDriveOAuthApp>) -> Result<()>;
+    fn sign_in_gdrive(
+        &self,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = Result<String>> + Send;
+    fn sign_out_gdrive(&self) -> Result<()>;
     fn rclone(&self) -> impl Future<Output = Option<rclone::Rclone>> + Send;
     fn rclone_info(&self) -> impl Future<Output = Option<RcloneInfo>> + Send;
 
@@ -645,6 +657,30 @@ impl BackupsServiceExt for Backend {
     }
     fn set_webdav_login(&self, login: Option<WebDavLogin>) -> Result<()> {
         Svc(self.clone()).set_webdav_login(login)
+    }
+    fn gdrive_account(&self) -> Option<String> {
+        Svc(self.clone()).gdrive_account()
+    }
+    fn gdrive_has_builtin_oauth(&self) -> bool {
+        Svc(self.clone()).gdrive_has_builtin_oauth()
+    }
+    fn gdrive_has_custom_oauth(&self) -> bool {
+        Svc(self.clone()).gdrive_has_custom_oauth()
+    }
+    fn gdrive_oauth_configured(&self) -> bool {
+        Svc(self.clone()).gdrive_oauth_configured()
+    }
+    fn gdrive_custom_client_id(&self) -> Option<String> {
+        Svc(self.clone()).gdrive_custom_client_id()
+    }
+    fn set_gdrive_oauth_app(&self, app: Option<GDriveOAuthApp>) -> Result<()> {
+        Svc(self.clone()).set_gdrive_oauth_app(app)
+    }
+    async fn sign_in_gdrive(&self, cancel: CancellationToken) -> Result<String> {
+        Svc(self.clone()).sign_in_gdrive(cancel).await
+    }
+    fn sign_out_gdrive(&self) -> Result<()> {
+        Svc(self.clone()).sign_out_gdrive()
     }
     async fn rclone(&self) -> Option<rclone::Rclone> {
         Svc(self.clone()).rclone().await

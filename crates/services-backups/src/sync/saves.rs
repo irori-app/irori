@@ -439,6 +439,7 @@ impl Svc {
                 Some(format!("webdav:{user}@{}", prefs.webdav_url.trim()))
             }
             irori_core::SyncMode::Rclone => Some(format!("rclone:{}", prefs.rclone_remote.trim())),
+            irori_core::SyncMode::GoogleDrive => Some(self.gdrive_target_key(&prefs.gdrive_folder)),
         }
     }
 

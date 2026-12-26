@@ -21,6 +21,7 @@ dirs.workspace = true
 hex.workspace = true
 image = { workspace = true, features = ["ico"] }
 once_cell.workspace = true
+open.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -31,6 +32,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
 zip.workspace = true
 

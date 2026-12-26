@@ -20,6 +20,7 @@
 pub mod art;
 pub mod copies;
 pub mod game_settings;
+mod gdrive;
 pub mod merge;
 pub mod saves;
 pub mod sideload;
@@ -62,7 +63,7 @@ pub(crate) fn syncs_now(mode: SyncMode, working_offline: bool) -> bool {
     match mode {
         SyncMode::Off => false,
         SyncMode::Folder => true,
-        SyncMode::Webdav | SyncMode::Rclone => !working_offline,
+        SyncMode::Webdav | SyncMode::Rclone | SyncMode::GoogleDrive => !working_offline,
     }
 }
 /// Conflicts kept for the user to read.
@@ -460,7 +461,7 @@ impl Svc {
         let _one = sync.running.lock().await;
         *self.sync().last_try.lock() = Some(std::time::Instant::now());
         self.sync().busy.store(true, Ordering::Relaxed);
-        let result = self.sync_inner().await;
+        let result = self.sync_inner().await.map_err(gdrive::map_sync_error);
         self.sync().busy.store(false, Ordering::Relaxed);
         let report = match &result {
             Ok(report) => {
@@ -509,6 +510,10 @@ impl Svc {
 
     async fn sync_inner(&self) -> Result<SyncReport> {
         let target = self.sync_target().await?.context("Sync is off")?;
+        self.sync_with_target(target).await
+    }
+
+    pub(super) async fn sync_with_target(&self, target: target::Target) -> Result<SyncReport> {
         let (me, own) = {
             let sync = self.sync();
             let state = sync.state.lock();
