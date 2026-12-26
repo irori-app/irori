@@ -14,16 +14,16 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, AppContext as _, Context, DragMoveEvent,
-    Empty, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
+    AnyElement, AppContext as _, Context, DragMoveEvent, Empty, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
 };
 use irori_core::GameId;
 use irori_core::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
-use irori_ui::motion::QUICK;
+use irori_ui::panel_deck::{PANEL_LEAVE_SETTLE, PanelDeck};
 use irori_ui::style::{KeyboardFocusable as _, reduce_motion};
 use irori_ui::theme::UiColors;
 
@@ -54,14 +54,7 @@ pub(super) struct FocusResize;
 
 /// The views of selected games and the drawer's state.
 pub(super) struct Panels {
-    /// Views made recently, newest last.
-    kept: Vec<(GameId, GamePanel, AnyView)>,
-    /// The view shown.
-    shown: Option<(GameId, GamePanel, AnyView)>,
-    /// The view fading out under the shown one, with its fade's number.
-    leaving: Option<(GameId, AnyView, usize)>,
-    /// Counts views shown, naming each crossfade.
-    shown_count: usize,
+    deck: PanelDeck<GameId, GamePanel>,
     /// A selection waiting for the keyboard to rest.
     settling: Option<Task<()>>,
     /// Whether the grid's drawer is open.
@@ -76,10 +69,7 @@ pub(super) struct Panels {
 impl Panels {
     pub fn new(drawer_rem: f32) -> Self {
         Self {
-            kept: Vec::new(),
-            shown: None,
-            leaving: None,
-            shown_count: 0,
+            deck: PanelDeck::default(),
             settling: None,
             drawer_open: false,
             drawer_opened: 0,
@@ -90,15 +80,13 @@ impl Panels {
 
     /// The game whose view is shown, if any.
     pub fn shown_game(&self) -> Option<&GameId> {
-        self.shown.as_ref().map(|(id, _, _)| id)
+        self.deck.shown_key()
     }
 
     /// Release kept and active game panel views when leaving the Library route.
     pub fn clear_views(&mut self) {
-        self.kept.clear();
-        self.shown = None;
-        self.leaving = None;
         self.settling = None;
+        self.deck.clear_all();
     }
 }
 
@@ -149,9 +137,7 @@ impl LibraryView {
     /// Cheap when nothing changed; called every frame.
     pub(super) fn sync_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(kind) = self.panel_kind() else {
-            self.panels.shown = None;
-            self.panels.leaving = None;
-            self.panels.kept.clear();
+            self.panels.clear_views();
             return;
         };
         // While the keys are moving, the last game stays on screen.
@@ -159,56 +145,34 @@ impl LibraryView {
             return;
         }
         let Some(id) = self.focused.clone() else {
-            self.panels.shown = None;
+            self.panels.deck.clear_shown();
             return;
         };
-        if self
-            .panels
-            .shown
-            .as_ref()
-            .is_some_and(|(shown, k, _)| *shown == id && *k == kind)
-        {
+        if self.panels.deck.is_showing(&id, kind) {
             return;
         }
-        let kept = self
-            .panels
-            .kept
-            .iter()
-            .position(|(g, k, _)| *g == id && *k == kind)
-            .map(|ix| self.panels.kept.remove(ix));
-        let entry = match kept {
-            Some(entry) => entry,
+        let view = match self.panels.deck.take_kept(&id, kind) {
+            Some(view) => view,
             None => match irori_ui::hooks::game_panel(id.clone(), kind, window, cx) {
-                Some(view) => (id.clone(), kind, view),
+                Some(view) => view,
                 None => {
                     // Without the game feature (tests) the cover stands in.
-                    self.panels.shown = None;
+                    self.panels.deck.clear_shown();
                     return;
                 }
             },
         };
-        self.panels.kept.retain(|(_, k, _)| *k == kind);
-        self.panels.kept.push(entry.clone());
-        while self.panels.kept.len() > KEPT {
-            self.panels.kept.remove(0);
-        }
-        let previous = self.panels.shown.replace(entry);
-        self.panels.shown_count += 1;
-        self.panels.leaving = previous
-            .filter(|(g, k, _)| *k == kind && *g != id && !reduce_motion(cx))
-            .map(|(g, _, view)| (g, view, self.panels.shown_count));
-        if self.panels.leaving.is_some() {
-            let fade = self.panels.shown_count;
+        let suffix = SharedString::from(id.key());
+        let reduce = reduce_motion(cx);
+        if let Some(fade) = self
+            .panels
+            .deck
+            .activate(id, kind, suffix, view, KEPT, reduce)
+        {
             cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(QUICK).await;
+                cx.background_executor().timer(PANEL_LEAVE_SETTLE).await;
                 this.update(cx, |this, cx| {
-                    if this
-                        .panels
-                        .leaving
-                        .as_ref()
-                        .is_some_and(|(_, _, n)| *n == fade)
-                    {
-                        this.panels.leaving = None;
+                    if this.panels.deck.finish_leave(fade) {
                         cx.notify();
                     }
                 })
@@ -234,9 +198,7 @@ impl LibraryView {
             return false;
         }
         self.panels.drawer_open = false;
-        self.panels.shown = None;
-        self.panels.leaving = None;
-        self.panels.kept.retain(|(_, k, _)| *k != GamePanel::Drawer);
+        self.panels.deck.clear_shape(GamePanel::Drawer);
         cx.notify();
         true
     }
@@ -280,34 +242,19 @@ impl LibraryView {
     /// The shown view crossfading in over the one leaving; the selected
     /// game's cover and title without the game feature.
     fn render_shown(&self, kind: GamePanel, cx: &mut Context<Self>) -> AnyElement {
-        let Some((id, _, view)) = self.panels.shown.clone() else {
+        let Some(shown_id) = self.panels.shown_game() else {
             return self.render_stand_in(cx);
         };
-        let layer = |view: AnyView| div().absolute().top_0().left_0().size_full().child(view);
-        let fading = self.panels.leaving.is_some();
-        let entering = layer(view);
-        let entering = if fading {
-            entering
-                .with_animation(
-                    SharedString::from(format!(
-                        "panel-in:{}:{}",
-                        self.panels.shown_count,
-                        id.key()
-                    )),
-                    Animation::new(QUICK),
-                    |el, t| el.opacity(t),
-                )
-                .into_any_element()
-        } else {
-            entering.into_any_element()
+        let opaque_entering = kind == GamePanel::Drawer
+            && (self.ui_prefs.library_info_panel_solid
+                || irori_ui::theme::reduce_transparency(cx)
+                || !irori_ui::glass::current(cx).is_translucent()
+                || self
+                    .game(shown_id, cx)
+                    .is_some_and(|g| g.hero_art().is_some()));
+        let Some((leaving, entering)) = self.panels.deck.render_layers(opaque_entering) else {
+            return self.render_stand_in(cx);
         };
-        let leaving = self.panels.leaving.clone().map(|(_, view, n)| {
-            layer(view).with_animation(
-                SharedString::from(format!("panel-out:{n}")),
-                Animation::new(QUICK),
-                |el, t| el.opacity(1. - t),
-            )
-        });
         div()
             .id(match kind {
                 GamePanel::Focus => "library-focus-page",
