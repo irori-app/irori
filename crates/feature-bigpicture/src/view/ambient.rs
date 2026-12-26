@@ -137,6 +137,7 @@ pub(super) use super::ambient_prefetch::AmbientSyncKey;
 
 impl BigPictureView {
     pub(super) fn init_ambient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        irori_ui_bigpicture::pack_ambient::ensure_ambient_media_stop_hook_registered();
         let ctrl = ambient_media::controller(cx);
         let active = window.is_window_active();
         let handle = window.window_handle();
@@ -567,6 +568,7 @@ impl BigPictureView {
                     ed.sound_pack = None;
                 }
                 self.look.custom_sound_pack = None;
+                irori_ui_bigpicture::nav_sound_pack::invalidate_sound_pack_cache();
                 let b = irori_ui::backend(cx);
                 irori_ui::state::run_infallible(cx, async move {
                     b.settings
@@ -627,6 +629,7 @@ impl BigPictureView {
                     ed.sound_pack = Some(val.clone());
                 }
                 self.look.custom_sound_pack = Some(val.clone());
+                irori_ui_bigpicture::nav_sound_pack::invalidate_sound_pack_cache();
                 let b = irori_ui::backend(cx);
                 irori_ui::state::run_infallible(cx, async move {
                     b.settings

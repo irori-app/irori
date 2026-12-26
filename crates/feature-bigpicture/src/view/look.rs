@@ -8,46 +8,38 @@ use irori_core::big_picture_prefs::BigPicturePrefs;
 use irori_core::settings::AnimatedArtworkMode;
 pub(crate) use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::backdrop_style::BackdropBlur;
+use irori_ui_bigpicture::pack_runtime::{
+    ActiveBpPack, HomeRowsInput, PackSyncAction, load_bp_pack_assets,
+    read_cached_extension_shelves, sync_home_rows,
+};
+use irori_ui_bigpicture::{BpShelfSlot, BpUserOverrides, ResolvedFocusStyle};
 
 use super::editor::{Editor, EditorSnapshot, apply_appearance_overrides};
 use crate::layout::HomeLayout;
 use crate::theme::store::{ThemeRef, UserTheme};
-use crate::theme::{CoverShape, Rgb, ShelfKind, Theme, gallery};
+use crate::theme::{CoverShape, CoverStyle, Rgb, ShelfKind, Theme, gallery};
 
 /// The theme and layout in use, the user's own themes, and the editor.
 pub(crate) struct Look {
-    /// The layout setting.
     pub layout: HomeLayout,
-    /// The colour scheme setting.
+    pub layout_explicit: bool,
     pub active: ThemeRef,
-    /// Optional accent colour override saved directly in `UiPrefs`.
     pub accent: Option<Rgb>,
-    /// Optional background kind override (`"art"`, `"gradient"`, `"solid"`).
     pub backdrop: Option<String>,
-    /// Optional enabled Home shelves saved directly in `UiPrefs`.
     pub shelves: Option<Vec<ShelfKind>>,
-    /// Optional cover shape override saved in `BigPicturePrefs::cover_shape`.
+    pub raw_shelves: Option<Vec<String>>,
     pub cover_shape: Option<CoverShape>,
-    /// Derive accent color from focused game's artwork (`BigPicturePrefs::auto_accent`).
     pub auto_accent: bool,
-    /// Expand focused cover to wide aspect on Shelves (`BigPicturePrefs::expand_focused_cover`).
     pub expand_focused_cover: bool,
-    /// Optional custom UI sound pack directory (`BigPicturePrefs::custom_sound_pack`).
     pub custom_sound_pack: Option<String>,
-    /// Optional game-artwork backdrop blur mode (`BigPicturePrefs::backdrop_blur`).
     pub backdrop_blur: BackdropBlur,
-    /// Optional game-artwork backdrop opacity percent (`BigPicturePrefs::backdrop_opacity`).
     pub backdrop_opacity: Option<u8>,
-    /// Animated game artwork playback mode (`UiPrefs::animated_artwork`).
     pub animated_artwork: AnimatedArtworkMode,
-    /// The active theme, resolved with overrides applied.
     pub theme: Theme,
-    /// Genuine external `.irori-theme.json` themes read from disk.
+    pub pack: Option<ActiveBpPack>,
     pub user: Vec<UserTheme>,
     pub loaded: bool,
     pub(super) editor: Option<Editor>,
-    /// Undo snapshot captured when a visual appearance picker opens so Back
-    /// restores the pre-preview draft cleanly.
     pub(super) visual_picker_snapshot: Option<(EditorSnapshot, usize)>,
 }
 
@@ -81,10 +73,12 @@ impl Look {
     pub fn new(ui: &UiPrefs) -> Self {
         let mut look = Self {
             layout: HomeLayout::default(),
+            layout_explicit: false,
             active: ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
             accent: None,
             backdrop: None,
             shelves: None,
+            raw_shelves: None,
             cover_shape: None,
             auto_accent: false,
             expand_focused_cover: false,
@@ -93,6 +87,7 @@ impl Look {
             backdrop_opacity: None,
             animated_artwork: AnimatedArtworkMode::Off,
             theme: Theme::default(),
+            pack: None,
             user: Vec::new(),
             loaded: false,
             editor: None,
@@ -102,89 +97,134 @@ impl Look {
         look
     }
 
-    /// The theme to draw: the editor's draft while it is open.
     pub fn theme(&self) -> &Theme {
-        match &self.editor {
-            Some(editor) => &editor.draft,
-            None => &self.theme,
-        }
+        self.editor.as_ref().map_or(&self.theme, |e| &e.draft)
     }
 
-    /// The layout to draw: the editor's while it is open.
     pub fn layout(&self) -> HomeLayout {
         match &self.editor {
             Some(editor) => editor.layout,
+            None if !self.layout_explicit => self
+                .pack
+                .as_ref()
+                .map_or(self.layout, |p| p.resolved.layout),
             None => self.layout,
         }
     }
 
-    /// Take up changed settings. Returns whether anything changed.
+    pub fn effective_cover_style(&self) -> CoverStyle {
+        if let Some(editor) = &self.editor {
+            return editor.draft.covers;
+        }
+        self.pack
+            .as_ref()
+            .map_or(self.theme.covers, |p| p.resolved.covers.cover_style())
+    }
+
+    pub fn effective_focus_style(&self) -> ResolvedFocusStyle {
+        self.pack
+            .as_ref()
+            .map_or_else(ResolvedFocusStyle::default, |p| p.resolved.focus)
+    }
+
+    pub fn effective_pack_shelves(&self) -> Option<&[BpShelfSlot]> {
+        self.pack.as_ref().map(|p| p.resolved.shelves.as_slice())
+    }
+
     pub fn follow_settings(&mut self, ui: &UiPrefs) -> bool {
+        let layout_explicit = !ui.big_picture_layout.trim().is_empty();
         let layout = HomeLayout::from_setting(&ui.big_picture_layout);
         let active = ThemeRef::parse(&ui.big_picture_theme);
         let accent = Rgb::parse(&ui.big_picture_accent);
         let backdrop = parse_backdrop_setting(&ui.big_picture_backdrop);
         let shelves = parse_shelves_setting(ui.big_picture_shelves.as_deref());
+        let raw_shelves = ui.big_picture_shelves.clone();
         let animated = ui.animated_artwork;
         if layout == self.layout
+            && layout_explicit == self.layout_explicit
             && active == self.active
             && accent == self.accent
             && backdrop == self.backdrop
             && shelves == self.shelves
+            && raw_shelves == self.raw_shelves
             && animated == self.animated_artwork
         {
             return false;
         }
         self.layout = layout;
+        self.layout_explicit = layout_explicit;
         self.active = active;
         self.accent = accent;
         self.backdrop = backdrop;
         self.shelves = shelves;
+        self.raw_shelves = raw_shelves;
         self.animated_artwork = animated;
         self.resolve();
         true
     }
 
-    /// Take up changed UI and Big Picture settings. Returns whether anything changed.
     pub fn follow_app(&mut self, app: &irori_core::AppSettings) -> bool {
         let a = self.follow_settings(&app.ui);
         let b = self.follow_big_picture_prefs(&app.big_picture);
         a || b
     }
 
-    /// Whether dynamic artwork accent is currently active.
     pub fn auto_accent(&self) -> bool {
-        match &self.editor {
-            Some(editor) => editor.auto_accent,
-            None => self.auto_accent,
-        }
+        self.editor
+            .as_ref()
+            .map_or(self.auto_accent, |e| e.auto_accent)
     }
 
-    /// Whether `Expand focused cover` in Shelves is currently active.
     pub fn expand_focused_cover(&self) -> bool {
         match &self.editor {
             Some(editor) => editor.expand_focused_cover,
-            None => self.expand_focused_cover,
+            None => {
+                self.expand_focused_cover
+                    || self
+                        .pack
+                        .as_ref()
+                        .is_some_and(|p| p.resolved.covers.expand_focused_cover)
+            }
         }
     }
 
-    /// Active game-artwork backdrop blur mode (editor draft while open).
     pub fn backdrop_blur(&self) -> BackdropBlur {
         match &self.editor {
             Some(editor) => editor.backdrop_blur,
-            None => self.backdrop_blur,
+            None if self.backdrop_blur != BackdropBlur::Auto => self.backdrop_blur,
+            None => self
+                .pack
+                .as_ref()
+                .map_or(self.backdrop_blur, |p| p.resolved.backdrop_blur),
         }
     }
 
-    /// Active game-artwork backdrop opacity override (editor draft while open).
     pub fn backdrop_opacity(&self) -> Option<u8> {
         match &self.editor {
             Some(editor) => editor.backdrop_opacity,
-            None => self.backdrop_opacity,
+            None if self.backdrop_opacity.is_some() => self.backdrop_opacity,
+            None => self.pack.as_ref().and_then(|p| p.resolved.backdrop_opacity),
         }
     }
 
-    /// Take up changed `BigPicturePrefs` appearance overrides.
+    pub fn pack_overrides(&self) -> BpUserOverrides {
+        BpUserOverrides {
+            layout: self.layout_explicit.then_some(self.layout),
+            accent: self.accent,
+            cover_shape: self.cover_shape,
+            expand_focused_cover: self.expand_focused_cover.then_some(true),
+            auto_accent: None,
+            launch_splash: None,
+            startup_intro: None,
+            shelves: self
+                .raw_shelves
+                .as_deref()
+                .map(|raw| BpShelfSlot::parse_list(raw.iter().map(String::as_str))),
+            backdrop_blur: (self.backdrop_blur != BackdropBlur::Auto).then_some(self.backdrop_blur),
+            backdrop_opacity: self.backdrop_opacity,
+        }
+    }
+
     pub fn follow_big_picture_prefs(&mut self, bp: &BigPicturePrefs) -> bool {
         let shape = bp.cover_shape.as_deref().and_then(CoverShape::from_id);
         let sound_pack = bp
@@ -214,13 +254,17 @@ impl Look {
         true
     }
 
-    /// Resolve frame colours, applying contrast-clamped auto-accent from
-    /// `focused` artwork when enabled.
     pub fn resolved_colors(
         &self,
         focused: Option<&irori_core::GameInfo>,
         cx: &mut gpui_kit::App,
     ) -> Colors {
+        if self.editor.is_none()
+            && let Some(pack) = self.pack.as_ref()
+            && let Some(colors) = pack.resolve_colors(&self.pack_overrides(), focused, cx)
+        {
+            return colors;
+        }
         let mut c = Colors::of(cx, self.theme());
         if self.auto_accent()
             && let Some(url) = focused
@@ -233,8 +277,6 @@ impl Look {
         c
     }
 
-    /// Find the active colour scheme and layer direct `UiPrefs` overrides on
-    /// top; falls back to Irori's own while user themes load or if missing.
     pub fn resolve(&mut self) {
         let base = self
             .find(&self.active)
@@ -262,7 +304,6 @@ impl Look {
         }
     }
 
-    /// Every theme to choose from: the gallery, then the user's.
     pub fn choices(&self) -> Vec<ThemeRef> {
         gallery::all()
             .iter()
@@ -271,23 +312,16 @@ impl Look {
             .collect()
     }
 }
-/// How [`super::BigPictureView::game_info`] draws a game's title block.
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct InfoStyle {
-    /// Size of the title's text, in rem.
     pub(crate) title: f32,
-    /// Height of the logo in its place, in rem; 0 for none.
     pub(crate) logo: f32,
-    /// Lines of description; 0 for none.
     pub(crate) lines: usize,
     pub(crate) centered: bool,
-    /// Widest the title may be, in rem.
     pub(crate) max_w: f32,
 }
 
-/// Normalize game logo height and max width for consistent perceived visual
-/// area across stacked crests (~1.4:1), medium wordmarks (~2.6:1), and
-/// ultra-wide banners (~5.0:1).
 pub(super) fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f32, f32) {
     let w_over_h = aspect
         .filter(|&a| a.is_finite() && a > 0.0)
@@ -300,21 +334,102 @@ pub(super) fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f3
     (h, w)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl super::BigPictureView {
+    pub(super) fn refresh_home_rows(
+        &mut self,
+        snapshot: &irori_services::LibrarySnapshot,
+        user: &irori_services::UserData,
+        categories: &std::sync::Arc<irori_services::CategoryIndex>,
+        max_recent: u32,
+        cx: &gpui_kit::App,
+    ) {
+        let previous = self.grid.focused(&self.lens()).and_then(|(r, c)| {
+            Some((
+                self.rows.get(r)?.kind.clone(),
+                self.rows.get(r)?.games.get(c)?.id(),
+            ))
+        });
+        let input = HomeRowsInput {
+            snapshot,
+            user,
+            categories,
+            max_recent,
+            native_shelves: &self.look.theme().shelves,
+            pack_shelves: self.look.effective_pack_shelves(),
+            raw_shelves: self.look.raw_shelves.as_deref(),
+            ext_shelves: &self.packs.ext_shelves,
+        };
+        if sync_home_rows(&mut self.rows, &mut self.rows_key, input, cx) {
+            let lens = self.lens();
+            self.grid.clamp(&lens);
+            if let Some((kind, id)) = previous
+                && let Some(row) = self.rows.iter().position(|r| r.kind == kind)
+                && let Some(col) = self.rows[row].games.iter().position(|g| g.id() == id)
+            {
+                self.grid.set(row, col, &lens);
+            }
+            if self.home_search.row_id.is_some() {
+                self.sync_home_search(cx);
+            }
+        }
+    }
 
-    #[test]
-    fn logo_box_size_balances_compact_medium_and_wide_logos() {
-        let base_h = 5.2;
-        let (compact_h, compact_w) = logo_box_size(base_h, 40.0, Some(1.0 / 1.45));
-        let (medium_h, _) = logo_box_size(base_h, 40.0, Some(1.0 / 2.8));
-        let (wide_h, wide_w) = logo_box_size(base_h, 40.0, Some(1.0 / 5.0));
-        assert!(compact_h > medium_h && medium_h > wide_h);
-        assert!(compact_h > 6.5 && compact_h <= base_h * 1.38 + 1e-4);
-        assert!(wide_h >= base_h * 0.72 - 1e-4 && wide_h < 4.0);
-        assert!(wide_w <= base_h * 3.8 + 1e-4 && compact_w <= base_h * 3.8 + 1e-4);
-        let (_, narrow_cap) = logo_box_size(base_h, 14.0, Some(1.0 / 5.0));
-        assert_eq!(narrow_cap, 14.0);
+    pub(super) fn sync_extension_shelves(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        let next = read_cached_extension_shelves(cx);
+        if next != self.packs.ext_shelves {
+            self.packs.ext_shelves = next;
+            self.refresh(cx);
+        }
+    }
+
+    pub(super) fn sync_packs_runtime(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        match self.packs.prepare_sync(window, cx) {
+            PackSyncAction::Unchanged => {}
+            PackSyncAction::Suppressed => {
+                self.packs.teardown(cx);
+                self.look.pack = None;
+                self.refresh(cx);
+            }
+            PackSyncAction::Load { generation } => {
+                let backend = irori_ui::backend(cx);
+                let packs_root = irori_core::Paths::get().data.join("packs");
+                let lang = irori_ui::i18n::language();
+                let slots = irori_ui::models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .ui
+                    .pack_slots
+                    .clone();
+                let task = irori_ui::run(cx, async move {
+                    load_bp_pack_assets(packs_root, lang, slots, backend).await
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let Ok(assets) = task.await else {
+                        return;
+                    };
+                    if let Err(e) = this.update(cx, |this, cx| {
+                        if this.packs.load_gen != generation {
+                            return;
+                        }
+                        let overrides = this.look.pack_overrides();
+                        this.look.pack = this.packs.apply_loaded(assets, &overrides, cx);
+                        this.refresh(cx);
+                        cx.notify();
+                    }) {
+                        tracing::debug!("BigPictureView dropped before pack assets applied: {e:#}");
+                    }
+                })
+                .detach();
+            }
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "look_tests.rs"]
+mod tests;

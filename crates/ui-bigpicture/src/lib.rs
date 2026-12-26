@@ -32,6 +32,7 @@ pub mod osk;
 pub mod osk_deck;
 pub mod overlay_state;
 pub mod pack_ambient;
+pub mod pack_runtime;
 pub mod page_helpers;
 pub mod power_menu;
 pub mod quick_types;
