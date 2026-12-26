@@ -26,6 +26,7 @@ pub enum GameCommand {
     ToggleCategory(String),
     NewCategory,
     Edit,
+    EditPlaytime,
     DownloadMetadata,
     RemoveFromRecent,
     AddShortcut,
@@ -172,7 +173,7 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
         main.push(SyncRomm);
     }
 
-    let mut library = vec![ToggleFavourite, ToggleHidden, Edit];
+    let mut library = vec![ToggleFavourite, ToggleHidden, Edit, EditPlaytime];
     if !state.viewer_mode {
         library.push(DownloadMetadata);
     }
@@ -246,6 +247,7 @@ impl GameCommand {
             NewCategory => "library.command.new_category",
             Edit if state.sideload => "library.command.edit_app",
             Edit => "library.command.edit_details",
+            EditPlaytime => "library.command.edit_playtime",
             DownloadMetadata => "library.command.download_metadata",
             RemoveFromRecent => "library.command.remove_from_recent",
             AddShortcut => "library.command.add_shortcut",
@@ -285,6 +287,7 @@ impl GameCommand {
             ToggleCategory(_) => IconName::Tag,
             NewCategory => IconName::Plus,
             Edit => IconName::Pencil,
+            EditPlaytime => IconName::Timer,
             DownloadMetadata => IconName::Sparkles,
             RemoveFromRecent => IconName::Minus,
             AddShortcut => IconName::Link2,
@@ -542,6 +545,7 @@ mod tests {
             ToggleFavourite,
             ToggleHidden,
             Edit,
+            EditPlaytime,
             OpenFolder,
         ] {
             assert!(cmds.contains(&kept), "{kept:?} should stay available");

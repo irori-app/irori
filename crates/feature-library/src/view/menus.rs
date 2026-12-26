@@ -44,7 +44,8 @@ pub(crate) fn layout_commands(state: &GameState) -> MenuLayout {
                 out.primary.push(cmd);
             }
             ToggleFavourite => out.favourite = Some(cmd),
-            Edit | DownloadMetadata | PlayAsPcGame | RemoveFromRecent | ToggleHidden => {
+            Edit | EditPlaytime | DownloadMetadata | PlayAsPcGame | RemoveFromRecent
+            | ToggleHidden => {
                 out.manage_edit.push(cmd);
             }
             AddShortcut | RemoveShortcut | AddToSteam | RemoveFromSteam => {
@@ -146,26 +147,17 @@ fn populate_manage_submenu(
     if has_upper || !input.state.viewer_mode {
         sub = sub.separator();
     }
+    let add = |m: PopupMenu, cmd, cx: &App| {
+        m.item(command_item(&input.view, &gid, cmd, &input.state, cx))
+    };
     for cmd in &input.edit {
         if *cmd != GameCommand::ToggleHidden {
-            sub = sub.item(command_item(
-                &input.view,
-                &gid,
-                cmd.clone(),
-                &input.state,
-                cx,
-            ));
+            sub = add(sub, cmd.clone(), cx);
         }
     }
     sub = copies_menu(sub, &input.view, &input.game, window, cx);
-    if let Some(hide_cmd) = input.edit.iter().find(|c| **c == GameCommand::ToggleHidden) {
-        sub = sub.item(command_item(
-            &input.view,
-            &gid,
-            hide_cmd.clone(),
-            &input.state,
-            cx,
-        ));
+    if input.edit.contains(&GameCommand::ToggleHidden) {
+        sub = add(sub, GameCommand::ToggleHidden, cx);
     }
     sub
 }

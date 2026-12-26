@@ -148,6 +148,16 @@ impl StatsView {
                 c.primary,
             )
         });
+        let month_manual_badge = (heatmap_data.is_none() && o.month_only_seconds > 0).then(|| {
+            chip(
+                Some(IconName::CalendarDays),
+                t_args(
+                    "library.stats.chart.month_manual_note",
+                    &[("duration", &text::duration(o.month_only_seconds))],
+                ),
+                c.muted,
+            )
+        });
         let body =
             if let Some(hm) = &heatmap_data {
                 self.render_year_heatmap_body(hm, library, cx)
@@ -260,7 +270,8 @@ impl StatsView {
                 between(
                     wrap_row(0.5)
                         .child(caption(t("library.stats.overview.rhythm"), cx))
-                        .children(peak_badge),
+                        .children(peak_badge)
+                        .children(month_manual_badge),
                     toggle,
                 )
                 .flex_wrap(),

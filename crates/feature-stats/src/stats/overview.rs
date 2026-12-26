@@ -72,6 +72,8 @@ pub struct Overview {
     pub sessions: usize,
     pub games: Vec<PeriodGame>,
     pub chart: Chart,
+    /// Seconds from month-precision manual entries excluded from daily bars.
+    pub month_only_seconds: u64,
     pub parallel: Option<Parallel>,
     pub comeback: Option<Comeback>,
 }
@@ -103,10 +105,11 @@ pub fn compute(
     today: NaiveDate,
 ) -> Overview {
     let end = period.end(today);
+    let allow_month_only = period.span != Span::Week;
     let sessions: Vec<_> = history
         .between(period.start, end)
         .iter()
-        .filter(|p| is_game(&p.game))
+        .filter(|p| is_game(&p.game) && (allow_month_only || p.has_day()))
         .collect();
     let mut per_game: HashMap<&GameId, (u64, usize)> = HashMap::new();
     for p in &sessions {
@@ -170,7 +173,7 @@ pub fn compute(
             history
                 .between(before.start, before_end)
                 .iter()
-                .filter(|p| is_game(&p.game))
+                .filter(|p| is_game(&p.game) && (allow_month_only || p.has_day()))
                 .map(|p| p.seconds)
                 .sum()
         })
@@ -179,6 +182,16 @@ pub fn compute(
         Streak::Current(current_streak(&history.played_days, today))
     } else {
         Streak::Longest(longest_streak(&history.played_days, period.start, end))
+    };
+    let unit = period.unit(today);
+    let month_only_seconds = if unit == Unit::Day {
+        sessions
+            .iter()
+            .filter(|p| !p.has_day())
+            .map(|p| p.seconds)
+            .sum()
+    } else {
+        0
     };
     Overview {
         period,
@@ -190,6 +203,7 @@ pub fn compute(
         streak,
         sessions: sessions.iter().filter(|p| p.is_start).count(),
         chart: chart(&sessions, period, &games, today),
+        month_only_seconds,
         parallel: parallel(&sessions, period, &games, today),
         comeback: comeback(history, period, &is_game, today),
         games,
@@ -203,8 +217,13 @@ fn chart(
     today: NaiveDate,
 ) -> Chart {
     let unit = period.unit(today);
+    let chart_sessions: Vec<_> = sessions
+        .iter()
+        .copied()
+        .filter(|p| unit != Unit::Day || p.has_day())
+        .collect();
     let mut seconds: HashMap<&GameId, u64> = HashMap::new();
-    for p in sessions {
+    for p in &chart_sessions {
         *seconds.entry(&p.game).or_default() += p.seconds;
     }
     let order: HashMap<&GameId, usize> =
@@ -234,7 +253,7 @@ fn chart(
             parts: vec![0; series.len()],
         })
         .collect();
-    for p in sessions {
+    for p in &chart_sessions {
         let bar = starts.partition_point(|s| *s <= p.day).saturating_sub(1);
         if let (Some(bar), Some(&s)) = (bars.get_mut(bar), slot.get(&p.game)) {
             bar.parts[s] += p.seconds;
@@ -251,7 +270,7 @@ fn parallel(
 ) -> Option<Parallel> {
     let end = period.end(today);
     let mut by_day: BTreeMap<NaiveDate, BTreeSet<&GameId>> = BTreeMap::new();
-    for p in sessions {
+    for p in sessions.iter().filter(|p| p.has_day()) {
         by_day.entry(p.day).or_default().insert(&p.game);
     }
     let mut best: Option<BTreeSet<&GameId>> = None;
@@ -288,7 +307,7 @@ fn comeback(
         if p.day >= end {
             break;
         }
-        if !is_game(&p.game) {
+        if !is_game(&p.game) || !p.has_day() {
             continue;
         }
         if let Some(before) = last.insert(&p.game, p.day)
@@ -309,7 +328,9 @@ fn comeback(
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::tests::{day, history, session};
+    use super::super::model::tests::{
+        day, history, manual_day_session, manual_month_session, session,
+    };
     use super::*;
     use irori_core::Runner;
 
@@ -477,5 +498,45 @@ mod tests {
         assert_eq!(o.games.len(), 1);
         assert_eq!(o.games[0].id, id("1"));
         assert_eq!(o.chart.series, vec![Some(id("1"))]);
+    }
+
+    #[test]
+    fn manual_day_and_month_entries_count_in_totals_without_inflating_streaks_or_day_bars() {
+        let h = history(vec![
+            session("gog:1", "2026-03-10", 60),
+            manual_day_session("gog:1", "2026-03-11", 120),
+            manual_month_session("gog:2", "2026-03", 50 * 60),
+        ]);
+        let today = day("2026-03-20");
+
+        // Month view: total includes tracked + day manual + month manual,
+        // but March 1 bar is not spiked and streak/days_played stay at 1.
+        let m = compute(&h, month("2026-03-01"), &BTreeMap::new(), |_| true, today);
+        assert_eq!(m.seconds, (60 + 120 + 50 * 60) * 60);
+        assert_eq!(m.month_only_seconds, 50 * 3600);
+        assert_eq!(m.days_played, 1);
+        assert_eq!(m.sessions, 1);
+        assert_eq!(m.streak, Streak::Current(0));
+        assert_eq!(m.chart.bars[0].total(), 0);
+        assert_eq!(m.chart.bars[10].total(), 120 * 60);
+        assert_eq!(m.busiest(), Some((day("2026-03-11"), 120 * 60)));
+
+        // Year view: month manual entry lands cleanly in the March bar.
+        let y = compute(
+            &h,
+            Period::containing(Span::Year, today, None),
+            &BTreeMap::new(),
+            |_| true,
+            today,
+        );
+        assert_eq!(y.seconds, (60 + 120 + 50 * 60) * 60);
+        assert_eq!(y.month_only_seconds, 0);
+        assert_eq!(y.chart.bars[2].total(), (60 + 120 + 50 * 60) * 60);
+
+        // Week touching March 1 excludes the month-only entry.
+        let week_on_first = Period::containing(Span::Week, day("2026-03-01"), None);
+        let w = compute(&h, week_on_first, &BTreeMap::new(), |_| true, today);
+        assert_eq!(w.seconds, 0);
+        assert_eq!(w.month_only_seconds, 0);
     }
 }

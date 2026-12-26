@@ -89,6 +89,7 @@ impl LibraryView {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
+            GameCommand::EditPlaytime => irori_ui::hooks::open_playtime_dialog(id, window, cx),
             GameCommand::DownloadMetadata => {
                 irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, window, cx)
             }

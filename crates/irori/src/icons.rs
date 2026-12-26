@@ -63,6 +63,7 @@ define_irori_icons!(
     Bug,
     Building2,
     Cable,
+    Calendar,
     CalendarClock,
     CalendarDays,
     Camera,

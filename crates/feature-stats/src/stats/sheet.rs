@@ -76,26 +76,39 @@ pub fn compute(
         bars.push((at, 0u64));
         at = unit.next(at);
     }
-    let (mut seconds, mut sessions, mut longest, mut weekend) = (0u64, 0usize, 0u64, 0u64);
+    let (mut seconds, mut tracked_seconds, mut sessions, mut longest) = (0u64, 0u64, 0usize, 0u64);
+    let (mut exact_seconds, mut day_seconds, mut weekend) = (0u64, 0u64, 0u64);
     let (mut by_hour, mut days) = ([0u64; 24], BTreeSet::new());
+    let allow_month_only = period.span != Span::Week;
     for p in history
         .between(period.start, end)
         .iter()
-        .filter(|p| p.game == *id)
+        .filter(|p| p.game == *id && (allow_month_only || p.has_day()))
     {
         seconds += p.seconds;
-        if p.is_start {
+        if !p.manual {
+            tracked_seconds += p.seconds;
+        }
+        if p.is_start && !p.manual {
             sessions += 1;
             longest = longest.max(p.session_seconds);
         }
-        by_hour[usize::from(p.hour.min(23))] += p.seconds;
-        if matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun) {
-            weekend += p.seconds;
+        if p.has_exact_time() {
+            exact_seconds += p.seconds;
+            by_hour[usize::from(p.hour.min(23))] += p.seconds;
         }
-        days.insert(p.day);
-        let start = unit.start_of(p.day);
-        if let Some(bar) = bars.iter_mut().find(|(s, _)| *s == start) {
-            bar.1 += p.seconds;
+        if p.has_day() {
+            day_seconds += p.seconds;
+            if matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun) {
+                weekend += p.seconds;
+            }
+            days.insert(p.day);
+        }
+        if unit == SheetUnit::Month || p.has_day() {
+            let start = unit.start_of(p.day);
+            if let Some(bar) = bars.iter_mut().find(|(s, _)| *s == start) {
+                bar.1 += p.seconds;
+            }
         }
     }
     let session_total: u64 = history
@@ -105,7 +118,7 @@ pub fn compute(
         .map(|p| p.seconds)
         .sum();
     let record_total = playtime.get(&id.key()).map_or(0, record_seconds);
-    let usual_hour = (seconds > 0).then(|| {
+    let usual_hour = (exact_seconds > 0).then(|| {
         by_hour
             .iter()
             .enumerate()
@@ -121,14 +134,14 @@ pub fn compute(
         bars,
         sessions,
         average_seconds: if sessions > 0 {
-            seconds / sessions as u64
+            tracked_seconds / sessions as u64
         } else {
             0
         },
         longest_seconds: longest,
         days: days.len(),
         usual_hour,
-        weekend_share: (seconds > 0).then(|| weekend as f32 / seconds as f32),
+        weekend_share: (day_seconds > 0).then(|| weekend as f32 / day_seconds as f32),
         first_played: history.first_played(id, playtime),
         last_played: history.last_played(id, playtime),
         changes: changes

@@ -137,6 +137,16 @@ pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Open the "Edit time played…" dialog for `id`, when the stats feature hook is installed.
+pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_playtime_dialog.clone())
+    {
+        open(id, window, cx);
+    }
+}
+
 /// Run first-launch / prefix preparation for `id`, when the game feature hook is installed.
 pub fn prepare_game(id: GameId, window: &mut Window, cx: &mut App) {
     if let Some(run) = cx

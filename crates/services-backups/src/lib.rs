@@ -27,6 +27,7 @@ mod backup_restore;
 pub mod backup_schedule;
 pub mod ludusavi;
 mod ludusavi_actions;
+pub mod manual_sessions;
 pub mod prefix_backup;
 pub mod prefix_snapshots;
 pub mod removed_games;
@@ -43,6 +44,7 @@ pub use backup_schedule::{BackupEntry, BackupKind, BackupStatus};
 pub use ludusavi::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
 };
+pub use manual_sessions::{ManualSession, ManualSessionDate};
 pub use prefix_backup::*;
 pub use prefix_snapshots::PrefixSnapshot;
 pub use removed_games::{
@@ -282,6 +284,22 @@ pub trait BackupsServiceExt {
     fn set_webdav_login(&self, login: Option<WebDavLogin>) -> Result<()>;
     fn rclone(&self) -> impl Future<Output = Option<rclone::Rclone>> + Send;
     fn rclone_info(&self) -> impl Future<Output = Option<RcloneInfo>> + Send;
+
+    fn list_manual_sessions(&self, id: &GameId) -> Vec<ManualSession>;
+    fn add_manual_session(
+        &self,
+        id: &GameId,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession>;
+    fn edit_manual_session(
+        &self,
+        id: &GameId,
+        manual_id: &str,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession>;
+    fn remove_manual_session(&self, id: &GameId, manual_id: &str) -> Result<bool>;
 }
 
 impl BackupsServiceExt for Backend {
@@ -598,6 +616,29 @@ impl BackupsServiceExt for Backend {
     }
     async fn rclone_info(&self) -> Option<RcloneInfo> {
         Svc(self.clone()).rclone_info().await
+    }
+    fn list_manual_sessions(&self, id: &GameId) -> Vec<ManualSession> {
+        Svc(self.clone()).list_manual_sessions(id)
+    }
+    fn add_manual_session(
+        &self,
+        id: &GameId,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession> {
+        Svc(self.clone()).add_manual_session(id, date, seconds)
+    }
+    fn edit_manual_session(
+        &self,
+        id: &GameId,
+        manual_id: &str,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession> {
+        Svc(self.clone()).edit_manual_session(id, manual_id, date, seconds)
+    }
+    fn remove_manual_session(&self, id: &GameId, manual_id: &str) -> Result<bool> {
+        Svc(self.clone()).remove_manual_session(id, manual_id)
     }
 }
 

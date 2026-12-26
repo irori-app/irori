@@ -170,7 +170,7 @@ pub use prefixes::AffectedDefaultPrefixGame;
 pub use screenshots::{Screenshot, ScreenshotIndex};
 pub use scripts::{ScriptInstall, ScriptProgress, ScriptPrompt, ScriptRun};
 pub use self_update::SelfUpdateChannel;
-pub use sessions::Session;
+pub use sessions::{Session, SessionPrecision};
 pub use settings::SettingsService;
 pub use smart_categories::{
     AchievementStatus, CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule,

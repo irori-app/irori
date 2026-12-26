@@ -130,8 +130,8 @@ impl Store for MemoryStore {
 
 static UI_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-struct TestBackend {
-    backend: Backend,
+pub(crate) struct TestBackend {
+    pub(crate) backend: Backend,
     _guard: parking_lot::MutexGuard<'static, ()>,
 }
 
@@ -179,7 +179,7 @@ fn reset_isolated_root(root: &std::path::Path) {
     }
 }
 
-fn start(cx: &mut TestAppContext) -> TestBackend {
+pub(crate) fn start(cx: &mut TestAppContext) -> TestBackend {
     let guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
     reset_isolated_root(&root);
@@ -347,43 +347,37 @@ fn seed_rich_activity(backend: &Backend) {
             game: g1.key(),
             started: format!("{prev_year}-03-14T19:00:00Z"),
             seconds: 2400,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g2.key(),
             started: format!("{prev_year}-08-20T20:30:00Z"),
             seconds: 5400,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g2.key(),
             started: format!("{cur_year}-01-10T18:00:00Z"),
             seconds: 4200,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g3.key(),
             started: format!("{cur_year}-02-15T21:15:00Z"),
             seconds: 3600,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g5.key(),
             started: format!("{today_str}T14:00:00Z"),
             seconds: 3000,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g2.key(),
             started: format!("{today_str}T16:30:00Z"),
             seconds: 4800,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
     ];
     sessions::replace_all(&list).expect("seed sessions.jsonl");
@@ -789,36 +783,31 @@ fn year_in_review_new_stories_motion_themes_viewports_and_card_layouts(cx: &mut 
             game: g2.key(),
             started: format!("{review_year}-01-10T22:00:00Z"),
             seconds: 14_400,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g3.key(),
             started: format!("{review_year}-01-11T23:00:00Z"),
             seconds: 10_800,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g5.key(),
             started: format!("{review_year}-03-04T20:00:00Z"),
             seconds: 7_200,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g1.key(),
             started: format!("{review_year}-06-15T18:00:00Z"),
             seconds: 5_400,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
         sessions::Session {
             game: g4.key(),
             started: format!("{review_year}-09-20T15:00:00Z"),
             seconds: 3_600,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         },
     ];
     sessions::replace_all(&list).expect("seed 2025 sessions");
