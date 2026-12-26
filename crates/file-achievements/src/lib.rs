@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
-//! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies, plus local trophy and achievement sets written by console
-//! emulators ([`emulators`]: RPCS3, shadPS4, and Xenia).
+//! emulators (Goldberg, gbe_fork, CODEX, RUNE, OnlineFix, EMPRESS, CreamAPI,
+//! SmartSteamEmu, SKIDROW, RLD!, 3DMGAME, Anadius, RLE and .1911) record for
+//! DRM-free and offline copies, plus local trophy and achievement sets written
+//! by console emulators ([`emulators`]: RPCS3, shadPS4, and Xenia).
 
 pub mod discover;
 pub mod emulators;
 pub mod formats;
+mod locations;
 
 use std::path::{Path, PathBuf};
 

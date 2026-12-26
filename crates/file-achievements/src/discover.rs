@@ -14,22 +14,24 @@
 //!   or the name `saves_folder_name` gives): `%APPDATA%` for Windows games
 //!   (in their Wine prefix: every `drive_c/users/<user>/AppData/Roaming`),
 //!   `$XDG_DATA_HOME` or `~/.local/share` for native ones;
-//! * for Windows games, CODEX's and RUNE's `Steam/CODEX` and `Steam/RUNE`
-//!   under Public Documents, and `Steam/CODEX` under `%APPDATA%`.
+//! * for Windows games, the other shared emulator folders: CODEX, RUNE,
+//!   OnlineFix, EMPRESS, CreamAPI, SmartSteamEmu, SKIDROW, RLD!, Anadius,
+//!   RLE and .1911, each under the subset of `%APPDATA%`, `%LOCALAPPDATA%`,
+//!   Documents, Public Documents and `%PROGRAMDATA%` that emulator uses (and
+//!   their Wine prefix equivalents);
+//! * game-folder formats: 3DMGAME's `3DMGAME/<profile>/stats/achievements.ini`,
+//!   Profile's `Profile/<profile>/Stats/Achievements.Bin`, and UserStats'
+//!   `user_stats.ini` (also under `SteamData`).
 //!
-//! Each holds `<appid>/achievements.json` (Goldberg) or
-//! `<appid>/achievements.ini` (CODEX, RUNE). Every file found adds to the
-//! unlocks.
+//! Every file found adds to the unlocks.
 
 use std::path::{Path, PathBuf};
 
 use irori_core::Achievement;
 
 use super::formats::{self, LocalUnlock, Unlocks};
+use crate::locations::{Format, SaveFile, child, save_files as save_files_with_formats};
 
-/// Global save folder names of Goldberg (`Goldberg SteamEmu Saves`) and
-/// gbe_fork (`GSE Saves`).
-const SAVE_FOLDERS: [&str; 2] = ["GSE Saves", "Goldberg SteamEmu Saves"];
 /// Files that mark a Steam API library's folder.
 const LIBRARIES: [&str; 4] = [
     "steam_api.dll",
@@ -59,39 +61,7 @@ pub struct GameFiles {
     pub windows: bool,
 }
 
-/// This computer's folders the emulators save to, for games that don't run
-/// in a prefix.
-#[derive(Debug, Clone, Default)]
-pub struct HostDirs {
-    /// `%APPDATA%` (Windows).
-    pub appdata: Option<PathBuf>,
-    /// Public Documents (Windows).
-    pub public_documents: Option<PathBuf>,
-    /// `$XDG_DATA_HOME`, else `~/.local/share` (every other system).
-    pub data_home: Option<PathBuf>,
-}
-
-impl HostDirs {
-    pub fn current() -> Self {
-        if cfg!(windows) {
-            HostDirs {
-                appdata: dirs::config_dir(),
-                public_documents: std::env::var_os("PUBLIC")
-                    .map(|p| PathBuf::from(p).join("Documents")),
-                data_home: None,
-            }
-        } else {
-            let xdg = std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute());
-            HostDirs {
-                appdata: None,
-                public_documents: None,
-                data_home: xdg.or_else(|| dirs::home_dir().map(|h| h.join(".local").join("share"))),
-            }
-        }
-    }
-}
+pub use crate::locations::HostDirs;
 
 /// Where an app id came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,26 +140,15 @@ pub fn emulator_dirs(game: &GameFiles) -> Vec<PathBuf> {
     dirs
 }
 
-fn read(path: &Path) -> Option<String> {
-    std::fs::read(path).ok().map(|b| formats::decode(&b))
-}
+/// Largest achievement file read, so a huge or corrupt file stays cheap.
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
-/// A child of `dir` named `name` in any letter case (Windows games don't
-/// care, and their files may arrive spelled either way on Linux).
-fn child(dir: &Path, name: &str) -> PathBuf {
-    let exact = dir.join(name);
-    if exact.exists() {
-        return exact;
+pub(super) fn read(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return None;
     }
-    std::fs::read_dir(dir)
-        .ok()
-        .and_then(|entries| {
-            entries
-                .flatten()
-                .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-                .map(|e| e.path())
-        })
-        .unwrap_or(exact)
+    std::fs::read(path).ok().map(|b| formats::decode(&b))
 }
 
 /// The game's app id, first match wins: chosen by hand,
@@ -225,132 +184,62 @@ pub fn app_id(game: &GameFiles, dirs: &[PathBuf]) -> Option<(u32, AppIdSource)> 
     None
 }
 
-/// The user folders of a Wine prefix (`drive_c/users/*`).
-fn prefix_users(prefix: &Path) -> Vec<PathBuf> {
-    let users = child(&child(prefix, "drive_c"), "users");
-    let mut list: Vec<PathBuf> = std::fs::read_dir(&users)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
-                .map(|e| e.path())
-                .collect()
-        })
-        .unwrap_or_default();
-    list.sort();
-    list
-}
-
-/// Every `achievements.json` and `achievements.ini` that may hold `app`'s
-/// unlocks, in the order they are read.
+/// Every emulator achievement file that may hold `app`'s unlocks, in the
+/// order they are read.
 pub fn save_files(game: &GameFiles, host: &HostDirs, dirs: &[PathBuf], app: u32) -> Vec<PathBuf> {
-    let app = app.to_string();
-    let mut goldberg_roots: Vec<PathBuf> = Vec::new();
-    let mut names: Vec<String> = Vec::new();
-    for dir in dirs {
-        let settings = child(dir, "steam_settings");
-        if let Some(text) = read(&child(&settings, "configs.user.ini")) {
-            let saves = formats::save_settings(&text);
-            if let Some(path) = saves.local_save_path {
-                goldberg_roots.push(dir.join(path));
-            }
-            names.extend(saves.saves_folder_name);
-        }
-        if let Some(text) = read(&child(dir, "local_save.txt")) {
-            // Goldberg takes the file's text as a folder beside the library;
-            // an empty file means the library's own folder.
-            let name = text.lines().next().unwrap_or_default().trim();
-            goldberg_roots.push(if name.is_empty() {
-                dir.clone()
-            } else {
-                dir.join(name)
-            });
-        }
-    }
-    names.extend(SAVE_FOLDERS.iter().map(|s| s.to_string()));
-    names.dedup();
-
-    let mut appdata: Vec<PathBuf> = Vec::new();
-    let mut public_documents: Vec<PathBuf> = Vec::new();
-    let mut native_data: Vec<PathBuf> = Vec::new();
-    match &game.prefix {
-        Some(prefix) => {
-            for user in prefix_users(prefix) {
-                appdata.push(child(&child(&user, "AppData"), "Roaming"));
-                appdata.push(child(&user, "Application Data"));
-                public_documents.push(child(&user, "Documents"));
-            }
-        }
-        None if game.windows => {
-            appdata.extend(host.appdata.clone());
-            public_documents.extend(host.public_documents.clone());
-        }
-        None => native_data.extend(host.data_home.clone()),
-    }
-    for base in appdata.iter().chain(&native_data) {
-        for name in &names {
-            goldberg_roots.push(base.join(name));
-        }
-    }
-
-    let mut files: Vec<PathBuf> = goldberg_roots
-        .iter()
-        .map(|root| child(&child(root, &app), "achievements.json"))
-        .collect();
-    if game.windows {
-        let mut codex_roots: Vec<PathBuf> = Vec::new();
-        for docs in &public_documents {
-            let steam = child(docs, "Steam");
-            codex_roots.push(child(&steam, "CODEX"));
-            codex_roots.push(child(&steam, "RUNE"));
-        }
-        for base in &appdata {
-            codex_roots.push(child(&child(base, "Steam"), "CODEX"));
-        }
-        files.extend(
-            codex_roots
-                .iter()
-                .map(|root| child(&child(root, &app), "achievements.ini")),
-        );
-    }
-    let mut unique = Vec::new();
-    for f in files {
-        if !unique.contains(&f) {
-            unique.push(f);
-        }
-    }
-    unique
+    save_files_with_formats(game, host, dirs, app)
+        .into_iter()
+        .map(|file| file.path)
+        .collect()
 }
 
-/// Read every unlock in `files` that exists.
+/// Read every unlock in `files` that exists; `.ini` files are parsed as
+/// CODEX/RUNE section files and the rest as Goldberg JSON.
 pub fn read_unlocks(files: &[PathBuf]) -> (Unlocks, bool) {
+    let saves = files
+        .iter()
+        .map(|path| SaveFile {
+            path: path.clone(),
+            format: if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ini"))
+            {
+                Format::Codex
+            } else {
+                Format::Goldberg
+            },
+        })
+        .collect::<Vec<_>>();
+    read_save_unlocks(&saves)
+}
+
+/// Read every unlock in `files` with the parser each path needs.
+fn read_save_unlocks(files: &[SaveFile]) -> (Unlocks, bool) {
     let mut unlocks = Unlocks::new();
     let mut any = false;
     for file in files {
-        let Some(text) = read(file) else {
+        let Some(text) = read(&file.path) else {
             continue;
         };
-        let is_ini = file
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("ini"));
-        let found = if is_ini {
-            formats::codex_unlocks(&text)
-        } else {
-            match formats::goldberg_unlocks(&text) {
+        let found = match file.format {
+            Format::Goldberg => match formats::goldberg_unlocks(&text) {
                 Ok(found) => found,
                 Err(e) => {
-                    tracing::debug!("reading {}: {e:#}", file.display());
+                    tracing::debug!("reading {}: {e:#}", file.path.display());
                     continue;
                 }
-            }
+            },
+            Format::Codex => formats::codex_unlocks(&text),
+            Format::Sections => formats::sections_unlocks(&text),
+            Format::Skidrow => formats::skidrow_unlocks(&text),
+            Format::HexState => formats::hex_state_unlocks(&text),
+            Format::StateAndTime => formats::state_time_unlocks(&text),
+            Format::TextLines => formats::text_lines_unlocks(&text),
+            Format::UserStats => formats::user_stats_unlocks(&text),
         };
         any = true;
         for (name, unlock) in found {
-            let merged = match unlocks.get(&name) {
-                Some(old) => old.merge(unlock),
-                None => unlock,
-            };
-            unlocks.insert(name, merged);
+            formats::merge(&mut unlocks, name, unlock);
         }
     }
     (unlocks, any)
@@ -377,7 +266,8 @@ pub fn read_definitions(dirs: &[PathBuf], steam_language: &str) -> Vec<Achieveme
 pub fn discover(game: &GameFiles, host: &HostDirs, steam_language: &str) -> Option<Found> {
     let dirs = emulator_dirs(game);
     let (app_id, source) = app_id(game, &dirs)?;
-    let (unlocks, saves) = read_unlocks(&save_files(game, host, &dirs, app_id));
+    let files = save_files_with_formats(game, host, &dirs, app_id);
+    let (unlocks, saves) = read_save_unlocks(&files);
     let definitions = read_definitions(&dirs, steam_language);
     Some(Found {
         app_id,
@@ -550,7 +440,7 @@ mod tests {
         let host = HostDirs {
             data_home: Some(data),
             public_documents: Some(docs),
-            appdata: None,
+            ..Default::default()
         };
         let found = discover(&g, &host, "english").unwrap();
         assert_eq!(found.app_id, 70);
@@ -581,6 +471,21 @@ mod tests {
     }
 
     #[test]
+    fn read_rejects_oversized_and_non_file_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at_limit = tmp.path().join("limit.txt");
+        fs::write(&at_limit, vec![b'a'; MAX_FILE_BYTES as usize]).unwrap();
+        assert!(read(&at_limit).is_some());
+        let too_big = tmp.path().join("big.txt");
+        fs::write(&too_big, vec![b'a'; MAX_FILE_BYTES as usize + 1]).unwrap();
+        assert!(read(&too_big).is_none());
+        let dir = tmp.path().join("dir.txt");
+        fs::create_dir(&dir).unwrap();
+        assert!(read(&dir).is_none());
+        assert!(read(&tmp.path().join("missing.txt")).is_none());
+    }
+
+    #[test]
     fn a_chosen_id_without_files_finds_nothing_to_read() {
         let tmp = tempfile::tempdir().unwrap();
         let mut g = game(tmp.path());
@@ -589,5 +494,86 @@ mod tests {
         assert_eq!(found.source, Some(AppIdSource::Chosen));
         assert!(!found.emulator_files);
         assert!(found.unlocks.is_empty());
+    }
+    #[test]
+    fn reads_more_emulator_formats_in_a_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let prefix = root.join("prefix/pfx");
+        let mut g = game(root);
+        g.prefix = Some(prefix.clone());
+        g.windows = true;
+        write(&root.join("Game/bin/steam_appid.txt"), "480");
+        let users = prefix.join("drive_c/users");
+        let user = users.join("steamuser");
+        write(
+            &users.join("Public/Documents/OnlineFix/480/Stats/Achievements.ini"),
+            "[ACH_ONLINE]\nAchieved=true\nTimeUnlocked=100\n",
+        );
+        write(
+            &user.join("AppData/Roaming/EMPRESS/remote/480/achievements.json"),
+            r#"{"ACH_EMPRESS": {"earned": true, "earned_time": 110}}"#,
+        );
+        write(
+            &user.join("AppData/Roaming/CreamAPI/480/stats/CreamAPI.Achievements.cfg"),
+            "[ACH_CREAM]\nachieved = true\nunlocktime = 120\n",
+        );
+        write(
+            &user.join("AppData/Roaming/SmartSteamEmu/480/User/Achievements.ini"),
+            "[ACH_SSE]\nUnlocked=1\ntime=130\n",
+        );
+        write(
+            &user.join("Documents/SKIDROW/480/SteamEmu/UserStats/achiev.ini"),
+            "[Achievements]\nACH_SKIDROW=1@0@140\n",
+        );
+        write(
+            &prefix.join("drive_c/ProgramData/RLD!/480/achievements.ini"),
+            "[ACH_RLD]\nState=01000000\nTime=00214365\n",
+        );
+        write(
+            &user.join("AppData/Local/anadius/LSX emu/achievement_watcher/480/achievements.ini"),
+            "[ACH_ANADIUS]\nAchieved=1\nUnlockTime=150\n",
+        );
+        write(
+            &user.join("AppData/Roaming/RLE/480/achievements.ini"),
+            "[ACH_RLE]\nAchieved=1\nUnlockTime=160\n",
+        );
+        write(
+            &user.join("AppData/Roaming/.1911/480/achievement"),
+            "ACH_1911 1 170\n",
+        );
+        write(
+            &root.join("Game/3DMGAME/Player/stats/achievements.ini"),
+            "[State]\nACH_3DM=0101\n\n[Time]\nACH_3DM=00214365\n",
+        );
+        write(
+            &root.join("Game/Profile/Player/Stats/Achievements.Bin"),
+            "[ACH_PROFILE]\nHaveAchieved=1\nHaveAchievedTime=180\n",
+        );
+        write(
+            &root.join("Game/SteamData/user_stats.ini"),
+            "[ACHIEVEMENTS]\n\"ACH_USERSTATS\" = {unlocked = true, time = 190}\n",
+        );
+        let found = discover(&g, &HostDirs::default(), "english").unwrap();
+        assert_eq!(found.app_id, 480);
+        assert!(found.emulator_files);
+        for name in [
+            "ACH_ONLINE",
+            "ACH_EMPRESS",
+            "ACH_CREAM",
+            "ACH_SSE",
+            "ACH_SKIDROW",
+            "ACH_RLD",
+            "ACH_ANADIUS",
+            "ACH_RLE",
+            "ACH_1911",
+            "ACH_3DM",
+            "ACH_PROFILE",
+            "ACH_USERSTATS",
+        ] {
+            assert!(found.unlocks.contains_key(name), "missing {name}");
+            assert!(found.unlocks[name].earned, "{name}");
+        }
+        assert_eq!(found.unlocks["ACH_RLD"].time, 0x6543_2100);
     }
 }
