@@ -7,8 +7,9 @@ use std::sync::Arc;
 use anyhow::Result;
 use irori_recomp::{RecompExecutableMissing, RecompFilesMissing, RecompStore};
 use irori_ui::store_ports::recomp::{
-    AboutInfo, ByodState, Catalog, CatalogEntry, CopyScanQuery, DetectedCopy, DetectedSource,
-    FileMode, GroupedEntry, HandheldInfo, InstalledPcGame, Origin, RecompLaunchError, RecompPort,
+    AboutInfo, ByodState, Catalog, CatalogBuildOption, CatalogEntry, CatalogSource, CatalogWarning,
+    CopyScanQuery, DetectedCopy, DetectedSource, ExternalRecomp, FileMode, GroupedEntry,
+    HandheldInfo, ImportedExternalRecomp, InstalledPcGame, Origin, RecompLaunchError, RecompPort,
     RecompStatus, RomCandidate,
 };
 
@@ -16,6 +17,20 @@ struct TestRecomp(Arc<RecompStore>);
 
 pub(crate) fn recomp_port(store: Arc<RecompStore>) -> Arc<dyn RecompPort> {
     Arc::new(TestRecomp(store))
+}
+
+fn from_source(s: irori_recomp::CatalogSource) -> CatalogSource {
+    match s {
+        irori_recomp::CatalogSource::RecompLauncher => CatalogSource::RecompLauncher,
+        irori_recomp::CatalogSource::Quiver => CatalogSource::Quiver,
+    }
+}
+
+fn to_source(s: CatalogSource) -> irori_recomp::CatalogSource {
+    match s {
+        CatalogSource::RecompLauncher => irori_recomp::CatalogSource::RecompLauncher,
+        CatalogSource::Quiver => irori_recomp::CatalogSource::Quiver,
+    }
 }
 
 fn from_file_mode(m: irori_recomp::FileMode) -> FileMode {
@@ -83,6 +98,15 @@ pub(crate) fn recomp_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> 
         requirement_text: e.requirement_text().map(str::to_owned),
         player_note: e.boot.as_ref().and_then(|b| b.player_note.clone()),
         repo_url: e.repo_url(),
+        builds: irori_recomp::build_options_for(e)
+            .into_iter()
+            .map(|b| CatalogBuildOption {
+                source: from_source(b.source),
+                platform: b.platform,
+                version: b.version,
+                verified: b.verified,
+            })
+            .collect(),
     })
 }
 
@@ -95,7 +119,10 @@ fn from_group(g: irori_recomp::GroupedEntry) -> GroupedEntry {
     }
 }
 
-fn from_catalog(cat: &irori_recomp::Catalog) -> Arc<Catalog> {
+fn from_catalog(
+    cat: &irori_recomp::Catalog,
+    warnings: Vec<irori_recomp::CatalogWarning>,
+) -> Arc<Catalog> {
     Arc::new(Catalog {
         origins: cat
             .origins
@@ -115,20 +142,32 @@ fn from_catalog(cat: &irori_recomp::Catalog) -> Arc<Catalog> {
             .into_iter()
             .map(from_group)
             .collect(),
+        warnings: warnings
+            .into_iter()
+            .map(|w| CatalogWarning {
+                source: from_source(w.source),
+                message: w.message,
+            })
+            .collect(),
     })
 }
 
 #[irori_core::async_trait]
 impl RecompPort for TestRecomp {
     fn catalog_snapshot(&self) -> Option<Arc<Catalog>> {
-        self.0.catalog_snapshot().map(|c| from_catalog(&c))
+        self.0
+            .catalog_snapshot()
+            .map(|c| from_catalog(&c, self.0.catalog_warnings()))
     }
     fn clear_catalog_cache(&self) {
         self.0.clear_catalog_cache();
     }
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let cat = self.0.refresh_catalog(force).await?;
-        Ok(from_catalog(&cat))
+        Ok(from_catalog(&cat, self.0.catalog_warnings()))
+    }
+    fn set_preferred_source(&self, app: &str, source: CatalogSource) {
+        self.0.set_preferred_source(app, to_source(source));
     }
     fn recomp_status(&self, _: &str) -> Option<RecompStatus> {
         None
@@ -210,5 +249,36 @@ impl RecompPort for TestRecomp {
                 )
             })
             .collect()
+    }
+    async fn discover_external_recomps(&self) -> Vec<ExternalRecomp> {
+        self.0
+            .discover_external_recomps()
+            .await
+            .into_iter()
+            .map(|e| ExternalRecomp {
+                key: e.key,
+                launcher: from_source(e.launcher),
+                title: e.title,
+                version: e.version,
+                folder: e.folder,
+                played_secs: e.played_secs,
+                dismissed: e.dismissed,
+            })
+            .collect()
+    }
+    async fn import_external_recomp(&self, key: &str) -> Result<ImportedExternalRecomp> {
+        let imp = self.0.import_external_recomp(key).await?;
+        Ok(ImportedExternalRecomp {
+            app_name: imp.app_name,
+            title: imp.title,
+            platform: imp.platform,
+            prefix: imp.prefix,
+            played_secs: imp.played_secs,
+            last_played: imp.last_played,
+            sessions: imp.sessions,
+        })
+    }
+    async fn dismiss_external_recomps(&self, keys: Vec<String>) -> Result<()> {
+        self.0.dismiss_external_recomps(&keys).await
     }
 }

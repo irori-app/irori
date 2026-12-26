@@ -12,14 +12,13 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::{GameId, Runner};
+use irori_core::{GameId, HostPlatform, InstallPlatform, Runner};
 use irori_ui::art::art_store;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::recomp::CatalogEntry;
-use irori_ui::store_ports::recomp::DetectedCopy;
+use irori_ui::store_ports::recomp::{CatalogEntry, CatalogSource, DetectedCopy};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface_inset};
 use irori_ui::theme::UiColors;
@@ -65,6 +64,7 @@ pub(crate) fn open_detail_dialog(
             origin_label,
             detected_copy,
             selected_ix: initial_ix,
+            selected_source: None,
             expanded_desc: false,
             expanded_features: false,
             images: irori_ui::art::LruImageCache::new(12, cx),
@@ -102,6 +102,7 @@ struct RecompDetailDialog {
     origin_label: Option<String>,
     detected_copy: Option<DetectedCopy>,
     selected_ix: usize,
+    selected_source: Option<CatalogSource>,
     expanded_desc: bool,
     expanded_features: bool,
     images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
@@ -336,12 +337,95 @@ impl RecompDetailDialog {
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.selected_ix = ix;
+                            this.selected_source = None;
                             this.expanded_desc = false;
                             this.expanded_features = false;
                             cx.notify();
                         }))
                     }),
                 ))
+                .into_any_element(),
+        )
+    }
+
+    /// Host-playable distinct catalog sources for `entry` (`RecompLauncher`, `Quiver`),
+    /// each paired with its best version string and verified flag.
+    fn host_source_options(&self, entry: &CatalogEntry) -> Vec<(CatalogSource, String, bool)> {
+        let host_ok = |p: InstallPlatform| match HostPlatform::current() {
+            HostPlatform::Windows => p == InstallPlatform::Windows,
+            HostPlatform::Linux => matches!(p, InstallPlatform::Linux | InstallPlatform::Windows),
+            HostPlatform::Mac => matches!(p, InstallPlatform::Mac | InstallPlatform::Windows),
+        };
+        let mut by_source: Vec<(CatalogSource, String, bool)> = Vec::new();
+        for src in [CatalogSource::RecompLauncher, CatalogSource::Quiver] {
+            let preferred = entry
+                .builds
+                .iter()
+                .filter(|b| b.source == src && host_ok(b.platform))
+                .max_by_key(|b| (!b.platform.needs_wine(), b.verified));
+            if let Some(b) = preferred {
+                by_source.push((src, b.version.clone(), b.verified));
+            }
+        }
+        by_source
+    }
+
+    fn effective_source(&self, entry: &CatalogEntry) -> Option<CatalogSource> {
+        let opts = self.host_source_options(entry);
+        if let Some(sel) = self.selected_source
+            && opts.iter().any(|(s, _, _)| *s == sel)
+        {
+            return Some(sel);
+        }
+        opts.first().map(|(s, _, _)| *s)
+    }
+
+    fn render_sources_section(
+        &self,
+        entry: &CatalogEntry,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let opts = self.host_source_options(entry);
+        if opts.len() < 2 {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let active = self.effective_source(entry);
+        Some(
+            v_flex()
+                .gap_1p5()
+                .child(heading_xs(t("manage.recomps.detail.sources_heading"), cx))
+                .child(
+                    segmented_track(cx)
+                        .flex_wrap()
+                        .children(opts.into_iter().enumerate().map(
+                            |(ix, (src, ver, verified))| {
+                                let label: SharedString = if ver.is_empty() {
+                                    SharedString::new_static(src.label())
+                                } else {
+                                    format!("{} · {ver}", src.label()).into()
+                                };
+                                segmented_pill(
+                                    ElementId::Name(format!("recomp-src-{ix}").into()),
+                                    active == Some(src),
+                                    c.primary,
+                                    cx,
+                                )
+                                .when(verified, |pill| {
+                                    pill.child(
+                                        Icon::new(IconName::Check).xsmall().text_color(c.success),
+                                    )
+                                })
+                                .child(label)
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.selected_source = Some(src);
+                                        cx.notify();
+                                    },
+                                ))
+                            },
+                        )),
+                )
                 .into_any_element(),
         )
     }
@@ -606,16 +690,26 @@ impl RecompDetailDialog {
                 loading: true,
                 ..CapsuleBtn::outline("recomp-detail-busy", t("manage.recomps.action.installing"))
             },
-            CardStatus::Available => cap_btn(
-                "recomp-detail-install",
-                CapsuleBtnVariant::Primary,
-                Some(IconName::Download),
-                t("manage.recomps.action.install"),
-                move |_, w, cx| {
-                    let e = entry.clone();
-                    close_and_defer(w, cx, move |w, cx| trigger_one_click_install(e, w, cx));
-                },
-            ),
+            CardStatus::Available => {
+                let chosen_source = self.effective_source(&entry);
+                cap_btn(
+                    "recomp-detail-install",
+                    CapsuleBtnVariant::Primary,
+                    Some(IconName::Download),
+                    t("manage.recomps.action.install"),
+                    move |_, w, cx| {
+                        let e = entry.clone();
+                        close_and_defer(w, cx, move |w, cx| {
+                            if let Some(src) = chosen_source
+                                && let Some(store) = recomp_store(cx)
+                            {
+                                store.set_preferred_source(&e.id, src);
+                            }
+                            trigger_one_click_install(e, w, cx);
+                        });
+                    },
+                )
+            }
         };
         actions.push(cta.into_any_element());
         modal_footer(None, actions, cx)
@@ -634,6 +728,7 @@ impl Render for RecompDetailDialog {
             .pr_2()
             .child(self.render_hero_header(&entry, window, cx))
             .children(self.render_variants_section(&entry, cx))
+            .children(self.render_sources_section(&entry, cx))
             .children(self.render_features_section(&entry, cx))
             .child(self.render_requirement_strip(&entry, installed, cx))
     }

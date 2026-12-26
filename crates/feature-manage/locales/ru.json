@@ -2305,5 +2305,21 @@
   "manage.xbox.offline.title": "Игра офлайн",
   "manage.xbox.offline.turn_off": "Прекратить игру офлайн",
   "manage.xbox.offline.turn_on": "Сделать офлайн-ПК",
-  "manage.xbox.offline.unreadable": "Не удалось прочитать ответ Microsoft. Попробуйте позже."
+  "manage.xbox.offline.unreadable": "Не удалось прочитать ответ Microsoft. Попробуйте позже.",
+  "manage.recomps.action.import_external": "Импорт ({count})",
+  "manage.recomps.quiver_credit": "Каталог Quiver",
+  "manage.recomps.warning.partial_feed": "Не удалось обновить каталог {source}: {error}",
+  "manage.recomps.detail.sources_heading": "Источник каталога",
+  "manage.recomps.import.title": "Импорт установленных рекомпов",
+  "manage.recomps.import.subtitle": "Рекомпы, установленные через RecompLauncher или Quiver Launcher, остаются в своих папках с временем игры и настройками.",
+  "manage.recomps.import.empty": "Нет рекомпов для импорта.",
+  "manage.recomps.import.banner_one": "Найден 1 рекомп, установленный через {launcher}.",
+  "manage.recomps.import.banner_other": "Найдено рекомпов ({count}), установленных через {launcher}.",
+  "manage.recomps.import.banner_cta": "Импортировать",
+  "manage.recomps.import.confirm_one": "Импортировать 1 рекомп",
+  "manage.recomps.import.confirm_other": "Импортировать {count} рекомпов",
+  "manage.recomps.import.cancel": "Отмена",
+  "manage.recomps.import.done_one": "Импортирован 1 рекомп.",
+  "manage.recomps.import.done_other": "Импортировано рекомпов: {count}.",
+  "manage.recomps.import.failed": "Ошибка импорта"
 }

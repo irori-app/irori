@@ -2305,5 +2305,21 @@
   "manage.xbox.offline.title": "Joc offline",
   "manage.xbox.offline.turn_off": "Oprește jocul offline",
   "manage.xbox.offline.turn_on": "Fă-l PC offline",
-  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu."
+  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu.",
+  "manage.recomps.action.import_external": "Importă ({count})",
+  "manage.recomps.quiver_credit": "Catalog oferit de Quiver",
+  "manage.recomps.warning.partial_feed": "Catalogul {source} nu a putut fi reîmprospătat: {error}",
+  "manage.recomps.detail.sources_heading": "Sursă catalog",
+  "manage.recomps.import.title": "Importă recomps instalate",
+  "manage.recomps.import.subtitle": "Recomps instalate cu RecompLauncher sau Quiver Launcher rămân în folderele lor cu timpul de joc și setările.",
+  "manage.recomps.import.empty": "Nu mai există recomps de importat.",
+  "manage.recomps.import.banner_one": "S-a găsit 1 recomp instalat cu {launcher}.",
+  "manage.recomps.import.banner_other": "S-au găsit {count} recomps instalate cu {launcher}.",
+  "manage.recomps.import.banner_cta": "Importă",
+  "manage.recomps.import.confirm_one": "Importă 1 recomp",
+  "manage.recomps.import.confirm_other": "Importă {count} recomps",
+  "manage.recomps.import.cancel": "Anulează",
+  "manage.recomps.import.done_one": "S-a importat 1 recomp.",
+  "manage.recomps.import.done_other": "S-au importat {count} recomps.",
+  "manage.recomps.import.failed": "Importul a eșuat"
 }

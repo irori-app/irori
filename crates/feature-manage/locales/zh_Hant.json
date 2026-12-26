@@ -2305,5 +2305,21 @@
   "manage.xbox.offline.title": "離線遊玩",
   "manage.xbox.offline.turn_off": "停止離線遊玩",
   "manage.xbox.offline.turn_on": "設為離線電腦",
-  "manage.xbox.offline.unreadable": "無法讀取 Microsoft 的回應。請稍後再試。"
+  "manage.xbox.offline.unreadable": "無法讀取 Microsoft 的回應。請稍後再試。",
+  "manage.recomps.action.import_external": "匯入 ({count})",
+  "manage.recomps.quiver_credit": "目錄由 Quiver 提供",
+  "manage.recomps.warning.partial_feed": "無法重新整理 {source} 目錄：{error}",
+  "manage.recomps.detail.sources_heading": "目錄來源",
+  "manage.recomps.import.title": "匯入已安裝的重編譯版",
+  "manage.recomps.import.subtitle": "透過 RecompLauncher 或 Quiver Launcher 安裝的重編譯版將保留在原資料夾中，同時保留遊玩時間與設定。",
+  "manage.recomps.import.empty": "沒有可匯入的重編譯版。",
+  "manage.recomps.import.banner_one": "找到 1 個透過 {launcher} 安裝的重編譯版。",
+  "manage.recomps.import.banner_other": "找到 {count} 個透過 {launcher} 安裝的重編譯版。",
+  "manage.recomps.import.banner_cta": "匯入",
+  "manage.recomps.import.confirm_one": "匯入 1 個重編譯版",
+  "manage.recomps.import.confirm_other": "匯入 {count} 個重編譯版",
+  "manage.recomps.import.cancel": "取消",
+  "manage.recomps.import.done_one": "已匯入 1 個重編譯版。",
+  "manage.recomps.import.done_other": "已匯入 {count} 個重編譯版。",
+  "manage.recomps.import.failed": "匯入失敗"
 }

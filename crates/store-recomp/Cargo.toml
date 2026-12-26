@@ -25,13 +25,13 @@ parking_lot.workspace = true
 tracing.workspace = true
 fs4.workspace = true
 reqwest.workspace = true
+sha2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 junction = "2"
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
-sha2.workspace = true
 tempfile = "3"
 zip.workspace = true
 

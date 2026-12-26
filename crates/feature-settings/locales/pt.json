@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Reproduz capas e faixas animadas em GIF e WebP. Pausa automaticamente quando o Irori está desfocado, oculto, a executar um jogo ou com Reduzir movimento ativo.",
   "settings.option.animated_artwork.off": "Desativado",
   "settings.option.animated_artwork.hover": "Ao passar ou focar",
-  "settings.option.animated_artwork.always": "Sempre"
+  "settings.option.animated_artwork.always": "Sempre",
+  "settings.about.credit_quiver": "Catálogo do Quiver"
 }

@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Přehrávat animované obaly a bannery GIF a WebP. Automaticky se pozastaví, když je Irori na pozadí, skryté, běží hra nebo je zapnuto Omezení pohybu.",
   "settings.option.animated_artwork.off": "Vypnuto",
   "settings.option.animated_artwork.hover": "Najetí nebo výběr",
-  "settings.option.animated_artwork.always": "Vždy"
+  "settings.option.animated_artwork.always": "Vždy",
+  "settings.about.credit_quiver": "Katalog Quiver"
 }

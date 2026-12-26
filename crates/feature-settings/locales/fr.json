@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Lit les jaquettes et bannières animées GIF et WebP. Se met automatiquement en pause lorsqu’Irori est en arrière-plan, masqué, qu’un jeu tourne ou que Réduire les animations est activé.",
   "settings.option.animated_artwork.off": "Désactivé",
   "settings.option.animated_artwork.hover": "Survol ou sélection",
-  "settings.option.animated_artwork.always": "Toujours"
+  "settings.option.animated_artwork.always": "Toujours",
+  "settings.about.credit_quiver": "Catalogue Quiver"
 }

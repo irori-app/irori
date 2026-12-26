@@ -2305,5 +2305,21 @@
   "manage.xbox.offline.title": "오프라인 플레이",
   "manage.xbox.offline.turn_off": "오프라인 플레이 중단",
   "manage.xbox.offline.turn_on": "오프라인 PC로 지정",
-  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요."
+  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요.",
+  "manage.recomps.action.import_external": "가져오기 ({count})",
+  "manage.recomps.quiver_credit": "Quiver 제공 카탈로그",
+  "manage.recomps.warning.partial_feed": "{source} 카탈로그를 새로 고칠 수 없습니다: {error}",
+  "manage.recomps.detail.sources_heading": "카탈로그 출처",
+  "manage.recomps.import.title": "설치된 리컴프 가져오기",
+  "manage.recomps.import.subtitle": "RecompLauncher 또는 Quiver Launcher로 설치한 리컴프는 플레이 시간 및 설정과 함께 원래 폴더에 유지됩니다.",
+  "manage.recomps.import.empty": "가져올 리컴프가 없습니다.",
+  "manage.recomps.import.banner_one": "{launcher}로 설치된 리컴프 1개를 찾았습니다.",
+  "manage.recomps.import.banner_other": "{launcher}로 설치된 리컴프 {count}개를 찾았습니다.",
+  "manage.recomps.import.banner_cta": "가져오기",
+  "manage.recomps.import.confirm_one": "리컴프 1개 가져오기",
+  "manage.recomps.import.confirm_other": "리컴프 {count}개 가져오기",
+  "manage.recomps.import.cancel": "취소",
+  "manage.recomps.import.done_one": "리컴프 1개를 가져왔습니다.",
+  "manage.recomps.import.done_other": "리컴프 {count}개를 가져왔습니다.",
+  "manage.recomps.import.failed": "가져오기 실패"
 }

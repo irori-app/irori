@@ -2305,5 +2305,21 @@
   "manage.xbox.offline.title": "Offline spelen",
   "manage.xbox.offline.turn_off": "Offline spelen stoppen",
   "manage.xbox.offline.turn_on": "Offline pc maken",
-  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw."
+  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw.",
+  "manage.recomps.action.import_external": "Importeren ({count})",
+  "manage.recomps.quiver_credit": "Catalogus door Quiver",
+  "manage.recomps.warning.partial_feed": "{source}-catalogus kon niet worden vernieuwd: {error}",
+  "manage.recomps.detail.sources_heading": "Catalogusbron",
+  "manage.recomps.import.title": "Geïnstalleerde recomps importeren",
+  "manage.recomps.import.subtitle": "Recomps geïnstalleerd met RecompLauncher of Quiver Launcher blijven in hun mappen met speeltijd en instellingen.",
+  "manage.recomps.import.empty": "Geen recomps meer om te importeren.",
+  "manage.recomps.import.banner_one": "1 recomp gevonden geïnstalleerd met {launcher}.",
+  "manage.recomps.import.banner_other": "{count} recomps gevonden geïnstalleerd met {launcher}.",
+  "manage.recomps.import.banner_cta": "Importeren",
+  "manage.recomps.import.confirm_one": "1 recomp importeren",
+  "manage.recomps.import.confirm_other": "{count} recomps importeren",
+  "manage.recomps.import.cancel": "Annuleren",
+  "manage.recomps.import.done_one": "1 recomp geïmporteerd.",
+  "manage.recomps.import.done_other": "{count} recomps geïmporteerd.",
+  "manage.recomps.import.failed": "Importeren mislukt"
 }

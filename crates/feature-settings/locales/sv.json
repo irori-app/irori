@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Spela upp animerade GIF- och WebP-omslag och banderoller. Pausar automatiskt när Irori är i bakgrunden, dolt, kör ett spel eller Minska rörelse är på.",
   "settings.option.animated_artwork.off": "Av",
   "settings.option.animated_artwork.hover": "Hovra eller fokus",
-  "settings.option.animated_artwork.always": "Alltid"
+  "settings.option.animated_artwork.always": "Alltid",
+  "settings.about.credit_quiver": "Quiver-katalog"
 }

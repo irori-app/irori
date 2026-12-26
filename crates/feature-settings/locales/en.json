@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Play animated GIF and WebP covers and banners. Pauses automatically when Irori is unfocused, hidden, running a game, or Reduce motion is on.",
   "settings.option.animated_artwork.off": "Off",
   "settings.option.animated_artwork.hover": "Hover or focus",
-  "settings.option.animated_artwork.always": "Always"
+  "settings.option.animated_artwork.always": "Always",
+  "settings.about.credit_quiver": "Quiver catalog"
 }

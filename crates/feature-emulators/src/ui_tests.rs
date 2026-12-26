@@ -219,6 +219,7 @@ fn seed_recomp_store() -> (tempfile::TempDir, Arc<RecompStore>) {
         data: root.join("data"),
         catalog_url: Some("http://127.0.0.1:9/pc-catalog.json".into()),
         github_api_base: Some("http://127.0.0.1:9".into()),
+        ..Layout::default()
     };
     std::fs::create_dir_all(&layout.cache).expect("cache dir");
     let sample = serde_json::json!({

@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Riproduce copertine e banner animati GIF e WebP. Si mette automaticamente in pausa quando Irori non è in primo piano, è nascosto, un gioco è in esecuzione o Riduci movimento è attivo.",
   "settings.option.animated_artwork.off": "Disattivato",
   "settings.option.animated_artwork.hover": "Passaggio o selezione",
-  "settings.option.animated_artwork.always": "Sempre"
+  "settings.option.animated_artwork.always": "Sempre",
+  "settings.about.credit_quiver": "Catalogo Quiver"
 }

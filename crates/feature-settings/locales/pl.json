@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Odtwarzaj animowane okładki i banery GIF oraz WebP. Automatycznie wstrzymywane, gdy Irori jest nieaktywne, ukryte, działa gra lub włączono Ogranicz ruch.",
   "settings.option.animated_artwork.off": "Wyłączone",
   "settings.option.animated_artwork.hover": "Po najechaniu lub wyborze",
-  "settings.option.animated_artwork.always": "Zawsze"
+  "settings.option.animated_artwork.always": "Zawsze",
+  "settings.about.credit_quiver": "Katalog Quiver"
 }

@@ -1,21 +1,67 @@
 //! Tolerant schema and title-grouping logic for `pc-catalog.json`.
 
 mod de;
+mod ops;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::MAX_CATALOG_BYTES;
+pub use ops::{parse_bytes, parse_reader};
+
 use de::{
     bool_lenient, de_arc_entries, enum_lenient, lenient_digest_map, lenient_string_map,
     lenient_struct_vec, opt_enum_lenient, opt_string_lenient, opt_struct_lenient, opt_u64_lenient,
     ser_arc_entries, string_lenient, u32_lenient, vec_string_lenient,
 };
+
+/// Community catalog feed providing a recompilation entry or build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CatalogSource {
+    RecompLauncher,
+    Quiver,
+}
+
+impl CatalogSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RecompLauncher => "RecompLauncher",
+            Self::Quiver => "Quiver",
+        }
+    }
+}
+
+/// Quiver-specific metadata attached to a catalog entry (standalone or merged).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuiverInfo {
+    pub catalog_id: String,
+    pub slug: String,
+    pub version: Option<String>,
+    pub pinned: bool,
+    pub released_at: Option<i64>,
+    pub recommended: u64,
+    pub installable_systems: Vec<String>,
+    pub preferred_executables: BTreeMap<String, Vec<String>>,
+}
+
+impl QuiverInfo {
+    pub fn has_installable_build(&self, system: &str) -> bool {
+        self.pinned
+            && self
+                .version
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+            && self
+                .installable_systems
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(system))
+    }
+}
 
 /// Top-level PC recompilation catalog.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -36,6 +82,9 @@ pub struct Catalog {
     pub origins: Vec<Origin>,
     #[serde(deserialize_with = "lenient_struct_vec")]
     pub titles: Vec<TitleGroup>,
+    /// Legacy or renamed app ids redirected to their current canonical id.
+    #[serde(deserialize_with = "lenient_string_map")]
+    pub replaced: BTreeMap<String, String>,
 }
 
 /// A console or platform origin listed in the catalog (`n64`, `x360`, `ps2`…).
@@ -87,6 +136,32 @@ pub struct FileDigest {
     pub sha256: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
     pub scan: Option<String>,
+    #[serde(deserialize_with = "bool_lenient")]
+    pub reviewed: bool,
+}
+
+impl FileDigest {
+    /// Whether the catalog explicitly verified this file (`scan == "green"` or
+    /// manually `reviewed`).
+    pub fn is_verified(&self) -> bool {
+        self.reviewed
+            || self
+                .scan
+                .as_deref()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("green"))
+    }
+
+    /// Whether the catalog reports a non-green scan verdict without manual
+    /// review (e.g. `pending`, `yellow`, `red`). Entries omitting `scan`
+    /// altogether are not blocked so custom/minimal catalogs keep working.
+    pub fn is_blocked_unverified(&self) -> bool {
+        !self.reviewed
+            && self
+                .scan
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("green"))
+    }
 }
 
 /// Structured launcher-support summary attached to a catalog entry.
@@ -165,13 +240,27 @@ pub struct CatalogEntry {
     #[serde(deserialize_with = "opt_string_lenient")]
     pub tag: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
+    pub linux_tag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub windows_tag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub macos_tag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub released: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub released_at: Option<String>,
     #[serde(deserialize_with = "opt_u64_lenient")]
     pub size: Option<u64>,
     #[serde(deserialize_with = "opt_u64_lenient")]
     pub downloads: Option<u64>,
     #[serde(deserialize_with = "opt_u64_lenient")]
+    pub players: Option<u64>,
+    #[serde(deserialize_with = "opt_u64_lenient")]
     pub stars: Option<u64>,
+    #[serde(deserialize_with = "bool_lenient")]
+    pub archived: bool,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub status: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
     pub blurb: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
@@ -214,6 +303,12 @@ pub struct CatalogEntry {
     pub about: Option<AboutInfo>,
     #[serde(deserialize_with = "opt_struct_lenient")]
     pub handheld: Option<HandheldInfo>,
+    /// Catalog feeds that list this entry (populated during merging).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<CatalogSource>,
+    /// Quiver-specific verified release and executable metadata, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiver: Option<QuiverInfo>,
 }
 
 /// Structured startup and BYOD file instructions from `pc-catalog.json`.
@@ -302,292 +397,4 @@ pub struct GroupedEntry {
     pub why: Option<String>,
     /// Competing ports of the same game (excluding `primary`).
     pub alternatives: Vec<Arc<CatalogEntry>>,
-}
-
-impl CatalogEntry {
-    /// Whether this entry is hidden from the default storefront (tool, source-only,
-    /// or upcoming placeholder).
-    pub fn is_hidden_non_game(&self) -> bool {
-        self.soon
-            || self
-                .boot
-                .as_ref()
-                .is_some_and(|b| matches!(b.kind, BootKind::NotAGame | BootKind::Source))
-    }
-
-    /// Parse `"owner/name"` for GitHub-hosted projects.
-    pub fn github_repo(&self) -> Option<(&str, &str)> {
-        if self.gitlab.is_some() || self.server.is_some() {
-            return None;
-        }
-        let raw = self.repo.as_deref()?.trim();
-        let trimmed = raw
-            .strip_prefix("https://github.com/")
-            .or_else(|| raw.strip_prefix("http://github.com/"))
-            .unwrap_or(raw)
-            .trim_end_matches('/');
-        let (owner, name) = trimmed.split_once('/')?;
-        if owner.is_empty() || name.is_empty() || name.contains('/') {
-            return None;
-        }
-        Some((owner, name))
-    }
-
-    /// Canonical web URL of the upstream repository.
-    pub fn repo_url(&self) -> Option<String> {
-        if let Some(gl) = self
-            .gitlab
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return Some(format!("https://gitlab.com/{}", gl.trim_start_matches('/')));
-        }
-        if let (Some(server), Some(repo)) = (
-            self.server
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty()),
-            self.repo
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty()),
-        ) {
-            let host = server
-                .strip_prefix("https://")
-                .or_else(|| server.strip_prefix("http://"))
-                .unwrap_or(server)
-                .trim_end_matches('/');
-            return Some(format!("https://{host}/{}", repo.trim_start_matches('/')));
-        }
-        let (owner, name) = self.github_repo()?;
-        Some(format!("https://github.com/{owner}/{name}"))
-    }
-
-    /// Whether the catalog lists a build for `system` (`"linux"`, `"windows"`, `"macos"`).
-    pub fn supports_system(&self, system: &str) -> bool {
-        self.systems.iter().any(|s| s.eq_ignore_ascii_case(system))
-            || self.assets.keys().any(|k| k.eq_ignore_ascii_case(system))
-    }
-
-    /// Whether the catalog marks this port as supporting Easy Setup.
-    pub fn is_easy_setup(&self) -> bool {
-        self.support
-            .as_ref()
-            .and_then(|s| s.easy_setup.as_deref())
-            .is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("none"))
-            || self
-                .boot
-                .as_ref()
-                .and_then(|b| b.files.as_ref())
-                .is_some_and(|f| {
-                    matches!(
-                        f.how,
-                        FileMode::Folder | FileMode::Flag | FileMode::Env | FileMode::None
-                    )
-                })
-    }
-
-    /// Expected BYOD file mode from `boot.files`, if present.
-    pub fn file_mode(&self) -> FileMode {
-        self.boot
-            .as_ref()
-            .and_then(|b| b.files.as_ref())
-            .map(|f| f.how)
-            .unwrap_or(FileMode::Unknown)
-    }
-
-    /// Best non-empty description for this port (`description` -> `blurb` -> `about.summary`).
-    pub fn best_description(&self) -> Option<&str> {
-        non_empty(self.description.as_deref())
-            .or_else(|| non_empty(self.blurb.as_deref()))
-            .or_else(|| non_empty(self.about.as_ref().and_then(|a| a.summary.as_deref())))
-    }
-
-    /// Best non-empty short blurb for cards (`blurb` -> `description` -> `about.summary`).
-    pub fn best_blurb(&self) -> Option<&str> {
-        non_empty(self.blurb.as_deref())
-            .or_else(|| non_empty(self.description.as_deref()))
-            .or_else(|| non_empty(self.about.as_ref().and_then(|a| a.summary.as_deref())))
-    }
-
-    /// Best human-readable description of what original game copy is required.
-    pub fn requirement_text(&self) -> Option<&str> {
-        self.boot
-            .as_ref()
-            .and_then(|b| b.files.as_ref())
-            .and_then(|f| f.what.as_deref())
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| self.needs.as_deref().filter(|s| !s.trim().is_empty()))
-    }
-
-    /// Whether community handheld reports confirm Steam Deck support.
-    pub fn supports_steam_deck(&self) -> bool {
-        self.handheld.as_ref().is_some_and(|h| {
-            h.ok && h
-                .devices
-                .iter()
-                .any(|d| d.eq_ignore_ascii_case("steam deck"))
-        })
-    }
-}
-
-impl Catalog {
-    /// Group competing ports of the same game using `catalog.titles`, selecting
-    /// each group's recommended `pick` as the primary card.
-    pub fn grouped_entries(&self, include_non_games: bool) -> Vec<GroupedEntry> {
-        let mut by_id: HashMap<&str, &Arc<CatalogEntry>> = HashMap::with_capacity(self.apps.len());
-        for app in &self.apps {
-            if !app.id.is_empty() && (include_non_games || !app.is_hidden_non_game()) {
-                by_id.insert(app.id.as_str(), app);
-            }
-        }
-
-        let mut consumed: HashSet<&str> = HashSet::new();
-        let mut out: Vec<GroupedEntry> = Vec::with_capacity(self.apps.len());
-
-        // Map `title_id` -> `TitleGroup` so entries keep catalog order while
-        // still merging siblings under their first appearance.
-        let mut groups_by_id: HashMap<&str, &TitleGroup> =
-            HashMap::with_capacity(self.titles.len());
-        for group in &self.titles {
-            if !group.id.is_empty() {
-                groups_by_id.insert(group.id.as_str(), group);
-            }
-        }
-
-        for app in &self.apps {
-            if app.id.is_empty() || consumed.contains(app.id.as_str()) {
-                continue;
-            }
-            if !include_non_games && app.is_hidden_non_game() {
-                continue;
-            }
-            if let Some(title_id) = app.title.as_deref()
-                && let Some(group) = groups_by_id.get(title_id)
-            {
-                let mut members: Vec<&Arc<CatalogEntry>> = group
-                    .pc
-                    .iter()
-                    .filter_map(|id| by_id.get(id.as_str()).copied())
-                    .filter(|entry| !consumed.contains(entry.id.as_str()))
-                    .collect();
-                if !members.iter().any(|m| m.id == app.id) {
-                    members.push(app);
-                }
-                if members.len() > 1 {
-                    let pick_id = group.pick_id();
-                    let primary_idx = pick_id
-                        .and_then(|pid| members.iter().position(|m| m.id == pid))
-                        .unwrap_or_else(|| {
-                            members
-                                .iter()
-                                .enumerate()
-                                .max_by_key(|(_, m)| {
-                                    (
-                                        m.is_easy_setup(),
-                                        m.downloads.unwrap_or(0),
-                                        m.stars.unwrap_or(0),
-                                    )
-                                })
-                                .map(|(i, _)| i)
-                                .unwrap_or(0)
-                        });
-                    let primary = Arc::clone(members.remove(primary_idx));
-                    consumed.insert(
-                        by_id
-                            .get(primary.id.as_str())
-                            .map(|e| e.id.as_str())
-                            .unwrap_or(""),
-                    );
-                    let mut alternatives = Vec::with_capacity(members.len());
-                    for alt in members {
-                        consumed.insert(alt.id.as_str());
-                        alternatives.push(Arc::clone(alt));
-                    }
-                    let group_name = if group.name.trim().is_empty() {
-                        primary.name.clone()
-                    } else {
-                        group.name.clone()
-                    };
-                    out.push(GroupedEntry {
-                        primary,
-                        group_name,
-                        why: group.why.clone(),
-                        alternatives,
-                    });
-                    continue;
-                }
-            }
-
-            consumed.insert(app.id.as_str());
-            out.push(GroupedEntry {
-                group_name: app.name.clone(),
-                primary: Arc::clone(app),
-                why: None,
-                alternatives: Vec::new(),
-            });
-        }
-
-        out
-    }
-
-    /// Upcoming (`soon: true`) game projects from the catalog, excluding
-    /// non-game tools. Returned in catalog order as single-entry groups so the
-    /// Recomp storefront can display them in its Coming soon tab.
-    pub fn coming_soon_entries(&self) -> Vec<GroupedEntry> {
-        self.apps
-            .iter()
-            .filter(|app| {
-                !app.id.is_empty()
-                    && app.soon
-                    && !app
-                        .boot
-                        .as_ref()
-                        .is_some_and(|b| matches!(b.kind, BootKind::NotAGame))
-            })
-            .map(|app| GroupedEntry {
-                group_name: app.name.clone(),
-                why: None,
-                primary: Arc::clone(app),
-                alternatives: Vec::new(),
-            })
-            .collect()
-    }
-
-    /// Find an entry by id (case-sensitive match).
-    pub fn find(&self, id: &str) -> Option<&CatalogEntry> {
-        self.apps.iter().find(|a| a.id == id).map(Arc::as_ref)
-    }
-
-    /// Look up the display name for an origin id (`"n64"` -> `"Nintendo 64"`).
-    pub fn origin_name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.origins
-            .iter()
-            .find(|o| o.id.eq_ignore_ascii_case(id))
-            .map(|o| o.name.as_str())
-            .unwrap_or(id)
-    }
-}
-
-fn non_empty(opt: Option<&str>) -> Option<&str> {
-    opt.map(str::trim).filter(|s| !s.is_empty())
-}
-
-/// Parse a catalog JSON buffer, enforcing [`MAX_CATALOG_BYTES`].
-pub fn parse_bytes(bytes: &[u8]) -> Result<Catalog> {
-    if bytes.len() > MAX_CATALOG_BYTES {
-        bail!(
-            "Recomp catalog exceeds the {} MiB safety limit",
-            MAX_CATALOG_BYTES / (1024 * 1024)
-        );
-    }
-    let trimmed = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    if !matches!(
-        trimmed.iter().find(|b| !b.is_ascii_whitespace()),
-        Some(b'{')
-    ) {
-        bail!("could not parse the Recomp catalog JSON: expected a top-level JSON object");
-    }
-    serde_json::from_slice(trimmed).context("could not parse the Recomp catalog JSON")
 }

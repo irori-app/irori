@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "播放動態 GIF 與 WebP 封面與橫幅。當 Irori 失去焦點、隱藏、執行遊戲或開啟減少動態效果時會自動暫停。",
   "settings.option.animated_artwork.off": "關閉",
   "settings.option.animated_artwork.hover": "懸停或選取時",
-  "settings.option.animated_artwork.always": "一律"
+  "settings.option.animated_artwork.always": "一律",
+  "settings.about.credit_quiver": "Quiver 目錄"
 }

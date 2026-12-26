@@ -1,9 +1,12 @@
 //! Release asset classification and platform/architecture selection.
 
+use serde::{Deserialize, Serialize};
+
 use crate::catalog::BootKind;
 
 /// Target operating system of a release asset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Os {
     Linux,
     Windows,

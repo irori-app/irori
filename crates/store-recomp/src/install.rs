@@ -11,12 +11,13 @@ use irori_core::{
     AppSettings, GameId, GameSettings, GameSettingsOverrides, InstallPlatform, InstallProgress,
     OpContext, Outcome, Paths, Runner, Store as _, json_store, util,
 };
-use irori_recomp_api::{Arch, AssetKind, CatalogEntry, FileMode, pick_asset};
+use irori_recomp_api::{AssetKind, CatalogEntry, CatalogSource, FileMode};
 
 use crate::byod;
-use crate::catalog::{self, ParsedRelease};
 use crate::extract;
-use crate::records::{ByodState, InstalledRecord, ReleaseManifest};
+use crate::import_external;
+use crate::quiver_resolve::{ResolvedRelease, preferred_exe_hints};
+use crate::records::{BroughtRecord, ByodState, InstalledRecord, ReleaseManifest};
 use crate::{RecompStore, os_of};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,9 @@ pub(crate) struct InstallMeta {
     pub(crate) asset_name: String,
     pub(crate) sha256: Option<String>,
     pub(crate) store_url: Option<String>,
+    pub(crate) catalog_source: CatalogSource,
+    pub(crate) quiver_slug: Option<String>,
+    pub(crate) listed_version: Option<String>,
 }
 
 struct DirectUrlSigner(String);
@@ -92,57 +96,39 @@ fn sibling(dir: &Path, suffix: &str) -> PathBuf {
     irori_core::store_helpers::sibling_dir(dir, suffix)
 }
 
-impl RecompStore {
-    pub(crate) async fn resolve_release_for(
-        &self,
-        app: &str,
-        platform: InstallPlatform,
-        check: CheckKind,
-    ) -> Result<(
-        CatalogEntry,
-        ParsedRelease,
-        irori_recomp_api::ReleaseAsset,
-        AssetKind,
-    )> {
-        let os = os_of(platform)?;
-        let entry = self.resolve_entry(app).await?;
-        let (owner, repo) = entry.github_repo().with_context(|| {
-            format!(
-                "{} is not hosted on GitHub releases; install it from its project page",
-                entry.name
-            )
-        })?;
-        let boot_kind = entry.boot.as_ref().map(|b| b.kind);
-        if let Some((release, asset, kind)) =
-            catalog::resolve_direct_catalog_asset(&self.layout, &entry, os, boot_kind).await
-        {
-            return Ok((entry, release, asset, kind));
-        }
-        if let Some((release, asset, kind)) =
-            catalog::resolve_web_release(&self.layout, &entry, os, boot_kind, check).await
-        {
-            return Ok((entry, release, asset, kind));
-        }
-        if let Some((release, asset, kind)) =
-            catalog::resolve_direct_assets_entry(&self.layout, &entry, os, boot_kind).await
-        {
-            return Ok((entry, release, asset, kind));
-        }
-        let release = catalog::fetch_latest_release(&self.layout, owner, repo, check).await?;
-        let assets = release.release_assets();
-        let pattern = entry.assets.get(os.catalog_key()).map(String::as_str);
-        let picked =
-            pick_asset(&assets, pattern, os, Arch::current(), boot_kind).with_context(|| {
-                format!(
-                    "No {} build was found in {} release {}",
-                    platform.label(),
-                    entry.name,
-                    release.tag_name
-                )
-            })?;
-        Ok((entry, release, picked.asset.clone(), picked.kind))
-    }
+fn resolve_sha_hex(
+    asset: &irori_recomp_api::ReleaseAsset,
+    entry: &CatalogEntry,
+    platform: InstallPlatform,
+) -> Option<String> {
+    asset.sha256.clone().or_else(|| {
+        let os_key = os_of(platform).ok()?.catalog_key();
+        entry.files.get(os_key).and_then(|f| {
+            let matched_name = f
+                .name
+                .as_deref()
+                .is_none_or(|n| n.eq_ignore_ascii_case(&asset.name));
+            matched_name
+                .then(|| f.sha256.clone())
+                .flatten()
+                .filter(|h| h.len() == 64)
+        })
+    })
+}
 
+struct ActivateArgs<'a> {
+    app: &'a str,
+    entry: &'a CatalogEntry,
+    title: &'a str,
+    target: &'a Path,
+    install_dir: &'a Path,
+    platform: InstallPlatform,
+    mode: Mode,
+    previous: Option<&'a InstalledRecord>,
+    ctx: &'a OpContext,
+}
+
+impl RecompStore {
     pub(crate) async fn run_pipeline(
         &self,
         app: &str,
@@ -172,9 +158,26 @@ impl RecompStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        (ctx.step)("Checking GitHub release");
-        let (entry, release, asset, kind) = self
-            .resolve_release_for(app, platform, CheckKind::Manual)
+        (ctx.step)("Checking release");
+        let previous_for_src = self.record(app);
+        let preferred_source = self.take_preferred_source(app).or_else(|| {
+            (mode == Mode::Update)
+                .then(|| {
+                    previous_for_src
+                        .as_ref()
+                        .map(InstalledRecord::effective_source)
+                })
+                .flatten()
+        });
+        let ResolvedRelease {
+            entry,
+            release,
+            asset,
+            kind,
+            source: resolved_source,
+            listed_version,
+        } = self
+            .resolve_release_for(app, platform, CheckKind::Manual, preferred_source)
             .await?;
         let title = if entry.name.trim().is_empty() {
             app.to_string()
@@ -228,19 +231,7 @@ impl RecompStore {
             &format!("downloading {} ({})", asset.name, release.tag_name),
         );
 
-        let sha_hex = asset.sha256.clone().or_else(|| {
-            let os_key = os_of(platform).ok()?.catalog_key();
-            entry.files.get(os_key).and_then(|f| {
-                let matched_name = f
-                    .name
-                    .as_deref()
-                    .is_none_or(|n| n.eq_ignore_ascii_case(&asset.name));
-                matched_name
-                    .then(|| f.sha256.clone())
-                    .flatten()
-                    .filter(|h| h.len() == 64)
-            })
-        });
+        let sha_hex = resolve_sha_hex(&asset, &entry, platform);
         let digest = sha_hex
             .as_deref()
             .and_then(|h| irori_depot::Digest::from_hex(irori_depot::Algorithm::Sha256, h).ok());
@@ -319,31 +310,20 @@ impl RecompStore {
             return Err(e.context(format!("Could not install {title}")));
         }
 
-        // Record the exact release files before merging any preserved user data.
-        let target_clone = target.clone();
-        let release_files =
-            Self::blocking(move || extract::collect_relative_files(&target_clone)).await?;
-
         let previous = self.record(app);
-        if mode == Mode::Update {
-            let prev_manifest: ReleaseManifest =
-                json_store::read_or_default(&self.layout.manifest_file(app));
-            let prev_byod = previous
-                .as_ref()
-                .map(|r| r.byod.clone())
-                .unwrap_or_default();
-            self.swap_update(&target, install_dir, app, &prev_manifest, &prev_byod)
-                .await?;
-        } else {
-            let data_dir = self.layout.app_data_dir(app);
-            let dir_c = install_dir.to_path_buf();
-            if let Ok(restored) =
-                Self::blocking(move || byod::restore_preserved(&data_dir, &dir_c)).await?
-                && restored > 0
-            {
-                log_line(ctx, &format!("restored {restored} preserved user file(s)"));
-            }
-        }
+        let release_manifest = self
+            .activate_unpacked_target(ActivateArgs {
+                app,
+                entry: &entry,
+                title: &title,
+                target: &target,
+                install_dir,
+                platform,
+                mode,
+                previous: previous.as_ref(),
+                ctx,
+            })
+            .await?;
 
         let meta = InstallMeta {
             version: release.tag_name.clone(),
@@ -351,6 +331,9 @@ impl RecompStore {
             asset_name: asset.name,
             sha256: sha_hex,
             store_url: release.html_url.clone().or_else(|| entry.repo_url()),
+            catalog_source: resolved_source,
+            quiver_slug: entry.quiver.as_ref().map(|q| q.slug.clone()),
+            listed_version,
         };
         self.finalize_install(
             app,
@@ -358,7 +341,7 @@ impl RecompStore {
             &title,
             install_dir,
             platform,
-            release_files,
+            release_manifest,
             previous,
             meta,
             ctx,
@@ -375,6 +358,63 @@ impl RecompStore {
         Ok(Outcome::Done)
     }
 
+    async fn activate_unpacked_target(&self, a: ActivateArgs<'_>) -> Result<ReleaseManifest> {
+        let (nested_target, nested_title, platform, nested_cancel) = (
+            a.target.to_path_buf(),
+            a.title.to_owned(),
+            a.platform,
+            a.ctx.cancel.clone(),
+        );
+        let nested_preferred = preferred_exe_hints(a.entry, platform);
+        if let Ok(true) = Self::blocking(move || {
+            extract::unpack_nested_archive_if_needed(
+                &nested_target,
+                platform,
+                &nested_title,
+                &nested_preferred,
+                &nested_cancel,
+            )
+        })
+        .await?
+        {
+            log_line(a.ctx, "unpacked nested release archive");
+        }
+
+        let target_clone = a.target.to_path_buf();
+        let release_manifest =
+            Self::blocking(move || extract::collect_release_manifest(&target_clone)).await?;
+
+        if a.mode == Mode::Update {
+            let mut prev_manifest: ReleaseManifest =
+                json_store::read_or_default(&self.layout.manifest_file(a.app));
+            if prev_manifest.files.is_empty()
+                && let Some(prev) = a.previous
+                && prev.kept_by_external().is_some()
+            {
+                let prev_clone = prev.clone();
+                prev_manifest =
+                    Self::blocking(move || import_external::takeover_manifest_for(&prev_clone))
+                        .await?;
+            }
+            let prev_byod = a.previous.map(|r| r.byod.clone()).unwrap_or_default();
+            self.swap_update(a.target, a.install_dir, a.app, &prev_manifest, &prev_byod)
+                .await?;
+        } else {
+            let data_dir = self.layout.app_data_dir(a.app);
+            let dir_c = a.install_dir.to_path_buf();
+            if let Ok(restored) =
+                Self::blocking(move || byod::restore_preserved(&data_dir, &dir_c)).await?
+                && restored > 0
+            {
+                log_line(
+                    a.ctx,
+                    &format!("restored {restored} preserved user file(s)"),
+                );
+            }
+        }
+        Ok(release_manifest)
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "internal helper takes explicit parameters matching its call site"
@@ -386,7 +426,7 @@ impl RecompStore {
         title: &str,
         install_dir: &Path,
         platform: InstallPlatform,
-        release_files: Vec<String>,
+        release_manifest: ReleaseManifest,
         previous: Option<InstalledRecord>,
         meta: InstallMeta,
         ctx: &OpContext,
@@ -394,7 +434,7 @@ impl RecompStore {
         // Read optional bundled `recomplauncher.json` for startup/notes hints.
         let dir_for_scan = install_dir.to_path_buf();
         let title_for_scan = title.to_string();
-        let boot_start = entry.boot.as_ref().and_then(|b| b.start.clone());
+        let catalog_hints = preferred_exe_hints(entry, platform);
         let (det, size, manifest_note) = Self::blocking(move || {
             let mut preferred = Vec::new();
             let mut m_note = None;
@@ -406,9 +446,7 @@ impl RecompStore {
                 }
                 m_note = m.player_note;
             }
-            if let Some(s) = boot_start {
-                preferred.push(s);
-            }
+            preferred.extend(catalog_hints);
             let det = extract::detect_result(&dir_for_scan, platform, &title_for_scan, &preferred);
             let size = extract::folder_size(&dir_for_scan);
             (det, size, m_note)
@@ -511,6 +549,13 @@ impl RecompStore {
 
         let player_note =
             manifest_note.or_else(|| entry.boot.as_ref().and_then(|b| b.player_note.clone()));
+        let brought = previous
+            .as_ref()
+            .and_then(|p| p.brought.clone())
+            .map(|b| BroughtRecord {
+                handed_over: true,
+                ..b
+            });
         let record = InstalledRecord {
             installed: true,
             title: title.to_string(),
@@ -521,6 +566,10 @@ impl RecompStore {
             tag: meta.tag,
             asset_name: meta.asset_name,
             sha256: meta.sha256,
+            catalog_source: Some(meta.catalog_source),
+            quiver_slug: meta.quiver_slug,
+            listed_version: meta.listed_version,
+            brought,
             platform,
             install_path: install_dir.to_string_lossy().into_owned(),
             executable,
@@ -539,12 +588,9 @@ impl RecompStore {
             executable_user_chosen,
         };
 
-        let _ = json_store::write(
-            &self.layout.manifest_file(app),
-            &ReleaseManifest {
-                files: release_files,
-            },
-        );
+        if let Err(e) = json_store::write(&self.layout.manifest_file(app), &release_manifest) {
+            tracing::warn!("saving recomp manifest for {app}: {e:#}");
+        }
         self.update_installed(|m| {
             m.insert(app.to_string(), record);
         })

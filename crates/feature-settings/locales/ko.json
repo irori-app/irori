@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "애니메이션 GIF 및 WebP 표지와 배너를 재생합니다. Irori가 비활성화되거나 숨겨졌을 때, 게임 실행 중일 때, 또는 동작 줄이기가 켜져 있을 때 자동으로 일시 중지됩니다.",
   "settings.option.animated_artwork.off": "끄기",
   "settings.option.animated_artwork.hover": "가리키기 또는 선택",
-  "settings.option.animated_artwork.always": "항상"
+  "settings.option.animated_artwork.always": "항상",
+  "settings.about.credit_quiver": "Quiver 카탈로그"
 }

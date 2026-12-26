@@ -3805,5 +3805,6 @@
   "settings.field.ui_animated_artwork.tip": "Воспроизводить анимированные обложки и баннеры GIF и WebP. Автоматически приостанавливается при потере фокуса, скрытии, запуске игры или при включённом уменьшении движения.",
   "settings.option.animated_artwork.off": "Выкл.",
   "settings.option.animated_artwork.hover": "При наведении или выборе",
-  "settings.option.animated_artwork.always": "Всегда"
+  "settings.option.animated_artwork.always": "Всегда",
+  "settings.about.credit_quiver": "Каталог Quiver"
 }
