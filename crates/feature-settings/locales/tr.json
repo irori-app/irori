@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Onayla",
   "settings.controller_map.overview.connected_hint": "Yeniden atamak için diyagramdaki bir eyleme veya düğmeye tıklayın ya da kontrolcüye basın",
   "settings.controller_map.overview.custom_confirm": "Özel",
+  "settings.controller_map.overview.desktop_nav": "Masaüstü gezinmesi",
+  "settings.controller_map.overview.desktop_nav_desc": "Herhangi bir oyun çalışmıyorken Irori masaüstü ekranlarında kumandayla gezinin.",
   "settings.controller_map.overview.fixed": "Sabit",
   "settings.controller_map.overview.fixed_tag": "Sabit",
   "settings.controller_map.overview.icons_short": "Simgeler",

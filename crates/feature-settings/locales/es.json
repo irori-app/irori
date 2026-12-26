@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Confirmar",
   "settings.controller_map.overview.connected_hint": "Haz clic en una acción o botón del diagrama para reasignar, o pulsa en el mando",
   "settings.controller_map.overview.custom_confirm": "Personalizado",
+  "settings.controller_map.overview.desktop_nav": "Navegación en escritorio",
+  "settings.controller_map.overview.desktop_nav_desc": "Navega por las pantallas de escritorio de Irori con un mando cuando no haya ningún juego abierto.",
   "settings.controller_map.overview.fixed": "Fijo",
   "settings.controller_map.overview.fixed_tag": "Fijo",
   "settings.controller_map.overview.icons_short": "Iconos",

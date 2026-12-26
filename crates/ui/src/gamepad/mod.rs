@@ -271,12 +271,18 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
 /// Fallback routing when `irori-bigpicture` has not installed a full input
 /// dispatcher (for example in standalone `irori-settings` tests): dispatches
 /// the corresponding GPUI action directly to the active window when Big
-/// Picture is current (or no navigator is installed).
+/// Picture is current or desktop navigation is enabled with no game running.
 fn dispatch_action_fallback(input: GamepadInput, cx: &mut App) {
     let in_desktop_mode = cx.has_global::<crate::nav::NavigatorHandle>()
         && crate::nav::navigator(cx).read(cx).current() != &crate::Route::BigPicture;
     if in_desktop_mode {
-        return;
+        let suppressed = cx.try_global::<crate::Models>().is_some_and(|m| {
+            m.statuses.read(cx).playing().next().is_some()
+                || !m.settings.read(cx).app.controller.desktop_navigation
+        });
+        if suppressed || input == GamepadInput::Guide {
+            return;
+        }
     }
     if let Some(handle) = active_window(cx) {
         let action = action_for(input);

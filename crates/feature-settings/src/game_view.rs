@@ -724,7 +724,10 @@ impl Render for GameSettingsView {
                 this.bg(cx.theme().background)
             })
             .children(backdrop)
-            .child(content);
+            .child(content)
+            .child(irori_ui::focus_zones::track_zone_bounds(
+                irori_ui::focus_zones::ZoneSlot::Content,
+            ));
         irori_ui::focus_zones::register_zone(
             irori_ui::focus_zones::ZoneSlot::SubNav,
             &self.nav_focus,
@@ -758,6 +761,11 @@ impl Render for GameSettingsView {
             .on_action(
                 cx.listener(|this, _: &irori_ui::focus_zones::NextTab, window, cx| {
                     this.step_navigation(1, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    this.search.update(cx, |s, cx| s.focus(window, cx));
                 }),
             )
             .child(nav)

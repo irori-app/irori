@@ -257,6 +257,7 @@ fn render_recent_header(palette: SidebarPalette, cx: &App) -> AnyElement {
                 .group_hover("sidebar-recent-hdr", |s| s.opacity(1.))
                 .child(
                     Button::new("sidebar-hide-recent")
+                        .tab_stop(false)
                         .xsmall()
                         .ghost()
                         .rounded_full()

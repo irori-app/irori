@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Confirmar",
   "settings.controller_map.overview.connected_hint": "Clique em qualquer ação ou botão no diagrama para remapear ou pressione no controle",
   "settings.controller_map.overview.custom_confirm": "Personalizado",
+  "settings.controller_map.overview.desktop_nav": "Navegação no desktop",
+  "settings.controller_map.overview.desktop_nav_desc": "Navegue pelas telas de desktop do Irori com um controle quando nenhum jogo estiver rodando.",
   "settings.controller_map.overview.fixed": "Fixo",
   "settings.controller_map.overview.fixed_tag": "Fixo",
   "settings.controller_map.overview.icons_short": "Ícones",

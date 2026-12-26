@@ -1,6 +1,6 @@
 use gpui_kit::{
-    Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    TestAppContext, Window, div,
+    Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, PlatformInput,
+    Render, Styled as _, TestAppContext, Window, div,
 };
 
 use super::*;
@@ -372,4 +372,300 @@ fn capture_suppresses_navigation_until_guard_drops(cx: &mut TestAppContext) {
 
     let actions_after = window.update(cx, |v, _, _| v.actions.clone()).unwrap();
     assert_eq!(actions_after, vec!["back", "confirm", "next_page"]);
+}
+
+#[gpui_kit::test]
+fn desktop_dispatch_routes_when_active_and_respects_gates(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        pointer::install(cx);
+        let model = cx.new(|_| GamepadModel::default());
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let capture_flag = capture::state(cx).active_flag();
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(model, shared, tx, Some(Arc::new(dispatch_input)), cx);
+    });
+
+    let window = cx.add_window(|window, cx| {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Aware { focus, downs: 0 }
+    });
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    // Ensure we are on a desktop route (Library) and turn hide_pointer off to
+    // prove focus rings (last_input_was_keyboard) still activate on pad input.
+    backend.settings.update_app(|s| {
+        s.controller.desktop_navigation = true;
+        s.controller.hide_pointer = false;
+        s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Start;
+    });
+    cx.update(|cx| nav::navigate(Route::Library, cx));
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position: gpui_kit::point(gpui_kit::px(10.), gpui_kit::px(10.)),
+                pressed_button: None,
+                modifiers: gpui_kit::Modifiers::default(),
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    assert!(
+        !cx.update_window(window.into(), |_, w, _| w.last_input_was_keyboard())
+            .unwrap()
+    );
+
+    // 1. Desktop routing delivers inputs and enables focus_visible even with hide_pointer=false.
+    cx.update(|cx| dispatch_input(GamepadInput::Down, cx));
+    cx.run_until_parked();
+    assert_eq!(window.update(cx, |a, _, _| a.downs).unwrap(), 1);
+    assert!(
+        cx.update_window(window.into(), |_, w, _| w.last_input_was_keyboard())
+            .unwrap(),
+        "controller input must show focus rings even when hidePointer is false"
+    );
+
+    // 2. Guide stays free for Steam under default HoldButton::Start.
+    cx.update(|cx| dispatch_input(GamepadInput::Guide, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Library
+    );
+
+    // 3. Opting out via desktop_navigation = false suppresses desktop routing.
+    backend
+        .settings
+        .update_app(|s| s.controller.desktop_navigation = false);
+    cx.run_until_parked();
+    cx.update(|cx| dispatch_input(GamepadInput::Down, cx));
+    cx.run_until_parked();
+    assert_eq!(window.update(cx, |a, _, _| a.downs).unwrap(), 1);
+
+    // 4. Re-enabling desktop_navigation while a game is running still suppresses routing.
+    let running_id = irori_core::GameId::new(irori_core::Runner::Sideload, "test-running");
+    backend
+        .settings
+        .update_app(|s| s.controller.desktop_navigation = true);
+    backend
+        .statuses
+        .set(&running_id, irori_core::StatusKind::Playing);
+    cx.run_until_parked();
+    cx.update(|cx| dispatch_input(GamepadInput::Down, cx));
+    cx.run_until_parked();
+    assert_eq!(window.update(cx, |a, _, _| a.downs).unwrap(), 1);
+
+    // 5. Game stops + HoldButton::Guide opts Guide into opening Big Picture.
+    backend
+        .statuses
+        .set(&running_id, irori_core::StatusKind::Done);
+    backend.settings.update_app(|s| {
+        s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Guide;
+    });
+    cx.run_until_parked();
+    cx.update(|cx| dispatch_input(GamepadInput::Guide, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::BigPicture
+    );
+}
+
+#[gpui_kit::test]
+fn controller_hints_activate_on_pad_and_clear_on_real_keyboard_input(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    backend
+        .settings
+        .update_app(|s| s.controller.desktop_navigation = true);
+    let model = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        pointer::install(cx);
+        // Install keystroke interceptor mirroring `install`: ignores synthesized
+        // gamepad keystrokes and inert f24, clears controller hints on real keys.
+        cx.intercept_keystrokes(|event, _, cx| {
+            if is_synthesizing() || event.keystroke.key.eq_ignore_ascii_case("f24") {
+                return;
+            }
+            set_last_input_source(InputSource::Keyboard);
+            irori_ui::controller_hint::clear(cx);
+        })
+        .detach();
+        let model = cx.new(|_| GamepadModel::default());
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let capture_flag = capture::state(cx).active_flag();
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(
+            model.clone(),
+            shared,
+            tx,
+            Some(Arc::new(dispatch_input)),
+            cx,
+        );
+        nav::navigate(Route::Library, cx);
+        model
+    });
+    let window = cx.add_window(|_, cx| Plain {
+        first: cx.focus_handle().tab_stop(true),
+        second: cx.focus_handle().tab_stop(true),
+    });
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    let watch = RefCell::new(ConnectWatch::default());
+    let echoes = RefCell::new(EchoFilter::default());
+    cx.update(|cx| {
+        on_message(
+            Message::Input {
+                input: GamepadInput::Down,
+                kind: ControllerKind::PlayStation5,
+            },
+            false,
+            &watch,
+            &model,
+            &echoes,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let st = cx.read(irori_ui::controller_hint::current);
+    assert!(st.active, "pad navigation activates controller hints");
+    assert_eq!(
+        st.family,
+        irori_ui::controller_hint::HintFamily::PlayStation
+    );
+
+    // Real keyboard press clears controller hints globally.
+    cx.update_window(window.into(), |_, window, cx| {
+        let ks = gpui_kit::Keystroke::parse("a").unwrap();
+        let _ = window.dispatch_keystroke(ks, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        !cx.read(|cx| irori_ui::controller_hint::current(cx).active),
+        "real keyboard input clears controller hints"
+    );
+}
+
+#[gpui_kit::test]
+fn right_stick_scroll_and_y_search_route_cleanly(cx: &mut TestAppContext) {
+    struct DesktopProbe {
+        focus: FocusHandle,
+        searches: usize,
+        ctrl_ks: usize,
+        scrolls: Vec<(
+            gpui_kit::Point<gpui_kit::Pixels>,
+            gpui_kit::Point<gpui_kit::Pixels>,
+        )>,
+        handle_search: bool,
+    }
+
+    impl Render for DesktopProbe {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut el = div()
+                .id("probe")
+                .size_full()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, _| {
+                    if ev.keystroke.key == "k" && ev.keystroke.modifiers.secondary() {
+                        this.ctrl_ks += 1;
+                    }
+                }))
+                .on_scroll_wheel(cx.listener(|this, ev: &gpui_kit::ScrollWheelEvent, _, _| {
+                    if let gpui_kit::ScrollDelta::Pixels(delta) = ev.delta {
+                        this.scrolls.push((ev.position, delta));
+                    }
+                }));
+            if self.handle_search {
+                el = el.on_action(cx.listener(
+                    |this, _: &irori_ui::focus_zones::FocusSearch, _, _| {
+                        this.searches += 1;
+                    },
+                ));
+            }
+            el.child("Probe")
+        }
+    }
+
+    let window = cx.add_window(|window, cx| {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        DesktopProbe {
+            focus,
+            searches: 0,
+            ctrl_ks: 0,
+            scrolls: Vec::new(),
+            handle_search: true,
+        }
+    });
+    cx.run_until_parked();
+
+    // Y dispatches FocusSearch when the screen handles it.
+    cx.update_window(window.into(), |_, window, cx| {
+        route_in_window(GamepadInput::Search, window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        window
+            .update(cx, |p, _, _| (p.searches, p.ctrl_ks))
+            .unwrap(),
+        (1, 0)
+    );
+
+    // When a screen has no inline FocusSearch handler, Y falls back to Ctrl+K.
+    window
+        .update(cx, |p, _, cx| {
+            p.handle_search = false;
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        route_in_window(GamepadInput::Search, window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        window
+            .update(cx, |p, _, _| (p.searches, p.ctrl_ks))
+            .unwrap(),
+        (1, 1)
+    );
+
+    // Right-stick scroll synthesizes a pixel ScrollWheelEvent at the focused zone.
+    cx.update_window(window.into(), |_, window, cx| {
+        scroll_in_window(0.0, -18.0, window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let scrolls = window.update(cx, |p, _, _| p.scrolls.clone()).unwrap();
+    assert_eq!(scrolls.len(), 1);
+    assert_eq!(
+        scrolls[0].1,
+        gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-18.))
+    );
 }

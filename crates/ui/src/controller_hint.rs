@@ -1,82 +1,38 @@
 //! Event-driven controller hint state shared with desktop feature crates.
 
-use gpui_kit::{App, AppContext as _, Entity, Global};
+pub use irori_ui_kit::controller_hint::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HintFamily {
-    #[default]
-    Xbox,
-    PlayStation,
-    Nintendo,
-}
-
-impl HintFamily {
-    /// Button labels as `[confirm, back, x, y, lb, rb]`.
-    pub const fn glyphs(self) -> [&'static str; 6] {
-        match self {
-            Self::Xbox => ["A", "B", "X", "Y", "LB", "RB"],
-            Self::PlayStation => ["✕", "○", "□", "△", "L1", "R1"],
-            Self::Nintendo => ["B", "A", "Y", "X", "L", "R"],
-        }
+/// Render the contextual desktop button-hint bar for `route` when active.
+pub fn render_desktop_bar(
+    route: &crate::Route,
+    cx: &gpui_kit::App,
+) -> Option<gpui_kit::AnyElement> {
+    use crate::{Route as R, i18n::t};
+    let st = current(cx);
+    if !st.active
+        || matches!(
+            route,
+            R::BigPicture | R::Onboarding | R::Game(_) | R::YearInReview(_)
+        )
+    {
+        return None;
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ControllerHintState {
-    pub active: bool,
-    pub family: HintFamily,
-}
-
-struct HintGlobal(Entity<ControllerHintState>);
-impl Global for HintGlobal {}
-
-pub fn install(cx: &mut App) {
-    if !cx.has_global::<HintGlobal>() {
-        let state = cx.new(|_| ControllerHintState::default());
-        cx.set_global(HintGlobal(state));
-    }
-}
-
-pub fn model(cx: &App) -> Option<Entity<ControllerHintState>> {
-    cx.try_global::<HintGlobal>().map(|g| g.0.clone())
-}
-
-pub fn current(cx: &App) -> ControllerHintState {
-    model(cx).map(|m| *m.read(cx)).unwrap_or_default()
-}
-
-pub fn set_active(family: HintFamily, cx: &mut App) {
-    let Some(e) = model(cx) else { return };
-    let next = ControllerHintState {
-        active: true,
-        family,
-    };
-    e.update(cx, |s, cx| {
-        if *s != next {
-            *s = next;
-            cx.notify();
-        }
-    });
-}
-
-pub fn clear(cx: &mut App) {
-    let Some(e) = model(cx) else { return };
-    e.update(cx, |s, cx| {
-        if s.active {
-            s.active = false;
-            cx.notify();
-        }
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::HintFamily::{Nintendo, PlayStation, Xbox};
-
-    #[test]
-    fn glyph_families_return_expected_labels() {
-        assert_eq!(Xbox.glyphs(), ["A", "B", "X", "Y", "LB", "RB"]);
-        assert_eq!(PlayStation.glyphs(), ["✕", "○", "□", "△", "L1", "R1"]);
-        assert_eq!(Nintendo.glyphs(), ["B", "A", "Y", "X", "L", "R"]);
-    }
+    let tabs = matches!(
+        route,
+        R::Library | R::Settings(_) | R::GameSettings(..) | R::Stores
+    );
+    let labels = [
+        t("ui.controller_hint.select"),
+        t("ui.controller_hint.back"),
+        t("ui.controller_hint.search"),
+        t("ui.controller_hint.tabs"),
+        t("ui.controller_hint.scroll"),
+    ];
+    Some(crate::components::desktop_hint_bar(
+        st.family.glyphs(),
+        st.family.right_stick_glyph(),
+        tabs,
+        labels,
+        cx,
+    ))
 }

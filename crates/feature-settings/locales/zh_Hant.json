@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "確認",
   "settings.controller_map.overview.connected_hint": "點擊圖示中的操作或按鍵以重新對應，或直接按下控制器按鍵",
   "settings.controller_map.overview.custom_confirm": "自訂",
+  "settings.controller_map.overview.desktop_nav": "桌面導覽",
+  "settings.controller_map.overview.desktop_nav_desc": "沒有執行遊戲時，使用控制器瀏覽 Irori 的桌面介面。",
   "settings.controller_map.overview.fixed": "固定",
   "settings.controller_map.overview.fixed_tag": "固定",
   "settings.controller_map.overview.icons_short": "圖示",

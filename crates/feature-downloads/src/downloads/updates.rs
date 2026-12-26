@@ -282,13 +282,16 @@ impl DownloadsView {
                 open_id,
                 game,
                 title,
-                div()
-                    .text_sm()
-                    .truncate()
-                    .text_color(c.muted)
-                    .child(detail)
-                    .into_any_element(),
-                None,
+                (
+                    div()
+                        .text_sm()
+                        .truncate()
+                        .text_color(c.muted)
+                        .child(detail)
+                        .into_any_element(),
+                    None,
+                ),
+                cx,
             ))
             .child(h_flex().flex_shrink_0().gap_2().children(actions))
             .into_any_element()

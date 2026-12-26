@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Confirmă",
   "settings.controller_map.overview.connected_hint": "Apasă pe orice acțiune sau buton din diagramă pentru remapare sau apasă pe controller",
   "settings.controller_map.overview.custom_confirm": "Personalizat",
+  "settings.controller_map.overview.desktop_nav": "Navigare pe desktop",
+  "settings.controller_map.overview.desktop_nav_desc": "Navighează ecranele desktop ale Irori cu un controler atunci când nu rulează niciun joc.",
   "settings.controller_map.overview.fixed": "Fix",
   "settings.controller_map.overview.fixed_tag": "Fix",
   "settings.controller_map.overview.icons_short": "Pictograme",

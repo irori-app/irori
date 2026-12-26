@@ -316,8 +316,8 @@ impl DownloadsView {
                 open_id,
                 row.game.clone(),
                 row.item.title.clone(),
-                subtitle,
-                error_el,
+                (subtitle, error_el),
+                cx,
             ))
             .child(
                 h_flex()

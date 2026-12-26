@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Bestätigen",
   "settings.controller_map.overview.connected_hint": "Klicke auf eine Aktion oder Taste im Diagramm zum Neubelegen oder drücke am Controller",
   "settings.controller_map.overview.custom_confirm": "Benutzerdef.",
+  "settings.controller_map.overview.desktop_nav": "Desktop-Navigation",
+  "settings.controller_map.overview.desktop_nav_desc": "Steuere Iroris Desktop-Ansichten mit einem Controller, solange kein Spiel läuft.",
   "settings.controller_map.overview.fixed": "Fest",
   "settings.controller_map.overview.fixed_tag": "Fest",
   "settings.controller_map.overview.icons_short": "Symbole",

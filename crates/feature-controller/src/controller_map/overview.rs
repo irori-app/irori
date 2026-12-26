@@ -8,6 +8,7 @@ pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -426,6 +427,20 @@ impl ButtonMapPanel {
             )
             .dbg("overview-nav-reset")
         });
+        let desktop_nav_switch = div()
+            .debug_selector(|| "overview-desktop-navigation".into())
+            .child(
+                Switch::new("overview-desktop-navigation")
+                    .checked(prefs.desktop_navigation)
+                    .accessibility_label(t("settings.controller_map.overview.desktop_nav"))
+                    .on_change(|on: &bool, _, cx| {
+                        let enabled = *on;
+                        irori_ui::backend(cx)
+                            .settings
+                            .update_app(|s| s.controller.desktop_navigation = enabled);
+                    }),
+            )
+            .into_any_element();
         let pickers = wrap_row()
             .gap_4()
             .child(picker(
@@ -439,6 +454,12 @@ impl ButtonMapPanel {
                 "settings.controller_map.overview.confirm_short",
                 "settings.controller_map.overview.confirm_button_desc",
                 confirm_dropdown,
+            ))
+            .child(picker(
+                "overview-desktop-nav",
+                "settings.controller_map.overview.desktop_nav",
+                "settings.controller_map.overview.desktop_nav_desc",
+                desktop_nav_switch,
             ));
         let footer = row_between()
             .px_3p5()

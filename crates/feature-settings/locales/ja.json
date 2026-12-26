@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "決定",
   "settings.controller_map.overview.connected_hint": "図の操作やボタンをクリックして再割り当て、またはコントローラーのボタンを押します",
   "settings.controller_map.overview.custom_confirm": "カスタム",
+  "settings.controller_map.overview.desktop_nav": "デスクトップ操作",
+  "settings.controller_map.overview.desktop_nav_desc": "ゲームを実行していないときにコントローラーで Irori のデスクトップ画面を操作します。",
   "settings.controller_map.overview.fixed": "固定",
   "settings.controller_map.overview.fixed_tag": "固定",
   "settings.controller_map.overview.icons_short": "アイコン",

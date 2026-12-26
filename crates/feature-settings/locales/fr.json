@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Valider",
   "settings.controller_map.overview.connected_hint": "Cliquez sur une action ou un bouton du schéma pour réaffecter, ou appuyez sur la manette",
   "settings.controller_map.overview.custom_confirm": "Personnalisé",
+  "settings.controller_map.overview.desktop_nav": "Navigation sur le bureau",
+  "settings.controller_map.overview.desktop_nav_desc": "Naviguez dans les écrans de bureau d'Irori à la manette lorsqu'aucun jeu n'est en cours.",
   "settings.controller_map.overview.fixed": "Fixe",
   "settings.controller_map.overview.fixed_tag": "Fixe",
   "settings.controller_map.overview.icons_short": "Icônes",
