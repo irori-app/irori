@@ -439,3 +439,54 @@ fn scenario_execution_automatic_target_and_cancelled_proxy_replacement(
     assert_eq!(std::fs::read(proxy).unwrap(), b"local fixture");
     assert!(!dir.join("OptiScaler.ini").exists());
 }
+
+#[gpui_kit::test]
+fn pipeline_lane_upscaling_value_wraps_instead_of_truncating_on_narrow_tile(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _guard = crate::lock_test_settings();
+    let _lang = RestoreLang;
+    let (handle, _panel, _, _tmp) =
+        crate::ui_tests::open_at_with_win_game(600., 900., "lane-value-wrap", cx, |id, w, cx| {
+            irori_ui::i18n::set_language("pt_BR");
+            let mut p = OptiscalerPanel::new(id, w, cx);
+            p.set_status_for_test(
+                OptiscalerStatus {
+                    manifest: Some(sample_manifest(OptiscalerConfig::default())),
+                    ..Default::default()
+                },
+                w,
+                cx,
+            );
+            p
+        });
+    let mut w = gpui_kit::VisualTestContext::from_window(handle, cx);
+    w.run_until_parked();
+    for _ in 0..2 {
+        w.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    let tile = w
+        .debug_bounds("optiscaler-lane-upscaling")
+        .expect("upscaling lane tile rendered");
+    let value = w
+        .debug_bounds("optiscaler-lane-upscaling-value")
+        .expect("upscaling lane value rendered");
+    assert!(
+        value.right() <= tile.right() + gpui_kit::px(1.),
+        "upscaling lane value {value:?} overflowed tile {tile:?}"
+    );
+    assert!(
+        value.size.height > gpui_kit::px(10.),
+        "upscaling lane value {value:?} should have non-zero height"
+    );
+}

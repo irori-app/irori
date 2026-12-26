@@ -4,7 +4,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
+use gpui_kit::{
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Window, div, rems,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend};
 
@@ -84,8 +87,8 @@ impl GameSettingsView {
     pub(super) fn title(&self, cx: &Context<Self>) -> SharedString {
         backend(cx)
             .game(&self.id)
-            .map(|g| SharedString::from(g.title.clone()))
-            .unwrap_or_else(|| SharedString::from(self.id.app_name.to_string()))
+            .map_or_else(|| self.id.app_name.to_string(), |g| g.title.clone())
+            .into()
     }
 
     pub(super) fn render_header(
@@ -95,22 +98,21 @@ impl GameSettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let wide = self.wide_header(window);
-        let title = if wide {
-            if self.section == super::GameSection::Wine {
-                self.wine_tabs(cx)
-                    .iter()
-                    .find(|tab| tab.id == self.wine_tab)
-                    .map(|tab| t(tab.label_key))
-                    .unwrap_or_else(|| self.section_label(self.section, cx))
-            } else {
-                self.section_label(self.section, cx)
-            }
+        let title = if wide && self.section == GameSection::Wine {
+            self.wine_tabs(cx)
+                .iter()
+                .find(|tab| tab.id == self.wine_tab)
+                .map_or_else(
+                    || self.section_label(self.section, cx),
+                    |tab| t(tab.label_key),
+                )
+        } else if wide {
+            self.section_label(self.section, cx)
         } else {
             self.title(cx)
         };
 
         let hairline = irori_ui::surface::hairline_color(cx);
-        let steam_controls = self.render_header_steam_controls(cx);
 
         div()
             .flex_shrink_0()
@@ -118,21 +120,20 @@ impl GameSettingsView {
             .border_b_1()
             .border_color(hairline)
             .px_5()
-            .py(if wide {
-                gpui_kit::rems(1.)
-            } else {
-                gpui_kit::rems(0.5)
-            })
+            .py(rems(if wide { 1. } else { 0.5 }))
             .child(
                 h_flex()
                     .w_full()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap_3()
+                    .gap_x_3()
+                    .gap_y_2()
                     .child(
                         h_flex()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(rems(16.))
+                            .max_w_full()
                             .items_center()
                             .gap_2()
                             .child(
@@ -152,10 +153,10 @@ impl GameSettingsView {
                             )
                             .child(
                                 div()
+                                    .debug_selector(|| "game-settings-header-title".into())
                                     .min_w_0()
                                     .truncate()
-                                    .when(wide, |v| v.text_2xl())
-                                    .when(!wide, |v| v.text_base())
+                                    .when_else(wide, |v| v.text_2xl(), |v| v.text_base())
                                     .font_semibold()
                                     .child(title),
                             ),
@@ -166,9 +167,9 @@ impl GameSettingsView {
                             .items_center()
                             .gap_1p5()
                             .when(wide, |row| {
-                                row.child(div().w(gpui_kit::rems(19.)).child(self.search_box(cx)))
+                                row.child(div().w(rems(13.5)).child(self.search_box(cx)))
                             })
-                            .children(steam_controls)
+                            .children(self.render_header_steam_controls(cx))
                             .when(self.on_close.is_none(), |row| {
                                 let page = match self.section {
                                     GameSection::DisplayPerformance

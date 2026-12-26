@@ -91,9 +91,10 @@ impl HudPanel {
                     .cursor_pointer()
                     .relative()
                     .min_w(rems(4.1))
-                    .flex_1()
+                    .flex_grow(1.)
                     .gap_1()
-                    .p_1()
+                    .px_0p5()
+                    .py_1()
                     .items_center()
                     .bg(if selected {
                         c.primary.opacity(0.11)
@@ -113,7 +114,7 @@ impl HudPanel {
                         div()
                             .max_w_full()
                             .truncate()
-                            .text_xs()
+                            .text_size(rems(0.70))
                             .text_color(if selected { c.primary } else { c.fg })
                             .child(label.clone()),
                     )

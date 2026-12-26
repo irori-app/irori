@@ -971,7 +971,7 @@
   "bigpicture.quick.disconnect_controller": "Desconectar {name}",
   "bigpicture.quick.dsu_configure_done": "Movimento DSU configurado para: {emulators}",
   "bigpicture.quick.dsu_configure_emulators": "Configurar emuladores para movimento",
-  "bigpicture.quick.dsu_configure_none": "Nenhum emulador suportado (Dolphin, Azahar) esta instalado.",
+  "bigpicture.quick.dsu_configure_none": "Nenhum emulador suportado (Dolphin, Azahar) está instalado.",
   "bigpicture.quick.dsu_server": "Servidor de movimento (DSU / Cemuhook)",
   "bigpicture.quick.dsu_server_active": "Servidor de movimento (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.fps_uncapped": "Sem limite",
