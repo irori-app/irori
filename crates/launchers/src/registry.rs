@@ -17,6 +17,8 @@ use anyhow::Context;
 
 /// Wine's `HKEY_LOCAL_MACHINE` file inside a prefix.
 pub const SYSTEM_REG: &str = "system.reg";
+/// Wine's `HKEY_CURRENT_USER` file inside a prefix.
+pub const USER_REG: &str = "user.reg";
 
 /// A registry value Irori can read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,7 +186,17 @@ impl Registry {
 /// Loads `HKEY_LOCAL_MACHINE` from a prefix's `system.reg`. A missing file
 /// gives an empty registry; an unreadable one also adds a warning.
 pub(crate) fn load_machine(prefix: &Path, warnings: &mut Vec<String>) -> Registry {
-    let path = prefix.join(SYSTEM_REG);
+    load_hive(prefix, SYSTEM_REG, warnings)
+}
+
+/// Loads `HKEY_CURRENT_USER` from a prefix's `user.reg`. A missing file gives
+/// an empty registry; an unreadable one also adds a warning.
+pub(crate) fn load_user(prefix: &Path, warnings: &mut Vec<String>) -> Registry {
+    load_hive(prefix, USER_REG, warnings)
+}
+
+fn load_hive(prefix: &Path, file: &str, warnings: &mut Vec<String>) -> Registry {
+    let path = prefix.join(file);
     if !path.exists() {
         return Registry::new();
     }

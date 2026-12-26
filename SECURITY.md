@@ -308,7 +308,7 @@ Outbound requests fall into four clear categories:
 | ZOOM Platform | `zoom-platform.com` |
 | Xbox / Microsoft Store | `xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com` |
 | PlayStation Network (opt-in read-only) | `ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com` |
-| Third-party Windows launchers and artwork | `battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com` |
+| Third-party Windows launchers and artwork | `battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`, `d.taptap.cn`, `pc-packaging.tapimg.cn`, `www.taptap.cn`, `img-tc.tapimg.com` |
 
 <details>
 <summary><b>macOS managed Windows Steam bottle safeguards</b></summary>

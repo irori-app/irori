@@ -87,7 +87,7 @@ async fn lists_nothing_until_turned_on_and_set_up() {
     on.init().await.unwrap();
     assert!(on.games().is_empty());
     let statuses = on.statuses();
-    assert_eq!(statuses.len(), 4);
+    assert_eq!(statuses.len(), Launcher::ALL.len());
     assert!(statuses.iter().all(|s| s.setup.is_none() && s.games == 0));
     assert!(
         on.default_prefix(Launcher::EaApp)
@@ -968,7 +968,12 @@ fn other_launchers_do_not_receive_battlenet_flags_or_overrides() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path(), true);
     let wine = fake_wine(dir.path(), false);
-    for launcher in [Launcher::Ubisoft, Launcher::EaApp, Launcher::Rockstar] {
+    for launcher in [
+        Launcher::Ubisoft,
+        Launcher::EaApp,
+        Launcher::Rockstar,
+        Launcher::TapTap,
+    ] {
         let setup = Setup {
             prefix: dir.path().join(format!("prefixes/{}", launcher.id())),
             wine: wine.clone(),
@@ -1011,7 +1016,12 @@ fn installer_argv_sets_installpath_only_for_battlenet() {
             r"--installpath=C:\Program Files (x86)\Battle.net".to_string(),
         ]
     );
-    for other in [Launcher::Ubisoft, Launcher::EaApp, Launcher::Rockstar] {
+    for other in [
+        Launcher::Ubisoft,
+        Launcher::EaApp,
+        Launcher::Rockstar,
+        Launcher::TapTap,
+    ] {
         assert_eq!(
             installer_argv(other, installer),
             vec!["/tmp/setup.exe".to_string()]
@@ -1818,4 +1828,105 @@ async fn open_writes_launcher_log_and_warns_on_quick_failure() {
     assert!(warned, "expected quick non-zero exit warning notice");
     let log = std::fs::read_to_string(dir.path().join("cache/logs/ubisoft.log")).unwrap();
     assert!(log.contains("simulated ubisoft crash"), "{log}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn taptap_adopt_scans_games_watches_and_launches_game_exe_or_launcher() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path(), true);
+    store.init().await.unwrap();
+
+    let prefix = dir.path().join("TapTap");
+    let drive = prefix.join("drive_c");
+    let taptap_exe = drive.join(Launcher::TapTap.exe_path());
+    std::fs::create_dir_all(taptap_exe.parent().unwrap()).unwrap();
+    std::fs::write(&taptap_exe, b"MZ").unwrap();
+
+    // Place a fallback game with a launchable exe AND a numeric game without an exe.
+    let nikki_exe = drive.join("TapTap/PC Games/247283/InfinityNikki Launcher/launcher.exe");
+    std::fs::create_dir_all(nikki_exe.parent().unwrap()).unwrap();
+    std::fs::write(&nikki_exe, b"MZ").unwrap();
+
+    let no_exe_dir = drive.join("TapTap/PC Games/100001");
+    std::fs::create_dir_all(&no_exe_dir).unwrap();
+    std::fs::write(no_exe_dir.join("data.pak"), b"data").unwrap();
+
+    let user_taptap = drive.join("users/steamuser/AppData/Roaming/TapTap");
+    std::fs::create_dir_all(&user_taptap).unwrap();
+
+    let wine = fake_wine(dir.path(), false);
+    store
+        .adopt(Launcher::TapTap, prefix.clone(), Some(wine))
+        .await
+        .unwrap();
+
+    let status = store
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::TapTap)
+        .unwrap();
+    assert!(status.installed);
+    assert_eq!(status.games, 2);
+
+    // Watch map watches taptap.db (file filter) and TapTap/PC Games (dir watch).
+    let setups = store.state.read().setups.clone();
+    let watch_map = watch::build_watch_map(&setups);
+    let canon_user_taptap = std::fs::canonicalize(&user_taptap).unwrap();
+    let canon_pc_games = std::fs::canonicalize(drive.join("TapTap/PC Games")).unwrap();
+    assert_eq!(
+        watch_map.get(&canon_user_taptap),
+        Some(&Some(std::collections::BTreeSet::from([
+            "taptap.db".to_string()
+        ])))
+    );
+    assert_eq!(watch_map.get(&canon_pc_games), Some(&None));
+
+    // Direct game exe launch inside TapTap prefix.
+    let plan = store
+        .launch(
+            "taptap:247283",
+            &dummy_request(dir.path()),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        plan.command.args.iter().any(|a| a
+            .to_string_lossy()
+            .ends_with("InfinityNikki Launcher/launcher.exe")),
+        "expected launcher.exe in args: {:?}",
+        plan.command.args
+    );
+    assert_eq!(plan.command.cwd, nikki_exe.parent().map(Path::to_path_buf));
+
+    // Game without a detected exe launches TapTap.exe cleanly.
+    let launcher_plan = store
+        .launch(
+            "taptap:100001",
+            &dummy_request(dir.path()),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        launcher_plan
+            .command
+            .args
+            .iter()
+            .any(|a| a.to_string_lossy().ends_with("TapTap.exe")),
+        "expected TapTap.exe in args: {:?}",
+        launcher_plan.command.args
+    );
+
+    // Traversal in GameExe is blocked.
+    let setup = store.state.read().setups.get(&Launcher::TapTap).cloned();
+    assert!(
+        store_impl::resolve_game_exe(
+            setup.as_ref(),
+            Path::new(r"C:\TapTap\PC Games\247283"),
+            "../../Program Files/TapTap/TapTap.exe",
+        )
+        .is_err()
+    );
 }
