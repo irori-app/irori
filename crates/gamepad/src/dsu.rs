@@ -218,6 +218,7 @@ fn handle_datagram(
         } => {
             let was_empty = subs.is_empty();
             subs.subscribe(peer, flags, slot, mac, now);
+            external::set_active_subscribers(true);
             // Send an immediate baseline sample so emulators confirm the slot right away.
             for info in slots {
                 if info.state == protocol::SlotState::Connected

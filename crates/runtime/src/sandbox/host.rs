@@ -112,13 +112,13 @@ pub(super) fn root_name(e: &RootEntry) -> &str {
 
 /// The GPU, controller and sound devices this computer has. NVIDIA's are
 /// single nodes (`nvidia0`, `nvidiactl`, `nvidia-uvm`) plus `nvidia-caps`.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(super) fn devices(dev: &Path) -> Vec<PathBuf> {
     devices_excluding(dev, &[])
 }
 
-/// Like [`devices`], omitting any `/dev/hidraw*` nodes listed in `excluded`
-/// while leaving every other GPU, audio, input, and hidraw device intact.
+/// Lists host GPU, audio, input, and hidraw devices, omitting any `/dev/hidraw*`
+/// nodes listed in `excluded` while leaving every other device intact.
 pub(super) fn devices_excluding(dev: &Path, excluded: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = DEVICE_DIRS
         .iter()
