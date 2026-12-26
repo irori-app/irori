@@ -12,6 +12,7 @@ fn supported_runners_include_expected_storefronts_only() {
         assert!(runners.contains(&Runner::Itch));
         assert!(runners.contains(&Runner::Sideload));
         assert!(runners.contains(&Runner::Xbox));
+        assert!(runners.contains(&Runner::BattleNet));
         assert!(!runners.contains(&Runner::Steam));
         assert!(!runners.contains(&Runner::Emulation));
     }

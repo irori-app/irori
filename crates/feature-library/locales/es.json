@@ -726,6 +726,8 @@
   "library.media.file": "Archivo",
   "library.media.folder": "Carpeta",
   "library.media.library_music": "Música de la biblioteca",
+  "library.media.main_track": "Pista principal",
+  "library.media.main_track_none": "Ninguna (aleatorio)",
   "library.media.missing": "No encontrado",
   "library.media.missing_tip": "Archivo no encontrado. Selecciónalo de nuevo o limpia este espacio.",
   "library.media.music_volume": "Volumen de la música",

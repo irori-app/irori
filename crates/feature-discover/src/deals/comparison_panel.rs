@@ -12,12 +12,11 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardItem, Context, Corners, Div, ElementId, Hsla,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, PathBuilder, Pixels,
-    SharedString, Size as GpuiSize, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, fill, point, px, rems,
+    AnyElement, App, ClipboardItem, Context, Div, ElementId, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
-use irori_extras::discounts::{self, CatalogProduct, DealsRegion, PriceHistoryPoint, format_money};
+use irori_extras::discounts::{self, CatalogProduct, DealsRegion, format_money};
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalBodyFn, ModalFooterFn, ModalShellSpec, Pill, PillTone,
     close_modal_button, modal_footer, open_modal_shell, pill_div,
@@ -31,10 +30,11 @@ use crate::common::{
     cap_btn, capsule_input, muted_xs, notify_info, row_between, tonal_pill_surface, wrapped_tooltip,
 };
 
+use super::comparison_chart::render_price_history_chart;
 use super::sections::{cover_art_el, mono_xs, render_steam_review_badge};
 use super::{
-    DealsSection, display_money, open_deal_url, open_external_url, product_cover_url, store_label,
-    wishlist_entry_for_product,
+    DealsSection, display_money, is_deal_owned, open_deal_url, open_external_url,
+    product_cover_url, store_label, wishlist_entry_for_product,
 };
 
 fn render_coupon_pill(
@@ -75,213 +75,6 @@ fn panel_action_pill(
         .tooltip(move |w, cx| wrapped_tooltip(tip.clone(), w, cx))
         .child(Icon::new(icon).xsmall())
         .when_some(label, |el, lbl| el.child(lbl))
-}
-
-const CHART_PAD: f32 = 5.;
-
-fn nearest_month(x: f32, width: f32, count: usize) -> Option<usize> {
-    if count < 2 || width <= 2. * CHART_PAD {
-        return None;
-    }
-    let t = ((x - CHART_PAD) / (width - 2. * CHART_PAD)).clamp(0., 1.);
-    Some((t * (count - 1) as f32).round() as usize)
-}
-
-fn paint_chart(
-    bounds: Bounds<Pixels>,
-    values: &[u64],
-    hovered: Option<usize>,
-    (min_cents, max_cents): (u64, u64),
-    c: UiColors,
-    window: &mut Window,
-) {
-    let (w, h): (f32, f32) = (bounds.size.width.into(), bounds.size.height.into());
-    if w <= 8.0 || h <= 8.0 || values.len() < 2 {
-        return;
-    }
-    let (x0, y0): (f32, f32) = (bounds.origin.x.into(), bounds.origin.y.into());
-    let (pad_x, pad_y) = (CHART_PAD, 8.0_f32);
-    let (inner_w, inner_h) = ((w - pad_x * 2.0).max(1.0), (h - pad_y * 2.0).max(1.0));
-    let span = max_cents.saturating_sub(min_cents).max(1) as f32;
-
-    for (y, dashed, color) in [
-        (y0 + h * 0.25, false, c.border.opacity(0.55)),
-        (y0 + h * 0.6, false, c.border.opacity(0.55)),
-        (y0 + pad_y + inner_h, true, c.success.opacity(0.5)),
-    ] {
-        let mut pb = PathBuilder::stroke(px(1.0));
-        if dashed {
-            pb = pb.dash_array(&[px(4.0), px(4.0)]);
-        }
-        pb.move_to(point(px(x0), px(y)));
-        pb.line_to(point(px(x0 + w), px(y)));
-        if let Ok(path) = pb.build() {
-            window.paint_path(path, color);
-        }
-    }
-
-    let coords: Vec<(f32, f32)> = values
-        .iter()
-        .enumerate()
-        .map(|(i, &cents)| {
-            let t = i as f32 / (values.len() - 1) as f32;
-            let norm = (cents.saturating_sub(min_cents) as f32 / span).clamp(0.0, 1.0);
-            (
-                x0 + pad_x + t * inner_w,
-                y0 + pad_y + (1.0 - norm) * inner_h,
-            )
-        })
-        .collect();
-
-    if let (Some(&(fx, fy)), Some(&(lx, ly))) = (coords.first(), coords.last()) {
-        let (mut area, mut line) = (PathBuilder::fill(), PathBuilder::stroke(px(2.0)));
-        area.move_to(point(px(fx), px(fy)));
-        line.move_to(point(px(fx), px(fy)));
-        for &(cx_p, cy_p) in coords.get(1..).unwrap_or(&[]) {
-            area.line_to(point(px(cx_p), px(cy_p)));
-            line.line_to(point(px(cx_p), px(cy_p)));
-        }
-        area.line_to(point(px(lx), px(y0 + h)));
-        area.line_to(point(px(fx), px(y0 + h)));
-        area.close();
-        if let Ok(path) = area.build() {
-            window.paint_path(path, c.primary.opacity(0.22));
-        }
-        if let Ok(path) = line.build() {
-            window.paint_path(path, c.primary);
-        }
-        let active = hovered.and_then(|i| coords.get(i));
-        let &(lx, ly) = active.unwrap_or(&(lx, ly));
-        if active.is_some() {
-            window.paint_quad(fill(
-                Bounds::new(point(px(lx), px(y0)), GpuiSize::new(px(1.), px(h))),
-                c.primary.opacity(0.55),
-            ));
-        }
-        for (r, color) in [(4.5_f32, c.bg), (3.2_f32, c.primary)] {
-            let b = Bounds::new(
-                point(px(lx - r), px(ly - r)),
-                GpuiSize::new(px(r * 2.), px(r * 2.)),
-            );
-            window.paint_quad(fill(b, color).corner_radii(Corners::all(px(r))));
-        }
-    }
-}
-
-fn render_price_history_chart(
-    points: &[PriceHistoryPoint],
-    currency: &str,
-    is_at_low_now: bool,
-    hover: Rc<Cell<Option<usize>>>,
-    cx: &App,
-) -> Option<AnyElement> {
-    if points.len() < 2 {
-        return None;
-    }
-    let min_cents = points.iter().map(|p| p.price_cents).min()?;
-    let max_cents = points.iter().map(|p| p.price_cents).max()?;
-    let cur_cents = points.last().map_or(min_cents, |p| p.price_cents);
-    let (min_lbl, cur_lbl) = (
-        format_money(min_cents as f64 / 100.0, currency),
-        format_money(cur_cents as f64 / 100.0, currency),
-    );
-    let c = UiColors::of(cx);
-    let values: Vec<u64> = points.iter().map(|p| p.price_cents).collect();
-    let step = (points.len() / 5).max(1);
-    let mut months: Vec<String> = (0..points.len())
-        .step_by(step)
-        .filter_map(|i| points.get(i).map(|p| p.month.clone()))
-        .collect();
-    if let Some(last) = points.last()
-        && months.last().map(String::as_str) != Some(last.month.as_str())
-    {
-        months.push(last.month.clone());
-    }
-    let low_caption = if is_at_low_now {
-        t_args("manage.deals.chart.low_today", &[("price", &min_lbl)])
-    } else {
-        t_args("manage.deals.chart.low_value", &[("price", &min_lbl)])
-    };
-    let count = points.len();
-    let selected = hover.get().filter(|&i| i < count);
-    let focused = selected.and_then(|i| points.get(i));
-    let caption = focused.map_or(low_caption, |p| format!("{} {}", p.month, p.year).into());
-    let price = focused.map_or(cur_lbl, |p| {
-        format_money(p.price_cents as f64 / 100., currency)
-    });
-    let rect = Rc::new(Cell::new(Bounds::<Pixels>::default()));
-    let hit = rect.clone();
-    let on_move = hover.clone();
-    let chart_canvas = div()
-        .id("deals-chart")
-        .debug_selector(|| "deals-chart".into())
-        .w_full()
-        .h(rems(4.2))
-        .on_mouse_move(move |event, window, _| {
-            let bounds = hit.get();
-            let index = nearest_month(
-                (event.position.x - bounds.origin.x).into(),
-                bounds.size.width.into(),
-                count,
-            );
-            if on_move.replace(index) != index {
-                window.refresh();
-            }
-        })
-        .on_hover(move |inside, window, _| {
-            if !*inside && hover.take().is_some() {
-                window.refresh();
-            }
-        })
-        .child(
-            canvas(
-                move |bounds, _, _| rect.set(bounds),
-                move |bounds, _, w, _| {
-                    paint_chart(bounds, &values, selected, (min_cents, max_cents), c, w)
-                },
-            )
-            .size_full(),
-        );
-    Some(
-        surface_inset(cx)
-            .rounded(cx.theme().radius_lg)
-            .p_3()
-            .gap_2()
-            .child(
-                row_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(c.success)
-                            .truncate()
-                            .when_some(focused, |el, p| {
-                                el.debug_selector(|| {
-                                    format!("chart-sample-{}-{}-{}", p.month, p.year, p.price_cents)
-                                })
-                            })
-                            .child(caption),
-                    )
-                    .when(selected.is_some() || min_cents != cur_cents, |row| {
-                        row.child(
-                            mono_xs(price, cx)
-                                .font_bold()
-                                .text_color(c.primary)
-                                .flex_shrink_0(),
-                        )
-                    }),
-            )
-            .child(chart_canvas)
-            .child(
-                h_flex().w_full().justify_between().children(
-                    months
-                        .into_iter()
-                        .map(|m| mono_xs(m, cx).text_color(c.muted)),
-                ),
-            )
-            .into_any_element(),
-    )
 }
 
 fn store_identity(o: &CatalogProduct, cx: &App) -> Div {
@@ -414,6 +207,7 @@ fn render_offer_row(
 impl DealsSection {
     fn render_panel_hero(
         p: &CatalogProduct,
+        is_owned: bool,
         proton_badge: Option<AnyElement>,
         window: &mut Window,
         cx: &mut App,
@@ -468,6 +262,18 @@ impl DealsSection {
             .gap_2()
             .items_center()
             .flex_wrap()
+            .when(is_owned, |row| {
+                row.child(
+                    pill_div(
+                        t("manage.deals.owned"),
+                        PillTone::Success,
+                        Some(IconName::CircleCheck),
+                        false,
+                        cx,
+                    )
+                    .debug_selector(|| "deals-panel-owned".into()),
+                )
+            })
             .when(discount > 0, |row| {
                 row.child(Pill::tonal(
                     t_args(
@@ -586,6 +392,7 @@ impl DealsSection {
             .filter(|cur| !cur.is_empty())
             .unwrap_or(region.currency_code);
 
+        let is_owned = is_deal_owned(p, &self.owned);
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
         let chart_el = {
             let cache = self.cache.read(cx);
@@ -706,7 +513,13 @@ impl DealsSection {
 
         let summary = v_flex()
             .gap_2p5()
-            .child(Self::render_panel_hero(p, proton_badge, window, cx))
+            .child(Self::render_panel_hero(
+                p,
+                is_owned,
+                proton_badge,
+                window,
+                cx,
+            ))
             .child(header)
             .child(best)
             .children(self.editing_alert.then(|| {

@@ -89,6 +89,7 @@ impl StoreLogo {
             Runner::Itch => StoreLogo::Itch,
             Runner::GameJolt => StoreLogo::GameJolt,
             Runner::Psn => StoreLogo::PlayStation,
+            Runner::BattleNet => StoreLogo::BattleNet,
             Runner::Nile
             | Runner::Zoom
             | Runner::Xbox

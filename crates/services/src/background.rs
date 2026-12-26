@@ -8,19 +8,29 @@ use futures::StreamExt as _;
 use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
-use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
+use crate::{
+    Backend, CONNECTIVITY_INTERVAL, DownloadItem, StatusRegistry, gpu_hide, gpu_preference,
+    launchers_rescan_due,
+};
 
 /// Restore `StatusKind::Queued` for persisted downloads that are waiting,
 /// leaving any download `download_worker` already started untouched.
-fn apply_restored_queued_statuses(
-    active: &[crate::DownloadItem],
-    statuses: &crate::StatusRegistry,
-) {
+fn apply_restored_queued_statuses(active: &[DownloadItem], statuses: &StatusRegistry) {
     for item in active {
         if item.state != crate::DownloadState::Running {
             statuses.set(&item.id, irori_core::StatusKind::Queued);
         }
     }
+}
+
+fn opt_in_switches(a: &irori_core::AppSettings) -> [(Runner, bool); 5] {
+    [
+        (Runner::Zoom, a.zoom_platform),
+        (Runner::Itch, a.itch_io),
+        (Runner::GameJolt, a.game_jolt),
+        (Runner::Xbox, a.xbox),
+        (Runner::BattleNet, a.battlenet),
+    ]
 }
 
 fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
@@ -31,8 +41,7 @@ fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
 
 impl Backend {
     pub(crate) fn restore_queued_statuses(&self) {
-        let active = self.downloads().active;
-        apply_restored_queued_statuses(&active, &self.statuses);
+        apply_restored_queued_statuses(&self.downloads().active, &self.statuses);
     }
 
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
@@ -115,8 +124,6 @@ impl Backend {
             if !interactive || b.isolated {
                 return;
             }
-            let warm = b.clone();
-            b.spawn(async move { warm.preload_optional_secrets().await });
             // Repair stale Linux `.desktop` handler entries (for example old
             // `/nix/store/` paths) without creating entries the user never enabled.
             #[cfg(target_os = "linux")]
@@ -132,10 +139,12 @@ impl Backend {
                     }
                 });
             }
+            // Finish preloading optional secret-backed keys before checking
+            // unreadable logins so startup notices are deterministic.
+            b.preload_optional_secrets().await;
             b.web_downloads_wake.notify_one();
-            if irori_secrets::unreadable_logins() {
-                b.bus
-                    .startup_notice(crate::keyring_unlock::logins_locked_notice());
+            if let Some(notice) = crate::keyring_unlock::current_unreadable_notice() {
+                b.bus.startup_notice(notice);
             }
             b.sync_steam_tools().await;
             if b.app_update.refine_environment().await {
@@ -174,10 +183,7 @@ impl Backend {
         let initial_app = self.settings.app();
         let mut steam_local = initial_app.steam_local;
         let mut default_steam_path = initial_app.default_steam_path.clone();
-        // Opt-in stores show their account and games only while on.
-        let switches =
-            |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.game_jolt, a.xbox];
-        let mut on = switches(&initial_app);
+        let mut on = opt_in_switches(&initial_app);
         let mut game_jolt_browser_only = initial_app.game_jolt_show_browser_only;
         let mut copies = initial_app.ui.group_copies;
         let mut store_priority = initial_app.ui.effective_store_priority();
@@ -259,22 +265,16 @@ impl Backend {
                                 b.web_downloads_wake.notify_one();
                             }
                         }
-                        let now = switches(&app);
-                        for (runner, (was, is)) in
-                            [Runner::Zoom, Runner::Itch, Runner::GameJolt, Runner::Xbox]
-                                .into_iter()
-                                .zip(on.iter().zip(now))
-                        {
-                            if *was != is {
-                                b.bus.emit(Event::AccountChanged(runner));
+                        let now = opt_in_switches(&app);
+                        for ((runner, was), (_, is)) in on.iter().zip(&now) {
+                            if *was != *is {
+                                b.bus.emit(Event::AccountChanged(runner.clone()));
                             }
                         }
                         let steam_local_changed = app.steam_local != steam_local;
                         let steam_path_changed = app.default_steam_path != default_steam_path;
-                        if steam_local_changed {
+                        if steam_local_changed || steam_path_changed {
                             steam_local = app.steam_local;
-                        }
-                        if steam_path_changed {
                             default_steam_path = app.default_steam_path.clone();
                         }
                         if (steam_local_changed || steam_path_changed)
@@ -521,5 +521,35 @@ mod tests {
             statuses.get(&paused_id).map(|s| s.kind),
             Some(irori_core::StatusKind::Queued)
         );
+    }
+
+    #[test]
+    fn preload_optional_secrets_populates_unreadable_notice_deterministically() {
+        let _guard = crate::keyring_unlock::KEYRING_SECRET_TEST_LOCK
+            .lock()
+            .unwrap();
+        crate::tests::isolate_paths();
+        let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+        let sgdb_path = irori_core::Paths::get().config.join("steamgriddb.json");
+        let sealed_dummy =
+            r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAAAAAAAAAAAAAAAAAAAA=="}"#;
+        std::fs::write(&sgdb_path, sealed_dummy).unwrap();
+
+        backend.rt.block_on(async {
+            while !backend.stores_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let _ = irori_secrets::retry_unlock();
+            backend.preload_optional_secrets().await;
+            let notice = crate::keyring_unlock::current_unreadable_notice()
+                .expect("unreadable steamgriddb.json must surface a notice after preload");
+            assert_eq!(notice.title_key, Some(crate::LOGINS_LOCKED_NOTICE));
+            assert_eq!(
+                notice.message_key,
+                Some("shell.notice.logins_locked_message")
+            );
+            let _ = std::fs::remove_file(&sgdb_path);
+            let _ = irori_secrets::retry_unlock();
+        });
     }
 }

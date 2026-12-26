@@ -726,6 +726,8 @@
   "library.media.file": "Ficheiro",
   "library.media.folder": "Pasta",
   "library.media.library_music": "Música da biblioteca",
+  "library.media.main_track": "Faixa principal",
+  "library.media.main_track_none": "Nenhuma (aleatório)",
   "library.media.missing": "Em falta",
   "library.media.missing_tip": "Ficheiro não encontrado. Escolha novamente ou limpe este espaço.",
   "library.media.music_volume": "Volume da música",

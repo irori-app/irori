@@ -726,6 +726,8 @@
   "library.media.file": "Dosya",
   "library.media.folder": "Klasör",
   "library.media.library_music": "Kütüphane müziği",
+  "library.media.main_track": "Ana parça",
+  "library.media.main_track_none": "Yok (karışık)",
   "library.media.missing": "Eksik",
   "library.media.missing_tip": "Dosya bulunamadı. Tekrar seçin veya bu alanı temizleyin.",
   "library.media.music_volume": "Müzik sesi",

@@ -77,8 +77,10 @@ class ReleaseManifestTests(unittest.TestCase):
             spec,
         )
         # Main package %files block must not list the wayland session entry.
-        main_files = spec.split("%files\n", 1)[1].split("%files sign-in", 1)[0]
+        main_files = spec.split("%files -f bnet-gamelogin.files\n", 1)[1].split("%files sign-in", 1)[0]
         self.assertNotIn("%{_datadir}/wayland-sessions/irori-session.desktop", main_files)
+        self.assertIn("if [ -f Irori/irori-bnet-gamelogin.exe ]; then", spec)
+        self.assertIn("%{buildroot}%{_libexecdir}/irori/irori-bnet-gamelogin.exe", spec)
         # Every file installed is listed, and nothing else.
         installed = set(re.findall(r"%\{buildroot\}(%\{_\w+\}/[\w./-]+)", spec))
         listed = set(re.findall(r"(?m)^(%\{_\w+\}/[\w./-]+)$", spec))
@@ -161,12 +163,15 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertIn("package_irori-session() {", text)
         self.assertIn("conflicts=(irori-bin)", text)
         self.assertIn("conflicts=(irori-session-bin)", text)
+        self.assertIn("if [ -f irori-bnet-gamelogin.exe ]; then", text)
+        self.assertIn('install -Dm644 irori-bnet-gamelogin.exe "$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"', text)
         self.assertNotIn("releases/download", text)
 
         aur = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123")
         self.assertIn("pkgname=(irori-bin irori-sign-in-bin irori-session-bin)\n", aur)
         self.assertIn("provides=(irori)", aur)
         self.assertIn("provides=(irori-session)", aur)
+        self.assertIn("if [ -f irori-bnet-gamelogin.exe ]; then", aur)
 
     def test_missing_archive_is_named(self):
         for name in ("Irori-1.2.3-macos-x86_64.dmg", "Irori-1.2.3-windows-arm64-setup.exe",
@@ -267,6 +272,31 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--with-appletls", release)
         self.assertIn("squashfs-root/usr/bin/aria2c --version", release)
         self.assertIn("Irori.app/Contents/MacOS/aria2c", release)
+
+    def test_packages_and_workflows_ship_bnet_gamelogin_helper(self):
+        cargo = (self.root / "crates/irori/Cargo.toml").read_text()
+        self.assertIn('["target/release/irori-bnet-gamelogin.exe", "usr/libexec/irori/", "644"]', cargo)
+        self.assertIn(
+            '{ source = "target/release/irori-bnet-gamelogin.exe", dest = "/usr/libexec/irori/irori-bnet-gamelogin.exe", mode = "644" }',
+            cargo,
+        )
+
+        release = (self.root / ".github/workflows/release.yml").read_text()
+        self.assertIn("  bnet-gamelogin:\n", release)
+        self.assertIn("cargo build --locked --release -p irori-bnet-gamelogin", release)
+        self.assertIn("needs: [version, bnet-gamelogin]", release)
+        self.assertIn("--bnet-gamelogin target/release/irori-bnet-gamelogin.exe", release)
+        self.assertIn("squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe", release)
+        self.assertIn("Irori.app/Contents/Resources/irori-bnet-gamelogin.exe", release)
+        self.assertIn("test ! -e \"$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori-bnet-gamelogin.exe\"", release)
+        self.assertIn("test -f /usr/libexec/irori/irori-bnet-gamelogin.exe", release)
+
+        inno = (self.root / "packaging/windows/irori.iss").read_text()
+        self.assertIn(r'Source: "{#Source}\irori-bnet-gamelogin.exe"; DestDir: "{app}"; Flags: ignoreversion', inno)
+        self.assertIn("/F /IM irori-bnet-gamelogin.exe", inno)
+
+        ps1 = (self.root / "packaging/install-windows.ps1").read_text()
+        self.assertIn("'irori-bnet-gamelogin.exe'", ps1)
 
 
 if __name__ == "__main__":

@@ -726,6 +726,8 @@
   "library.media.file": "Fichier",
   "library.media.folder": "Dossier",
   "library.media.library_music": "Musique de la bibliothèque",
+  "library.media.main_track": "Piste principale",
+  "library.media.main_track_none": "Aucune (aléatoire)",
   "library.media.missing": "Manquant",
   "library.media.missing_tip": "Fichier introuvable. Sélectionnez-le à nouveau ou videz cet emplacement.",
   "library.media.music_volume": "Volume de la musique",

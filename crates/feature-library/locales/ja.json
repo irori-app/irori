@@ -726,6 +726,8 @@
   "library.media.file": "ファイル",
   "library.media.folder": "フォルダー",
   "library.media.library_music": "ライブラリBGM",
+  "library.media.main_track": "メイントラック",
+  "library.media.main_track_none": "なし (シャッフル)",
   "library.media.missing": "見つかりません",
   "library.media.missing_tip": "ファイルが見つかりません。選び直すか、この枠をクリアしてください。",
   "library.media.music_volume": "音楽の音量",

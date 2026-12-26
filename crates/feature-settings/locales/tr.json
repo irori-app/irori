@@ -1760,6 +1760,8 @@
   "settings.gamescope.copy_cli_tip": "Oluşturulan gamescope komutunu kopyalayın (Steam başlatma seçeneklerinde kullanıyorsanız sonuna %command% ekleyin).",
   "settings.gamescope.disable": "Gamescope’u kapat",
   "settings.gamescope.dormant": "Gamescope kapalı. Ayarlar açtığınızda uygulanacak.",
+  "settings.gamescope.flatpak_note": "gamescope çalıştırmak için uyumlu org.freedesktop.Platform.VulkanLayer.gamescope Flatpak uzantısını kurun veya yerel kurulum kullanın.",
+  "settings.gamescope.flatpak_unavailable": "Flatpak'ta kullanılamıyor",
   "settings.gamescope.fps_uncapped": "Sınırsız",
   "settings.gamescope.group_features": "Görüntü ve giriş",
   "settings.gamescope.group_pacing": "Önerilen VRR sınırı",

@@ -1760,6 +1760,8 @@
   "settings.gamescope.copy_cli_tip": "Zkopíruje vygenerovaný příkaz Gamescope (v možnostech spuštění Steamu na konec přidejte %command%).",
   "settings.gamescope.disable": "Vypnout Gamescope",
   "settings.gamescope.dormant": "Gamescope je vypnutý. Nastavení se použije po zapnutí.",
+  "settings.gamescope.flatpak_note": "Pro spuštění gamescope nainstalujte odpovídající rozšíření Flatpak org.freedesktop.Platform.VulkanLayer.gamescope nebo použijte nativní instalaci.",
+  "settings.gamescope.flatpak_unavailable": "Nedostupné ve Flatpaku",
   "settings.gamescope.fps_uncapped": "Bez limitu",
   "settings.gamescope.group_features": "Obraz a vstup",
   "settings.gamescope.group_pacing": "Doporučený limit VRR",

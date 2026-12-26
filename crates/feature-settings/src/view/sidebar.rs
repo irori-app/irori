@@ -359,8 +359,10 @@ impl SettingsView {
             .child(folder_btn);
         v_flex()
             .relative()
+            .debug_selector(|| "settings-sidebar".into())
             .track_focus(&self.nav_focus)
-            .w(rems(15.))
+            .w(rems(17.5))
+            .max_w(gpui_kit::relative(0.36))
             .h_full()
             .min_h_0()
             .flex_shrink_0()

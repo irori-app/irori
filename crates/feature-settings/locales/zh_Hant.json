@@ -1760,6 +1760,8 @@
   "settings.gamescope.copy_cli_tip": "複製產生的 Gamescope 指令（若用於 Steam 啟動選項，請在結尾加上 %command%）。",
   "settings.gamescope.disable": "關閉 Gamescope",
   "settings.gamescope.dormant": "Gamescope 已關閉。啟用後將套用已儲存的設定。",
+  "settings.gamescope.flatpak_note": "請安裝相符的 Flatpak 擴充套件 org.freedesktop.Platform.VulkanLayer.gamescope 或使用原生安裝來執行 gamescope。",
+  "settings.gamescope.flatpak_unavailable": "Flatpak 中無法使用",
   "settings.gamescope.fps_uncapped": "無上限",
   "settings.gamescope.group_features": "畫面與輸入",
   "settings.gamescope.group_pacing": "VRR 建議上限",

@@ -726,6 +726,8 @@
   "library.media.file": "Bestand",
   "library.media.folder": "Map",
   "library.media.library_music": "Bibliotheekmuziek",
+  "library.media.main_track": "Hoofdnummer",
+  "library.media.main_track_none": "Geen (willekeurig)",
   "library.media.missing": "Ontbreekt",
   "library.media.missing_tip": "Bestand niet gevonden. Kies het opnieuw of maak dit vak leeg.",
   "library.media.music_volume": "Muziekvolume",

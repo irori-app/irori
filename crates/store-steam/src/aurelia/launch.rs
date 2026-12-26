@@ -192,8 +192,8 @@ async fn cached_gamescope_new_cli() -> bool {
     if let Some(&cached) = GAMESCOPE_NEW.get() {
         return cached;
     }
-    let new_cli = match which::which("gamescope") {
-        Ok(bin) => {
+    let new_cli = match irori_runtime::wrappers::find_gamescope().await {
+        Some(irori_runtime::wrappers::GamescopeBin::Local(bin)) => {
             let spec = CommandSpec::new(bin).arg("--help");
             irori_core::process::run_with_timeout(
                 &spec,
@@ -207,7 +207,10 @@ async fn cached_gamescope_new_cli() -> bool {
                     && (out.stderr.contains("-F, --filter") || out.stdout.contains("-F, --filter"))
             })
         }
-        Err(_) => true,
+        Some(irori_runtime::wrappers::GamescopeBin::Host(bin)) => {
+            irori_runtime::wrappers::gamescope_host_new_cli(&bin).await
+        }
+        None => true,
     };
     *GAMESCOPE_NEW.get_or_init(|| new_cli)
 }
@@ -684,5 +687,54 @@ pub fn build_aurelia_launch_options(
         line: Some(raw_tokens.join(" ")),
         redacted_line: Some(redacted_tokens.join(" ")),
         skipped_env,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::{Runner, Wrapper};
+
+    #[test]
+    fn build_aurelia_launch_options_splits_multiword_wrappers_and_strips_command() {
+        let app = AppSettings::default();
+        let game = GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "1091500".into(),
+            title: "Cyberpunk 2077".into(),
+            ..GameInfo::default()
+        };
+        let host = AureliaLaunchHost {
+            has_mangohud_bin: false,
+            mako_bin: None,
+            gamescope_new_cli: true,
+            hud_backend: HudBackend::Unsupported,
+        };
+        let req = LaunchRequest {
+            settings: GameSettings {
+                wrapper_options: vec![
+                    Wrapper {
+                        exe: "scb --".into(),
+                        args: String::new(),
+                    },
+                    Wrapper {
+                        exe: "game-performance %command%".into(),
+                        args: String::new(),
+                    },
+                ],
+                ..GameSettings::default()
+            },
+            environment: Default::default(),
+            option: None,
+            extra_args: Vec::new(),
+            offline: false,
+            skip_version_check: false,
+            log_file: PathBuf::new(),
+        };
+        let built = build_aurelia_launch_options(&app, &game, &req, true, &host);
+        assert_eq!(
+            built.line.as_deref(),
+            Some("scb -- game-performance %command%")
+        );
     }
 }

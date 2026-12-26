@@ -30,6 +30,12 @@ pub(crate) struct GithubState {
     saved: RwLock<Option<bool>>,
 }
 
+impl GithubState {
+    pub(crate) fn clear_cache(&self) {
+        *self.saved.write() = None;
+    }
+}
+
 fn secret_file() -> PathBuf {
     Paths::get().config.join("github.json")
 }

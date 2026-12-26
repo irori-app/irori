@@ -726,6 +726,8 @@
   "library.media.file": "Fil",
   "library.media.folder": "Mapp",
   "library.media.library_music": "Biblioteksmusik",
+  "library.media.main_track": "Huvudspår",
+  "library.media.main_track_none": "Inget (blanda)",
   "library.media.missing": "Saknas",
   "library.media.missing_tip": "Filen hittades inte. Välj den igen eller rensa denna plats.",
   "library.media.music_volume": "Musikvolym",

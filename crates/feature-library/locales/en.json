@@ -726,6 +726,8 @@
   "library.media.file": "File",
   "library.media.folder": "Folder",
   "library.media.library_music": "Library music",
+  "library.media.main_track": "Main track",
+  "library.media.main_track_none": "None (shuffle)",
   "library.media.missing": "Missing",
   "library.media.missing_tip": "File not found. Pick it again or clear this slot.",
   "library.media.music_volume": "Music volume",

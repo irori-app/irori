@@ -284,6 +284,61 @@ impl LruImageCache {
         }
     }
 
+    /// Start decoding `resource` on the background pool if not already cached
+    /// or loading, so the decoded frame is ready by the first paint pass.
+    pub fn prefetch(&mut self, resource: Resource, cx: &mut App) {
+        let key = hash(&resource);
+        let generation = self.generation;
+        if self
+            .items
+            .get(&key)
+            .is_some_and(|entry| entry.epoch == generation)
+        {
+            return;
+        }
+        if self.items.contains_key(&key) {
+            self.evict_key(key, None, cx);
+        }
+        self.start_decode(key, &resource, self.frame_id, cx);
+        self.touch(key);
+    }
+
+    fn start_decode(&mut self, key: u64, resource: &Resource, last_frame: u64, cx: &mut App) {
+        let generation = self.generation;
+        let future = ImgResourceLoader::load(resource.clone(), cx);
+        let bg_task = cx.background_executor().spawn(future);
+        let weak = self.self_handle.clone();
+        let guard = BurstGuard::enter();
+        let task = cx.spawn(async move |cx| {
+            let result = bg_task.await;
+            cx.update(|cx| {
+                if let Some(entity) = weak.upgrade() {
+                    let waiters = entity.update(cx, |cache, cx| {
+                        cache.on_decode_complete(key, generation, result, cx)
+                    });
+                    for view_id in waiters {
+                        cx.notify(view_id);
+                    }
+                } else if let Ok(image) = result {
+                    cx.drop_image(image, None);
+                }
+                guard.finish(cx);
+            });
+        });
+
+        self.items.insert(
+            key,
+            CacheEntry {
+                slot: CacheSlot::Loading(Vec::new()),
+                _task: task,
+                bytes: 0,
+                epoch: generation,
+                last_frame,
+                asset_group: thumb_asset_group(resource),
+            },
+        );
+    }
+
     fn evict_key(&mut self, key: u64, window: Option<&mut Window>, cx: &mut App) {
         if let Some(pos) = self.order.iter().position(|k| *k == key) {
             self.order.remove(pos);
@@ -517,38 +572,7 @@ impl ImageCache for LruImageCache {
         }
 
         if !self.items.contains_key(&key) {
-            let future = ImgResourceLoader::load(resource.clone(), cx);
-            let bg_task = cx.background_executor().spawn(future);
-            let weak = self.self_handle.clone();
-            let guard = BurstGuard::enter();
-            let task = cx.spawn(async move |cx| {
-                let result = bg_task.await;
-                cx.update(|cx| {
-                    if let Some(entity) = weak.upgrade() {
-                        let waiters = entity.update(cx, |cache, cx| {
-                            cache.on_decode_complete(key, generation, result, cx)
-                        });
-                        for view_id in waiters {
-                            cx.notify(view_id);
-                        }
-                    } else if let Ok(image) = result {
-                        cx.drop_image(image, None);
-                    }
-                    guard.finish(cx);
-                });
-            });
-
-            self.items.insert(
-                key,
-                CacheEntry {
-                    slot: CacheSlot::Loading(Vec::new()),
-                    _task: task,
-                    bytes: 0,
-                    epoch: generation,
-                    last_frame: current_frame,
-                    asset_group: thumb_asset_group(resource),
-                },
-            );
+            self.start_decode(key, resource, current_frame, cx);
         }
 
         self.touch(key);

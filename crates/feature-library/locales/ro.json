@@ -726,6 +726,8 @@
   "library.media.file": "Fișier",
   "library.media.folder": "Dosar",
   "library.media.library_music": "Muzica bibliotecii",
+  "library.media.main_track": "Piesă principală",
+  "library.media.main_track_none": "Niciuna (aleatoriu)",
   "library.media.missing": "Lipsește",
   "library.media.missing_tip": "Fișierul nu a fost găsit. Alege-l din nou sau golește acest câmp.",
   "library.media.music_volume": "Volum muzică",

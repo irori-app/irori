@@ -420,8 +420,10 @@ impl GameSettingsView {
             ));
         v_flex()
             .relative()
+            .debug_selector(|| "game-settings-sidebar".into())
             .track_focus(&self.nav_focus)
-            .w(rems(16.))
+            .w(rems(17.5))
+            .max_w(gpui_kit::relative(0.36))
             .h_full()
             .flex_shrink_0()
             .min_h_0()

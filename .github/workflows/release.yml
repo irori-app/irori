@@ -43,8 +43,27 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  linux:
+  # Lightweight Windows x64 build of the Battle.net DPAPI/Registry auto-login
+  # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
+  # without waiting for the full Windows desktop build.
+  bnet-gamelogin:
     needs: version
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Build Battle.net auto-login helper
+        run: cargo build --locked --release -p irori-bnet-gamelogin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bnet-gamelogin
+          path: target/release/irori-bnet-gamelogin.exe
+          if-no-files-found: error
+
+  linux:
+    needs: [version, bnet-gamelogin]
     # The oldest glibc Irori supports: these packages run on Ubuntu 22.04+,
     # Debian 12+, Fedora and openSUSE. Each architecture builds natively.
     strategy:
@@ -210,9 +229,15 @@ jobs:
           "$cache_bin" --version | grep -q 'BitTorrent'
           "$cache_bin" --version | grep -q 'HTTPS'
           echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
+      - name: Download Battle.net auto-login helper
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bnet-gamelogin
+          path: target/release
       - name: Tarball and AppImage
         run: |
-          python packaging/package.py --platform linux --binary-dir target/release --output dist --appimage
+          test -f target/release/irori-bnet-gamelogin.exe
+          python packaging/package.py --platform linux --binary-dir target/release --output dist --appimage --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
           ls -l dist/*.AppImage dist/*.AppImage.zsync
       - name: The AppImage starts
         run: |
@@ -222,6 +247,7 @@ jobs:
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -296,6 +322,7 @@ jobs:
       - name: The sign-in window loads its libraries
         shell: bash
         run: |
+          test -f /usr/libexec/irori/irori-bnet-gamelogin.exe
           set +e
           irori-sign-in --unsupported 2> error.txt
           status=$?
@@ -355,6 +382,7 @@ jobs:
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -517,7 +545,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: version
+    needs: [version, bnet-gamelogin]
     strategy:
       fail-fast: false
       matrix:
@@ -612,8 +640,15 @@ jobs:
           security list-keychains -d user -s "$keychain" "${existing[@]}"
           rm "$RUNNER_TEMP/certificate.p12"
           echo "IRORI_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: Download Battle.net auto-login helper
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bnet-gamelogin
+          path: target/release
       - name: App and disk image
-        run: python packaging/package.py --platform macos --binary-dir target/release --output dist --dmg
+        run: |
+          test -f target/release/irori-bnet-gamelogin.exe
+          python packaging/package.py --platform macos --binary-dir target/release --output dist --dmg --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
       - name: Notarize
         if: env.NOTARIZED == 'true'
         env:
@@ -650,6 +685,8 @@ jobs:
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori" --version
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'BitTorrent'
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'HTTPS'
+          test -f "$RUNNER_TEMP/irori/Irori.app/Contents/Resources/irori-bnet-gamelogin.exe"
+          test ! -e "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori-bnet-gamelogin.exe"
           hdiutil detach "$RUNNER_TEMP/irori"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -709,7 +746,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binaries
-        run: cargo build --locked --release -p irori -p irori-sign-in -p irori-ext-host
+        run: cargo build --locked --release -p irori -p irori-sign-in -p irori-ext-host -p irori-bnet-gamelogin
       - name: Upload the executables for signing
         if: env.SIGNED == 'true'
         id: unsigned
@@ -720,6 +757,7 @@ jobs:
             target/release/irori.exe
             target/release/irori-sign-in.exe
             target/release/irori-ext-host.exe
+            target/release/irori-bnet-gamelogin.exe
       - name: Sign the executables
         if: env.SIGNED == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
@@ -738,7 +776,7 @@ jobs:
         shell: pwsh
         run: |
           $allowTest = $env:SIGNPATH_TEST_CERTIFICATE -eq 'true'
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe')) {
             $path = Join-Path 'target\release' $name
             $sig = Get-AuthenticodeSignature $path
             $isTestChain = $allowTest -and $sig.Status -eq 'UnknownError' -and $null -ne $sig.SignerCertificate
@@ -757,7 +795,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'portable'
           Expand-Archive $zip.FullName -DestinationPath $root
           $app = Join-Path $root 'Irori-portable'
-          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'vcruntime140.dll', 'portable')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe', 'vcruntime140.dll', 'portable')
           # Only x64 programs import vcruntime140_1.dll.
           if ('${{ matrix.arch }}' -eq 'x64') { $files += 'vcruntime140_1.dll' }
           foreach ($name in $files) {
@@ -822,7 +860,7 @@ jobs:
           $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Setup exited with $($process.ExitCode)" }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Irori'
-          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'vcruntime140.dll', 'irori.ico')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe', 'vcruntime140.dll', 'irori.ico')
           if ('${{ matrix.arch }}' -eq 'x64') { $files += 'vcruntime140_1.dll' }
           foreach ($name in $files) {
             if (!(Test-Path (Join-Path $app $name))) { throw "Missing installed file: $name" }
@@ -831,7 +869,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'version.txt'
           $process = Start-Process (Join-Path $app 'irori.exe') -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $out
           if ($process.ExitCode -ne 0 -or (Get-Content $out -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') { throw 'Irori failed to start' }
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe')) {
             $info = (Get-Item (Join-Path $app $name)).VersionInfo
             if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') { throw "$name has no embedded version details" }
           }

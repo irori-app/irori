@@ -726,6 +726,8 @@
   "library.media.file": "Datei",
   "library.media.folder": "Ordner",
   "library.media.library_music": "Bibliotheksmusik",
+  "library.media.main_track": "Haupttitel",
+  "library.media.main_track_none": "Keiner (Zufallswiedergabe)",
   "library.media.missing": "Fehlt",
   "library.media.missing_tip": "Datei nicht gefunden. Wähle sie erneut aus oder leere dieses Feld.",
   "library.media.music_volume": "Musiklautstärke",

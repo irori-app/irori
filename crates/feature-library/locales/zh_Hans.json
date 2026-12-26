@@ -726,6 +726,8 @@
   "library.media.file": "文件",
   "library.media.folder": "文件夹",
   "library.media.library_music": "游戏库音乐",
+  "library.media.main_track": "主曲目",
+  "library.media.main_track_none": "无 (随机播放)",
   "library.media.missing": "缺失",
   "library.media.missing_tip": "未找到文件。请重新选择或清空此槽位。",
   "library.media.music_volume": "音乐音量",

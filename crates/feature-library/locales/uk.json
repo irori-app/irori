@@ -726,6 +726,8 @@
   "library.media.file": "Файл",
   "library.media.folder": "Тека",
   "library.media.library_music": "Музика бібліотеки",
+  "library.media.main_track": "Головна доріжка",
+  "library.media.main_track_none": "Немає (випадково)",
   "library.media.missing": "Відсутній",
   "library.media.missing_tip": "Файл не знайдено. Виберіть його знову або очистіть цей слот.",
   "library.media.music_volume": "Гучність музики",

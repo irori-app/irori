@@ -107,6 +107,17 @@ install -Dm755 target/release/irori %{buildroot}%{_bindir}/irori
 install -Dm755 target/release/irori-ext-host %{buildroot}%{_bindir}/irori-ext-host
 install -Dm755 target/release/irori-sign-in %{buildroot}%{_bindir}/irori-sign-in
 install -Dm755 target/release/irori-session %{buildroot}%{_bindir}/irori-session
+# Optional Windows helper for Battle.net auto-login inside Wine/Proton;
+# offline Linux mock chroots skip it unless supplied in target/release/.
+: > bnet-gamelogin.files
+if [ -f target/release/irori-bnet-gamelogin.exe ]; then
+  install -Dm644 target/release/irori-bnet-gamelogin.exe \
+    %{buildroot}%{_libexecdir}/irori/irori-bnet-gamelogin.exe
+  cat <<'EOF' > bnet-gamelogin.files
+%dir %{_libexecdir}/irori
+%{_libexecdir}/irori/irori-bnet-gamelogin.exe
+EOF
+fi
 install -Dm644 packaging/app.irori.Irori.desktop %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop
 install -Dm644 packaging/session/irori-session.desktop \
   %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
@@ -124,7 +135,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/app.irori.Irori.deskt
 test -f %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
 appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml
 
-%files
+%files -f bnet-gamelogin.files
 %license LICENSE
 %doc README.md THIRD-PARTY-NOTICES.md
 %{_bindir}/irori

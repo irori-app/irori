@@ -726,6 +726,8 @@
   "library.media.file": "檔案",
   "library.media.folder": "資料夾",
   "library.media.library_music": "遊戲庫音樂",
+  "library.media.main_track": "主曲目",
+  "library.media.main_track_none": "無 (隨機播放)",
   "library.media.missing": "遺失",
   "library.media.missing_tip": "找不到檔案。請重新選擇或清除此欄位。",
   "library.media.music_volume": "音樂音量",

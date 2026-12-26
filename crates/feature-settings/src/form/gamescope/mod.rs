@@ -29,6 +29,26 @@ use super::render::viewport_rem;
 use super::{FormTarget, SettingsForm};
 use crate::widgets::{ConfirmDialogSpec, muted, open_confirm_dialog, semantic_pill_tag};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum GamescopeStatus {
+    Pending,
+    Version(String),
+    InstalledUnknownVersion,
+    MissingInFlatpak,
+    NotInstalled,
+}
+
+pub(super) fn gamescope_status(probed: Option<&Option<String>>, flatpak: bool) -> GamescopeStatus {
+    use GamescopeStatus as S;
+    match probed {
+        None => S::Pending,
+        Some(Some(ver)) if ver.trim().is_empty() => S::InstalledUnknownVersion,
+        Some(Some(ver)) => S::Version(ver.clone()),
+        Some(None) if flatpak => S::MissingInFlatpak,
+        Some(None) => S::NotInstalled,
+    }
+}
+
 pub(super) fn aspect_tag(w: u32, h: u32) -> SharedString {
     if w == 0 || h == 0 {
         return t("settings.gamescope.auto_short");
@@ -158,16 +178,18 @@ impl SettingsForm {
     fn master(&self, enabled: bool, changed: bool, dependent: bool, cx: &mut Context<Self>) -> Div {
         let c = UiColors::of(cx);
         let subtitle = t("settings.game.section.display_perf");
-        let probe = self.gamescope_probe.as_ref();
-        let unavailable = probe.is_some_and(|p| !p.installed);
-        let state = match probe {
-            Some(p) if !p.installed => t("settings.gamescope.not_installed"),
-            Some(p) => p
-                .version
-                .as_ref()
-                .map(|v| format!("Gamescope {v}").into())
-                .unwrap_or_else(|| t("settings.gamescope.unknown_version")),
-            None => t("settings.common.loading"),
+        let probed = self
+            .gamescope_probe
+            .as_ref()
+            .map(|p| p.installed.then(|| p.version.clone().unwrap_or_default()));
+        let status = gamescope_status(probed.as_ref(), irori_core::host::is_flatpak());
+        use GamescopeStatus as S;
+        let (unavailable, state) = match &status {
+            S::Version(v) => (false, format!("Gamescope {v}").into()),
+            S::InstalledUnknownVersion => (false, t("settings.gamescope.unknown_version")),
+            S::MissingInFlatpak => (true, t("settings.gamescope.flatpak_unavailable")),
+            S::NotInstalled => (true, t("settings.gamescope.not_installed")),
+            S::Pending => (false, t("settings.common.loading")),
         };
         let version = format!("{subtitle} · {state}");
         let toggle = Switch::new("gs-enabled-switch")
@@ -214,7 +236,10 @@ impl SettingsForm {
                         muted(version, cx)
                             .text_sm()
                             .when(unavailable, |d| d.text_color(c.warn_fg)),
-                    ),
+                    )
+                    .when(status == GamescopeStatus::MissingInFlatpak, |col| {
+                        col.child(muted(t("settings.gamescope.flatpak_note"), cx).text_xs())
+                    }),
             )
             .when(
                 changed && matches!(self.target, FormTarget::Game(_)) && !self.highlight_changed,

@@ -319,3 +319,26 @@ fn common_fps_limit_accepts_zero_and_rejects_invalid_values() {
         assert!(editor.valid(value));
     }
 }
+
+#[test]
+fn gamescope_status_distinguishes_flatpak_missing_and_unknown_version() {
+    use super::{GamescopeStatus, gamescope_status};
+    assert_eq!(gamescope_status(None, false), GamescopeStatus::Pending);
+    assert_eq!(gamescope_status(None, true), GamescopeStatus::Pending);
+    assert_eq!(
+        gamescope_status(Some(&Some("3.17.1".into())), true),
+        GamescopeStatus::Version("3.17.1".into())
+    );
+    assert_eq!(
+        gamescope_status(Some(&Some(String::new())), false),
+        GamescopeStatus::InstalledUnknownVersion
+    );
+    assert_eq!(
+        gamescope_status(Some(&None), true),
+        GamescopeStatus::MissingInFlatpak
+    );
+    assert_eq!(
+        gamescope_status(Some(&None), false),
+        GamescopeStatus::NotInstalled
+    );
+}

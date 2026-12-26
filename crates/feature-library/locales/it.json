@@ -726,6 +726,8 @@
   "library.media.file": "File",
   "library.media.folder": "Cartella",
   "library.media.library_music": "Musica della libreria",
+  "library.media.main_track": "Traccia principale",
+  "library.media.main_track_none": "Nessuna (casuale)",
   "library.media.missing": "Mancante",
   "library.media.missing_tip": "File non trovato. Selezionalo di nuovo o svuota questo spazio.",
   "library.media.music_volume": "Volume musica",

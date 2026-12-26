@@ -1760,6 +1760,8 @@
   "settings.gamescope.copy_cli_tip": "Скопировать готовую команду gamescope (добавьте %command%, если вставляете в параметры запуска Steam).",
   "settings.gamescope.disable": "Отключить Gamescope",
   "settings.gamescope.dormant": "Gamescope выключен. Настройки применятся после включения.",
+  "settings.gamescope.flatpak_note": "Установите соответствующее расширение Flatpak org.freedesktop.Platform.VulkanLayer.gamescope или используйте нативную установку для запуска gamescope.",
+  "settings.gamescope.flatpak_unavailable": "Недоступно в Flatpak",
   "settings.gamescope.fps_uncapped": "Без лимита",
   "settings.gamescope.group_features": "Изображение и ввод",
   "settings.gamescope.group_pacing": "Рекомендация для VRR",

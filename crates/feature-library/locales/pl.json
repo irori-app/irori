@@ -726,6 +726,8 @@
   "library.media.file": "Plik",
   "library.media.folder": "Folder",
   "library.media.library_music": "Muzyka biblioteki",
+  "library.media.main_track": "Główny utwór",
+  "library.media.main_track_none": "Brak (losowo)",
   "library.media.missing": "Brak",
   "library.media.missing_tip": "Nie znaleziono pliku. Wybierz go ponownie lub wyczyść to pole.",
   "library.media.music_volume": "Głośność muzyki",

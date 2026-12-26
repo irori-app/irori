@@ -726,6 +726,8 @@
   "library.media.file": "Файл",
   "library.media.folder": "Папка",
   "library.media.library_music": "Музыка библиотеки",
+  "library.media.main_track": "Главная дорожка",
+  "library.media.main_track_none": "Нет (перемешать)",
   "library.media.missing": "Отсутствует",
   "library.media.missing_tip": "Файл не найден. Выберите его снова или очистите этот слот.",
   "library.media.music_volume": "Громкость музыки",

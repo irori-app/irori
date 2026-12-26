@@ -55,6 +55,7 @@ pub mod nav;
 pub mod next_hud;
 mod omarchy;
 pub mod pack_theme;
+pub use irori_ui_kit::panel_deck;
 pub mod perf;
 pub mod play_status;
 pub mod prefix_backup;

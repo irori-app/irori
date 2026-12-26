@@ -472,6 +472,23 @@ impl BpTuningView {
                     return;
                 }
             }
+            PickerKind::ThemeMainTrack { id, tracks } => {
+                let next = ix.checked_sub(1).and_then(|i| tracks.get(i).cloned());
+                let mut o = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .user
+                    .overrides
+                    .get(&id.key())
+                    .cloned()
+                    .unwrap_or_default();
+                o.set_preview_audio_main_track(next.as_deref());
+                let b = irori_ui::backend(cx);
+                irori_ui::state::run_infallible(cx, async move {
+                    b.set_game_overrides(&id, o).await;
+                })
+                .detach();
+            }
             PickerKind::RestoreConfirm { .. } | PickerKind::Slider { .. } => return,
             PickerKind::PerfChoice { row } => self.perf_studio_set_choice(row, ix, cx),
             PickerKind::QuickChoice { row } => self.apply_quick_choice(row, ix, window, cx),

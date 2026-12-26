@@ -148,6 +148,7 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Zoom,
         Runner::Itch,
         Runner::Xbox,
+        Runner::BattleNet,
     ] {
         assert!(
             !irori_core::StoreDescriptor::native(

@@ -113,3 +113,161 @@ async fn a_cached_database_is_read_without_the_network() {
             .is_none()
     );
 }
+
+#[test]
+fn battlenet_fallback_maps_product_codes_and_rejects_invalid() {
+    assert_eq!(battlenet_fallback_id("hsb").as_deref(), Some("umu-hsb"));
+    assert_eq!(battlenet_fallback_id("  HSB  ").as_deref(), Some("umu-hsb"));
+    assert_eq!(
+        battlenet_fallback_id("fenris").as_deref(),
+        Some("umu-fenris")
+    );
+    assert_eq!(battlenet_fallback_id("wow").as_deref(), Some("umu-wow"));
+    assert_eq!(
+        battlenet_fallback_id("wow_classic").as_deref(),
+        Some("umu-wow_classic")
+    );
+    assert_eq!(
+        battlenet_fallback_id("foo-bar").as_deref(),
+        Some("umu-foo-bar")
+    );
+    assert_eq!(battlenet_fallback_id("d2lod").as_deref(), Some("umu-d2"));
+    assert_eq!(battlenet_fallback_id(" D2LoD ").as_deref(), Some("umu-d2"));
+
+    for invalid in [
+        "",
+        "   ",
+        "wow classic",
+        "../wow",
+        "a/b",
+        "a\\b",
+        "hsb:1",
+        "café",
+    ] {
+        assert_eq!(
+            battlenet_fallback_id(invalid),
+            None,
+            "invalid code {invalid:?} must be rejected"
+        );
+    }
+}
+
+#[tokio::test]
+async fn resolve_applies_battlenet_fallback_after_higher_precedence_sources() {
+    let rows = Arc::new(parse_database(CSV));
+    let empty = irori_core::GameSettings::default();
+
+    // Fallback applies for Battle.net games when all 4 higher sources return None.
+    for (app_name, expected) in [
+        ("hsb", "umu-hsb"),
+        ("fenris", "umu-fenris"),
+        ("d2lod", "umu-d2"),
+    ] {
+        let id = GameId::new(Runner::BattleNet, app_name);
+        let matched = resolve_with_sources(
+            &id,
+            "Unmatched Battle.net Game",
+            &empty,
+            || async { None },
+            || async { Some(Arc::clone(&rows)) },
+        )
+        .await;
+        assert_eq!(
+            matched,
+            Some(UmuMatch {
+                id: expected.to_string(),
+                source: UmuSource::Store,
+            })
+        );
+    }
+
+    // Non-Battle.net runners do not get the Battle.net fallback.
+    let gog_id = GameId::new(Runner::Gog, "hsb");
+    let gog_matched = resolve_with_sources(
+        &gog_id,
+        "Unmatched GOG Game",
+        &empty,
+        || async { None },
+        || async { Some(Arc::clone(&rows)) },
+    )
+    .await;
+    assert_eq!(gog_matched, None);
+
+    // 1. User iroriUmuId takes precedence over everything including fallback.
+    let bnet_hsb = GameId::new(Runner::BattleNet, "hsb");
+    let user_settings = irori_core::GameSettings {
+        umu_id: "umu-999999".to_string(),
+        steam_app_id: "777".to_string(),
+        ..Default::default()
+    };
+    let by_user = resolve_with_sources(
+        &bnet_hsb,
+        "Age of Wonders",
+        &user_settings,
+        || async { Some("umu-hook".to_string()) },
+        || async { Some(Arc::clone(&rows)) },
+    )
+    .await;
+    assert_eq!(
+        by_user,
+        Some(UmuMatch {
+            id: "umu-999999".to_string(),
+            source: UmuSource::Setting,
+        })
+    );
+
+    // 2. Store hook (umu_api.php) beats steam_app_id, CSV title, and fallback.
+    let steam_settings = irori_core::GameSettings {
+        steam_app_id: "777".to_string(),
+        ..Default::default()
+    };
+    let by_hook = resolve_with_sources(
+        &bnet_hsb,
+        "Age of Wonders",
+        &steam_settings,
+        || async { Some("umu-hook".to_string()) },
+        || async { Some(Arc::clone(&rows)) },
+    )
+    .await;
+    assert_eq!(
+        by_hook,
+        Some(UmuMatch {
+            id: "umu-hook".to_string(),
+            source: UmuSource::Store,
+        })
+    );
+
+    // 3. Steam app id beats CSV title and fallback.
+    let by_steam = resolve_with_sources(
+        &bnet_hsb,
+        "Age of Wonders",
+        &steam_settings,
+        || async { None },
+        || async { Some(Arc::clone(&rows)) },
+    )
+    .await;
+    assert_eq!(
+        by_steam,
+        Some(UmuMatch {
+            id: "umu-777".to_string(),
+            source: UmuSource::SteamApp,
+        })
+    );
+
+    // 4. Unique title match in umu-database.csv beats Battle.net fallback.
+    let by_csv = resolve_with_sources(
+        &bnet_hsb,
+        "Age of Wonders",
+        &empty,
+        || async { None },
+        || async { Some(Arc::clone(&rows)) },
+    )
+    .await;
+    assert_eq!(
+        by_csv,
+        Some(UmuMatch {
+            id: "umu-61500".to_string(),
+            source: UmuSource::Title,
+        })
+    );
+}

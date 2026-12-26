@@ -20,8 +20,9 @@ pub(crate) use irori_ui::popovers;
 
 pub use deals::set_deals_shown;
 pub use friends::{
-    FriendsSource, friends_available, install_steam_store, open_friends_dialog,
-    open_steam_friends_dialog, steam_friends_available, xbox_friends_available,
+    FriendsSource, battlenet_friends_available, friends_available, install_steam_store,
+    open_friends_dialog, open_steam_friends_dialog, steam_friends_available,
+    xbox_friends_available,
 };
 pub use news::set_news_shown;
 
@@ -41,6 +42,7 @@ pub fn open_friends_dialog_kind(source: FriendsSourceKind, window: &mut Window, 
     let mapped = match source {
         FriendsSourceKind::Steam => FriendsSource::Steam,
         FriendsSourceKind::Xbox => FriendsSource::Xbox,
+        FriendsSourceKind::BattleNet => FriendsSource::BattleNet,
     };
     open_friends_dialog(mapped, window, cx);
 }

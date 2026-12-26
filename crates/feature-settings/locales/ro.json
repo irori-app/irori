@@ -1760,6 +1760,8 @@
   "settings.gamescope.copy_cli_tip": "Copiază comanda gamescope generată (adaugă %command% la final dacă o folosești în opțiunile de lansare Steam).",
   "settings.gamescope.disable": "Dezactivează Gamescope",
   "settings.gamescope.dormant": "Gamescope este oprit. Setările se vor aplica la activare.",
+  "settings.gamescope.flatpak_note": "Instalează extensia Flatpak org.freedesktop.Platform.VulkanLayer.gamescope potrivită sau folosește o instalare nativă pentru a rula gamescope.",
+  "settings.gamescope.flatpak_unavailable": "Indisponibil în Flatpak",
   "settings.gamescope.fps_uncapped": "Nelimitat",
   "settings.gamescope.group_features": "Imagine și intrare",
   "settings.gamescope.group_pacing": "Limită VRR sugerată",

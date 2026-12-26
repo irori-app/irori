@@ -726,6 +726,8 @@
   "library.media.file": "Soubor",
   "library.media.folder": "Složka",
   "library.media.library_music": "Hudba knihovny",
+  "library.media.main_track": "Hlavní skladba",
+  "library.media.main_track_none": "Žádná (náhodně)",
   "library.media.missing": "Chybí",
   "library.media.missing_tip": "Soubor nebyl nalezen. Vyberte jej znovu nebo toto pole vymažte.",
   "library.media.music_volume": "Hlasitost hudby",
