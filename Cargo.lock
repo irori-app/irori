@@ -6761,6 +6761,7 @@ dependencies = [
  "irori-depot",
  "irori-extras",
  "irori-gamepad",
+ "irori-packs",
  "irori-platform",
  "irori-reshade",
  "irori-rtss",

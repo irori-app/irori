@@ -132,9 +132,9 @@ pub(crate) fn physical_media_label(system: Option<&str>) -> SharedString {
 }
 
 /// Image formats the art store reads for non-icon slots.
-const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 /// Formats accepted by the Icon slot (regular images, `.ico`, and Windows `.exe`).
-const ICON_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "ico", "exe"];
+const ICON_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "ico", "exe"];
 
 /// Where a slot's art comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

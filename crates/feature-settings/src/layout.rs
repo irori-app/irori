@@ -124,6 +124,7 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.translucency"
             | "iroriUi.density"
             | "iroriUi.aboutSectionSize"
+            | "iroriUi.animatedArtwork"
             | "iroriUi.libraryBackground"
             | "iroriUi.libraryBackgroundBlur"
             | "iroriUi.coverHover"

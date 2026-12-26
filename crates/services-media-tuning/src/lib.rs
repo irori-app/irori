@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use irori_services::Backend;
 
+pub mod animated_art;
 mod ext;
 mod frame_gen_updates;
 pub mod hex_patch;

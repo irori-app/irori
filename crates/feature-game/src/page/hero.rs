@@ -165,11 +165,12 @@ impl GamePage {
             (ui.hero_banner_strength, ui.show_hero_logos)
         };
         let banner_style = banner_style::hero_banner_style(is_dark, hero_strength);
-        let banner_art = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
+        let banner_url = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
-            .flatten()
-            .and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
-                ArtImage::Ready(i) => Some(i),
+            .flatten();
+        let banner_art =
+            banner_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+                ArtImage::Ready(i) => Some((u, i)),
                 ArtImage::Loading | ArtImage::Missing => None,
             });
         let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
@@ -234,7 +235,11 @@ impl GamePage {
                 .shadow_lg()
                 .border_1()
                 .border_color(cover_edge)
-                .child(GameCover::new(game.clone()).width(rems(cover_w)))
+                .child(
+                    GameCover::new(game.clone())
+                        .width(rems(cover_w))
+                        .animated_active(true),
+                )
         });
         let account_pill =
             self.render_account_switcher_pill(game, "hero-account-picker", false, cx);
@@ -295,39 +300,60 @@ impl GamePage {
             .relative()
             .w_full()
             .overflow_hidden();
-        if let (Some(img), Some(style)) = (banner_art, banner_style) {
-            let im = img
-                .image_cache(&self.image_cache)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .opacity(style.opacity);
-            let g1 = linear_gradient(
-                180.,
-                linear_color_stop(c.bg.opacity(style.top_veil), 0.),
-                linear_color_stop(c.bg.opacity(style.mid_veil), 0.64),
-            );
-            let g2 = linear_gradient(
-                180.,
-                linear_color_stop(c.bg.opacity(0.), 0.45),
-                linear_color_stop(c.bg, 1.),
-            );
-            root = root
-                .child(
-                    div()
-                        .debug_selector(|| "game-hero-banner-art".into())
-                        .absolute()
-                        .inset_0()
-                        .child(im),
-                )
-                .child(fill_layer().bg(g1))
-                .child(fill_layer().bg(g2));
+        if let (Some((url, img)), Some(style)) = (banner_art, banner_style) {
+            root = self.attach_hero_banner(root, url, img, style, c.bg, cx);
         }
         root.child(inner)
             .context_menu(self.page_menu_builder(game, false, cx))
             .into_any_element()
+    }
+
+    fn attach_hero_banner(
+        &self,
+        root: gpui_kit::Stateful<gpui_kit::Div>,
+        url: &str,
+        img: gpui_kit::Img,
+        style: banner_style::HeroBannerStyle,
+        bg: Hsla,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let im = img
+            .image_cache(&self.image_cache)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .opacity(style.opacity);
+        let anim = irori_ui::animated_backdrop::animated_art_overlay(
+            url,
+            (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
+            true,
+            gpui_kit::Pixels::ZERO,
+            ObjectFit::Cover,
+            style.opacity,
+            cx,
+        );
+        let g1 = linear_gradient(
+            180.,
+            linear_color_stop(bg.opacity(style.top_veil), 0.),
+            linear_color_stop(bg.opacity(style.mid_veil), 0.64),
+        );
+        let g2 = linear_gradient(
+            180.,
+            linear_color_stop(bg.opacity(0.), 0.45),
+            linear_color_stop(bg, 1.),
+        );
+        root.child(
+            div()
+                .debug_selector(|| "game-hero-banner-art".into())
+                .absolute()
+                .inset_0()
+                .child(im),
+        )
+        .children(anim)
+        .child(fill_layer().bg(g1))
+        .child(fill_layer().bg(g2))
     }
 
     fn render_hero_store_pill(

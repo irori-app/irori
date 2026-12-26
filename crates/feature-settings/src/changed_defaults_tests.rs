@@ -182,3 +182,17 @@ fn launch_programs_and_wine_manager_settings_are_indexed_and_reset() {
     assert!(reset_app_field(&mut app, "panel.launch-programs"));
     assert!(app.game.launch_programs.is_empty());
 }
+
+#[test]
+fn animated_artwork_setting_is_detected_and_resets_to_off() {
+    let mut app = AppSettings::default();
+    app.ui.animated_artwork = irori_core::settings::AnimatedArtworkMode::Always;
+    let snap = serde_json::to_value(&app).unwrap();
+    let spec = registry::find("iroriUi.animatedArtwork").unwrap();
+    assert!(is_field_changed(spec, &app, &snap));
+    assert!(reset_app_field(&mut app, "iroriUi.animatedArtwork"));
+    assert_eq!(
+        app.ui.animated_artwork,
+        irori_core::settings::AnimatedArtworkMode::Off
+    );
+}

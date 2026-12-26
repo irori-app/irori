@@ -112,13 +112,13 @@ fn should_paint_layer_bg(paint_bg: bool, has_image: bool, image_opacity: f32) ->
 fn art_layer(
     game: Option<&GameInfo>,
     view: BackdropViewKind,
-    style: (BackdropBlur, Option<u8>, bool),
+    style: (BackdropBlur, Option<u8>, bool, bool),
     size_px: (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     c: Colors,
     cx: &mut App,
 ) -> (Div, bool, ResolvedBackdropArt) {
-    let (user_blur, user_opacity, paint_bg) = style;
+    let (user_blur, user_opacity, paint_bg, video_playing) = style;
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
     let reduce_transparency = irori_ui::theme::reduce_transparency(cx);
     let inks = [c.foreground, c.muted_foreground];
@@ -182,6 +182,20 @@ fn art_layer(
         ArtImage::Ready(img) => Some(img),
         ArtImage::Loading | ArtImage::Missing => None,
     };
+    let anim = crisp
+        .is_some()
+        .then(|| {
+            url.as_deref().and_then(|u| {
+                irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
+                    u,
+                    size_px,
+                    video_playing,
+                    resolved.image_opacity,
+                    cx,
+                )
+            })
+        })
+        .flatten();
     let fallback = crisp
         .is_none()
         .then(|| cached_amb.map(|a| gpui_kit::img(a.backdrop)))
@@ -194,6 +208,7 @@ fn art_layer(
         .when_some(crisp, |d, img| {
             d.child(cover_img(img.image_cache(image_cache)).opacity(resolved.image_opacity))
         })
+        .children(anim)
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(resolved.fallback_opacity))
         });
@@ -366,7 +381,7 @@ impl BigPictureView {
             let (base_art, _, resolved) = art_layer(
                 target,
                 BackdropViewKind::GameDetails { subview },
-                (user_blur, user_opacity, true),
+                (user_blur, user_opacity, true, page_video.is_some()),
                 size_px,
                 &self.hero_image_cache,
                 c,
@@ -397,7 +412,7 @@ impl BigPictureView {
             art_layer(
                 Some(p),
                 view,
-                (user_blur, user_opacity, true),
+                (user_blur, user_opacity, true, true),
                 size_px,
                 &self.hero_image_cache,
                 c,
@@ -408,7 +423,12 @@ impl BigPictureView {
         let (cur, cur_loading, resolved) = art_layer(
             self.hero.as_deref(),
             view,
-            (user_blur, user_opacity, prev.is_none() || !is_home),
+            (
+                user_blur,
+                user_opacity,
+                prev.is_none() || !is_home,
+                preview_overlay.is_some(),
+            ),
             size_px,
             &self.hero_image_cache,
             c,
