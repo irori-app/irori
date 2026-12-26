@@ -5025,6 +5025,7 @@ fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut Test
 
     // Saving custom BYOK OAuth persists off the UI thread and clears client_secret
     // so saved secrets are never echoed back into the input.
+    let gen_before_save = vcx.read(|cx| panel.read(cx).gdrive.load_gen);
     vcx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
             p.gdrive.has_builtin = false;
@@ -5048,6 +5049,10 @@ fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut Test
     );
     vcx.read(|cx| {
         let g = &panel.read(cx).gdrive;
+        assert!(
+            g.load_gen > gen_before_save,
+            "saving custom OAuth must bump load_gen to invalidate stale loads"
+        );
         assert_eq!(
             g.custom_client_id.as_deref(),
             Some("12345.apps.googleusercontent.com")
@@ -5058,6 +5063,7 @@ fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut Test
         );
     });
 
+    let gen_before_clear = vcx.read(|cx| panel.read(cx).gdrive.load_gen);
     vcx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| p.clear_gdrive_oauth(window, cx));
     })
@@ -5068,6 +5074,10 @@ fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut Test
             !g.saving_oauth && !g.has_custom
         }),
         "custom OAuth app should clear off UI thread"
+    );
+    assert!(
+        vcx.read(|cx| panel.read(cx).gdrive.load_gen) > gen_before_clear,
+        "clearing custom OAuth must bump load_gen to invalidate stale loads"
     );
 
     // Active sign-in marks has_active_work(), renders the waiting row, and Cancel

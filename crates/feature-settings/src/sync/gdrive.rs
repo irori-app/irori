@@ -25,7 +25,6 @@ use super::SyncPanel;
 struct GDriveSnapshot {
     account: Option<String>,
     has_builtin: bool,
-    has_custom: bool,
     custom_client_id: Option<String>,
 }
 
@@ -43,6 +42,7 @@ pub(crate) struct GDriveState {
     pub(crate) byok_expanded: Option<bool>,
     pub(crate) signing_in: Option<CancellationToken>,
     sign_in_seq: u64,
+    pub(crate) load_gen: u64,
     pub(crate) saving_oauth: bool,
     pub(crate) signing_out: bool,
 }
@@ -109,10 +109,16 @@ impl GDriveState {
             byok_expanded: None,
             signing_in: None,
             sign_in_seq: 0,
+            load_gen: 0,
             saving_oauth: false,
             signing_out: false,
         };
         (state, subs)
+    }
+
+    pub(super) fn bump_load_gen(&mut self) -> u64 {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.load_gen
     }
 
     pub(super) fn has_active_work(&self) -> bool {
@@ -154,13 +160,12 @@ fn error_toast(title: SharedString, err: anyhow::Error, w: &mut Window, cx: &mut
 
 fn status_row(icon: IconName, color: Hsla, text: SharedString, subtle: bool, c: UiColors) -> Div {
     let ic = Icon::new(icon).small().flex_shrink_0().text_color(color);
-    let label = div()
-        .flex_1()
-        .min_w_0()
-        .truncate()
-        .when(subtle, |d| d.text_xs().text_color(c.muted))
-        .when(!subtle, |d| d.text_sm().font_medium())
-        .child(text);
+    let label = div().flex_1().min_w_0().truncate().child(text);
+    let label = if subtle {
+        label.text_xs().text_color(c.muted)
+    } else {
+        label.text_sm().font_medium()
+    };
     h_flex()
         .flex_1()
         .min_w_0()
@@ -204,13 +209,12 @@ impl SyncPanel {
 
     /// Load Google Drive account and OAuth configuration off the UI thread.
     pub(super) fn load_gdrive_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
+        let (gen_id, b) = (self.gdrive.bump_load_gen(), backend(cx));
         let task = irori_ui::state::run_infallible(cx, async move {
             let b2 = b.clone();
             b.spawn_blocking(move || GDriveSnapshot {
                 account: b2.gdrive_account(),
                 has_builtin: b2.gdrive_has_builtin_oauth(),
-                has_custom: b2.gdrive_has_custom_oauth(),
                 custom_client_id: b2.gdrive_custom_client_id(),
             })
             .await
@@ -219,14 +223,14 @@ impl SyncPanel {
         self.finish_gdrive(
             task,
             "load",
-            |this, snap, w, cx| {
-                let Some(snap) = snap.flatten() else {
+            move |this, snap, w, cx| {
+                let Some(snap) = snap.flatten().filter(|_| this.gdrive.load_gen == gen_id) else {
                     return;
                 };
                 this.gdrive.loaded = true;
                 this.gdrive.account = snap.account;
                 this.gdrive.has_builtin = snap.has_builtin;
-                this.gdrive.has_custom = snap.has_custom;
+                this.gdrive.has_custom = snap.custom_client_id.is_some();
                 this.gdrive.custom_client_id = snap.custom_client_id.clone();
                 if this.gdrive.client_id.read(cx).value().trim().is_empty()
                     && let Some(cid) = snap.custom_client_id
@@ -234,6 +238,9 @@ impl SyncPanel {
                     this.gdrive
                         .client_id
                         .update(cx, |s, cx| s.set_value(cid, w, cx));
+                }
+                if this.gdrive.account.is_some() {
+                    this.refresh(cx);
                 }
             },
             window,
@@ -273,6 +280,7 @@ impl SyncPanel {
                 }
                 match result {
                     Ok(email) => {
+                        this.gdrive.bump_load_gen();
                         this.gdrive.account = Some(email);
                         let ok = Notification::success(t("settings.sync.gdrive_signed_in"));
                         w.push_notification(ok, cx);
@@ -334,7 +342,10 @@ impl SyncPanel {
             |this, result, w, cx| {
                 this.gdrive.signing_out = false;
                 match result {
-                    Ok(()) => this.gdrive.account = None,
+                    Ok(()) => {
+                        this.gdrive.bump_load_gen();
+                        this.gdrive.account = None;
+                    }
                     Err(e) => error_toast(t("settings.sync.gdrive_sign_out_failed"), e, w, cx),
                 }
             },
@@ -384,6 +395,7 @@ impl SyncPanel {
                 this.gdrive.saving_oauth = false;
                 match result {
                     Ok(()) => {
+                        this.gdrive.bump_load_gen();
                         this.gdrive
                             .client_secret
                             .update(cx, |s, cx| s.set_value("", w, cx));
@@ -413,19 +425,11 @@ impl SyncPanel {
 
     /// Render the Google Drive connection section and collapsible BYOK OAuth disclosure.
     pub(super) fn render_gdrive(&self, c: UiColors, cx: &Context<Self>) -> AnyElement {
+        let tip = |id, text| Some((SharedString::new_static(id), text));
         let account = if let Some(email) = &self.gdrive.account {
             let label = t("settings.sync.gdrive_folder_label");
-            let tip = Some((
-                SharedString::new_static("sync-gdrive-folder-hint"),
-                t("settings.sync.gdrive_folder_hint"),
-            ));
-            let status = status_row(
-                IconName::CircleCheck,
-                c.success_fg,
-                t_args("settings.sync.gdrive_signed_in_as", &[("email", email)]),
-                false,
-                c,
-            );
+            let status_txt = t_args("settings.sync.gdrive_signed_in_as", &[("email", email)]);
+            let status = status_row(IconName::CircleCheck, c.success_fg, status_txt, false, c);
             let sign_out =
                 CapsuleBtn::ghost("sync-gdrive-sign-out", t("settings.sync.gdrive_sign_out"))
                     .btn_icon(IconName::LogOut)
@@ -433,46 +437,41 @@ impl SyncPanel {
                     .on_press(cx.listener(|this, _, w, cx| this.confirm_sign_out_gdrive(w, cx)));
             let folder =
                 input_box(&self.gdrive.folder, "sync-gdrive-folder", label.clone(), cx).w_full();
+            let folder_lbl = label_with_tooltip(
+                label,
+                tip(
+                    "sync-gdrive-folder-hint",
+                    t("settings.sync.gdrive_folder_hint"),
+                ),
+                c.muted,
+            );
             v_flex()
                 .w_full()
                 .gap_2p5()
                 .debug_selector(|| "sync-gdrive-signed-in".into())
                 .child(action_row(status, sign_out))
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap_1()
-                        .child(label_with_tooltip(label, tip, c.muted))
-                        .child(folder),
-                )
+                .child(v_flex().w_full().gap_1().child(folder_lbl).child(folder))
                 .into_any_element()
         } else {
             let row = if self.gdrive.signing_in.is_some() {
-                let waiting = status_row(
-                    IconName::ExternalLink,
-                    c.muted,
-                    t("settings.sync.gdrive_waiting_browser"),
-                    true,
-                    c,
-                );
+                let wait_txt = t("settings.sync.gdrive_waiting_browser");
+                let waiting = status_row(IconName::ExternalLink, c.muted, wait_txt, true, c);
                 let cancel = CapsuleBtn::outline("sync-gdrive-cancel", t("settings.common.cancel"))
                     .btn_icon(IconName::X)
                     .on_press(cx.listener(|this, _, _, cx| this.cancel_gdrive_sign_in(cx)));
                 action_row(waiting, cancel).debug_selector(|| "sync-gdrive-waiting".into())
             } else {
-                let tip = Some((
-                    SharedString::new_static("sync-gdrive-hint"),
-                    t("settings.sync.gdrive_hint"),
-                ));
                 let sign_in =
                     CapsuleBtn::primary("sync-gdrive-sign-in", t("settings.sync.gdrive_sign_in"))
                         .btn_icon(IconName::LogIn)
                         .off(!self.gdrive.oauth_configured())
                         .on_press(cx.listener(|this, _, w, cx| this.start_gdrive_sign_in(w, cx)));
-                action_row(
-                    label_with_tooltip(t("settings.sync.gdrive_account_label"), tip, c.muted),
-                    sign_in,
-                )
+                let acct_lbl = label_with_tooltip(
+                    t("settings.sync.gdrive_account_label"),
+                    tip("sync-gdrive-hint", t("settings.sync.gdrive_hint")),
+                    c.muted,
+                );
+                action_row(acct_lbl, sign_in)
             };
             div()
                 .w_full()
