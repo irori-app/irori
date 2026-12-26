@@ -15,6 +15,8 @@ pub mod input;
 #[cfg(any(target_os = "linux", test))]
 pub mod lazy_linux;
 pub mod reader;
+#[cfg(feature = "steam-controller")]
+pub mod steam_hid;
 pub mod telemetry;
 pub mod uinput_linux;
 #[cfg(windows)]
@@ -24,7 +26,9 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 
-pub use dsu::{DsuServer, DsuStatus};
+pub use dsu::{
+    DsuServer, DsuStatus, ExternalImuHandle, has_active_subscribers, register_external_imu,
+};
 pub use grab::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
 pub use input::{
     BackStart, Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput,
@@ -33,6 +37,8 @@ pub use input::{
     is_ignored_device, is_steam_virtual_gamepad, keyboard_equivalent, map_button,
 };
 pub use reader::{GrabDevice, HoldEvent, Message, SharedConfig};
+#[cfg(feature = "steam-controller")]
+pub use steam_hid::{SteamControllerDaemon, SteamHidDiagnostic, SteamHidStatus};
 pub use telemetry::{
     LivePadSnapshot, RumbleCommand, RumblePattern, TelemetryBridge, TelemetryGuard,
 };

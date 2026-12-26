@@ -67,7 +67,7 @@ fn button_perimeter_point(
         | Part::RightStick => (dx * 1.40, 0.0),
         Part::Button(B::Start) => match shape {
             Shape::PlayStation => (0.42, -0.52),
-            Shape::Nintendo => (0.52, -0.40),
+            Shape::Nintendo | Shape::SteamController => (0.52, -0.40),
             Shape::Offset => (0.34, 0.52),
         },
         Part::Button(B::Select) => (-0.62, 0.0),

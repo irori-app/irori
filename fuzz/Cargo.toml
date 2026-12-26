@@ -17,6 +17,7 @@ irori-helper-ipc = { path = "../crates/helper-ipc" }
 irori-packs = { path = "../crates/packs" }
 irori-rich-text = { path = "../crates/rich-text" }
 irori-scripts = { path = "../crates/scripts" }
+irori-steam-controller = { path = "../crates/steam-controller" }
 irori-troubleshoot = { path = "../crates/troubleshoot" }
 irori-web-downloads = { path = "../crates/web-downloads" }
 serde_json = "1"
@@ -94,6 +95,13 @@ bench = false
 [[bin]]
 name = "addons_envelope"
 path = "fuzz_targets/addons_envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "steam_controller_report"
+path = "fuzz_targets/steam_controller_report.rs"
 test = false
 doc = false
 bench = false

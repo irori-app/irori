@@ -48,7 +48,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/rtss` | `irori-rtss` | Windows external RTSS Performance HUD integration (shared memory OSD slot, external install/elevation detection, hardware telemetry, hotkeys) |
 | `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
 | `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
-| `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), bindings, diagrams, and 60 Hz telemetry |
+| `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), raw Steam Controller HID transport (`steam_hid/`), DSU motion server (`dsu.rs`), bindings, diagrams, and 60 Hz telemetry |
+| `crates/steam-controller` | `irori-steam-controller` | `#![forbid(unsafe_code)]` optional (`steam-controller`) pure-Rust Valve Steam Controller HID codec (wired/dongle/BLE), dual-touchpad/trackball physics, 6-DoF gyro mapper, rear grip paddles, haptics, profile store, and lizard-mode focus state machine |
 | `crates/store-epic` | `irori-epic` | Epic Games `Store` adapter (`Runner::Legendary`) |
 | `crates/store-gog` | `irori-gog` | GOG `Store` adapter (`Runner::Gog`, plus Windows GOG Galaxy registry import) |
 | `crates/store-amazon` | `irori-amazon` | Amazon Games `Store` adapter (`Runner::Nile`) |
@@ -166,6 +167,7 @@ flowchart TD
         Sync["irori-sync (crates/sync)"]
         Extras["irori-extras (crates/extras)"]
         Gamepad["irori-gamepad (crates/gamepad)"]
+        SteamController["irori-steam-controller (crates/steam-controller)"]
         Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
         Rtss["irori-rtss (crates/rtss)"]
         WinSandbox["irori-windows-sandbox (crates/windows-sandbox)"]
@@ -274,6 +276,9 @@ flowchart TD
     Runtime --> Rtss
     Runtime --> Platform
     SteamApi --> FileAchievements
+    SteamController --> Gamepad
+    SteamController --> FeatBpOverlay
+    SteamController --> FeatController
     Extras --> Troubleshoot
 
     Core --> StoreAdapters

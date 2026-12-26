@@ -6,6 +6,7 @@
 //! dark themes without hardcoded surface colors or embedded fonts.
 
 mod dpad;
+mod steam_controller;
 
 use std::fmt::Write as _;
 
@@ -111,6 +112,12 @@ fn write_rear_triggers<'a>(
             "M204 44C228 35 286 34 322 43",
             "M796 44C772 35 714 34 678 43",
         ),
+        Shape::SteamController => (
+            steam_controller::SC_LT_PATH,
+            steam_controller::SC_RT_PATH,
+            steam_controller::SC_LT_HI,
+            steam_controller::SC_RT_HI,
+        ),
     };
     for (path, hi, fill, stroke) in [
         (lt_path, lt_hi, lt_fill, lt_stroke),
@@ -148,6 +155,12 @@ fn write_bumpers<'a>(
             "M850 116C828 68 748 54 644 68C632 70 628 82 634 94L648 116C722 104 784 112 828 134C844 140 856 130 850 116Z",
             "M178 96C214 68 280 62 346 74",
             "M822 96C786 68 720 62 654 74",
+        ),
+        Shape::SteamController => (
+            steam_controller::SC_LB_PATH,
+            steam_controller::SC_RB_PATH,
+            steam_controller::SC_LB_HI,
+            steam_controller::SC_RB_HI,
         ),
     };
     let (lb_fill, lb_stroke) = style_of(Part::Button(PadButton::LeftShoulder));
@@ -273,10 +286,15 @@ fn write_body_shell(out: &mut String, shape: Shape, colours: &Colours) {
                 part = colours.part
             );
         }
+        Shape::SteamController => steam_controller::write_body_shell(out, colours),
     }
 }
 
 fn write_sticks(out: &mut String, shape: Shape, colours: &Colours, lit: &[Part], active: &[Part]) {
+    if shape == Shape::SteamController {
+        steam_controller::write_stick_and_right_pad(out, colours, lit, active);
+        return;
+    }
     let metallic = shape == Shape::Nintendo;
     for (stick, click) in [
         (Part::LeftStick, Part::Button(PadButton::LeftStickClick)),
@@ -381,7 +399,7 @@ fn write_system_buttons<'a>(
             colours.outline.as_str()
         };
         let r = match shape {
-            Shape::Offset => 32.0,
+            Shape::Offset | Shape::SteamController => 32.0,
             Shape::Nintendo => 26.0,
             Shape::PlayStation => 28.0,
         };
@@ -444,6 +462,7 @@ fn write_system_buttons<'a>(
                     r##"<circle cx="{x}" cy="{y}" r="11" fill="none" stroke="{emblem}" stroke-width="3.2"/><circle cx="{x}" cy="{y}" r="3.5" fill="{emblem}"/>"##,
                 );
             }
+            Shape::SteamController => steam_controller::write_steam_guide_emblem(out, x, y, emblem),
         }
         if chord_guide {
             let bx = x + 28.0;
@@ -534,6 +553,17 @@ fn write_system_buttons<'a>(
                         x + 9.0
                     );
                 }
+            }
+            Shape::SteamController => {
+                steam_controller::write_chevron_button(
+                    out,
+                    button,
+                    x,
+                    y,
+                    fill,
+                    stroke,
+                    glyph_color,
+                );
             }
         }
     }

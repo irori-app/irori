@@ -54,6 +54,11 @@ impl LaunchHook for MediaTuningLaunchHook {
         let svc = Svc(backend.clone());
         svc.reshade_launch_env(id, env).await;
         svc.optiscaler_launch_env(id, env).await;
+        #[cfg(feature = "steam-controller")]
+        {
+            let gs = backend.settings.game(id);
+            svc.steam_controller().apply_launch_env(Some(&gs), env);
+        }
     }
 
     async fn steam_launch_extras(
@@ -115,13 +120,18 @@ impl LaunchHook for MediaTuningLaunchHook {
         settings: &GameSettings,
         sandboxed: bool,
     ) {
-        Svc(backend.clone())
-            .prepare_rtss_for_launch(id, title, app, settings, sandboxed)
+        let svc = Svc(backend.clone());
+        #[cfg(feature = "steam-controller")]
+        svc.steam_controller().before_game_spawn(id, settings);
+        svc.prepare_rtss_for_launch(id, title, app, settings, sandboxed)
             .await;
     }
 
     async fn on_spawn_failed(&self, backend: &Backend, id: &GameId) {
-        Svc(backend.clone()).end_rtss_session(id).await;
+        let svc = Svc(backend.clone());
+        #[cfg(feature = "steam-controller")]
+        svc.steam_controller().end_game_session(id);
+        svc.end_rtss_session(id).await;
     }
 
     fn on_session_pid(&self, backend: &Backend, id: &GameId, pid: u32) {
@@ -145,12 +155,18 @@ impl LaunchHook for MediaTuningLaunchHook {
     }
 
     async fn on_session_ending(&self, backend: &Backend, id: &GameId) {
-        Svc(backend.clone()).end_rtss_session(id).await;
+        let svc = Svc(backend.clone());
+        #[cfg(feature = "steam-controller")]
+        svc.steam_controller().end_game_session(id);
+        svc.end_rtss_session(id).await;
     }
 
     fn on_shutdown(&self, backend: &Backend) {
         crate::sound_pack::invalidate_cache();
-        Svc(backend.clone()).rtss().shutdown();
+        let svc = Svc(backend.clone());
+        #[cfg(feature = "steam-controller")]
+        svc.steam_controller().shutdown();
+        svc.rtss().shutdown();
     }
 }
 
@@ -320,6 +336,8 @@ pub fn register(backend: &Backend) {
     let _rtss = svc.rtss();
     let _sunshine = svc.sunshine();
     let _replay = svc.replay_state();
+    #[cfg(feature = "steam-controller")]
+    let _steam_controller = svc.steam_controller();
     backend.register_launch_hook(Arc::new(MediaTuningLaunchHook));
     backend.register_periodic_task(Arc::new(MediaTuningPeriodicTask));
     backend.register_tuning_sync_hook(Arc::new(MediaTuningSyncHook));

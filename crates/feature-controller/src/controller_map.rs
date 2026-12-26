@@ -5,6 +5,8 @@ mod games;
 mod overview;
 mod profiles;
 mod stage;
+#[cfg(feature = "steam-controller")]
+mod steam_controller;
 #[cfg(test)]
 mod tests;
 pub mod wizard;

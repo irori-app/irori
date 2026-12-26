@@ -671,3 +671,47 @@ fn ignores_wheels_and_sensor_nodes() {
         "DualSense Wireless Controller"
     ));
 }
+
+#[test]
+fn detects_steam_controller_wired_dongle_and_ble_before_steam_deck() {
+    assert_eq!(
+        ControllerKind::detect(
+            Some(0x28de),
+            Some(0x1102),
+            "Valve Software Wired Controller"
+        ),
+        ControllerKind::SteamController
+    );
+    assert_eq!(
+        ControllerKind::detect(Some(0x28de), Some(0x1142), "Wireless Steam Controller"),
+        ControllerKind::SteamController
+    );
+    assert_eq!(
+        ControllerKind::detect(Some(0x28de), Some(0x1106), "SteamController"),
+        ControllerKind::SteamController
+    );
+    assert_eq!(
+        ControllerKind::detect(Some(0x28de), Some(0x1205), "Steam Deck"),
+        ControllerKind::SteamDeck
+    );
+    assert_eq!(
+        ControllerKind::detect(None, None, "Valve Steam Controller"),
+        ControllerKind::SteamController
+    );
+    assert_eq!(
+        ControllerKind::SteamController.button_label(PadButton::Select),
+        "Back"
+    );
+    assert_eq!(
+        ControllerKind::SteamController.button_label(PadButton::Start),
+        "Start"
+    );
+    assert_eq!(
+        ControllerKind::SteamController.button_label(PadButton::Guide),
+        "Steam"
+    );
+    assert_eq!(
+        ControllerKind::SteamController.button_label(PadButton::RightStickClick),
+        "R-Pad"
+    );
+}

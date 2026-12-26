@@ -454,6 +454,15 @@ fn detects_root_entries_and_devices() {
         .map(|p| p.file_name().unwrap().to_str().unwrap())
         .collect();
     assert_eq!(names, ["dri", "hidraw3", "nvidia0", "nvidiactl"]);
+
+    // Excluding an owned Valve Steam Controller hidraw node keeps all other hidraw nodes intact.
+    std::fs::write(dev.path().join("hidraw4"), "").unwrap();
+    let filtered = devices_excluding(dev.path(), &[PathBuf::from("/dev/hidraw3")]);
+    let filtered_names: Vec<_> = filtered
+        .iter()
+        .map(|p| p.file_name().unwrap().to_str().unwrap())
+        .collect();
+    assert_eq!(filtered_names, ["dri", "hidraw4", "nvidia0", "nvidiactl"]);
 }
 
 #[test]

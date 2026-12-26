@@ -110,6 +110,11 @@ impl Paths {
         self.config.join("settings.json")
     }
 
+    /// Native Valve Steam Controller profile and focus configuration.
+    pub fn steam_controller_config(&self) -> PathBuf {
+        self.config.join("steam-controller.json")
+    }
+
     /// Sparse per-game settings file.
     pub fn game_settings_file(&self, id: &GameId) -> PathBuf {
         self.config

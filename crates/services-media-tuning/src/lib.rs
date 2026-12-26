@@ -19,6 +19,8 @@ pub mod replay;
 pub mod reshade;
 pub mod rtss;
 pub mod sound_pack;
+#[cfg(feature = "steam-controller")]
+pub mod steam_controller;
 pub mod sunshine;
 #[cfg(all(test, unix))]
 mod tests;
@@ -68,5 +70,10 @@ impl Svc {
 
     pub(crate) fn replay_state(&self) -> Arc<replay::ReplayState> {
         self.get_or_init_extension(replay::ReplayState::default)
+    }
+
+    #[cfg(feature = "steam-controller")]
+    pub(crate) fn steam_controller(&self) -> Arc<steam_controller::SteamControllerService> {
+        self.get_or_init_extension(steam_controller::SteamControllerService::new)
     }
 }

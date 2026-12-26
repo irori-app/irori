@@ -155,6 +155,7 @@ impl ControllerKind {
             ControllerKind::PlayStation4 | ControllerKind::PlayStation5
         );
         let nintendo = self == ControllerKind::Nintendo;
+        let steam_controller = self == ControllerKind::SteamController;
         match button {
             PadButton::South if playstation => "✕",
             PadButton::East if playstation => "○",
@@ -181,6 +182,19 @@ impl ControllerKind {
             PadButton::RightStickClick if nintendo => "RS",
             PadButton::Start if nintendo => "+",
             PadButton::Select if nintendo => "−",
+            PadButton::LeftStickClick if steam_controller => "LS",
+            PadButton::RightStickClick if steam_controller => "R-Pad",
+            PadButton::Start if steam_controller => "Start",
+            PadButton::Select if steam_controller => "Back",
+            PadButton::Guide if steam_controller => "Steam",
+            PadButton::DPadUp
+            | PadButton::DPadDown
+            | PadButton::DPadLeft
+            | PadButton::DPadRight
+                if steam_controller =>
+            {
+                "L-Pad"
+            }
             PadButton::South => "A",
             PadButton::East => "B",
             PadButton::West => "X",
