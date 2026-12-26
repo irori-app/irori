@@ -38,9 +38,10 @@ use irori_ui::theme::UiColors;
 
 pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
 const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
-/// Compact collapsed rail width when left controls occupy the leading edge
-/// (34 px at 16 px root, aligning a single 34 px button with `COLLAPSED_REM`).
-const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
+/// Compact collapsed rail width when left controls occupy the leading edge.
+/// Sized to clear the `2.25 rem` circular `collapsed-brand-toggle` plus its
+/// `2 px` keyboard focus ring inside `.overflow_hidden()` at all desktop sizes.
+const COMPACT_LEFT_RAIL_REM: f32 = 2.5;
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
 pub(crate) const BAR_HEIGHT_REM: f32 = 2.55;
 
@@ -554,7 +555,8 @@ pub(crate) fn content(
                                         div()
                                             .min_w_0()
                                             .flex_shrink(1.)
-                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                                window.prevent_default();
                                                 cx.stop_propagation();
                                             })
                                             .child(
@@ -710,8 +712,11 @@ mod tests {
             px(COMPACT_LEFT_RAIL_REM * rem)
         );
 
-        // GNOME with a single left button (e.g. close on left = 34 px): both
-        // expanded and collapsed rails align directly with the sidebar border.
+        // GNOME with a single left button (e.g. split close:minimize = 34 px):
+        // expanded rail aligns directly with the sidebar border, collapsed rail
+        // never shrinks below `COMPACT_LEFT_RAIL_REM` (keeping the 2.25 rem
+        // toggle + focus ring unclipped at 16-18 px) and aligns with the
+        // collapsed sidebar once the remaining width exceeds the floor (20+ px).
         let gnome_one_left = title_bar_left_inset_px(false, false, false, 1, rem);
         assert_eq!(gnome_one_left, f32::from(TITLE_BAR_HEIGHT));
         assert_eq!(
@@ -719,8 +724,13 @@ mod tests {
             expanded_sidebar
         );
         assert_eq!(
-            f32::from(brand_rail_width(true, gnome_one_left, rem)) + gnome_one_left,
-            collapsed_sidebar
+            brand_rail_width(true, gnome_one_left, rem),
+            px(COMPACT_LEFT_RAIL_REM * rem)
+        );
+        let large_rem = 20.;
+        assert_eq!(
+            f32::from(brand_rail_width(true, gnome_one_left, large_rem)) + gnome_one_left,
+            sidebar::COLLAPSED_REM * large_rem
         );
 
         // Fullscreen adds gpui-kit's `pl_3()` inset only when TitleBar is used,

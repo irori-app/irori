@@ -63,7 +63,8 @@ impl ModalShell {
         }
     }
 
-    /// Wrap the body in [`max_h_scroll`] capped at `max_rems`.
+    /// Wrap the body in [`max_h_scroll`] capped at `max_rems` and clamped to
+    /// `visible_size(window).height` via [`super::dialog_helpers::clamped_modal_height`].
     pub fn scrollable(mut self, id: ElementId, max_rems: f32) -> Self {
         self.scroll = Some((id, max_rems));
         self
@@ -81,10 +82,11 @@ impl ModalShell {
 }
 
 impl RenderOnce for ModalShell {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let body = match self.scroll {
             Some((id, max_rems)) => {
-                max_h_scroll(id, rems(max_rems), div().w_full().child(self.body)).into_any_element()
+                let cap = super::dialog_helpers::clamped_modal_height(max_rems, window);
+                max_h_scroll(id, cap, div().w_full().child(self.body)).into_any_element()
             }
             None => self.body,
         };
@@ -213,9 +215,12 @@ pub fn open_confirm_modal(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use gpui_kit::component::Root;
     use gpui_kit::{
-        AppContext as _, Bounds, Context, Render, TestAppContext, WindowBounds, WindowOptions, px,
-        size,
+        AppContext as _, Bounds, Context, Modifiers, Render, TestAppContext, VisualTestContext,
+        WindowBounds, WindowOptions, px, size,
     };
 
     use super::*;
@@ -252,5 +257,100 @@ mod tests {
             assert_eq!(small, rem * 12.0);
         })
         .expect("window open");
+    }
+
+    #[gpui_kit::test]
+    fn scrollable_modal_shell_clamps_height_and_keeps_footer_visible_at_960x600_22px_rem(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(960.), px(600.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                let body = cx.new(|_| BlankView);
+                cx.new(|cx| Root::new(body, window, cx))
+            })
+            .expect("open 960x600 test window")
+        });
+
+        let confirmed = Rc::new(Cell::new(0usize));
+        let confirmed_click = Rc::clone(&confirmed);
+        let expected_cap = cx
+            .update_window(handle, move |_, window, cx| {
+                window.set_rem_size(px(22.));
+                let cap = crate::components::dialog_helpers::clamped_modal_height(32.0, window);
+                window.open_dialog(cx, move |dialog, window, cx| {
+                    let confirmed_click = Rc::clone(&confirmed_click);
+                    let width = clamped_modal_width(36.0, window);
+                    let ok_btn = Button::new("modal-shell-ok")
+                        .debug_selector(|| "modal-shell-ok".into())
+                        .primary()
+                        .rounded(CAPSULE_RADIUS)
+                        .label("Confirm")
+                        .on_click(move |_, window, cx| {
+                            confirmed_click.set(confirmed_click.get() + 1);
+                            window.close_dialog(cx);
+                        })
+                        .into_any_element();
+                    dialog
+                        .title(modal_title_with_icon(
+                            IconName::Settings,
+                            PillTone::Primary,
+                            "Tall scrollable modal".into(),
+                            cx,
+                        ))
+                        .w(width)
+                        .child(
+                            ModalShell::new(
+                                div()
+                                    .h(px(1400.))
+                                    .w_full()
+                                    .child("Very tall modal body")
+                                    .into_any_element(),
+                            )
+                            .scrollable(ElementId::Name("tall-modal-scroll".into()), 32.0)
+                            .footer_action(ok_btn),
+                        )
+                });
+                cap
+            })
+            .expect("open dialog");
+
+        // 32 rem at 22 px is 704 px, which exceeds the 600 px window and must clamp.
+        assert!(
+            expected_cap < px(32.0 * 22.0),
+            "expected clamped height below 704px, got {expected_cap:?}"
+        );
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let ok_bounds = vcx
+            .debug_bounds("modal-shell-ok")
+            .expect("modal footer button rendered");
+        assert!(
+            ok_bounds.bottom() <= px(600.) && ok_bounds.top() >= px(0.),
+            "footer button clipped outside 960x600 viewport at 22px rem: {ok_bounds:?}"
+        );
+
+        vcx.simulate_click(ok_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+        assert_eq!(confirmed.get(), 1);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
     }
 }

@@ -27,9 +27,9 @@ fn routes_with_inner_nav_collapse_outer_sidebar() {
         GameId::new(Runner::Steam, "620"),
         "launch".into(),
     )));
+    assert!(route_has_inner_nav(&Route::WineManager));
+    assert!(route_has_inner_nav(&Route::Emulators));
     assert!(!route_has_inner_nav(&Route::Stores));
-    assert!(!route_has_inner_nav(&Route::WineManager));
-    assert!(!route_has_inner_nav(&Route::Emulators));
     assert!(!route_has_inner_nav(&Route::Library));
     assert!(!route_has_inner_nav(&Route::Stats));
     assert!(!route_has_inner_nav(&Route::Downloads));

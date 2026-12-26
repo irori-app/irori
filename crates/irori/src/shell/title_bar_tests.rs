@@ -1258,7 +1258,113 @@ fn normalized_window_controls_fit_at_960x600_with_enlarged_fonts(cx: &mut TestAp
                         "{tag}: title-bar-status {status:?} crossed right divider {div_bounds:?}"
                     );
                 }
+
+                // Collapsed brand toggle (2.25 rem) must fit inside the rail without clipping
+                // even when left window buttons shrink the rail to COMPACT_LEFT_RAIL_REM.
+                if collapsed {
+                    let toggle = vcx
+                        .debug_bounds("toggle-sidebar")
+                        .expect("collapsed toggle-sidebar rendered");
+                    assert!(
+                        f32::from(toggle.left()) >= f32::from(rail.left()) + 1.5
+                            && f32::from(toggle.right()) <= f32::from(rail.right()) - 1.5,
+                        "{tag}: collapsed toggle {toggle:?} clipped inside brand rail {rail:?}"
+                    );
+                }
             }
         }
+    }
+}
+
+#[gpui_kit::test]
+fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct OfflineProbeHarness {
+        downloads: Entity<irori_downloads::DownloadsPill>,
+        bubbled_downs: Arc<AtomicUsize>,
+    }
+
+    impl Render for OfflineProbeHarness {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let bubbled = self.bubbled_downs.clone();
+            let rail = crate::title_bar::RailConfig {
+                show: true,
+                collapsed: false,
+                left_inset_px: 0.,
+            };
+            h_flex()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                    bubbled.fetch_add(1, Ordering::SeqCst);
+                })
+                .child(crate::title_bar::content(
+                    window,
+                    cx,
+                    rail,
+                    |_, _, _| {},
+                    |_, _, _| {},
+                    None,
+                    self.downloads.clone().into_any_element(),
+                ))
+        }
+    }
+
+    let _tour_guard = lock_tour_test();
+    let (backend, _) = start(cx);
+    backend.set_working_offline(true);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).network_mode = irori_core::net::NetworkMode::Offline;
+            cx.notify();
+        });
+    });
+
+    let bubbled_downs = Arc::new(AtomicUsize::new(0));
+    let window = cx.open_window(size(px(1100.), px(46.)), |_, cx| OfflineProbeHarness {
+        downloads: cx.new(irori_downloads::DownloadsPill::new),
+        bubbled_downs: bubbled_downs.clone(),
+    });
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let offline_btn = vcx
+        .debug_bounds("working-offline")
+        .expect("working-offline button rendered when working_offline is enabled");
+    vcx.simulate_mouse_down(
+        offline_btn.center(),
+        MouseButton::Left,
+        gpui_kit::Modifiers::none(),
+    );
+    let prevented = vcx.update(|window, _| window.default_prevented());
+    assert!(
+        prevented,
+        "working-offline mouse-down must call window.prevent_default() to avoid CSD drag"
+    );
+    vcx.simulate_mouse_up(
+        offline_btn.center(),
+        MouseButton::Left,
+        gpui_kit::Modifiers::none(),
+    );
+    vcx.run_until_parked();
+
+    assert_eq!(
+        bubbled_downs.load(Ordering::SeqCst),
+        0,
+        "working-offline mouse-down must not bubble to parent title-bar drag handlers"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.settings.app().network_mode == irori_core::net::NetworkMode::Offline {
+        assert!(
+            Instant::now() < deadline,
+            "clicking working-offline should persist network_mode != Offline"
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
