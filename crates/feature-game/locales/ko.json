@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "검증됨",
   "game.compat.empty": "이 게임에 대한 보고서가 아직 없습니다.",
   "game.compat.engine": "엔진",
+  "game.compat.ext_action_failed": "확장 작업에 실패했습니다",
+  "game.compat.ext_copied": "클립보드에 복사됨",
   "game.compat.failed": "호환성 보고서를 불러올 수 없습니다. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "컨트롤러",

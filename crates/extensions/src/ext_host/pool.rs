@@ -234,7 +234,6 @@ impl WorkerPool {
     pub(super) fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
         self.dev_grants.lock().get(ext_id).cloned()
     }
-
     pub(super) fn has_active_workers(&self) -> bool {
         self.active_count.load(Ordering::Relaxed) > 0
     }
@@ -261,6 +260,14 @@ impl WorkerPool {
             .iter()
             .find(|(k, _)| k.ext_id == ext_id)
             .map(|(_, entry)| entry.manifest.clone())
+    }
+
+    pub(super) fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
+        self.state
+            .lock()
+            .registered
+            .get(key)
+            .map(|entry| entry.manifest.clone())
     }
 
     pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {

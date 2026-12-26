@@ -103,12 +103,66 @@ pub enum UiSlotNode {
     },
 }
 
+/// Context payload passed to `ui.slot` hooks for `game_page_section`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GamePageSlotPayload {
+    pub slot: UiSlotKind,
+    pub runner: String,
+    pub app_name: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<String>,
+    pub os: String,
+}
+
+/// Context payload passed to `ui.action` hooks when a user clicks a declarative button.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiActionPayload {
+    pub slot: UiSlotKind,
+    pub action_id: String,
+    pub game: GamePageSlotPayload,
+}
+
+/// Validated result returned by a `ui.action` hook.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UiActionOutcome {
+    /// Optional replacement declarative tree for the owning extension's slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<UiSlotNode>,
+    /// Optional bounded text to copy to the user's clipboard on explicit click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_text: Option<String>,
+    /// Optional short status notice to display after the action completes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+}
+
 /// Validate a declarative slot tree against `slot` surface rules, depth/node caps,
 /// and link safety.
 pub fn validate_slot_tree(slot: UiSlotKind, root: &UiSlotNode) -> Result<()> {
     let mut node_count = 0usize;
     let mut badge_count = 0usize;
     validate_node(slot, root, 1, &mut node_count, &mut badge_count)
+}
+
+/// Validate a `ui.action` outcome against slot tree rules and bounded text caps.
+pub fn validate_action_outcome(slot: UiSlotKind, outcome: &UiActionOutcome) -> Result<()> {
+    if let Some(node) = &outcome.node {
+        validate_slot_tree(slot, node)?;
+    }
+    if let Some(copy_text) = &outcome.copy_text {
+        validate_text("action.copy_text", copy_text)?;
+        if copy_text.contains('\0') {
+            bail!("action.copy_text must not contain NUL bytes");
+        }
+    }
+    if let Some(notice) = &outcome.notice {
+        validate_text("action.notice", notice)?;
+        if notice.contains('\0') {
+            bail!("action.notice must not contain NUL bytes");
+        }
+    }
+    Ok(())
 }
 
 fn validate_text(field: &str, value: &str) -> Result<()> {
@@ -118,10 +172,21 @@ fn validate_text(field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_https_href(href: &str) -> Result<()> {
+/// Validate that an extension link uses `https://` with an explicit host, no
+/// embedded credentials, and no control or whitespace characters.
+pub fn validate_https_href(href: &str) -> Result<()> {
+    if !href.starts_with("https://") {
+        bail!("extension links must start with https://");
+    }
+    if href.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        bail!("extension link URL must not contain whitespace or control characters");
+    }
     let parsed = Url::parse(href).map_err(|e| anyhow::anyhow!("invalid link URL: {e}"))?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
         bail!("extension links must use https:// with an explicit host");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("extension links must not embed credentials");
     }
     Ok(())
 }
@@ -330,5 +395,70 @@ mod tests {
                 .collect(),
         };
         assert!(validate_slot_tree(UiSlotKind::GamePageSection, &many).is_err());
+    }
+
+    #[test]
+    fn validates_https_links_and_action_outcomes() {
+        assert!(validate_https_href("https://github.com/gab496218-ui/launchfix").is_ok());
+        assert!(validate_https_href("http://github.com/gab496218-ui/launchfix").is_err());
+        assert!(validate_https_href("javascript:alert(1)").is_err());
+        assert!(validate_https_href("https://user:pass@github.com/repo").is_err());
+        assert!(validate_https_href("https://github.com/foo bar").is_err());
+
+        let valid = UiActionOutcome {
+            node: Some(UiSlotNode::Card {
+                title: Some("Launchfix".into()),
+                children: vec![UiSlotNode::Text {
+                    text: "Updated".into(),
+                    muted: true,
+                }],
+            }),
+            copy_text: Some("PROTON_ENABLE_NVAPI=1 %command%".into()),
+            notice: Some("Copied launch options".into()),
+        };
+        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &valid).is_ok());
+
+        let oversized = UiActionOutcome {
+            copy_text: Some("x".repeat(MAX_TEXT_CHARS + 1)),
+            ..Default::default()
+        };
+        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &oversized).is_err());
+
+        let with_nul = UiActionOutcome {
+            copy_text: Some("abc\0def".into()),
+            ..Default::default()
+        };
+        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &with_nul).is_err());
+    }
+
+    #[test]
+    fn irori_d_ts_matches_ui_slot_schema() {
+        let dts = crate::dx::IRORI_D_TS;
+        for expected in [
+            "type: \"badge\"; label: string; tone?: UiSlotTone",
+            "type: \"icon\"; name: string",
+            "type: \"heading\"; text: string",
+            "type: \"text\"; text: string; muted?: boolean",
+            "type: \"metric\"; label: string; value: string",
+            "type: \"progress\"; label?: string; value: number",
+            "type: \"button\"; label: string; action_id: string",
+            "type: \"link\"; label: string; href: string",
+            "type: \"card\"; title?: string; children?: UiSlotNode[]",
+            "type: \"row\"; children?: UiSlotNode[]",
+            "type: \"column\"; children?: UiSlotNode[]",
+            "type: \"shelf\"; title: string; entries?: UiSlotShelfEntry[]",
+            "export interface GamePageSlotPayload",
+            "export interface UiActionPayload",
+            "export interface UiActionOutcome",
+        ] {
+            assert!(
+                dts.contains(expected),
+                "irori.d.ts missing expected schema declaration: {expected}"
+            );
+        }
+        assert!(
+            !dts.contains("key_value"),
+            "irori.d.ts must not contain stale key_value variant"
+        );
     }
 }

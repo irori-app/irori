@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod launchfix_tests;
 mod manifest;
 mod rpc;
 mod sandbox;

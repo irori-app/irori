@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Zweryfikowana",
   "game.compat.empty": "Brak raportów dla tej gry.",
   "game.compat.engine": "Silnik",
+  "game.compat.ext_action_failed": "Akcja rozszerzenia nie powiodła się",
+  "game.compat.ext_copied": "Skopiowano do schowka",
   "game.compat.failed": "Nie udało się wczytać raportów zgodności. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Kontroler",
