@@ -730,6 +730,8 @@
   "settings.field.check_for_app_updates.tip": "Avisa quando uma nova versão do Irori é publicada no GitHub, com atualização em um clique ou pelo gerenciador de pacotes do sistema.",
   "settings.field.check_for_updates_on_startup.label": "Verificar atualizações ao iniciar",
   "settings.field.check_for_updates_on_startup.tip": "Verifica nas lojas conectadas se há atualizações pendentes assim que o Irori abre. Nada baixa sozinho a menos que a atualização automática também esteja ligada.",
+  "settings.field.cnc_ddraw.label": "Usar cnc-ddraw",
+  "settings.field.cnc_ddraw.tip": "Instala o cnc-ddraw no prefixo Wine ou Proton e define ddraw=n,b para corrigir travamentos, telas pretas e problemas de escala em jogos clássicos DirectDraw.",
   "settings.field.collection_music.label": "Música da coleção",
   "settings.field.collection_music.tip": "Toca a música configurada para a coleção ativa.",
   "settings.field.compat_tools_path.label": "Pasta de Wine e Proton",

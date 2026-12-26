@@ -730,6 +730,8 @@
   "settings.field.check_for_app_updates.tip": "GitHub’da daha yeni bir Irori sürümü yayınlandığında sizi uyarır. Flatpak ve Linux dağıtım paketleri bunun yerine sisteminiz üzerinden güncellenir.",
   "settings.field.check_for_updates_on_startup.label": "Başlangıçta güncellemeleri denetle",
   "settings.field.check_for_updates_on_startup.tip": "Irori açılır açılmaz bağlı mağazalarınızda bekleyen oyun yaması olup olmadığını denetler. Otomatik güncelleme de açık değilse hiçbir şey otomatik indirilmez.",
+  "settings.field.cnc_ddraw.label": "cnc-ddraw kullan",
+  "settings.field.cnc_ddraw.tip": "Wine veya Proton önekine cnc-ddraw kurar ve klasik DirectDraw oyunlarındaki çökmeleri, siyah ekranları ve ölçekleme sorunlarını gidermek için ddraw=n,b ayarlar.",
   "settings.field.collection_music.label": "Koleksiyon müziği",
   "settings.field.collection_music.tip": "Etkin koleksiyon için ayarlanan müziği çalar.",
   "settings.field.compat_tools_path.label": "Wine ve Proton klasörü",

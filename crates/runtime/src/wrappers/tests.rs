@@ -1,0 +1,377 @@
+use super::*;
+use irori_core::Wrapper;
+
+#[test]
+fn gamescope_version_ignores_the_compiler() {
+    let output = "[gamescope] [Info] console: gamescope version 3.17.1 (gcc 16.2.0)\n";
+    assert_eq!(parse_gamescope_version(output), Some("3.17.1"));
+    assert_eq!(
+        parse_gamescope_version("gamescope version 3.16.24"),
+        Some("3.16.24")
+    );
+    assert_eq!(
+        parse_gamescope_version("gamescope version 3.17.1-rc1 (clang 20.1.0)"),
+        Some("3.17.1-rc1")
+    );
+}
+
+#[test]
+fn gamescope_version_handles_colored_logs_after_a_warning() {
+    let output = "warning: preload failed\n\
+        [gamescope] [\x1b[0;34mInfo\x1b[0m]  \x1b[0;37mconsole:\x1b[0m \
+        gamescope version 3.17.1 (gcc 16.2.0)\n";
+    assert_eq!(parse_gamescope_version(output), Some("3.17.1"));
+}
+
+#[test]
+fn gamescope_version_stops_at_the_end_of_the_line() {
+    let output = "gamescope version \n[gamescope] [Warn] fallback\n";
+    assert_eq!(parse_gamescope_version(output), None);
+    assert_eq!(parse_gamescope_version("gamescope version\n"), None);
+}
+
+#[test]
+fn gamescope_version_rejects_compiler_details_without_a_version() {
+    let output = "gamescope version  (gcc 16.2.0)";
+    assert_eq!(parse_gamescope_version(output), None);
+}
+
+#[test]
+fn gamescope_version_preserves_the_short_output_fallback() {
+    assert_eq!(parse_gamescope_version("gamescope 3.17.1"), Some("3.17.1"));
+    assert_eq!(parse_gamescope_version("3.17.1"), Some("3.17.1"));
+    assert_eq!(parse_gamescope_version("  \n"), None);
+}
+
+#[test]
+fn any_gamescope_option_enables_it() {
+    let mut gs = GamescopeSettings::default();
+    assert!(!gamescope_enabled(&gs));
+    gs.additional_options = "  ".into();
+    assert!(!gamescope_enabled(&gs));
+    gs.additional_options = "--hdr-enabled".into();
+    assert!(gamescope_enabled(&gs));
+    assert_eq!(gamescope_args(&gs, false, true), ["--hdr-enabled", "--"]);
+    let grab = GamescopeSettings {
+        enable_force_grab_cursor: true,
+        ..Default::default()
+    };
+    assert!(gamescope_enabled(&grab));
+}
+
+#[test]
+fn the_switch_decides_when_it_is_set() {
+    let on = GamescopeSettings {
+        enabled: Some(true),
+        window_type: "borderless".into(),
+        game_width: "1920".into(),
+        game_height: "1080".into(),
+        ..Default::default()
+    };
+    assert!(gamescope_enabled(&on));
+    assert_eq!(
+        gamescope_args(&on, false, true),
+        ["-w", "1920", "-h", "1080", "-b", "--"]
+    );
+    let off = GamescopeSettings {
+        enabled: Some(false),
+        enable_upscaling: true,
+        enable_limiter: true,
+        ..Default::default()
+    };
+    assert!(!gamescope_enabled(&off));
+}
+
+fn scope() -> GamescopeSettings {
+    GamescopeSettings {
+        enabled: None,
+        enable_upscaling: true,
+        enable_limiter: true,
+        enable_force_grab_cursor: true,
+        enable_hdr: false,
+        window_type: "borderless".into(),
+        game_width: "1280".into(),
+        game_height: "720".into(),
+        upscale_width: "2560".into(),
+        upscale_height: "".into(),
+        upscale_method: "fsr".into(),
+        fps_limiter: "60".into(),
+        fps_limiter_no_focus: "15".into(),
+        additional_options: "--hdr-enabled -e".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn gamescope_new_cli() {
+    assert_eq!(
+        gamescope_args(&scope(), true, true),
+        vec![
+            "-w",
+            "1280",
+            "-h",
+            "720",
+            "-W",
+            "2560",
+            "-F",
+            "fsr",
+            "-b",
+            "-r",
+            "60",
+            "--framerate-limit",
+            "60",
+            "-o",
+            "15",
+            "--force-grab-cursor",
+            "--mangoapp",
+            "--hdr-enabled",
+            "-e",
+            "--"
+        ]
+    );
+}
+
+#[test]
+fn gamescope_old_cli_and_methods() {
+    let mut gs = scope();
+    gs.enable_limiter = false;
+    gs.enable_force_grab_cursor = false;
+    gs.additional_options.clear();
+    gs.window_type = "fullscreen".into();
+    assert_eq!(
+        gamescope_args(&gs, false, false),
+        vec!["-w", "1280", "-h", "720", "-W", "2560", "-U", "-f", "--"]
+    );
+    for (method, new, old) in [
+        ("nis", vec!["-F", "nis"], vec!["-Y"]),
+        ("integer", vec!["-S", "integer"], vec!["-i"]),
+        ("stretch", vec!["-S", "stretch"], vec![]),
+    ] {
+        let g = GamescopeSettings {
+            enable_upscaling: true,
+            upscale_method: method.into(),
+            window_type: "windowed".into(),
+            ..Default::default()
+        };
+        let mut n: Vec<&str> = new.clone();
+        n.push("--");
+        let mut o: Vec<&str> = old.clone();
+        o.push("--");
+        assert_eq!(gamescope_args(&g, false, true), n);
+        assert_eq!(gamescope_args(&g, false, false), o);
+    }
+}
+
+#[test]
+fn wrapper_order() {
+    let gs = GameSettings {
+        wrapper_options: vec![
+            Wrapper {
+                exe: "strace".into(),
+                args: r#"-f -o "/tmp/a b""#.into(),
+            },
+            Wrapper {
+                exe: " ".into(),
+                args: "x".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let mut parts = WrapperParts {
+        gamescope: vec!["/usr/bin/gamescope".into(), "-f".into(), "--".into()],
+        mangohud: vec!["/usr/bin/mangohud".into(), "--dlsym".into()],
+        gamemode: Some("/usr/bin/gamemoderun".into()),
+        steam_runtime: vec!["/usr/bin/umu-run".into()],
+        sandbox: Vec::new(),
+        frame_generation: Vec::new(),
+    };
+    assert_eq!(
+        setup_wrappers(&gs, &parts),
+        vec![
+            vec!["/usr/bin/gamescope", "-f", "--"],
+            vec!["strace", "-f", "-o", "/tmp/a b"],
+            vec!["/usr/bin/gamemoderun"],
+            vec!["/usr/bin/umu-run"],
+        ]
+    );
+    parts.gamescope.clear();
+    assert_eq!(
+        setup_wrappers(&gs, &parts),
+        vec![
+            vec!["strace", "-f", "-o", "/tmp/a b"],
+            vec!["/usr/bin/mangohud", "--dlsym"],
+            vec!["/usr/bin/gamemoderun"],
+            vec!["/usr/bin/umu-run"],
+        ]
+    );
+    // MAKO's launcher sits inside the user's wrappers, around MangoHud.
+    parts.frame_generation = vec!["/home/u/.local/bin/mako-launch".into()];
+    assert_eq!(
+        setup_wrappers(&gs, &parts)[1..3],
+        [
+            vec!["/home/u/.local/bin/mako-launch"],
+            vec!["/usr/bin/mangohud", "--dlsym"],
+        ]
+    );
+    assert!(setup_wrappers(&GameSettings::default(), &WrapperParts::default()).is_empty());
+}
+
+#[test]
+fn skips_mangohud_wrapper_when_user_already_configured_one() {
+    for user_exe in ["mangohud", "/usr/bin/mangohud"] {
+        let gs = GameSettings {
+            wrapper_options: vec![Wrapper {
+                exe: user_exe.into(),
+                args: "--dlsym".into(),
+            }],
+            ..Default::default()
+        };
+        let parts = WrapperParts {
+            mangohud: vec!["/usr/bin/mangohud".into(), "--dlsym".into()],
+            gamemode: Some("/usr/bin/gamemoderun".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            setup_wrappers(&gs, &parts),
+            vec![vec![user_exe, "--dlsym"], vec!["/usr/bin/gamemoderun"],]
+        );
+    }
+}
+
+#[test]
+fn the_sandbox_holds_everything_but_gamescope_and_gamemode() {
+    let gs = GameSettings {
+        wrapper_options: vec![Wrapper {
+            exe: "strace".into(),
+            args: "-f".into(),
+        }],
+        ..Default::default()
+    };
+    let parts = WrapperParts {
+        gamescope: vec!["/usr/bin/gamescope".into(), "--".into()],
+        mangohud: vec!["/usr/bin/mangohud".into()],
+        gamemode: Some("/usr/bin/gamemoderun".into()),
+        steam_runtime: vec!["/usr/bin/umu-run".into()],
+        sandbox: vec!["/usr/bin/bwrap".into(), "--unshare-net".into(), "--".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        setup_wrappers(&gs, &parts),
+        vec![
+            vec!["/usr/bin/gamescope", "--"],
+            vec!["/usr/bin/gamemoderun"],
+            vec!["/usr/bin/bwrap", "--unshare-net", "--"],
+            vec!["strace", "-f"],
+            vec!["/usr/bin/umu-run"],
+        ]
+    );
+}
+
+#[test]
+fn sandbox_preserves_empty_setenv_values() {
+    let gs = GameSettings {
+        wrapper_options: vec![Wrapper {
+            exe: "strace".into(),
+            args: r#"-f """#.into(),
+        }],
+        ..Default::default()
+    };
+    let parts = WrapperParts {
+        sandbox: vec![
+            "/usr/bin/bwrap".into(),
+            "--clearenv".into(),
+            "--setenv".into(),
+            "LANG".into(),
+            "en_US.UTF-8".into(),
+            "--setenv".into(),
+            "LANGUAGE".into(),
+            "".into(),
+            "--setenv".into(),
+            "LC_COLLATE".into(),
+            "C.UTF-8".into(),
+            "--".into(),
+        ],
+        ..Default::default()
+    };
+    let chain = setup_wrappers(&gs, &parts);
+    assert_eq!(chain[0], parts.sandbox);
+    assert_eq!(chain[1], vec!["strace", "-f"]);
+    assert!(shell_join(&chain[0]).contains("--setenv LANGUAGE '' --setenv LC_COLLATE"));
+}
+
+#[test]
+fn joins_like_shlex() {
+    let argv = vec![
+        "strace".to_string(),
+        "-o".into(),
+        "/tmp/a b".into(),
+        "it's".into(),
+        "".into(),
+    ];
+    assert_eq!(shell_join(&argv), r#"strace -o '/tmp/a b' 'it'"'"'s' ''"#);
+}
+
+#[test]
+fn gamescope_hdr_toggle_emits_flag_once() {
+    let mut gs = GamescopeSettings {
+        enable_hdr: true,
+        ..Default::default()
+    };
+    assert!(gs.is_enabled());
+    let args = gamescope_args(&gs, false, true);
+    assert_eq!(
+        args.iter()
+            .filter(|a| a.as_str() == "--hdr-enabled")
+            .count(),
+        1
+    );
+
+    gs.additional_options = "--hdr-enabled --adaptive-sync".into();
+    let dedup = gamescope_args(&gs, false, true);
+    assert_eq!(
+        dedup
+            .iter()
+            .filter(|a| a.as_str() == "--hdr-enabled")
+            .count(),
+        1
+    );
+    assert!(dedup.contains(&"--adaptive-sync".to_string()));
+}
+
+#[test]
+fn gamescope_vrr_sharpness_output_and_wayland_flags_deduplicate() {
+    let mut gs = GamescopeSettings {
+        enabled: Some(true),
+        enable_upscaling: true,
+        upscale_method: "fsr".into(),
+        sharpness: "25".into(),
+        prefer_output: "DP-1".into(),
+        enable_adaptive_sync: true,
+        expose_wayland: true,
+        steam_integration: true,
+        ..Default::default()
+    };
+    let args = gamescope_args(&gs, false, true);
+    assert!(args.windows(2).any(|w| w == ["--sharpness", "20"]));
+    assert!(args.windows(2).any(|w| w == ["--prefer-output", "DP-1"]));
+    assert!(args.contains(&"--adaptive-sync".to_string()));
+    assert!(args.contains(&"--expose-wayland".to_string()));
+    assert!(args.contains(&"-e".to_string()));
+
+    // Deduplicate if the user already put the same flags in additional_options.
+    gs.additional_options = "--adaptive-sync --sharpness 3 -O HDMI-A-1 -e".into();
+    let dedup = gamescope_args(&gs, false, true);
+    assert_eq!(
+        dedup
+            .iter()
+            .filter(|a| a.as_str() == "--adaptive-sync")
+            .count(),
+        1
+    );
+    assert_eq!(
+        dedup.iter().filter(|a| a.as_str() == "--sharpness").count(),
+        1
+    );
+    assert!(!dedup.contains(&"--prefer-output".to_string()));
+    assert_eq!(dedup.iter().filter(|a| a.as_str() == "-e").count(), 1);
+}

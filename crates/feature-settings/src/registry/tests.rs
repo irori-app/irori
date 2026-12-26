@@ -775,3 +775,24 @@ fn sandbox_fields_match_linux_and_windows_support() {
     assert_eq!(no_home.group, "settings.group.sandbox");
     assert_eq!(win_panel.group, "settings.group.sandbox");
 }
+
+#[test]
+fn cnc_ddraw_field_is_linux_wine_toggle_and_searchable() {
+    crate::i18n::register();
+    let field = find("iroriCncDdraw").expect("iroriCncDdraw");
+    assert_eq!(field.section, FieldSection::Wine);
+    assert_eq!(field.scope, Scope::Shared);
+    assert_eq!(field.kind, FieldKind::Toggle);
+    assert_eq!(field.group, "settings.group.graphics_translation");
+    assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(field.applies_to_game(true));
+    assert!(field.applies_to_game(false));
+    assert_eq!(
+        search("cnc-ddraw").any(|f| f.path == "iroriCncDdraw"),
+        cfg!(target_os = "linux")
+    );
+    assert_eq!(
+        search("directdraw").any(|f| f.path == "iroriCncDdraw"),
+        cfg!(target_os = "linux")
+    );
+}

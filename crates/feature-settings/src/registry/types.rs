@@ -606,6 +606,7 @@ impl FieldSpec {
                     | "iroriDxvkVersion"
                     | "iroriVkd3dVersion"
                     | "iroriDescriptorHeap"
+                    | "iroriCncDdraw"
                     | "iroriDlssUpgrade"
                     | "iroriDlssIndicator"
                     | "iroriFsr4Upgrade"

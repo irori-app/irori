@@ -8,6 +8,7 @@
 
 pub mod afmf_env;
 pub mod aurelia;
+pub mod cnc_ddraw;
 pub mod discovery;
 pub mod download;
 pub mod dxmt;

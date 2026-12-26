@@ -209,16 +209,40 @@ pub fn remove_quote_if_necessary(s: &str) -> String {
     strip_quotes(s).to_string()
 }
 
+/// Normalize a Wine DLL override name: lowercase, trimmed, without `.dll`.
+fn norm_dll_name(name: &str) -> String {
+    let name = name.trim().to_ascii_lowercase();
+    name.strip_suffix(".dll").map(str::to_owned).unwrap_or(name)
+}
+
+/// Whether a `WINEDLLOVERRIDES` string already specifies an entry for `dll`
+/// (comparing without ASCII letter case or trailing `.dll`).
+pub fn has_dll_override(existing: &str, dll: &str) -> bool {
+    let target = norm_dll_name(dll);
+    for entry in strip_quotes(existing).split(';') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let dlls = entry.split_once('=').map_or(entry, |(d, _)| d);
+        if dlls
+            .split(',')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .any(|d| norm_dll_name(d) == target)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Add DLL overrides to a `WINEDLLOVERRIDES` value: each `(dll, mode)` (as
 /// `dxgi`, `n,b`) replaces whatever the value said about that DLL, and the
 /// rest stays in order. Entries are `;`-separated `dll1,dll2=mode` lists, as
 /// Wine reads them; names compare without letter case or `.dll`.
 pub fn add_dll_overrides(existing: Option<&str>, add: &[(&str, &str)]) -> String {
-    let norm = |name: &str| {
-        let name = name.trim().to_ascii_lowercase();
-        name.strip_suffix(".dll").map(str::to_owned).unwrap_or(name)
-    };
-    let ours: Vec<String> = add.iter().map(|(dll, _)| norm(dll)).collect();
+    let ours: Vec<String> = add.iter().map(|(dll, _)| norm_dll_name(dll)).collect();
     let mut entries: Vec<String> = Vec::new();
     for entry in existing.map(strip_quotes).unwrap_or("").split(';') {
         let entry = entry.trim();
@@ -232,7 +256,7 @@ pub fn add_dll_overrides(existing: Option<&str>, add: &[(&str, &str)]) -> String
         let kept: Vec<&str> = dlls
             .split(',')
             .map(str::trim)
-            .filter(|d| !d.is_empty() && !ours.contains(&norm(d)))
+            .filter(|d| !d.is_empty() && !ours.contains(&norm_dll_name(d)))
             .collect();
         if kept.is_empty() {
             continue;
@@ -244,7 +268,7 @@ pub fn add_dll_overrides(existing: Option<&str>, add: &[(&str, &str)]) -> String
     }
     entries.extend(
         add.iter()
-            .map(|(dll, mode)| format!("{}={mode}", norm(dll))),
+            .map(|(dll, mode)| format!("{}={mode}", norm_dll_name(dll))),
     );
     entries.join(";")
 }
@@ -445,6 +469,12 @@ pub struct WineEnvInput<'a> {
 static OLD_GE: Lazy<Regex> =
     lazy_regex::lazy_regex!(r"(GE|Wine|Proton)-(Proton[7-8]|[4-7].*-GE|GE-4.[0-9]*)");
 
+/// Apply shared post-layer Wine/Proton overrides (`cnc-ddraw` and FPS limit).
+fn finish_wine_env(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, include_vkd3d: bool) {
+    crate::cnc_ddraw::apply_env(env, gs);
+    apply_fps_limit(env, gs, host, include_vkd3d);
+}
+
 /// Wine/Proton specific variables (Heroic's `setupWineEnvVars`).
 pub fn wine_env(input: &WineEnvInput<'_>) -> EnvMap {
     wine_env_for(irori_core::HostPlatform::current(), input)
@@ -485,7 +515,7 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
         }
         let fw = crate::sikarugir::cached_frameworks();
         crate::sikarugir::apply_wine_env(&mut env, input.wine, fw.as_deref(), input.host, gs);
-        apply_fps_limit(&mut env, gs, input.host, false);
+        finish_wine_env(&mut env, gs, input.host, false);
         return env;
     }
     let gs = input.settings;
@@ -724,7 +754,7 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
             apply_wine_wayland_env(&mut env, gs);
         }
     }
-    apply_fps_limit(&mut env, gs, input.host, true);
+    finish_wine_env(&mut env, gs, input.host, true);
     env
 }
 

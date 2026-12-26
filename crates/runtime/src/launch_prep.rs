@@ -14,7 +14,7 @@ use crate::runtimes::{self, RuntimeName};
 use crate::tools::{self, DxTool};
 use crate::wrappers::{self, WrapperParts};
 use crate::{
-    ACTIVE, LaunchFacts, MangoUse, Target, dxmt, find_on_path, fingerprint, frame_limit,
+    ACTIVE, LaunchFacts, MangoUse, Target, cnc_ddraw, dxmt, find_on_path, fingerprint, frame_limit,
     gamescope_new_cli, graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env,
     mangohud, metalfx, note, prefix_path, proxy_dlls, resolve_wine, sikarugir, umu, with_wine,
     without_wine,
@@ -589,6 +589,8 @@ async fn set_up_prefix(
         }
     }
 
+    set_up_cnc_ddraw(settings, wc, ctx, &mut steps).await?;
+
     for (enabled, runtime) in [
         (settings.eac_runtime, RuntimeName::EacRuntime),
         (settings.battl_eye_runtime, RuntimeName::BattlEyeRuntime),
@@ -620,6 +622,42 @@ async fn set_up_prefix(
         }
     }
     Ok((dxmt, metalfx, steps))
+}
+
+/// Install or remove managed `cnc-ddraw` for Linux Wine and Proton prefixes.
+async fn set_up_cnc_ddraw(
+    settings: &GameSettings,
+    wc: &WineContext,
+    ctx: &OpContext,
+    steps: &mut Vec<PrepareStep>,
+) -> Result<()> {
+    if !cfg!(target_os = "linux") || !matches!(wc.wine.kind, WineKind::Wine | WineKind::Proton) {
+        return Ok(());
+    }
+    if settings.enable_cnc_ddraw {
+        match Box::pin(cnc_ddraw::ensure_installed(wc, ctx)).await {
+            Ok(()) => {
+                steps.push(PrepareStep {
+                    label: "cnc-ddraw".into(),
+                    outcome: PrepareStepOutcome::Installed,
+                    interactive: false,
+                });
+            }
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(ctx, &format!("Could not install cnc-ddraw: {reason}"));
+                steps.push(PrepareStep {
+                    label: "cnc-ddraw".into(),
+                    outcome: PrepareStepOutcome::Failed { reason },
+                    interactive: false,
+                });
+            }
+        }
+    } else if let Err(e) = cnc_ddraw::remove_if_managed(wc).await {
+        tracing::warn!("Could not remove cnc-ddraw from prefix: {e:#}");
+    }
+    Ok(())
 }
 
 /// The Wine layer a launch would use, found without downloading a build or
@@ -718,6 +756,12 @@ pub async fn prefetch_runtime_tools(
         {
             tracing::warn!("prefetching DXVK/VKD3D: {e:#}");
         }
+    }
+    if settings.enable_cnc_ddraw
+        && matches!(wine.kind, WineKind::Wine | WineKind::Proton)
+        && let Err(e) = cnc_ddraw::prefetch(ctx).await
+    {
+        tracing::warn!("prefetching cnc-ddraw: {e:#}");
     }
     for (enabled, runtime) in [
         (settings.eac_runtime, RuntimeName::EacRuntime),
