@@ -25,6 +25,32 @@ use crate::dialogs::{
 use super::SideloadDialog;
 use super::helpers::{danger_banner, hero_card, path_str, set_input};
 
+pub(super) fn apply_saved_wine_setup(
+    b: &irori_services::Backend,
+    id: &irori_core::GameId,
+    game: &irori_core::GameInfo,
+    setup: &irori_ui::wine_choice::WineSetup,
+    platform: irori_ui::store_ports::sideload::SideloadPlatform,
+    is_prefix_tool: bool,
+    preset_prefix: Option<&Path>,
+) {
+    setup.apply(b, id, game);
+    if !is_prefix_tool || platform != irori_ui::store_ports::sideload::SideloadPlatform::Windows {
+        return;
+    }
+    use irori_services_prefixes::PrefixServiceExt as _;
+    let target_pfx = (!setup.prefix.trim().is_empty())
+        .then(|| PathBuf::from(setup.prefix.trim()))
+        .or_else(|| preset_prefix.map(PathBuf::from))
+        .unwrap_or_else(|| {
+            let gs = b.settings.game(id);
+            irori_runtime::prefix_path(&b.settings.app(), &gs, game)
+        });
+    if let Err(e) = b.register_prefix_tool(&target_pfx, id, false) {
+        tracing::warn!("registering prefix tool {id}: {e:#}");
+    }
+}
+
 const MAX_SCAN_DEPTH: usize = 4;
 const MAX_DIR_ENTRIES: usize = 2000;
 

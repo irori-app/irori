@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Wszystkie",
   "library.art.filter_static": "Statyczne",
-  "library.art.filter_animated": "Animowane"
+  "library.art.filter_animated": "Animowane",
+  "library.filters.section.prefix": "Prefiks Wine",
+  "library.group.palette.prefix": "Grupuj bibliotekę według prefiksu Wine",
+  "library.group.prefix.none": "Bez prefiksu Wine",
+  "library.group.prefix.own": "Własny prefiks",
+  "library.sideload.prefix_tool_toggle": "Narzędzie prefiksu (ukryj w głównej bibliotece)",
+  "library.smart.rule.prefix": "Prefiks Wine",
+  "library.toolbar.group.prefix": "Prefiks"
 }

@@ -369,6 +369,8 @@ pub enum Rule {
     },
     /// Emulated game on a system supported by RetroAchievements.
     RetroAchievementsSupported {},
+    /// Runs in the given Wine/Proton prefix (by managed prefix ID or canonical path).
+    Prefix { prefix: String },
 }
 
 impl Rule {
@@ -410,6 +412,7 @@ impl Rule {
             Rule::HasAchievements {} => "hasAchievements",
             Rule::AchievementStatus { .. } => "achievementStatus",
             Rule::RetroAchievementsSupported {} => "retroAchievementsSupported",
+            Rule::Prefix { .. } => "prefix",
         }
     }
 }
@@ -743,11 +746,16 @@ impl crate::Backend {
     /// What smart categories read besides the library and the user data,
     /// as it is now (no I/O).
     pub fn category_inputs(&self) -> Inputs {
+        let game_prefixes = self
+            .extension::<crate::extensions::PrefixHooks>()
+            .map(|h| (h.game_prefixes)(self))
+            .unwrap_or_default();
         Inputs {
             hltb: self.hltb_times(),
             plays: crate::sessions::stats(),
             updates: self.updates(),
             achievements: self.cached_achievement_index(),
+            game_prefixes,
         }
     }
 

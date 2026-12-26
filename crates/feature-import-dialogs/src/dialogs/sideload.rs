@@ -79,8 +79,8 @@ use helpers::{
 pub use helpers::{SaveMode, save_mode};
 pub use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
-    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
-    open_sideload_dialog_for_path,
+    open_add_emulated_game_dialog, open_add_game_dialog, open_add_game_in_prefix_dialog,
+    open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
 };
 
 #[derive(Default)]
@@ -116,6 +116,8 @@ struct SideloadState {
     saving: bool,
     saved: bool,
     provisional: Option<String>,
+    preset_prefix: Option<PathBuf>,
+    is_prefix_tool: bool,
     prefix_state: prefix::PrefixCreateState,
     finding_prefix_exe: bool,
     prefix_found_exe: Option<SharedString>,
@@ -670,6 +672,7 @@ impl SideloadDialog {
             self.s.preview_audio.clone(),
             self.s.preview_audio_main_track.clone(),
         );
+        let (is_prefix_tool, preset_prefix) = (self.s.is_prefix_tool, self.s.preset_prefix.clone());
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
@@ -680,7 +683,15 @@ impl SideloadDialog {
             let id = persist_app(store.as_ref(), mode, kind, app).await?;
             if !not_installed {
                 if let (Some(setup), Some(game)) = (&setup, store.game(&id.app_name)) {
-                    setup.apply(&b, &id, &game);
+                    prefix::apply_saved_wine_setup(
+                        &b,
+                        &id,
+                        &game,
+                        setup,
+                        platform,
+                        is_prefix_tool,
+                        preset_prefix.as_deref(),
+                    );
                 }
                 if !env_vars.is_empty() {
                     if let Ok(val) = serde_json::to_value(&env_vars) {

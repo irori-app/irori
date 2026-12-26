@@ -304,11 +304,15 @@ impl SettingsForm {
                     }
                     list.iter().fold(menu, |menu, choice| {
                         let path = choice.path.to_string_lossy().into_owned();
+                        let display = match choice.name.as_deref() {
+                            Some(name) if !name.is_empty() => format!("{name} ({path})"),
+                            _ => path.clone(),
+                        };
                         let label: SharedString = match choice.games.as_slice() {
-                            [] => path.clone().into(),
+                            [] => display.into(),
                             games => t_args(
                                 "settings.prefix_menu.used_by",
-                                &[("path", &path), ("games", &games.join(", "))],
+                                &[("path", &display), ("games", &games.join(", "))],
                             ),
                         };
                         let view = view.clone();

@@ -234,3 +234,6 @@ pub(super) type RunnerAppFn = Arc<dyn Fn(Runner, &mut App)>;
 pub(super) type LauncherKindAppFn = Arc<dyn Fn(LauncherKind, &mut App)>;
 pub(super) type StaticStrAppFn = Arc<dyn Fn(&'static str, &mut App)>;
 pub(super) type RunnerWindowFn = Arc<dyn Fn(Runner, &mut Window, &mut App)>;
+pub(super) type PrefixDetailViewFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App) -> AnyView>;
+pub(super) type AddGameInPrefixFn =
+    Arc<dyn Fn(PathBuf, Option<irori_core::WineInstallation>, bool, &mut Window, &mut App)>;

@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "全部",
   "library.art.filter_static": "靜態",
-  "library.art.filter_animated": "動態"
+  "library.art.filter_animated": "動態",
+  "library.filters.section.prefix": "Wine 前綴",
+  "library.group.palette.prefix": "依 Wine 前綴分組遊戲庫",
+  "library.group.prefix.none": "無 Wine 前綴",
+  "library.group.prefix.own": "獨立前綴",
+  "library.sideload.prefix_tool_toggle": "前綴工具（從主遊戲庫中隱藏）",
+  "library.smart.rule.prefix": "Wine 前綴",
+  "library.toolbar.group.prefix": "前綴"
 }

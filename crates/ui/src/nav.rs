@@ -17,6 +17,8 @@ pub enum Route {
     /// Settings of one game, opened on a section id.
     GameSettings(GameId, SharedString),
     WineManager,
+    /// Detail page for a single managed or discovered Wine/Proton prefix.
+    WinePrefix(std::path::PathBuf),
     /// Emulators, their versions and cores, and each system's default.
     Emulators,
     /// Unified stores, accounts, external launchers, deals, and recompilations.
@@ -38,7 +40,9 @@ impl Route {
         match self {
             Route::Library | Route::Game(_) | Route::GameSettings(..) => "library",
             Route::Downloads => "downloads",
-            Route::Settings(_) | Route::WineManager | Route::Emulators => "settings",
+            Route::Settings(_) | Route::WineManager | Route::WinePrefix(_) | Route::Emulators => {
+                "settings"
+            }
             Route::Stores => "stores",
             Route::Stats | Route::YearInReview(_) => "stats",
             Route::BigPicture => "big-picture",

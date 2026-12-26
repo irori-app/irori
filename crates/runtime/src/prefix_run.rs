@@ -104,6 +104,58 @@ pub async fn open_uri_in_prefix_dir(
     prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
 }
 
+/// Run Winetricks (GUI when `verbs` is empty, unattended `-q` otherwise) in an
+/// explicit Wine prefix directory without requiring a game record.
+pub async fn run_winetricks_in_prefix_dir(
+    app: &AppSettings,
+    settings: &GameSettings,
+    prefix: PathBuf,
+    verbs: Vec<String>,
+    ctx: OpContext,
+) -> Result<ExecResult> {
+    let wc = wine_context_for_prefix(app, settings, prefix, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    Box::pin(crate::tools::run_winetricks(
+        app, &effective, &wc, "0", &verbs, &ctx,
+    ))
+    .await
+}
+
+/// Apply a Winetricks prefix profile to an explicit Wine prefix directory
+/// without requiring a game record.
+pub async fn apply_profile_in_prefix_dir(
+    app: &AppSettings,
+    settings: &GameSettings,
+    prefix: PathBuf,
+    profile_id: &str,
+    ctx: OpContext,
+) -> Result<crate::PrefixProfileReport> {
+    let wc = wine_context_for_prefix(app, settings, prefix, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    Box::pin(crate::tools::apply_prefix_profile_to_prefix(
+        app, &effective, &wc, "0", profile_id, &ctx,
+    ))
+    .await
+}
+
+/// Run a Windows installer (`.exe` / `.msi`) and wait for it to finish inside
+/// an explicit Wine prefix directory without requiring a game record.
+pub async fn run_installer_in_prefix_dir(
+    app: &AppSettings,
+    settings: &GameSettings,
+    prefix: PathBuf,
+    installer: &Path,
+    ctx: OpContext,
+) -> Result<ExecResult> {
+    let wc = wine_context_for_prefix(app, settings, prefix, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    let argv = crate::windows_file::installer_command(installer);
+    let mut cmd = build_dir_command(argv, &wc, dirs::home_dir().as_deref());
+    cmd.detach = false;
+    cmd.wait = true;
+    prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
