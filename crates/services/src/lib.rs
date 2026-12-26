@@ -525,6 +525,7 @@ impl Backend {
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
+        backend.register_launch_hook(Arc::new(games::ExtensionLaunchHook::default()));
         if !isolated && cfg!(windows) {
             let b = backend.clone();
             backend
