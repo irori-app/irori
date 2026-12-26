@@ -6,6 +6,7 @@
 pub mod actions;
 pub(crate) mod apply;
 pub(crate) mod descriptors;
+mod generators;
 pub mod hud_customizer;
 pub(crate) mod preview;
 pub(crate) mod render;
@@ -69,6 +70,9 @@ pub struct PerfStudioState {
     pub steam_sync: steam_sync::SteamSyncStatus,
     /// Inline 10-foot confirmation when closing Steam (`Some(0)` = Confirm, `Some(1)` = Cancel).
     pub steam_confirm: Option<usize>,
+    pub(crate) verifying_apply: Option<GameId>,
+    pub(crate) exit_after_apply: bool,
+    pub(crate) extras_ready: bool,
     /// Inline 10-foot Scope / Game picker opened with `Y` or by clicking the scope pill.
     pub scope_picker: Option<scope_picker::ScopePickerState>,
     /// Scroll handle keeping the controller-focused row inside the viewport.
@@ -117,6 +121,9 @@ impl PerfStudioState {
             steam_probe: None,
             steam_sync: steam_sync::SteamSyncStatus::NotSteam,
             steam_confirm: None,
+            verifying_apply: None,
+            exit_after_apply: false,
+            extras_ready: false,
             scope_picker: None,
             scroll: ScrollHandle::new(),
             vkbasalt_status: VkBasaltStatus::default(),

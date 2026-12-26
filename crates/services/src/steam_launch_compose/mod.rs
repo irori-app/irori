@@ -155,50 +155,6 @@ pub fn normalize_dll_name(name: &str) -> Option<String> {
     (!clean.is_empty()).then(|| clean.to_string())
 }
 
-/// Combine an optional HUD snippet (`... %command%`), extra `KEY=VALUE` env
-/// entries placed before `%command%`, and extra CLI args placed after
-/// `%command%` without duplicating existing arguments.
-pub fn compose_steam_launch_line(
-    hud_snippet: Option<&str>,
-    extra_env: &[(&str, &str)],
-    extra_args: &[String],
-) -> Option<String> {
-    let cleaned_args: Vec<&str> = extra_args
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let cleaned_env: Vec<(&str, &str)> = extra_env
-        .iter()
-        .copied()
-        .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
-        .collect();
-    let hud = hud_snippet.map(str::trim).filter(|s| !s.is_empty());
-
-    if hud.is_none() && cleaned_env.is_empty() && cleaned_args.is_empty() {
-        return None;
-    }
-
-    let mut parts: Vec<String> = Vec::new();
-    for (k, v) in cleaned_env {
-        parts.push(format_env_token(k, v));
-    }
-    if let Some(snippet) = hud {
-        parts.push(snippet.to_string());
-    } else {
-        parts.push("%command%".to_string());
-    }
-
-    let mut line = parts.join(" ");
-    for arg in cleaned_args {
-        if !line.split_whitespace().any(|tok| tok == arg) {
-            line.push(' ');
-            line.push_str(arg);
-        }
-    }
-    Some(line)
-}
-
 /// Pure, synchronous canonical composer used by callers without per-game extras.
 pub fn compose_steam_launch_for_settings(
     app: &AppSettings,

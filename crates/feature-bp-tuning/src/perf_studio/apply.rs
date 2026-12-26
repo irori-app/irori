@@ -57,6 +57,23 @@ impl BpTuningView {
         self.mutate_game_perf(true, false, f, cx);
     }
 
+    fn step_generator(&mut self, step: isize, cx: &mut Context<Self>) {
+        let fg_status = self
+            .perf_studio
+            .as_ref()
+            .map(|s| s.frame_gen_status.clone())
+            .unwrap_or_default();
+        self.choose_generator(
+            false,
+            move |g| {
+                let cur = active_frame_gen_method(&g.lsfg, &g.afmf);
+                let methods = visible_frame_gen_methods(&fg_status, cur);
+                apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, step_slice(&methods, cur, step));
+            },
+            cx,
+        );
+    }
+
     fn apply_hud_enabled_row(&mut self, cx: &mut Context<Self>) {
         use irori_services_media_tuning::rtss::RtssState;
         let on = self.perf_snapshot(cx).hud_enabled;
@@ -95,7 +112,9 @@ impl BpTuningView {
             return;
         }
         if let Some(spec) = find_bool_row(&row) {
-            if spec.sync_opti {
+            if row == PerfRow::OptiMlfgRdna3 {
+                self.choose_generator(true, spec.toggle, cx);
+            } else if spec.sync_opti {
                 self.mutate_optiscaler_game(spec.toggle, cx);
             } else {
                 self.mutate_perf(spec.toggle, cx);
@@ -117,7 +136,9 @@ impl BpTuningView {
             let snap = self.perf_snapshot(cx);
             let next = step_str_slice(spec.options, spec.get(&snap), step);
             let set = spec.set;
-            if spec.sync_opti {
+            if row == PerfRow::OptiFgOutput {
+                self.choose_generator(true, move |g| set(g, next), cx);
+            } else if spec.sync_opti {
                 self.mutate_optiscaler_game(move |g| set(g, next), cx);
             } else {
                 self.mutate_perf(move |g| set(g, next), cx);
@@ -172,25 +193,7 @@ impl BpTuningView {
                 move |p| p.background_alpha = step_bg_alpha(p.background_alpha, step),
                 cx,
             ),
-            PerfRow::FgMethod => {
-                let fg_status = self
-                    .perf_studio
-                    .as_ref()
-                    .map(|s| s.frame_gen_status.clone())
-                    .unwrap_or_default();
-                self.mutate_perf(
-                    move |g| {
-                        let cur = active_frame_gen_method(&g.lsfg, &g.afmf);
-                        let methods = visible_frame_gen_methods(&fg_status, cur);
-                        apply_frame_gen_method(
-                            &mut g.lsfg,
-                            &mut g.afmf,
-                            step_slice(&methods, cur, step),
-                        );
-                    },
-                    cx,
-                );
-            }
+            PerfRow::FgMethod => self.step_generator(step, cx),
             PerfRow::FgInstall(kind) => self.install_perf_fg_tool(kind, cx),
             PerfRow::LsfgMultiplier => self.mutate_perf(
                 move |g| g.lsfg.multiplier = step_lsfg_multiplier(g.lsfg.multiplier, step),

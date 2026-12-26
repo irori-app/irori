@@ -1,5 +1,5 @@
 //! Row construction, live MangoHud reload, enhancer actions, and media commands
-//! for the Right Quick Access drawer.
+//! for the Quick Access drawer.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::collections::HashSet;
@@ -21,53 +21,40 @@ use crate::gamepad::{self, ControllerKindExt as _};
 use irori_ui_bigpicture::hooks::{BpHostAction, BpHostSnapshot, SystemSheet};
 use irori_ui_bigpicture::model::{MenuItem, step_scale, step_sounds};
 use irori_ui_bigpicture::nav_sound::Cue;
-use irori_ui_bigpicture::overlay_state::{downloads_summary, update_app_settings};
-use irori_ui_bigpicture::row_helpers::{cycle_slice, slice_index};
+use irori_ui_bigpicture::overlay_state::{downloads_pause_state, update_app_settings};
+use irori_ui_bigpicture::row_helpers::slice_index;
 use irori_ui_bigpicture::types::{
     FilePickerMode, FilePickerTarget, Overlay, PerfSliderRow, PerfTab, PickerKind, QuickChoiceRow,
     Tab,
 };
 
 /// Pure row order for `QuickTab::Menu` (1D vertical list: Now playing,
-/// navigation, appearance when idle, refresh, Open windows, pinned Power).
+/// navigation, customization when idle, windows, tools, session actions, Power).
 pub(crate) fn build_menu_rows(
     running: &[GameId],
     open_windows: &[OpenWindow],
     running_pids: &HashSet<u32>,
     running_titles: &[String],
     has_downloads: bool,
-    appearance_items: Vec<MenuItem>,
     in_game_mode: bool,
 ) -> Vec<QuickRow> {
     let mut rows = Vec::new();
     for id in running {
         rows.push(QuickRow::ResumeGame(id.clone()));
     }
-    if !running.is_empty() {
-        rows.push(QuickRow::OpenGameOsk);
-        if in_game_mode {
-            rows.push(QuickRow::SaveClip);
-            rows.push(QuickRow::MarkMoment);
-        }
-    }
-    for id in running {
-        rows.push(QuickRow::StopGame(id.clone()));
-    }
-    rows.extend([QuickRow::NavHome, QuickRow::NavLibrary, QuickRow::NavMods]);
+    rows.extend(running.iter().cloned().map(QuickRow::ConfigureGame));
     if has_downloads {
         rows.push(QuickRow::ToggleDownloads);
     }
-    rows.push(QuickRow::NavMediaActivity);
+    rows.extend([
+        QuickRow::NavHome,
+        QuickRow::NavLibrary,
+        QuickRow::NavMods,
+        QuickRow::NavMediaActivity,
+    ]);
     if running.is_empty() {
-        for item in appearance_items {
-            let is_size = matches!(item, MenuItem::InterfaceSize(_));
-            rows.push(QuickRow::Menu(item));
-            if is_size {
-                rows.push(QuickRow::LaunchSplash);
-            }
-        }
+        rows.push(QuickRow::Customize);
     }
-    rows.push(QuickRow::RefreshLibrary);
     for win in open_windows {
         if win.is_irori {
             continue;
@@ -81,6 +68,14 @@ pub(crate) fn build_menu_rows(
         }
         rows.push(QuickRow::OpenWindowRow(win.clone()));
     }
+    if !running.is_empty() {
+        rows.push(QuickRow::OpenGameOsk);
+        if in_game_mode {
+            rows.push(QuickRow::SaveClip);
+            rows.push(QuickRow::MarkMoment);
+        }
+    }
+    rows.extend(running.iter().cloned().map(QuickRow::StopGame));
     rows.push(QuickRow::OpenPower);
     rows
 }
@@ -101,9 +96,9 @@ pub(crate) fn build_system_rows(
             rows.push(QuickRow::Brightness);
         }
         rows.extend([
-            QuickRow::OpenWifi,
-            QuickRow::OpenBluetooth,
             QuickRow::OpenDisplay,
+            QuickRow::OpenBluetooth,
+            QuickRow::OpenWifi,
         ]);
     }
     rows.push(QuickRow::OfflineMode);
@@ -127,13 +122,19 @@ fn falls_back_to_inline_step_without_tuning(row: &QuickRow) -> bool {
 }
 
 impl QuickAccessDrawer {
-    /// Open the right-hand Quick Access drawer on `tab`.
+    /// Open the Quick Access drawer on `tab`.
     pub(crate) fn open_quick_access(&mut self, tab: QuickTab, cx: &mut Context<Self>) {
         let snap = self.host.read_snapshot(cx);
         let tab = tab.normalize_visible(snap.has_bp_tuning, snap.enhancer_restart_needed);
         let was_open = matches!(self.host.current_overlay(cx), Some(Overlay::Menu { .. }));
         let switched_tab = was_open && self.tab != tab;
+        self.customizing = false;
+        self.pending_end = None;
+        self.focus_anchor = None;
         self.tab = tab;
+        if tab == QuickTab::Audio {
+            self.volume.invalidate();
+        }
         self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
         self.qa_scroll.scroll_to_item(0);
         if !was_open {
@@ -146,7 +147,14 @@ impl QuickAccessDrawer {
 
     pub(crate) fn quick_rows(&self, snap: &BpHostSnapshot, cx: &App) -> Vec<QuickRow> {
         let running = irori_ui::backend(cx).running_games();
+        if let Some((id, _, restart)) = &self.pending_end {
+            return vec![
+                QuickRow::CancelEnd,
+                QuickRow::ConfirmEnd(id.clone(), *restart),
+            ];
+        }
         let rows = match self.tab {
+            QuickTab::Menu if self.customizing => Self::customize_rows(snap, cx),
             QuickTab::Menu => {
                 let running_pids = irori_ui::backend(cx).running_game_pids();
                 let lib = models(cx).library.read(cx);
@@ -155,77 +163,53 @@ impl QuickAccessDrawer {
                     .filter_map(|id| lib.snapshot.get(id).map(|g| g.title.trim().to_lowercase()))
                     .filter(|t| !t.is_empty())
                     .collect();
-                let appearance_items = if running.is_empty() {
-                    snap.menu_items
-                        .iter()
-                        .copied()
-                        .filter(|item| {
-                            matches!(item, MenuItem::Themes | MenuItem::InterfaceSize(_))
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
                 build_menu_rows(
                     &running,
                     &snap.system_hub.open_windows,
                     &running_pids,
                     &running_titles,
-                    downloads_summary(cx).is_some(),
-                    appearance_items,
+                    downloads_pause_state(cx).0 > 0,
                     irori_core::platform::in_steam_game_mode(),
                 )
             }
             QuickTab::Performance => {
-                let mut rows = vec![QuickRow::OpenPerfHud];
+                let mut rows = vec![QuickRow::OpenPerfHud, QuickRow::OpenPerfSystem];
                 if running.is_empty() {
+                    rows.push(QuickRow::OpenPerfUpscaling);
                     if cfg!(target_os = "linux") {
                         rows.extend([QuickRow::OpenPerfFrameGen, QuickRow::OpenPerfPostFx]);
                     }
-                    rows.push(QuickRow::OpenPerfUpscaling);
                 }
-                rows.push(QuickRow::OpenPerfSystem);
-                if let Some(id) = running.first().cloned()
+                rows.extend([
+                    QuickRow::BackgroundMute,
+                    QuickRow::BackgroundFps,
+                    QuickRow::BackgroundPause,
+                ]);
+                if let [id] = running.as_slice()
                     && snap.enhancer_restart_needed
                 {
-                    rows.push(QuickRow::RestartRunningGame(id));
+                    rows.push(QuickRow::RestartRunningGame(id.clone()));
                 }
                 rows
             }
             QuickTab::Audio => {
-                let mut rows = Vec::new();
-                let np = models(cx).now_playing.read(cx).state.clone();
+                let mut rows = vec![
+                    QuickRow::AudioOutput,
+                    QuickRow::SystemVolume,
+                    QuickRow::AudioNavSounds,
+                ];
+                if running.is_empty() {
+                    rows.push(QuickRow::AudioStartupIntro);
+                } else {
+                    rows.extend(Self::ambient_rows(snap, cx));
+                }
                 if active_bp_media(cx).is_some() {
                     rows.extend([QuickRow::MediaPlayPause, QuickRow::MediaVolume]);
                     if can_switch_bp_media(cx) {
                         rows.push(QuickRow::MediaSwitchPlayer);
                     }
-                } else if np.ytm_rs_installed {
+                } else if models(cx).now_playing.read(cx).state.ytm_rs_installed {
                     rows.push(QuickRow::LaunchYtmRs);
-                }
-                let amb = &models(cx).settings.read(cx).app.ambient_media;
-                rows.extend([
-                    QuickRow::AudioOutput,
-                    QuickRow::AudioNavSounds,
-                    QuickRow::AmbientScope,
-                    QuickRow::AmbientPreviews,
-                ]);
-                if amb.game_previews {
-                    rows.extend([
-                        QuickRow::AmbientDelay,
-                        QuickRow::AmbientStoreTrailers,
-                        QuickRow::AmbientPreviewVolume,
-                    ]);
-                }
-                if amb.scope != irori_core::settings::AmbientMediaScope::Off {
-                    rows.push(QuickRow::AmbientMusicVolume);
-                    if let Some((cat, name)) = snap.active_collection.clone() {
-                        rows.push(QuickRow::AmbientCollectionMusic(cat, name));
-                    }
-                    rows.push(QuickRow::AmbientLibraryMusic);
-                }
-                if running.is_empty() {
-                    rows.push(QuickRow::AudioStartupIntro);
                 }
                 rows
             }
@@ -286,11 +270,15 @@ impl QuickAccessDrawer {
                 }
                 rows
             }
-            QuickTab::System => build_system_rows(
-                irori_ui::backend(cx).unreadable_logins(),
-                snap.system_hub.brightness_pct.is_some(),
-                irori_core::platform::in_steam_game_mode(),
-            ),
+            QuickTab::System => {
+                let mut system = build_system_rows(
+                    irori_ui::backend(cx).unreadable_logins(),
+                    snap.system_hub.brightness_pct.is_some(),
+                    irori_core::platform::in_steam_game_mode(),
+                );
+                system.push(QuickRow::RefreshLibrary);
+                system
+            }
         };
         rows.into_iter()
             .filter(|r| r.is_supported(snap.has_bp_tuning, snap.has_bp_store, snap.has_mod_store))
@@ -304,11 +292,42 @@ impl QuickAccessDrawer {
         cx: &mut Context<Self>,
     ) {
         let snap = self.host.read_snapshot(cx);
+        if !snap.has_bp_tuning
+            && let QuickRow::StopGame(id) | QuickRow::RestartRunningGame(id) = &row
+        {
+            if let Some(started) = irori_ui::backend(cx).session_started(id) {
+                self.pending_end = Some((
+                    id.clone(),
+                    started,
+                    matches!(row, QuickRow::RestartRunningGame(_)),
+                ));
+                self.focus_anchor = None;
+                self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
+                self.qa_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+            return;
+        }
         if !snap.has_bp_tuning && falls_back_to_inline_step_without_tuning(&row) {
             self.change_quick_row(row, 1, window, cx);
             return;
         }
         match row {
+            QuickRow::Customize => self.set_customizing(true, cx),
+            QuickRow::SystemVolume => {
+                self.change_volume(&snap, irori_services::audio::Change::ToggleMute, cx)
+            }
+            QuickRow::CancelEnd => self.open_quick_access(self.tab, cx),
+            QuickRow::ConfirmEnd(id, restart) => {
+                if let Some((target, started, action)) = self.pending_end.take()
+                    && target == id
+                    && restart == action
+                {
+                    self.host.set_overlay(None, cx);
+                    irori_ui_bigpicture::overlay_state::finish_session(id, started, restart, cx)
+                        .detach();
+                }
+            }
             QuickRow::NavHome | QuickRow::NavLibrary => {
                 let tab = if row == QuickRow::NavHome {
                     Tab::Home
@@ -370,7 +389,10 @@ impl QuickAccessDrawer {
                     );
                 }
             }
-            QuickRow::HidePointer
+            QuickRow::BackgroundMute
+            | QuickRow::BackgroundFps
+            | QuickRow::BackgroundPause
+            | QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
             | QuickRow::VirtualXboxPad
             | QuickRow::SteamControllerMode
@@ -383,7 +405,17 @@ impl QuickAccessDrawer {
             | QuickRow::AmbientMusicVolume => {
                 self.change_quick_row(row, 1, window, cx);
             }
-            QuickRow::AmbientCollectionMusic(cat, _) => {
+            QuickRow::AmbientCollectionMusic(_, _) | QuickRow::AmbientLibraryMusic => {
+                let (target, title) = match row {
+                    QuickRow::AmbientCollectionMusic(cat, _) => (
+                        FilePickerTarget::CollectionMusic(cat),
+                        irori_ui::i18n::t("bigpicture.media.collection_music"),
+                    ),
+                    _ => (
+                        FilePickerTarget::LibraryMusic,
+                        irori_ui::i18n::t("bigpicture.media.library_music"),
+                    ),
+                };
                 let start = models(cx)
                     .settings
                     .read(cx)
@@ -391,33 +423,11 @@ impl QuickAccessDrawer {
                     .ambient_media
                     .last_music_dir
                     .as_deref()
-                    .map(std::path::PathBuf::from)
-                    .filter(|p| p.is_dir());
-                self.host.open_file_picker(
-                    FilePickerTarget::CollectionMusic(cat),
-                    FilePickerMode::Directory,
-                    start,
-                    irori_ui::i18n::t("bigpicture.media.collection_music"),
-                    cx,
-                );
-            }
-            QuickRow::AmbientLibraryMusic => {
-                let start = models(cx)
-                    .settings
-                    .read(cx)
-                    .app
-                    .ambient_media
-                    .last_music_dir
-                    .as_deref()
-                    .map(std::path::PathBuf::from)
-                    .filter(|p| p.is_dir());
-                self.host.open_file_picker(
-                    FilePickerTarget::LibraryMusic,
-                    FilePickerMode::Directory,
-                    start,
-                    irori_ui::i18n::t("bigpicture.media.library_music"),
-                    cx,
-                );
+                    .filter(|path| !path.is_empty())
+                    .map(std::path::PathBuf::from);
+                // Directory access runs on the picker worker, never during input dispatch.
+                self.host
+                    .open_file_picker(target, FilePickerMode::Directory, start, title, cx);
             }
             QuickRow::ConfigureDsuEmulators => {
                 self.host
@@ -433,9 +443,6 @@ impl QuickAccessDrawer {
             }
             QuickRow::RestartRunningGame(id) => {
                 self.host
-                    .run_action(BpHostAction::SetEnhancerRestart(false), window, cx);
-                self.host.set_overlay(None, cx);
-                self.host
                     .run_action(BpHostAction::RestartRunningGame(id), window, cx);
             }
             QuickRow::MediaPlayPause => dispatch_bp_media_cmd(MediaCmd::PlayPause, cx),
@@ -450,6 +457,7 @@ impl QuickAccessDrawer {
             }
             QuickRow::MediaSwitchPlayer => cycle_bp_media_player(cx),
             QuickRow::ResumeGame(_)
+            | QuickRow::ConfigureGame(_)
             | QuickRow::StopGame(_)
             | QuickRow::OpenWindowRow(_)
             | QuickRow::OpenGameOsk
@@ -475,15 +483,27 @@ impl QuickAccessDrawer {
         cx: &mut Context<Self>,
     ) {
         match row {
+            QuickRow::ConfigureGame(id) => {
+                self.host.set_overlay(None, cx);
+                self.host
+                    .run_action(BpHostAction::ConfigureGame(id), window, cx);
+            }
             QuickRow::ResumeGame(id) => {
                 self.host.set_overlay(None, cx);
                 self.host
                     .run_action(BpHostAction::ResumeRunningGame(id), window, cx);
             }
             QuickRow::StopGame(id) => {
-                self.host.set_overlay(None, cx);
-                self.host
-                    .run_action(BpHostAction::StopRunningGame(id), window, cx);
+                if let Some(started) = irori_ui::backend(cx).session_started(&id) {
+                    self.host.open_picker(
+                        PickerKind::EndSession {
+                            id,
+                            started,
+                            restart: false,
+                        },
+                        cx,
+                    );
+                }
             }
             QuickRow::OpenWindowRow(win) => {
                 if snap.system_hub.confirm_close_window.as_ref() == Some(&win.id) {
@@ -524,8 +544,11 @@ impl QuickAccessDrawer {
             QuickRow::OpenBluetooth => self.host.open_system_sheet(SystemSheet::Bluetooth, cx),
             QuickRow::OpenDisplay => self.host.open_system_sheet(SystemSheet::Display, cx),
             QuickRow::ToggleDownloads => {
-                let dl = models(cx).downloads.read(cx);
-                let item = if dl.queue.paused || dl.web.paused {
+                let (active, _, paused) = downloads_pause_state(cx);
+                if active == 0 {
+                    return;
+                }
+                let item = if paused {
                     MenuItem::ResumeDownloads
                 } else {
                     MenuItem::PauseDownloads
@@ -563,6 +586,39 @@ impl QuickAccessDrawer {
             self.host.emit_cue(Cue::Toggle, cx);
         }
         match row {
+            QuickRow::SystemVolume => {
+                let increment = crate::overlay::prefs(cx).volume_step();
+                self.change_volume(
+                    &snap,
+                    irori_services::audio::Change::Step(if step > 0 {
+                        increment
+                    } else {
+                        -increment
+                    }),
+                    cx,
+                );
+            }
+            QuickRow::BackgroundMute | QuickRow::BackgroundFps | QuickRow::BackgroundPause => {
+                update_app_settings(
+                    move |app| {
+                        let prefs = &mut app.big_picture;
+                        match row {
+                            QuickRow::BackgroundMute => {
+                                prefs.mute_background_game = !prefs.mute_background_game
+                            }
+                            QuickRow::BackgroundFps => {
+                                prefs.background_fps_cap =
+                                    super::step_bg_fps_cap(prefs.background_fps_cap, step)
+                            }
+                            _ => {
+                                prefs.pause_playtime_when_minimized =
+                                    !prefs.pause_playtime_when_minimized
+                            }
+                        }
+                    },
+                    cx,
+                );
+            }
             QuickRow::Menu(MenuItem::SoundOutput) | QuickRow::AudioOutput => {
                 self.host
                     .run_action(BpHostAction::CycleAudioOutput(step as i32), window, cx);
@@ -700,46 +756,7 @@ impl QuickAccessDrawer {
             | QuickRow::AmbientStoreTrailers
             | QuickRow::AmbientPreviewVolume
             | QuickRow::AmbientMusicVolume => {
-                update_app_settings(
-                    move |app| {
-                        use irori_core::settings::{
-                            AmbientMediaScope as S, PREVIEW_DELAY_PRESETS_MS,
-                        };
-                        let a = &mut app.ambient_media;
-                        match row {
-                            QuickRow::AmbientScope => {
-                                const ALL: [S; 4] =
-                                    [S::Off, S::BigPictureOnly, S::DesktopOnly, S::Both];
-                                a.scope = cycle_slice(&ALL, a.scope, step);
-                            }
-                            QuickRow::AmbientPreviews => a.game_previews = !a.game_previews,
-                            QuickRow::AmbientDelay => {
-                                let cur = PREVIEW_DELAY_PRESETS_MS
-                                    .iter()
-                                    .copied()
-                                    .find(|d| *d >= a.preview_delay_ms)
-                                    .unwrap_or(500);
-                                a.preview_delay_ms =
-                                    cycle_slice(&PREVIEW_DELAY_PRESETS_MS, cur, step);
-                            }
-                            QuickRow::AmbientStoreTrailers => {
-                                a.store_trailer_fallback = !a.store_trailer_fallback;
-                            }
-                            QuickRow::AmbientPreviewVolume => {
-                                a.preview_volume = (a.preview_volume as i32 + step as i32 * 5)
-                                    .clamp(0, 100)
-                                    as u32;
-                            }
-                            QuickRow::AmbientMusicVolume => {
-                                a.music_volume =
-                                    (a.music_volume as i32 + step as i32 * 5).clamp(0, 100) as u32;
-                            }
-                            _ => {}
-                        }
-                    },
-                    cx,
-                );
-                cx.notify();
+                Self::change_ambient(row, step, cx);
             }
             _ => {}
         }

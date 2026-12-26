@@ -473,24 +473,20 @@ impl BpTuningView {
                 }
             }
             PickerKind::ThemeMainTrack { id, tracks } => {
-                let next = ix.checked_sub(1).and_then(|i| tracks.get(i).cloned());
-                let mut o = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .overrides
-                    .get(&id.key())
-                    .cloned()
-                    .unwrap_or_default();
-                o.set_preview_audio_main_track(next.as_deref());
-                let b = irori_ui::backend(cx);
-                irori_ui::state::run_infallible(cx, async move {
-                    b.set_game_overrides(&id, o).await;
-                })
-                .detach();
+                self.choose_main_track(id, &tracks, ix, cx);
             }
             PickerKind::RestoreConfirm { .. } | PickerKind::Slider { .. } => return,
-            PickerKind::PerfChoice { row } => self.perf_studio_set_choice(row, ix, cx),
+            PickerKind::PerfChoice { row } => {
+                self.perf_studio_set_choice(row, ix, cx);
+                if self
+                    .picker
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.kind, PickerKind::GeneratorSwitch(_)))
+                {
+                    return;
+                }
+            }
+            PickerKind::GeneratorSwitch(change) => return self.confirm_generator(change, ix, cx),
             PickerKind::QuickChoice { row } => self.apply_quick_choice(row, ix, window, cx),
             PickerKind::EditorChoice { row } => {
                 self.host.apply_editor_choice(row, ix, cx);
@@ -530,18 +526,21 @@ impl BpTuningView {
                 }
                 return;
             }
-            PickerKind::SteamApplyConfirm { exit_after } => {
+            PickerKind::EndSession {
+                id,
+                started,
+                restart,
+            } => {
                 self.close_picker(cx);
-                if exit_after {
-                    if ix == 0 {
-                        self.trigger_perf_steam_apply(true, cx);
-                    }
-                    if matches!(ix, 0 | 1) {
-                        self.host.exit_page_options_to_hero(cx);
-                    }
-                } else if ix == 1 {
-                    self.trigger_perf_steam_apply(true, cx);
+                if ix == 1 {
+                    self.finish_game_session(id, started, restart, cx);
                 }
+                return;
+            }
+            PickerKind::SteamManaged
+            | PickerKind::SteamReopen
+            | PickerKind::SteamApplyConfirm { .. } => {
+                self.apply_steam_choice(kind, ix, cx);
                 return;
             }
             PickerKind::SwitchRunningGame {
@@ -573,6 +572,90 @@ impl BpTuningView {
             }
         }
         self.close_picker(cx);
+    }
+
+    fn choose_main_track(&self, id: GameId, tracks: &[String], ix: usize, cx: &mut Context<Self>) {
+        let next = ix.checked_sub(1).and_then(|i| tracks.get(i).cloned());
+        let mut o = irori_ui::models(cx)
+            .library
+            .read(cx)
+            .user
+            .overrides
+            .get(&id.key())
+            .cloned()
+            .unwrap_or_default();
+        o.set_preview_audio_main_track(next.as_deref());
+        let b = irori_ui::backend(cx);
+        irori_ui::state::run_infallible(cx, async move {
+            b.set_game_overrides(&id, o).await;
+        })
+        .detach();
+    }
+
+    fn apply_steam_choice(&mut self, kind: PickerKind, ix: usize, cx: &mut Context<Self>) {
+        match kind {
+            PickerKind::SteamManaged => match ix {
+                0 => {
+                    self.copy_steam_launch_options(cx);
+                    if let Some(p) = self.picker.as_mut() {
+                        p.ix = 1;
+                    }
+                }
+                1 => {
+                    self.close_picker(cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.verifying_apply = st.scope.game_id().cloned();
+                    }
+                    self.refresh_perf_game_probes(cx);
+                }
+                _ => self.close_picker(cx),
+            },
+            PickerKind::SteamReopen => {
+                self.close_picker(cx);
+                if ix == 0 {
+                    self.retry_reopen_steam(cx);
+                }
+            }
+            PickerKind::SteamApplyConfirm { exit_after } => {
+                self.close_picker(cx);
+                if exit_after {
+                    if ix == 0 {
+                        self.trigger_perf_steam_apply(true, cx);
+                        if let Some(st) = self.perf_studio.as_mut() {
+                            st.exit_after_apply = st.busy_label.is_some();
+                        }
+                    }
+                    if ix == 1 {
+                        self.host.exit_page_options_to_hero(cx);
+                    }
+                } else if ix == 1 {
+                    self.trigger_perf_steam_apply(true, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn finish_game_session(
+        &mut self,
+        id: irori_core::GameId,
+        started: std::time::Instant,
+        restart: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.host.set_overlay(None, cx);
+        let task = irori_ui_bigpicture::overlay_state::finish_session(id, started, restart, cx);
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(()) if restart => {
+                this.update(cx, |this, cx| this.host.set_enhancer_restart(false, cx))
+                    .ok();
+            }
+            Err(err) => {
+                tracing::warn!(?err, "could not end game session");
+            }
+            _ => {}
+        })
+        .detach();
     }
 
     fn create_and_assign_controller_preset(

@@ -190,7 +190,7 @@ impl BigPictureView {
     ) -> Option<AnyElement> {
         let overlay = self.overlay.clone()?;
         let scrim_alpha = if matches!(overlay, Overlay::Menu { .. }) {
-            0.34
+            0.15
         } else {
             0.6
         };

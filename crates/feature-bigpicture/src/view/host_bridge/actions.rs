@@ -117,6 +117,14 @@ impl BigPictureView {
                     self.sync_romm(w, cx);
                 }
             }
+            BpHostAction::ConfigureGame(id) => {
+                if let Some(game) = self.find_game(&id).cloned() {
+                    if self.page.as_ref().is_none_or(|page| page.id != id) {
+                        self.open_page(id, cx);
+                    }
+                    self.enter_options_view(&game, cx);
+                }
+            }
             BpHostAction::ResumeRunningGame(id) => {
                 if let Some(w) = window {
                     self.resume_running_game(id, w, cx);

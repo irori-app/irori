@@ -30,6 +30,7 @@ pub mod model;
 pub mod nav_sound;
 pub mod nav_sound_pack;
 mod nav_sound_synth;
+pub mod options_ui;
 pub mod osk;
 pub mod osk_deck;
 pub mod overlay_state;

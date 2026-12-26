@@ -15,6 +15,7 @@ pub mod hex_patch;
 mod hooks;
 pub mod logo_art;
 pub mod optiscaler;
+pub mod overlay;
 pub mod renodx;
 pub mod replay;
 pub mod reshade;

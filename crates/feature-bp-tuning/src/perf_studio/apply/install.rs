@@ -373,11 +373,43 @@ impl BpTuningView {
     }
 
     pub(crate) fn perf_studio_restart_game(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.perf_studio.as_ref() else {
+            return;
+        };
         let running = irori_ui::backend(cx).running_games();
-        if let Some(id) = running.first().cloned() {
-            self.host.set_enhancer_restart(false, cx);
+        if let Some(id) = restart_target(st.scope.game_id(), &running) {
             self.close_perf_studio(cx);
             self.host.restart_running_game(id, cx);
         }
+    }
+}
+
+fn restart_target(
+    scope: Option<&irori_core::GameId>,
+    running: &[irori_core::GameId],
+) -> Option<irori_core::GameId> {
+    match (scope, running) {
+        (Some(id), _) if running.contains(id) => Some(id.clone()),
+        (None, [only]) => Some(only.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::restart_target;
+    use irori_core::{GameId, Runner};
+    #[test]
+    fn restart_is_bound_to_game_and_refuses_ambiguous_global_scope() {
+        let a = GameId::new(Runner::Steam, "1");
+        let b = GameId::new(Runner::Steam, "2");
+        let both = [a.clone(), b.clone()];
+        assert_eq!(restart_target(Some(&b), &both), Some(b.clone()));
+        assert_eq!(restart_target(Some(&b), std::slice::from_ref(&a)), None);
+        assert_eq!(restart_target(None, &both), None);
+        assert_eq!(
+            restart_target(None, std::slice::from_ref(&a)),
+            Some(a.clone())
+        );
     }
 }

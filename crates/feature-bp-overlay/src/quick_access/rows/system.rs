@@ -5,10 +5,10 @@ use gpui_kit::{App, SharedString};
 use irori_core::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
-use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method, game_title_or_id};
+use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
 
 use super::super::{QuickAccessDrawer, QuickRow};
-use super::{DotTone, QuickAccessory, RowSpec, danger_spec, door, spec};
+use super::{DotTone, QuickAccessory, RowSpec, door, spec};
 
 impl QuickAccessDrawer {
     pub(super) fn perf_quick_row_spec(
@@ -140,23 +140,6 @@ impl QuickAccessDrawer {
         use IconName as I;
         use QuickAccessory as A;
         match row {
-            QuickRow::ResumeGame(id) => spec(
-                format!("bp-qa-resume-{}", id.key()),
-                I::Play,
-                t_args(
-                    "bigpicture.quick.resume_game",
-                    &[("title", game_title_or_id(id, cx).as_str())],
-                ),
-                A::Chevron,
-            ),
-            QuickRow::StopGame(id) => danger_spec(
-                format!("bp-qa-stop-{}", id.key()),
-                I::Square,
-                t_args(
-                    "bigpicture.quick.stop_game",
-                    &[("title", game_title_or_id(id, cx).as_str())],
-                ),
-            ),
             QuickRow::OpenWindowRow(win) => {
                 let label = if !win.title.is_empty() {
                     SharedString::from(win.title.clone())

@@ -426,11 +426,55 @@ impl crate::SteamStore {
         (self.settings)().effective_steam_client_args(cfg!(windows))
     }
 
+    /// Apply only to the version the caller reviewed. Returns false only if
+    /// the write was verified but Steam could not be restarted.
+    pub async fn apply_checked_launch_options(
+        &self,
+        app_id: &str,
+        expected: Option<String>,
+        line: Option<String>,
+        restart: bool,
+    ) -> Result<bool> {
+        let current = self.launch_options(app_id).await?;
+        anyhow::ensure!(
+            current.line == expected,
+            "Steam launch options changed before apply"
+        );
+        let close = current.steam_running && restart;
+        if close {
+            anyhow::ensure!(current.can_close_steam, "Steam manages this session");
+            self.close_steam().await?;
+        }
+        let write: anyhow::Result<()> = async {
+            // Steam may flush new personal arguments when closing.
+            let before = self.launch_options(app_id).await?;
+            anyhow::ensure!(
+                before.line == expected,
+                "Steam launch options changed during exit"
+            );
+            self.set_launch_options(app_id, line.clone()).await?;
+            let observed = self.launch_options(app_id).await?;
+            anyhow::ensure!(
+                observed.line == line,
+                "Steam launch options changed during apply"
+            );
+            Ok(())
+        }
+        .await;
+        if close && let Err(error) = self.relaunch_steam_silent().await {
+            tracing::warn!(%error, "Could not reopen Steam");
+            write?;
+            return Ok(false);
+        }
+        write?;
+        Ok(true)
+    }
+
     /// Start the Steam client silently in the background (`-silent`) so it
     /// returns to the system tray without opening a window or stealing focus.
     pub async fn relaunch_steam_silent(&self) -> Result<()> {
         let Some(steam) = steam_program(&self.steam_dir()).await else {
-            return Ok(());
+            anyhow::bail!("Steam executable was not found");
         };
         let cmd = relaunch_silent_command(steam, &self.steam_client_args());
         self.opener.open_direct(&cmd).await

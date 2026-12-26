@@ -1,7 +1,7 @@
 //! Watch only the installed surface. Closing or replacing it drops its
 //! subscriptions and cancels both halves of the geometry watcher.
 
-use gpui_kit::{DisplayChanges, DisplayEvent, DisplayId, Task};
+use gpui_kit::{DisplayChanges, DisplayEvent, DisplayId, Task, px};
 use irori_services::game_window::{WindowRect, watch_wayland_game, watch_x11_popup};
 use tokio::sync::watch;
 

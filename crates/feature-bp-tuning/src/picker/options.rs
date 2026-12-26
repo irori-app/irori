@@ -311,6 +311,7 @@ impl BpTuningView {
 
     fn picker_initial_index(&self, kind: &PickerKind, cx: &App) -> usize {
         match kind {
+            PickerKind::SteamApplyConfirm { exit_after: true } => 2,
             PickerKind::Slider { row } => self.slider_current_value(*row, cx) as usize,
             PickerKind::EditorChoice {
                 row: EditorRow::HomeShelves,
@@ -625,29 +626,21 @@ impl BpTuningView {
                 dot_opt(t("bigpicture.overlay.cancel"), c.muted_foreground),
                 dot_opt(t("bigpicture.perf.opti_overwrite_confirm"), c.primary),
             ],
-            PickerKind::SteamApplyConfirm { exit_after } => {
-                let confirm = |k| {
-                    opt_dot(
-                        t(k),
-                        Some(c.primary),
-                        Some(t("bigpicture.perf.steam_confirm_close")),
-                        false,
-                    )
-                };
-                let cancel = opt(t("bigpicture.uninstall.cancel"), false);
-                if *exit_after {
-                    vec![
-                        confirm("bigpicture.perf.steam_apply_and_exit"),
-                        dot_opt(
-                            t("bigpicture.perf.steam_leave_unsynced"),
-                            c.muted_foreground,
-                        ),
-                        cancel,
-                    ]
-                } else {
-                    vec![cancel, confirm("bigpicture.perf.steam_confirm_btn")]
-                }
-            }
+            PickerKind::EndSession { restart, .. } => vec![
+                opt(t("bigpicture.overlay.cancel"), false),
+                dot_opt(
+                    t(if *restart {
+                        "bigpicture.quick.save_and_restart"
+                    } else {
+                        "bigpicture.overlay.drawer.stop_game"
+                    }),
+                    c.danger,
+                ),
+            ],
+            PickerKind::GeneratorSwitch(change) => generator_options(change),
+            PickerKind::SteamManaged
+            | PickerKind::SteamReopen
+            | PickerKind::SteamApplyConfirm { .. } => steam_options(kind, c),
             PickerKind::ThemeMainTrack { id, tracks } => {
                 self.theme_main_track_options(id, tracks, cx)
             }
@@ -655,5 +648,58 @@ impl BpTuningView {
             | PickerKind::Slider { .. }
             | PickerKind::SwitchRunningGame { .. } => Vec::new(),
         }
+    }
+}
+
+fn steam_options(kind: &PickerKind, c: Colors) -> Vec<PickerOption> {
+    match kind {
+        PickerKind::SteamManaged => vec![
+            dot_opt(t("bigpicture.perf.steam_copy_btn"), c.primary),
+            dot_opt(t("bigpicture.perf.steam_verify"), c.green),
+            opt(t("bigpicture.overlay.cancel"), false),
+        ],
+        PickerKind::SteamReopen => vec![
+            dot_opt(t("bigpicture.perf.steam_reopen"), c.primary),
+            opt(t("bigpicture.overlay.cancel"), false),
+        ],
+        PickerKind::SteamApplyConfirm { exit_after } => {
+            let confirm = |k| opt_dot(t(k), Some(c.primary), None, false);
+            let cancel = opt(t("bigpicture.uninstall.cancel"), false);
+            if *exit_after {
+                vec![
+                    confirm("bigpicture.perf.steam_apply_and_exit"),
+                    dot_opt(
+                        t("bigpicture.perf.steam_leave_unsynced"),
+                        c.muted_foreground,
+                    ),
+                    cancel,
+                ]
+            } else {
+                vec![cancel, confirm("bigpicture.perf.steam_confirm_btn")]
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn generator_options(change: &irori_ui_bigpicture::types::GeneratorSwitch) -> Vec<PickerOption> {
+    if change.applied {
+        vec![
+            opt(t("bigpicture.hint.done"), false),
+            opt(t("bigpicture.hint.undo"), false),
+        ]
+    } else {
+        vec![
+            opt_sub(
+                t("bigpicture.overlay.cancel"),
+                Some(change.before.label()),
+                false,
+            ),
+            opt_sub(
+                t("bigpicture.transfer.apply"),
+                Some(change.after.label()),
+                false,
+            ),
+        ]
     }
 }

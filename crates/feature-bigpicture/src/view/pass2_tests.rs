@@ -1794,11 +1794,17 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     view.update(cx, |v, cx| v.open_power_menu(cx));
     draw_window(cx, handle);
     cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::PowerMenu { ix: 0 }));
+        assert_eq!(
+            view.read(cx).overlay,
+            Some(Overlay::PowerMenu { ix: usize::MAX })
+        );
         let items = view.read(cx).power_menu_items();
         assert!(items.contains(&PowerMenuItem::System(PowerAction::Sleep)));
         assert!(items.contains(&PowerMenuItem::Cancel));
     });
+    // Step from Cancel to Sleep above Restart.
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Up);
     // Right crosses to Irori column, Left returns to System column.
     cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Left);
@@ -1822,6 +1828,8 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
 
     // Reopen, pick Sleep, confirm (choice = 1) -> PowerSystem::perform records Sleep.
     view.update(cx, |v, cx| v.open_power_menu(cx));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Up);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -2156,7 +2164,12 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
 
     // 4. PowerMenu
     view.update(cx, |v, cx| v.open_power_menu(cx));
-    assert_f24_inert(cx, Some(Overlay::PowerMenu { ix: 0 }), false, "power_menu");
+    assert_f24_inert(
+        cx,
+        Some(Overlay::PowerMenu { ix: usize::MAX }),
+        false,
+        "power_menu",
+    );
     cx.dispatch_action(handle, gamepad::Back);
 
     // 5. FilePicker

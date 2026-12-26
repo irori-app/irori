@@ -140,6 +140,22 @@ pub enum NexusWindowEvent {
 pub type WebViewPointerSink = Arc<dyn Fn(WebViewPointerCmd) + Send + Sync>;
 pub type NexusEventCallback = Arc<dyn Fn(NexusWindowEvent, &mut Window, &mut App)>;
 
+/// A retry after a successful write may only reopen Steam.
+pub enum SteamLaunchAction {
+    Apply {
+        expected: Option<String>,
+        line: Option<String>,
+        restart: bool,
+    },
+    Reopen,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SteamLaunchResult {
+    Complete,
+    SavedButClosed,
+}
+
 /// Snapshot of a Steam app's `localconfig.vdf` launch options and Steam client
 /// running state (exposed via [`super::Hooks`] so UI crates stay decoupled from
 /// `irori-steam`).
@@ -191,7 +207,7 @@ pub(super) type OpenNexusWindowFn = Arc<
 pub(super) type SteamLaunchStateFn =
     Arc<dyn Fn(String, &mut App) -> BackendTask<Result<SteamLaunchState>>>;
 pub(super) type ApplySteamLaunchFn =
-    Arc<dyn Fn(String, Option<String>, bool, bool, &mut App) -> BackendTask<Result<()>>>;
+    Arc<dyn Fn(String, SteamLaunchAction, &mut App) -> BackendTask<Result<SteamLaunchResult>>>;
 pub(super) type SteamCollectionsImportFn =
     Arc<dyn Fn(&mut App) -> BackendTask<Result<SteamCollectionsImportSummary>>>;
 pub(super) type GameFn = Arc<dyn Fn(GameId, &mut Window, &mut App)>;

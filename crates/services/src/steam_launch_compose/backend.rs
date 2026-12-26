@@ -94,28 +94,6 @@ impl Backend {
         };
         self.compose_steam_launch_with_extras_sync(scope, has_mangohud_bin, mako_bin, &extras)
     }
-
-    /// Async wrapper composing unified Steam Launch Options for `id`.
-    pub async fn compose_steam_launch_options(
-        &self,
-        id: &GameId,
-        extra_mod_args: &[String],
-    ) -> Option<String> {
-        let has_bin = irori_core::host::find_program("mangohud").await.is_some();
-        let mut extras = self.load_steam_launch_extras(id).await;
-        for arg in extra_mod_args {
-            if !extras.extra_mod_args.contains(arg) {
-                extras.extra_mod_args.push(arg.clone());
-            }
-        }
-        self.compose_steam_launch_with_extras_sync(
-            &SteamLaunchScope::PerGame(id.clone()),
-            has_bin,
-            cached_mako_bin(),
-            &extras,
-        )
-        .command
-    }
 }
 
 /// Process-cached lookup for `gamemoderun` on Linux.

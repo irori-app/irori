@@ -1,14 +1,16 @@
 //! Steam `localconfig.vdf` Launch Options inspection, live sync-state diffing,
 //! sidecar flushing, and 1-click controller apply for `Overlay::PerfStudio`.
 
+use crate::picker::PickerKind;
 use gpui_kit::{App, Context, SharedString};
 use irori_core::{GameId, Runner};
 use irori_services::steam_launch_compose::{
-    SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope,
+    SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope, merge_into_steam_line,
 };
 use irori_services_media_tuning::{
     ExistingDllKind, MediaTuningServiceExt as _, OptiscalerInstallParams,
 };
+use irori_ui::hooks::{SteamLaunchAction, SteamLaunchResult};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use irori_ui::perf::steam::{SteamProbeCache, SteamSyncStatus};
@@ -41,6 +43,12 @@ impl BpTuningView {
         };
         let scope_id = st.scope.game_id().cloned();
         st.steam_confirm = None;
+        if st.verifying_apply.as_ref() != scope_id.as_ref() {
+            st.verifying_apply = None;
+            st.exit_after_apply = false;
+        }
+        st.extras_ready = false;
+        st.steam_probe = None;
         st._steam_probe_task = None;
         st._opti_probe_task = None;
 
@@ -107,7 +115,9 @@ impl BpTuningView {
                         .is_some_and(|c| c.enable_anr_fg);
                     st.optiscaler_unmanaged = unmanaged;
                     st.steam_extras = extras;
+                    st.extras_ready = true;
                     this.recompute_steam_sync_status(cx);
+                    this.finish_verified_exit(cx);
                     cx.notify();
                 }
             });
@@ -149,6 +159,7 @@ impl BpTuningView {
                         },
                     });
                     this.recompute_steam_sync_status(cx);
+                    this.finish_verified_exit(cx);
                     cx.notify();
                 }
             });
@@ -161,6 +172,9 @@ impl BpTuningView {
         let Some(st) = self.perf_studio.as_mut() else {
             return;
         };
+        if !st.extras_ready && matches!(st.steam_sync, SteamSyncStatus::Loading) {
+            return;
+        }
         if let Some(next) = irori_ui::perf::recompute_steam_sync(
             &st.scope,
             st.game_settings.as_ref(),
@@ -170,6 +184,28 @@ impl BpTuningView {
             cx,
         ) {
             st.steam_sync = next;
+            if let Some(id) = st.verifying_apply.take()
+                && st.scope.game_id() == Some(&id)
+            {
+                if matches!(st.steam_sync, SteamSyncStatus::Synced) {
+                    st.set_toast(t("bigpicture.perf.steam_saved_ok"), false);
+                } else {
+                    st.set_toast(t("bigpicture.perf.steam_out_of_sync"), true);
+                }
+            }
+        }
+    }
+
+    fn finish_verified_exit(&mut self, cx: &mut Context<Self>) {
+        if let Some(st) = self.perf_studio.as_mut()
+            && st.exit_after_apply
+            && st.verifying_apply.is_none()
+            && st.busy_label.is_none()
+        {
+            st.exit_after_apply = false;
+            if st.steam_sync == SteamSyncStatus::Synced {
+                self.host.exit_page_options_to_hero(cx);
+            }
         }
     }
 
@@ -185,13 +221,61 @@ impl BpTuningView {
         let comp =
             compose_steam_for_game(id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-            comp.command.unwrap_or_default(),
+            merge_into_steam_line(
+                st.steam_probe
+                    .as_ref()
+                    .and_then(|p| p.current_line.as_deref())
+                    .map(str::trim),
+                &comp,
+                &st.steam_extras,
+            )
+            .unwrap_or_default(),
         ));
         if let Some(st) = self.perf_studio.as_mut() {
             st.set_toast(t("bigpicture.perf.steam_copied"), false);
         }
         self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
         cx.notify();
+    }
+
+    pub(crate) fn retry_reopen_steam(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.perf_studio.as_mut() else {
+            return;
+        };
+        let Some(id) = st.scope.game_id().cloned() else {
+            return;
+        };
+        if st.busy_label.is_some() || id.runner != Runner::Steam {
+            return;
+        }
+        let Some(task) = irori_ui::hooks::apply_steam_launch(
+            id.app_name.to_string(),
+            SteamLaunchAction::Reopen,
+            cx,
+        ) else {
+            st.set_toast(t("bigpicture.perf.steam_unavailable"), true);
+            return;
+        };
+        st.busy_label = Some(t("bigpicture.perf.steam_reopen"));
+        st._install_task = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update(cx, |this, cx| {
+                if let Some(st) = this.perf_studio.as_mut() {
+                    st.busy_label = None;
+                    if st.scope.game_id() == Some(&id) {
+                        if let Err(err) = result {
+                            tracing::warn!(%err,"Steam retry failed");
+                            this.open_picker(PickerKind::SteamReopen, cx);
+                        } else {
+                            this.refresh_perf_game_probes(cx);
+                        }
+                    }
+                    cx.notify();
+                }
+            }) {
+                tracing::debug!(%err,"Steam dialog closed");
+            }
+        }));
     }
 
     /// Trigger `Apply to Steam`: if Steam is running, open the inline 10-foot
@@ -223,7 +307,7 @@ impl BpTuningView {
             return;
         }
         if steam_running && !confirmed {
-            st.steam_confirm = Some(0);
+            st.steam_confirm = Some(1);
             st.status_msg = None;
             cx.notify();
             return;
@@ -232,7 +316,14 @@ impl BpTuningView {
 
         let comp =
             compose_steam_for_game(&id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
-        let next_line = comp.command.clone();
+        let next_line = merge_into_steam_line(
+            st.steam_probe
+                .as_ref()
+                .and_then(|p| p.current_line.as_deref())
+                .map(str::trim),
+            &comp,
+            &st.steam_extras,
+        );
         irori_ui::perf::flush_steam_sidecars(
             &comp,
             &SteamLaunchScope::PerGame(id.clone()),
@@ -242,9 +333,11 @@ impl BpTuningView {
 
         let Some(apply_task) = irori_ui::hooks::apply_steam_launch(
             id.app_name.to_string(),
-            next_line.clone(),
-            steam_running,
-            steam_running,
+            SteamLaunchAction::Apply {
+                expected: st.steam_probe.as_ref().and_then(|p| p.current_line.clone()),
+                line: next_line,
+                restart: steam_running,
+            },
             cx,
         ) else {
             if let Some(st) = self.perf_studio.as_mut() {
@@ -266,19 +359,18 @@ impl BpTuningView {
                     st.busy_label = None;
                     if st.scope.game_id() == Some(&id) {
                         match res {
-                            Ok(()) => {
-                                st.steam_probe = Some(SteamProbeCache {
-                                    current_line: next_line,
-                                    steam_running,
-                                    can_close_steam,
-                                    error: None,
-                                });
-                                this.recompute_steam_sync_status(cx);
-                                if let Some(st) = this.perf_studio.as_mut() {
-                                    st.set_toast(t("bigpicture.perf.steam_saved_ok"), false);
-                                }
+                            Ok(SteamLaunchResult::SavedButClosed) => {
+                                st.exit_after_apply = false;
+                                this.refresh_perf_game_probes(cx);
+                                this.open_picker(PickerKind::SteamReopen, cx);
+                            }
+                            Ok(SteamLaunchResult::Complete) => {
+                                st.verifying_apply = Some(id.clone());
+                                st.steam_probe = None;
+                                this.refresh_perf_game_probes(cx);
                             }
                             Err(err) => {
+                                st.exit_after_apply = false;
                                 st.set_toast(SharedString::from(format!("{err:#}")), true);
                             }
                         }

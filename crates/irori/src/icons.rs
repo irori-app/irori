@@ -296,6 +296,7 @@ define_irori_icons!(
     Unlink,
     Upload,
     User,
+    UserRound,
     Users,
     Utensils,
     Vibrate,

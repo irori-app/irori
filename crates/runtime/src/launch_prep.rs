@@ -105,10 +105,12 @@ pub(crate) async fn mangohud_env(
     vars: &mut env::EnvMap,
     host: &HostEnv,
     shown: bool,
-    inject_timing: bool,
+    timing: (bool, bool),
 ) {
+    let (inject_timing, mangoapp) = timing;
     let ours = limit.filter(|l| l.limiter == frame_limit::Limiter::MangoHud);
-    let limits = limit.is_none() || ours.is_some();
+    // A separate mangoapp process cannot pace the game.
+    let limits = (!mangoapp && limit.is_none()) || ours.is_some();
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), std::mem::take(vars), host.clone());
     let (method, vsync) = (settings.fps_limit_method, settings.vsync);

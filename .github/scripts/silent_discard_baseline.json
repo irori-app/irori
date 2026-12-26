@@ -292,7 +292,7 @@
   "crates/irori/src/shell.rs": 1,
   "crates/irori/src/shell/actions.rs": 1,
   "crates/irori/src/shell/keyring_notice.rs": 1,
-  "crates/irori/src/stores.rs": 4,
+  "crates/irori/src/stores.rs": 3,
   "crates/irori/src/title_bar_media.rs": 1,
   "crates/irori/src/tray.rs": 2,
   "crates/irori/src/tray_hide.rs": 3,
