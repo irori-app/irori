@@ -15,7 +15,6 @@ pub use cache::{MAX_SLOT_CACHE_ENTRIES, SlotCache, SlotCacheKey};
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::v_flex;
-use gpui_kit::private::serde_json::{Map, Value};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, rems,
@@ -41,6 +40,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::state::AppState;
 use irori_ui::toast;
 use irori_ui::{Models, backend, models, run};
+use serde_json::{Map, Value};
 
 /// Request parameters for an asynchronous off-thread declarative UI slot query.
 #[derive(Debug, Clone, PartialEq, Eq)]

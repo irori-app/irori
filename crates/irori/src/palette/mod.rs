@@ -159,9 +159,10 @@ pub(crate) enum PaletteTarget {
     },
     AppUpdateTerminal,
     OpenAddons,
-    // Wave C2 integration: add `ToggleTrialCompare` and `DiscardTrial` here
-    // once `irori_extensions_ui::trial_bar::{current_trial_state,
-    // trigger_toggle_compare, trigger_discard_trial}` land from `c1-ui-catalog-trial`.
+    #[cfg(feature = "feature-extensions")]
+    ToggleTrialCompare,
+    #[cfg(feature = "feature-extensions")]
+    DiscardTrial,
 }
 
 /// Library view state surfaced to palette command builders.

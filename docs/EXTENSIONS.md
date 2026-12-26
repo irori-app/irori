@@ -2,8 +2,8 @@
 
 Normative architecture specification and contract for two complementary extensibility surfaces in Irori:
 
-1. Unified declarative Theme and Layout Packs (zero executable code, safe on first boot, covering both Desktop and Big Picture).
-2. Out-of-process functional extensions hosted by a standalone `irori-ext-host` QuickJS worker binary (zero idle CPU and zero RAM when unused, capability-gated, rendering declarative UI through `crates/ui-kit` without exposing GPUI).
+1. Unified declarative Theme and Layout Packs (`crates/packs`, zero executable code, safe on first boot, covering Desktop, Big Picture, icons, glyphs, sounds, fonts, and backdrops).
+2. Out-of-process functional extensions hosted by a standalone `irori-ext-host` QuickJS worker binary (`crates/ext-host` + `crates/extensions` + `crates/store-extension`, zero idle CPU and zero RAM when unused, OS-sandboxed, capability-gated, rendering declarative UI through `crates/ui-kit` without exposing GPUI).
 
 All workspace invariants, dependency layer rules, and verification commands live in [AGENTS.md](../AGENTS.md). External network policy and trust boundaries live in [SECURITY.md](../SECURITY.md).
 
@@ -65,34 +65,38 @@ Validation rules enforced before installation or activation:
 - Every color pair in `desktop.palette` and `bigpicture.theme` must pass the WCAG contrast floor enforced by `crates/ui/src/theme.rs` and `crates/ui-kit/src/style.rs`; failing foreground/background pairs are auto-adjusted or rejected with a plain-language diagnostic.
 - Unknown JSON keys are ignored with a warning so forward-compatible fields never break older Irori releases; unknown `manifest_version` values are rejected cleanly.
 
-### 2.2 Install Flow and Deep Links
+### 2.2 Pack Slots, Quick Peek, `TrialBar`, and Diagnostics
 
-Packs install either from a local `.irori-pack.zip` file or via an `irori://addon/...` deep link routed through `crates/irori/src/cli.rs` (registered in [docs/FEATURE_MAP.md](FEATURE_MAP.md) when implemented):
+Packs install from a local `.irori-pack.zip` archive, unpacked folder (`--pack-dev <dir>`), signed Community Catalog (`Stores > Addons`), or `irori://addon/<id>` deep link routed through `crates/irori/src/cli.rs`:
 
-1. Irori downloads or reads the pack into a staging directory, validates the archive and manifest off the UI thread, and checks contrast and asset caps.
-2. A plain-language preview modal shows pack metadata (name, author, license, affected surfaces: Desktop and/or Big Picture) and renders a live palette swatch before any files move into the active packs directory.
-3. Activation applies immediately without restarting Irori and persists the pack ID in user appearance settings.
+1. `Settings > Appearance` embeds the 6-slot `PackSlotsPrefs` visual picker (`primary_pack`, `desktop_pack`, `bigpicture_pack`, `icon_pack`, `glyph_pack`, `sound_pack`) with 4-color `ThemeSeed` swatches, reset-to-default, safe uninstall confirmation (preserving games, `UserData`, and `GameSettings`), and `ValidationReport` diagnostics with 1-click WCAG contrast `--fix` (`crates/feature-extensions/src/{slots_prefs.rs,diagnostics.rs}`).
+2. Big Picture hosts a 10-foot `Packs` editor pane (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/editor/mod.rs`) supporting slot switching, backdrop blur and opacity precedence, glyph/sound pack updates, and live preview.
+3. Community Catalog entries support Stage 0 Quick Peek and Stage 1 `TrialSession` trials backed by a conditional floating `TrialBar` (`crates/feature-extensions/src/trial_bar.rs`, mounted in `crates/irori/src/shell/render.rs` and `crates/feature-bigpicture` only while active) offering zero-I/O A/B comparison, atomic Keep (`promote_trial`), immediate zero-fade Discard with chained rollback, and `Ctrl+K` palette commands.
+4. Activation applies immediately without restarting Irori via `PackApplyCallbacks` (`IconOverlayHandle::{swap,clear}` with `cx.evict_svg_prefix("icons/")`, `invalidate_sound_pack_cache`, and `BootGuard::{arm_trial,clear_trial}`).
 
-### 2.3 Boot Sentinel and `--safe-mode` Recovery
+### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
-Every startup that activates a non-builtin pack or extension writes a short-lived boot sentinel before building the main window and clears it once the first frame finishes rendering:
+Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:
 
 ```mermaid
 flowchart TD
     Start["irori startup (crates/irori/src/main.rs)"] --> Flag{"--safe-mode flag set?"}
     Flag -- "yes" --> Safe["Skip user packs and extensions"]
     Flag -- "no" --> Sentinel{"Previous boot sentinel still present?"}
-    Sentinel -- "yes" --> Fallback["Disable user packs/extensions and notify user"]
+    Sentinel -- "active_trial" --> TrialRecover["Discard trial pack only and notify user"]
+    Sentinel -- "other" --> Fallback["Disable user packs/extensions and notify user"]
     Sentinel -- "no" --> Write["Write boot sentinel"]
     Write --> Load["Apply active pack and start extensions if enabled"]
     Load --> Render["First frame rendered"]
     Render --> Clear["Clear boot sentinel"]
     Safe --> Render
+    TrialRecover --> Render
     Fallback --> Render
 ```
 
 - `--safe-mode` in `crates/irori/src/cli.rs` forces builtin default theme/layout and suppresses `irori-ext-host` spawning for the entire session without deleting user data.
-- If Irori crashes or is terminated before the first frame clears the sentinel, the next launch enters safe recovery automatically, reverts to the default theme, disables the suspected pack or extension, and offers a one-click re-enable or inspect action.
+- If Irori crashes during a pack trial (`active_trial` in `boot_sentinel.json`), `BootDecision::RecoveredFromTrialCrash` discards only the staged trial pack, keeps installed packs and extensions intact, and displays a non-destructive startup notice (`crates/irori/src/shell/notices.rs`) with a direct link to Appearance settings.
+- If Irori crashes before the first frame clears a non-trial sentinel, the next launch enters safe recovery automatically, reverts to the default theme, and suppresses packs and extensions for that session.
 
 ## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
 
@@ -163,27 +167,27 @@ Permission enforcement rules:
 
 Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
-#### Data Hooks
+#### Data Hooks (All 5 Non-Store Hooks Wired)
 
-| Hook | Required permission | Description |
+| Hook | Required permission | Host wiring and behavior |
 | --- | --- | --- |
-| `metadata.resolve` | `library_read` (+ `hosts` if remote) | Supplies supplemental tags, scores, completion estimates, or descriptions for a game ID |
-| `artwork.search` | `hosts` | Returns candidate cover, hero, or logo URLs for the artwork picker |
-| `feed.items` | `hosts` | Contributes items to Deals or News feeds with attribution badges |
-| `collection.filter` | `library_read` | Computes dynamic smart-collection membership over read-only library snapshots |
-| `store.adapter` | `hosts` + `metadata_write` | Implements a read/sync/launch bridge registered alongside native stores as a `DynStore` |
-| `launch.before` | `pre_launch_hook` | Inspects launch context and proposes bounded env var additions or warnings (cannot rewrite executable path without explicit user consent) |
+| `metadata.resolve` | `library_read` (+ `hosts` if remote) | Wired in `crates/extensions/src/hooks/metadata.rs` and `crates/feature-import-dialogs/src/dialogs/metadata_fetch/resolve.rs`; supplies supplemental metadata with strict `https://` allowlist and global-IP validation |
+| `artwork.search` | `hosts` | Wired in `crates/extensions/src/hooks/artwork.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/search.rs`, and `crates/services/src/artwork_fill.rs` (empty-slot fallback); returns validated candidate cover, hero, or logo URLs |
+| `feed.items` | `hosts` | Wired in `crates/extensions/src/hooks/feed.rs` and `crates/services-discover/src/news_feeds.rs` (capped at 50 items, public `https://` validation); contributes attributed items to News feeds |
+| `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-library/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
+| `store.adapter` | `hosts` + `metadata_write` | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
+| `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs` and `crates/services/src/games/ext_launch_hook.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
 
 #### Declarative UI Slots (`irori-ui-kit` Component Tree)
 
-Extensions never construct GPUI elements directly. Instead, UI slot hooks return a small versioned JSON component tree (depth-capped and node-count-capped) that Irori validates and maps directly onto native primitives in `crates/ui-kit/src/components/`:
+Extensions never construct GPUI elements directly. Instead, UI slot hooks return a small versioned JSON component tree (depth-capped and node-count-capped) validated in `crates/extensions/src/ui_slot.rs` and orchestrated by `crates/extensions/src/ui_slot_runner.rs` plus the bounded 128-entry LRU `SlotHostModel` in `crates/feature-extensions/src/slot_host.rs`:
 
 | Slot | Host surface | Allowed node primitives |
 | --- | --- | --- |
-| `game_card_badge` | Library grid/list card overlay | `badge`, `icon`, `text` (max 1 badge per extension) |
-| `game_page_section` | Game detail page (`crates/feature-game`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
-| `sidebar_page` | Standalone extension page registered in navigation | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
-| `bigpicture_shelf` | Big Picture home rail (`crates/ui-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
+| `game_card_badge` | Library grid/list card overlay (`crates/feature-library/src/view/tile_overlays.rs`) | `badge`, `icon`, `text` (max 1 badge per extension, cached off-thread via `AddonsHooks::game_card_badges`) |
+| `game_page_section` | Game detail page (`crates/feature-game/src/page/ext_slots.rs`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
+| `sidebar_page` | Standalone extension page in desktop sidebar (`crates/irori/src/sidebar.rs`, capped at 6 entries) | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
+| `bigpicture_shelf` | Big Picture home rail (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
 
 Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
 
@@ -209,9 +213,10 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 - Lazy process supervision, per-extension memory/timeout limits, mediated `https`-only host-allowlist fetch, and the 3-failures-in-60s crash kill-switch live in `crates/extensions/src/ext_host.rs` (wired onto `Backend::ext_host` in `crates/services`).
 - Declarative slot validation (`game_card_badge`, `game_page_section`, `bigpicture_shelf`) lives in `crates/extensions/src/ui_slot.rs` and native `irori-ui-kit` rendering in `crates/ui-kit/src/components/ext_slot.rs`.
 
-### Step C: Curated Index, Capability-Gated Writes, Extension `DynStore` Bridges, and Unified Addons UI (Implemented)
+### Step C: Curated Catalog, Wired Hooks and Slots, Pack Slots, TrialBar, and Unified Addons UI (Implemented)
 
-- Signed, curated community pack/extension catalog and trust store live in `crates/packs/src/catalog/` paired with `services/addons-edge` (`addons.irori.app`).
+- Signed, curated community pack/extension catalog, revocation checks, `TrialSession` lifecycle, and trust store live in `crates/packs/src/catalog/` paired with `services/addons-edge` (`addons.irori.app`).
 - Sandboxed custom store adapters (`crates/store-extension`, `Runner::Extension`) expose `store.*` hooks (`store.descriptor`, `store.login_flow`, `store.login`, `store.logout`, `store.games`, `store.extra_info`, `store.install_info`, `store.updatable_games`, `store.download_plan`, `store.launch_plan`, `store.after_exit`), Mode 1 `irori-depot` downloads with redirect/SSRF/fs_guard enforcement, Mode 2 confined launches, and `--extension-auth` ephemeral WebView sign-in via `crates/sign-in`.
+- All 5 non-store hooks (`launch.before`, `metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`) and all 4 declarative UI slots (`game_card_badge`, `game_page_section`, `sidebar_page`, `bigpicture_shelf`) are wired end to end with offline unit, GPUI, and real-binary `irori-ext-host` E2E tests.
 - Mediated host APIs (`host.http.fetch`, `host.kv.*`, `host.secrets.*`, `host.fs.*`), `ConsentStore` SHA-256 verification and per-host revocation, DX CLI (`irori ext new/check/build` + `irori.d.ts`), and `--ext-dev <dir>` ephemeral session consent live in `crates/extensions`.
-- The unified Addons Settings screen (`crates/feature-extensions`, `irori-extensions-ui`, `#![forbid(unsafe_code)]`) combines declarative Theme/Layout Packs and Functional Extensions with local `.irori-pack.zip`/`.irori-ext.zip`/folder install, typed consent review, per-host revocation, kill-switch recovery, `--safe-mode` banner, and `irori://addon/<id>` preview.
+- The unified Addons UI (`crates/feature-extensions`, `irori-extensions-ui`, `#![forbid(unsafe_code)]`, wired via `AddonsHooks`) provides 6-slot `PackSlotsPrefs` and `ValidationReport` `--fix` diagnostics in `Settings > Appearance`, Installed Addons + signed Community Catalog in `Stores > Addons`, Quick Peek and floating `TrialBar`, Big Picture `Packs` pane integration (`crates/ui-bigpicture/src/pack_runtime.rs`), local `.irori-pack.zip`/`.irori-ext.zip`/folder install, typed consent review, per-host revocation, kill-switch recovery, `--safe-mode` banner, and `irori://addon/<id>` preview.

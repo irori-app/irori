@@ -66,7 +66,7 @@ mod tests {
         let mut dirs: Vec<_> = concat!(
             "src ../services/src ../services-backups/src ../services-discover/src ",
             "../services-media-tuning/src ../services-mods/src ../services-prefixes/src ../store-emulation/src ",
-            "../store-launchers/src ../ui/src ../feature-backups-ui/src"
+            "../store-launchers/src ../ui/src ../feature-backups-ui/src ../feature-extensions/src"
         )
         .split_whitespace()
         .map(|p| manifest.join(p))

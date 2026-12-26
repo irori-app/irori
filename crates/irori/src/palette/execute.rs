@@ -129,6 +129,13 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_manage::request_stores_tab("addons", cx);
             navigate_clear_addon(Route::Stores, cx);
         }
+        #[cfg(feature = "feature-extensions")]
+        P::ToggleTrialCompare => run_trial_compare(window, cx),
+        #[cfg(feature = "feature-extensions")]
+        P::DiscardTrial => {
+            let apply = irori_ui::hooks::pack_apply_callbacks(cx);
+            irori_extensions_ui::trial_bar::trigger_discard_trial(apply, window, cx);
+        }
         P::SteamLink(id) => window.defer(cx, move |w, cx| {
             irori_game::open_steam_link_dialog(id, w, cx)
         }),
@@ -206,6 +213,19 @@ fn run_backup_or_sync(is_sync: bool, window: &mut Window, cx: &mut App) {
 fn navigate_clear_addon(route: Route, cx: &mut App) {
     crate::sidebar::clear_active_addon_page(cx);
     irori_ui::navigate(route, cx);
+}
+
+#[cfg(feature = "feature-extensions")]
+fn run_trial_compare(window: &mut Window, cx: &mut App) {
+    let apply = irori_ui::hooks::pack_apply_callbacks(cx);
+    if let Err(e) = irori_extensions_ui::trial_bar::trigger_toggle_compare(&apply, window, cx) {
+        irori_ui::toast::notify_error(
+            irori_ui::i18n::t("shell.addons.trial.error_compare"),
+            &e,
+            window,
+            cx,
+        );
+    }
 }
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {

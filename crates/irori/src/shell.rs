@@ -257,39 +257,7 @@ impl AppShell {
                 cx.notify();
             }),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
-                let lang = settings.read(cx).app.ui_language.clone();
-                if lang != irori_ui::i18n::language() {
-                    irori_ui::i18n::set_language(&lang);
-                    window.refresh();
-                }
-                let prefs = settings.read(cx).app.ui.clone();
-                if this.start_maximized && !prefs.start_maximized {
-                    this.placement_save = None;
-                    this.pending_placement.lock().take();
-                }
-                this.start_maximized = prefs.start_maximized;
-                // GPUI holds every animation still while this is set.
-                let reduce = irori_ui::style::reduce_motion(cx);
-                cx.set_reduce_motion(reduce);
-                anim_art::sync_settings(reduce, prefs.animated_artwork, cx);
-                // Settings notify for every change; re-theme only when the
-                // appearance preferences did.
-                if this.applied_ui.as_ref() != Some(&prefs) {
-                    irori_ui::theme::apply(&prefs, Some(window), cx);
-                    this.applied_ui = Some(prefs);
-                }
-                this.sync_glass(window, cx);
-                let app = &settings.read(cx).app;
-                let autostart = (app.start_with_system, app.start_with_system_minimized);
-                if autostart != this.autostart {
-                    this.autostart = autostart;
-                    crate::autostart::sync(
-                        autostart.0,
-                        autostart.1,
-                        crate::autostart::Trigger::Changed,
-                    );
-                }
-                cx.notify();
+                this.on_settings_changed(&settings, window, cx);
             }),
             // Entering or leaving fullscreen; moving or resizing.
             cx.observe_window_bounds(window, |this, window, cx| {
@@ -333,6 +301,11 @@ impl AppShell {
         if let Some(hints) = irori_ui::controller_hint::model(cx) {
             subs.push(cx.observe(&hints, |_, _, cx| cx.notify()));
         }
+        #[cfg(feature = "feature-extensions")]
+        {
+            let slot_host = irori_extensions_ui::slot_host::install_slot_host(cx);
+            subs.push(cx.observe(&slot_host, |_, _, cx| cx.notify()));
+        }
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
         // frame is drawn.
@@ -348,10 +321,8 @@ impl AppShell {
             crate::app_update::show(window, cx);
             this.show_last_crash(window, cx);
             this.show_trial_recovery_notice(window, cx);
-            // Wave C2 integration: once `c1-ui-slots-host` lands
-            // `irori_extensions_ui::slot_host::{install_slot_host, ensure_sidebar_pages}`,
-            // observe the slot host entity in `subs` and call `ensure_sidebar_pages(cx)` here
-            // and on settings updates.
+            #[cfg(feature = "feature-extensions")]
+            irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
             if *navigator(cx).read(cx).current() == Route::BigPicture {
                 irori_ui::state::run_infallible(cx, irori_services::power::activate_window())
                     .detach();
@@ -402,6 +373,45 @@ impl AppShell {
         }
     }
 
+    fn on_settings_changed(
+        &mut self,
+        settings: &Entity<models::SettingsModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = settings.read(cx).app.ui_language.clone();
+        if lang != irori_ui::i18n::language() {
+            irori_ui::i18n::set_language(&lang);
+            window.refresh();
+        }
+        let prefs = settings.read(cx).app.ui.clone();
+        if self.start_maximized && !prefs.start_maximized {
+            self.placement_save = None;
+            self.pending_placement.lock().take();
+        }
+        self.start_maximized = prefs.start_maximized;
+        // GPUI holds every animation still while this is set.
+        let reduce = irori_ui::style::reduce_motion(cx);
+        cx.set_reduce_motion(reduce);
+        anim_art::sync_settings(reduce, prefs.animated_artwork, cx);
+        // Settings notify for every change; re-theme only when the
+        // appearance preferences did.
+        if self.applied_ui.as_ref() != Some(&prefs) {
+            irori_ui::theme::apply(&prefs, Some(window), cx);
+            self.applied_ui = Some(prefs);
+        }
+        self.sync_glass(window, cx);
+        let app = &settings.read(cx).app;
+        let autostart = (app.start_with_system, app.start_with_system_minimized);
+        if autostart != self.autostart {
+            self.autostart = autostart;
+            crate::autostart::sync(autostart.0, autostart.1, crate::autostart::Trigger::Changed);
+        }
+        #[cfg(feature = "feature-extensions")]
+        irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
+        cx.notify();
+    }
+
     /// Correct the first route and sweep startup allocations once stores finish loading.
     fn settle_start(&mut self, cx: &mut Context<Self>) {
         let backend = irori_ui::backend(cx);
@@ -437,9 +447,15 @@ impl AppShell {
     }
 
     pub(super) fn sync_trial_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Wave C2 integration: once `irori_extensions_ui::trial_bar::TrialBarView`
-        // lands from `c1-ui-catalog-trial`, downcast `self.trial_bar` here and clear
-        // it when `!bar.read(cx).state().is_visible()`.
+        #[cfg(feature = "feature-extensions")]
+        if let Some(view) = &self.trial_bar
+            && let Ok(bar) = view
+                .clone()
+                .downcast::<irori_extensions_ui::trial_bar::TrialBarView>()
+            && !bar.read(cx).state().is_visible()
+        {
+            self.trial_bar = None;
+        }
         if self.trial_bar.is_none() {
             self.trial_bar = irori_ui::hooks::addons::trial_bar_view(window, cx);
         }
