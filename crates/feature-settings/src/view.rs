@@ -49,6 +49,7 @@ pub struct SettingsView {
     pub(super) backup: Option<Entity<BackupPanel>>,
     pub(super) about_system: Option<Entity<AboutSystemPanel>>,
     pub(super) preview: Option<Entity<AppearancePreview>>,
+    pub(super) packs_panel: Option<AnyView>,
     pub(super) storage: Option<Entity<StoragePanel>>,
     pub(super) storage_sub: Option<Subscription>,
     pub(super) wine_view: Option<AnyView>,
@@ -238,6 +239,7 @@ impl SettingsView {
             }
             SettingsSection::Appearance => {
                 let _ = self.ensure_preview(cx);
+                self.ensure_packs_panel(window, cx);
             }
             SettingsSection::Backup => {
                 let _ = self.ensure_backup(window, cx);
@@ -461,6 +463,24 @@ impl SettingsView {
         }
     }
 
+    fn render_appearance_body(&self) -> gpui_kit::Div {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_4()
+            .child(self.app_form.clone())
+            .when_some(self.packs_panel.clone(), |col, panel| {
+                col.child(
+                    div()
+                        .id("settings-appearance-packs-panel")
+                        .debug_selector(|| "settings-appearance-packs-panel".into())
+                        .w_full()
+                        .min_w_0()
+                        .child(panel),
+                )
+            })
+    }
+
     fn render_standard_section(
         &self,
         searching: bool,
@@ -640,7 +660,7 @@ impl Render for SettingsView {
                                     .min_w_0()
                                     .min_h_0()
                                     .overflow_y_scrollbar()
-                                    .child(v_flex().w_full().pb_10().child(self.app_form.clone())),
+                                    .child(self.render_appearance_body().pb_10()),
                             )
                             .child(
                                 v_flex()
@@ -684,13 +704,11 @@ impl Render for SettingsView {
                             .min_h_0()
                             .overflow_y_scrollbar()
                             .child(
-                                v_flex()
-                                    .w_full()
+                                self.render_appearance_body()
                                     .max_w(rems(crate::appearance::APPEARANCE_COMPACT_MAX_W_REM))
                                     .px_5()
                                     .pt_2()
-                                    .pb_10()
-                                    .child(self.app_form.clone()),
+                                    .pb_10(),
                             ),
                     )
                     .into_any_element()

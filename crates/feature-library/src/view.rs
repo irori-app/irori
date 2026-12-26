@@ -215,6 +215,7 @@ impl LibraryView {
         }
         let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
         let art = irori_ui::art::art_store(cx);
+        let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
         let (active_tab, initial_prefs) = {
             let saved = saved_views.read(cx).views();
@@ -274,6 +275,7 @@ impl LibraryView {
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
             cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&ext_collections, |_, _, cx| cx.notify()),
             cx.observe(&filters, |this, filters, cx| {
                 this.sync_tab_from_filter(filters, cx);
                 cx.notify();
