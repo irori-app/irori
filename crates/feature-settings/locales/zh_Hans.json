@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "搜索 Winetricks 组件",
   "settings.winetricks.search_placeholder": "搜索组件、字体和设置",
   "settings.winetricks.showing": "显示 {shown} / {total} 项。搜索可缩小范围。",
-  "settings.winetricks.verb_installed": "{verb} 已安装"
+  "settings.winetricks.verb_installed": "{verb} 已安装",
+  "settings.field.ui_library_background_blur.label": "模糊",
+  "settings.field.ui_library_background_blur.tip": "控制游戏库背景的模糊程度；选择“清晰”可保留完整细节。",
+  "settings.option.library_background_blur.soft": "柔和",
+  "settings.option.library_background_blur.standard": "标准",
+  "settings.option.library_background_blur.sharp": "清晰",
+  "settings.field.ui_hero_banner_strength.label": "顶部横幅强度",
+  "settings.field.ui_hero_banner_strength.tip": "调节游戏页面顶部横幅的可见度；设为 0% 可隐藏横幅图片。",
+  "settings.field.ui_show_hero_logos.label": "游戏徽标",
+  "settings.field.ui_show_hero_logos.tip": "在操作栏上方显示游戏徽标图像，而不是纯文字标题。"
 }

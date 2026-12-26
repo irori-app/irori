@@ -29,7 +29,8 @@ pub use action_button::{
     tonal_secondary_btn,
 };
 pub use backdrop::{
-    ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
+    ArtBackdrop, BackdropInk, ambient_blur_for, library_backdrop, library_backdrop_url,
+    strongest_legible_weight,
 };
 pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
@@ -50,8 +51,8 @@ pub use color_wheel::{
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
     art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
-    art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
-    program_icon_img,
+    art_logo_tone, art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width,
+    program_icon_cover, program_icon_img,
 };
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
@@ -72,7 +73,8 @@ pub use layout::{
     responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
 };
 pub use logo_media::{
-    LogoBoundsFn, LogoMediaHooks, MediaTransformFn, logo_with_media, logo_with_media_custom,
+    LogoBackdrop, LogoBoundsFn, LogoMediaHooks, MediaTransformFn, logo_backdrop_for,
+    logo_backdrop_shell, logo_with_media, logo_with_media_custom,
 };
 pub use match_dialog::{
     MatchAfterSaveFn, MatchCandidate, MatchDialogLabels, MatchDialogSpec, MatchSaveFn,

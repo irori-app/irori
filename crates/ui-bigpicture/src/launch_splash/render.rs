@@ -246,6 +246,7 @@ fn render_splash_title(
         LogoMediaHooks {
             on_logo_bounds: Some(Box::new(move |bounds| spot.set(bounds))),
             media_transform,
+            ..Default::default()
         },
     );
     if gliding.is_none() {

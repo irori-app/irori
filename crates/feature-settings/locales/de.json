@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Winetricks-Komponenten durchsuchen",
   "settings.winetricks.search_placeholder": "Komponenten, Schriftarten und Einstellungen durchsuchen",
   "settings.winetricks.showing": "{shown} von {total} angezeigt. Zum Eingrenzen die Suche verwenden.",
-  "settings.winetricks.verb_installed": "{verb} installiert"
+  "settings.winetricks.verb_installed": "{verb} installiert",
+  "settings.field.ui_library_background_blur.label": "Unschärfe",
+  "settings.field.ui_library_background_blur.tip": "Steuert die Stärke der Hintergrundunschärfe; Scharf behält alle Details.",
+  "settings.option.library_background_blur.soft": "Weich",
+  "settings.option.library_background_blur.standard": "Standard",
+  "settings.option.library_background_blur.sharp": "Scharf",
+  "settings.field.ui_hero_banner_strength.label": "Stärke des Spielbanners",
+  "settings.field.ui_hero_banner_strength.tip": "Passt die Sichtbarkeit des Kopfbanners auf Spielseiten an; 0 % blendet es aus.",
+  "settings.field.ui_show_hero_logos.label": "Spiellogos",
+  "settings.field.ui_show_hero_logos.tip": "Zeigt das Logo eines Spiels über der Aktionsleiste statt reinem Titeltext."
 }

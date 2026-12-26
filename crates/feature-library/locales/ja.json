@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "クリップ {count} 件",
   "library.year.captures.clips_other": "クリップ {count} 件",
   "library.sideload.not_installed": "現在未インストール",
-  "library.sideload.not_installed_help": "実行ファイルなしでこのゲームを登録し、後から指定できます。"
+  "library.sideload.not_installed_help": "実行ファイルなしでこのゲームを登録し、後から指定できます。",
+  "library.look.bg_blur": "ぼかし",
+  "library.look.bg_blur_soft": "ソフト",
+  "library.look.bg_blur_standard": "標準",
+  "library.look.bg_blur_sharp": "シャープ"
 }

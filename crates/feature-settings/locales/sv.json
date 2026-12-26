@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Sök bland Winetricks-komponenter",
   "settings.winetricks.search_placeholder": "Sök bland komponenter, teckensnitt och inställningar",
   "settings.winetricks.showing": "Visar {shown} av {total}. Sök för att begränsa listan.",
-  "settings.winetricks.verb_installed": "{verb} har installerats"
+  "settings.winetricks.verb_installed": "{verb} har installerats",
+  "settings.field.ui_library_background_blur.label": "Oskärpa",
+  "settings.field.ui_library_background_blur.tip": "Styr hur mjukt biblioteksbakgrunden suddas ut; Skarp behåller full detaljrikedom.",
+  "settings.option.library_background_blur.soft": "Mjuk",
+  "settings.option.library_background_blur.standard": "Standard",
+  "settings.option.library_background_blur.sharp": "Skarp",
+  "settings.field.ui_hero_banner_strength.label": "Styrka på spelbanner",
+  "settings.field.ui_hero_banner_strength.tip": "Justerar synligheten för toppbannern på spelsidor; 0 % döljer bilden.",
+  "settings.field.ui_show_hero_logos.label": "Spellogotyper",
+  "settings.field.ui_show_hero_logos.tip": "Visar spelets logotyp ovanför åtgärdsfältet i stället för vanlig titeltext."
 }

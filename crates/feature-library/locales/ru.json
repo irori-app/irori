@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} клип",
   "library.year.captures.clips_other": "{count} клипов",
   "library.sideload.not_installed": "Сейчас не установлено",
-  "library.sideload.not_installed_help": "Добавьте игру без исполняемого файла и укажите его позже."
+  "library.sideload.not_installed_help": "Добавьте игру без исполняемого файла и укажите его позже.",
+  "library.look.bg_blur": "Размытие",
+  "library.look.bg_blur_soft": "Мягкое",
+  "library.look.bg_blur_standard": "Обычное",
+  "library.look.bg_blur_sharp": "Чёткое"
 }

@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Winetricks 구성 요소 검색",
   "settings.winetricks.search_placeholder": "구성 요소, 글꼴 및 설정 검색",
   "settings.winetricks.showing": "{total}개 중 {shown}개를 표시하고 있습니다. 검색하여 목록을 좁히세요.",
-  "settings.winetricks.verb_installed": "{verb}을(를) 설치했습니다"
+  "settings.winetricks.verb_installed": "{verb}을(를) 설치했습니다",
+  "settings.field.ui_library_background_blur.label": "흐림",
+  "settings.field.ui_library_background_blur.tip": "라이브러리 배경의 흐림 정도를 조절합니다. 선명하게는 원본 디테일을 유지합니다.",
+  "settings.option.library_background_blur.soft": "부드럽게",
+  "settings.option.library_background_blur.standard": "표준",
+  "settings.option.library_background_blur.sharp": "선명하게",
+  "settings.field.ui_hero_banner_strength.label": "히어로 배너 강도",
+  "settings.field.ui_hero_banner_strength.tip": "게임 페이지 상단 배너의 선명도를 조절하며 0%로 설정하면 배너 아트를 숨깁니다.",
+  "settings.field.ui_show_hero_logos.label": "게임 로고",
+  "settings.field.ui_show_hero_logos.tip": "작업 표시줄 위에 일반 제목 텍스트 대신 게임 로고 아트를 표시합니다."
 }

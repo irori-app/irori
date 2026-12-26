@@ -13,6 +13,8 @@ use super::pipeline::{DECODES, original};
 
 /// Width of blurred backdrops in physical pixels.
 pub const AMBIENT_WIDTH: u32 = 480;
+/// Width of sharp (unblurred) backdrops in physical pixels.
+pub const AMBIENT_SHARP_WIDTH: u32 = 1280;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`] (`1.1` at
 /// 480 px matches `2.2` at 960 px).
 pub const AMBIENT_BLUR: f32 = 1.1;
@@ -20,7 +22,7 @@ pub const AMBIENT_BLUR: f32 = 1.1;
 /// matches `8.0` at 960 px) for dense form views such as Game Settings.
 pub const AMBIENT_BLUR_SOFT: f32 = 4.0;
 
-/// Blur strength for pre-blurred ambient backdrops at [`AMBIENT_WIDTH`].
+/// Blur strength for pre-blurred ambient backdrops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AmbientBlur {
     /// Standard soft-focus (`1.1` sigma at 480 px) used by Game Page, Focus, and Library.
@@ -28,6 +30,8 @@ pub enum AmbientBlur {
     Standard,
     /// Softer blur (`4.0` sigma at 480 px) behind dense form views such as Game Settings.
     Soft,
+    /// Unblurred full-detail backdrop (`0.0` sigma at 1280 px) for crisp library art.
+    Sharp,
 }
 
 impl AmbientBlur {
@@ -36,6 +40,7 @@ impl AmbientBlur {
         match self {
             AmbientBlur::Standard => AMBIENT_BLUR,
             AmbientBlur::Soft => AMBIENT_BLUR_SOFT,
+            AmbientBlur::Sharp => 0.0,
         }
     }
 
@@ -44,6 +49,14 @@ impl AmbientBlur {
         match self {
             AmbientBlur::Standard => "ambient8",
             AmbientBlur::Soft => "ambient10-soft",
+            AmbientBlur::Sharp => "ambient11-sharp",
+        }
+    }
+
+    pub(crate) fn width(self) -> u32 {
+        match self {
+            AmbientBlur::Sharp => AMBIENT_SHARP_WIDTH,
+            AmbientBlur::Standard | AmbientBlur::Soft => AMBIENT_WIDTH,
         }
     }
 }
@@ -134,22 +147,29 @@ pub fn write_ambient(
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", source.display()))?;
-    // `thumbnail` downscales in a single pass directly into the small target
-    // buffer without allocating an intermediate `src_width * dst_height` image.
+    // `thumbnail` downscales in a single pass directly into the target buffer
+    // without allocating an intermediate `src_width * dst_height` image; clamp
+    // to the source width so smaller artwork is never upscaled.
+    let target_w = blur.width().min(img.width().max(1));
     let small = img
-        .thumbnail(AMBIENT_WIDTH, max_thumb_height(AMBIENT_WIDTH))
+        .thumbnail(target_w, max_thumb_height(target_w))
         .into_rgb8();
     drop(img);
     let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
-    let blurred = image::imageops::fast_blur(&small, blur.sigma());
-    let (darkest, lightest) = tonal_range(&blurred);
+    let output = if blur.sigma() > 0.0 {
+        image::imageops::fast_blur(&small, blur.sigma())
+    } else {
+        small
+    };
+    let (darkest, lightest) = tonal_range(&output);
     if let Some(dir) = image.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = image.with_extension("tmp");
     {
         let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 80).encode_image(&blurred)?;
+        let quality = if blur.sigma() > 0.0 { 80 } else { 88 };
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality).encode_image(&output)?;
     }
     std::fs::rename(&tmp, image)?;
     std::fs::write(rgb_path, hex::encode([rgb, darkest, lightest].concat()))?;

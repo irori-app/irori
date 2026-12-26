@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "搜尋 Winetricks 元件",
   "settings.winetricks.search_placeholder": "搜尋元件、字型和設定",
   "settings.winetricks.showing": "顯示 {total} 項中的 {shown} 項。搜尋可縮小範圍。",
-  "settings.winetricks.verb_installed": "已安裝 {verb}"
+  "settings.winetricks.verb_installed": "已安裝 {verb}",
+  "settings.field.ui_library_background_blur.label": "模糊",
+  "settings.field.ui_library_background_blur.tip": "控制遊戲庫背景的模糊程度；選擇「清晰」可保留完整細節。",
+  "settings.option.library_background_blur.soft": "柔和",
+  "settings.option.library_background_blur.standard": "標準",
+  "settings.option.library_background_blur.sharp": "清晰",
+  "settings.field.ui_hero_banner_strength.label": "頂部橫幅強度",
+  "settings.field.ui_hero_banner_strength.tip": "調整遊戲頁面頂部橫幅的可見度；設為 0% 會隱藏橫幅圖片。",
+  "settings.field.ui_show_hero_logos.label": "遊戲標誌",
+  "settings.field.ui_show_hero_logos.tip": "在操作列上方顯示遊戲標誌圖像，而非純文字標題。"
 }

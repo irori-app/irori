@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clips",
   "library.sideload.not_installed": "No instalado actualmente",
-  "library.sideload.not_installed_help": "Registra este juego sin ejecutable ahora y ubícalo más adelante."
+  "library.sideload.not_installed_help": "Registra este juego sin ejecutable ahora y ubícalo más adelante.",
+  "library.look.bg_blur": "Desenfoque",
+  "library.look.bg_blur_soft": "Suave",
+  "library.look.bg_blur_standard": "Estándar",
+  "library.look.bg_blur_sharp": "Nítido"
 }

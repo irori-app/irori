@@ -12,6 +12,7 @@ pub mod empty;
 pub mod ext_slot;
 pub mod form_controls;
 pub mod layout;
+pub mod logo_backdrop;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
@@ -53,6 +54,7 @@ pub use layout::{
     divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,
     responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
 };
+pub use logo_backdrop::{LogoBackdrop, logo_backdrop_shell};
 pub use modal_shell::{
     ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,
     open_confirm_modal,

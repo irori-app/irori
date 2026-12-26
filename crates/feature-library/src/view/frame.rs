@@ -643,36 +643,22 @@ impl LibraryView {
         irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
     }
 
-    /// Focus mode backdrop following `library_background`, strength, and dim.
+    /// Focus mode backdrop following `library_background`, blur, strength, and dim.
     pub(super) fn render_focus_backdrop(
         &self,
         cx: &App,
     ) -> Option<irori_ui::components::ArtBackdrop> {
-        if self.layout != LibraryLayout::Focus
-            || irori_ui::theme::reduce_transparency(cx)
-            || self.ui_prefs.library_background_strength == 0
-        {
+        if self.layout != LibraryLayout::Focus {
             return None;
         }
-        let art = match self.ui_prefs.library_background {
-            irori_core::settings::LibraryBackground::None => return None,
-            irori_core::settings::LibraryBackground::GameArt => {
-                let id = self.panels.shown_game().or(self.focused.as_ref())?;
-                self.game(id, cx)?.backdrop_art().map(str::to_owned)?
-            }
-            irori_core::settings::LibraryBackground::Picture => {
-                let picture = self.ui_prefs.library_background_picture.trim();
-                if picture.is_empty() {
-                    return None;
-                }
-                format!("file://{picture}")
-            }
-        };
+        let game = self
+            .panels
+            .shown_game()
+            .or(self.focused.as_ref())
+            .and_then(|id| self.game(id, cx));
+        let url = irori_ui::components::library_backdrop_url(&self.ui_prefs, game.as_deref(), cx)?;
         Some(
-            irori_ui::components::ArtBackdrop::new(Some(art))
-                .panel_backed()
-                .strength(self.ui_prefs.library_background_strength.min(100) as f32 / 100.)
-                .dim(self.ui_prefs.library_background_dim.min(100) as f32 / 100.)
+            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
                 .image_cache(&self.images),
         )
     }
@@ -708,3 +694,7 @@ pub(super) fn item_rem(
         Item::FocusListRow(_) => metrics.focus_list_row_rem,
     }
 }
+
+#[cfg(test)]
+#[path = "focus_backdrop_tests.rs"]
+mod focus_backdrop_tests;

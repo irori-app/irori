@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clips",
   "library.sideload.not_installed": "Not currently installed",
-  "library.sideload.not_installed_help": "Track this game without an executable now and locate it later."
+  "library.sideload.not_installed_help": "Track this game without an executable now and locate it later.",
+  "library.look.bg_blur": "Blur",
+  "library.look.bg_blur_soft": "Soft",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Sharp"
 }

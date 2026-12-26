@@ -6,6 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod subtypes;
+pub use subtypes::*;
+
 #[cfg(doc)]
 use super::AppSettings;
 
@@ -244,70 +247,6 @@ fn default_true() -> bool {
     true
 }
 
-/// Active declarative pack slots (`iroriUi.packSlots`).
-///
-/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
-/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
-/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct PackSlotsPrefs {
-    pub primary_pack: Option<String>,
-    pub desktop_pack: Option<String>,
-    pub bigpicture_pack: Option<String>,
-    pub icon_pack: Option<String>,
-    pub glyph_pack: Option<String>,
-    pub sound_pack: Option<String>,
-}
-
-impl PackSlotsPrefs {
-    fn non_empty(slot: Option<&str>) -> Option<&str> {
-        slot.map(str::trim).filter(|s| !s.is_empty())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        [
-            self.primary_pack.as_deref(),
-            self.desktop_pack.as_deref(),
-            self.bigpicture_pack.as_deref(),
-            self.icon_pack.as_deref(),
-            self.glyph_pack.as_deref(),
-            self.sound_pack.as_deref(),
-        ]
-        .into_iter()
-        .all(|s| Self::non_empty(s).is_none())
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn effective_desktop_pack(&self) -> Option<&str> {
-        Self::non_empty(self.desktop_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_bigpicture_pack(&self) -> Option<&str> {
-        Self::non_empty(self.bigpicture_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_icon_pack(&self) -> Option<&str> {
-        Self::non_empty(self.icon_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_glyph_pack(&self) -> Option<&str> {
-        Self::non_empty(self.glyph_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_sound_pack(&self) -> Option<&str> {
-        Self::non_empty(self.sound_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-}
-
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -439,6 +378,12 @@ pub struct UiPrefs {
     pub library_background_strength: u32,
     /// How much of the theme's background is laid over it, in percent.
     pub library_background_dim: u32,
+    /// Blur preset for the library background (`libraryBackgroundBlur`).
+    pub library_background_blur: LibraryBackgroundBlur,
+    /// Game page hero banner visibility in percent (`heroBannerStrength`, 0 hides banner art).
+    pub hero_banner_strength: u32,
+    /// Show game logo artwork above the action bar on game pages (`showHeroLogos`).
+    pub show_hero_logos: bool,
     /// Render the library's Focus game pane and Grid details drawer over a solid
     /// theme background instead of translucent art/glass (`libraryInfoPanelSolid`).
     pub library_info_panel_solid: bool,
@@ -515,89 +460,6 @@ pub struct UiPrefs {
     /// Active declarative theme/layout/icon/glyph/sound pack slots (`packSlots`).
     #[serde(default)]
     pub pack_slots: PackSlotsPrefs,
-}
-
-/// Card layout mode for `Stores -> Recomp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecompLayout {
-    Wide,
-    List,
-    /// Last, so any layout added by a newer Irori falls back to the portrait grid.
-    #[default]
-    #[serde(other)]
-    Grid,
-}
-
-/// Sort order for `Stores -> Recomp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecompSortPref {
-    Downloads,
-    Rating,
-    Updated,
-    Alpha,
-    /// Last, so any sort added by a newer Irori falls back to Popular.
-    #[default]
-    #[serde(other)]
-    Popular,
-}
-
-/// Persisted view, filter, and favorite defaults for `Stores -> Recomp` (`ui.recomps`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RecompStorePrefs {
-    pub layout: RecompLayout,
-    pub sort: RecompSortPref,
-    pub native_only: bool,
-    pub hide_installed: bool,
-    pub consoles_only: bool,
-    pub steam_deck_only: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub favorites: Vec<String>,
-}
-
-/// Row height in the library's List view (`libraryListRowSize`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ListRowSize {
-    Compact,
-    Large,
-    /// Last, so a size a newer Irori writes reads as this one.
-    #[default]
-    #[serde(other)]
-    Medium,
-}
-
-/// Which data columns the library's List view shows (`libraryListColumns`).
-/// Title and actions always stay; narrow windows still drop columns from the
-/// chosen set so the title stays readable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ListColumns {
-    pub store: bool,
-    pub size: bool,
-    pub playtime: bool,
-    pub last_played: bool,
-    pub status: bool,
-    /// ProtonDB compatibility column ("On Linux").
-    pub compat: bool,
-    /// Critic review score column.
-    pub score: bool,
-}
-
-impl Default for ListColumns {
-    fn default() -> Self {
-        Self {
-            store: true,
-            size: false,
-            playtime: true,
-            last_played: true,
-            status: true,
-            compat: cfg!(target_os = "linux"),
-            score: false,
-        }
-    }
 }
 
 /// Shader cache room games get unless the user changes it, in GiB.
@@ -763,6 +625,9 @@ impl Default for UiPrefs {
             library_background_picture: String::new(),
             library_background_strength: 70,
             library_background_dim: 20,
+            library_background_blur: LibraryBackgroundBlur::Standard,
+            hero_banner_strength: 70,
+            show_hero_logos: true,
             library_info_panel_solid: false,
             big_picture_fullscreen: true,
             cover_corners: CoverCorners::Rounded,

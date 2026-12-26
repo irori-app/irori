@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clip",
   "library.sideload.not_installed": "Attualmente non installato",
-  "library.sideload.not_installed_help": "Tieni traccia di questo gioco senza eseguibile ora e individualo in seguito."
+  "library.sideload.not_installed_help": "Tieni traccia di questo gioco senza eseguibile ora e individualo in seguito.",
+  "library.look.bg_blur": "Sfocatura",
+  "library.look.bg_blur_soft": "Morbida",
+  "library.look.bg_blur_standard": "Predefinita",
+  "library.look.bg_blur_sharp": "Nitida"
 }

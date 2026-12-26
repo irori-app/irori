@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} Clip",
   "library.year.captures.clips_other": "{count} Clips",
   "library.sideload.not_installed": "Derzeit nicht installiert",
-  "library.sideload.not_installed_help": "Verfolge dieses Spiel vorerst ohne ausführbare Datei und weise sie später zu."
+  "library.sideload.not_installed_help": "Verfolge dieses Spiel vorerst ohne ausführbare Datei und weise sie später zu.",
+  "library.look.bg_blur": "Unschärfe",
+  "library.look.bg_blur_soft": "Weich",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Scharf"
 }

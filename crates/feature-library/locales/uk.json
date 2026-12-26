@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} кліп",
   "library.year.captures.clips_other": "{count} кліпів",
   "library.sideload.not_installed": "Наразі не встановлено",
-  "library.sideload.not_installed_help": "Додайте гру без виконуваного файлу зараз і вкажіть його пізніше."
+  "library.sideload.not_installed_help": "Додайте гру без виконуваного файлу зараз і вкажіть його пізніше.",
+  "library.look.bg_blur": "Розмиття",
+  "library.look.bg_blur_soft": "М'яке",
+  "library.look.bg_blur_standard": "Стандартне",
+  "library.look.bg_blur_sharp": "Чітке"
 }

@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Caută componente Winetricks",
   "settings.winetricks.search_placeholder": "Caută componente, fonturi și setări",
   "settings.winetricks.showing": "Se afișează {shown} din {total}. Caută pentru a restrânge lista.",
-  "settings.winetricks.verb_installed": "{verb} a fost instalat"
+  "settings.winetricks.verb_installed": "{verb} a fost instalat",
+  "settings.field.ui_library_background_blur.label": "Estompare",
+  "settings.field.ui_library_background_blur.tip": "Controlează cât de mult este estompat fundalul bibliotecii; Clar păstrează toate detaliile.",
+  "settings.option.library_background_blur.soft": "Fină",
+  "settings.option.library_background_blur.standard": "Standard",
+  "settings.option.library_background_blur.sharp": "Clar",
+  "settings.field.ui_hero_banner_strength.label": "Intensitate banner joc",
+  "settings.field.ui_hero_banner_strength.tip": "Reglează vizibilitatea bannerului de pe pagina jocului; 0% ascunde imaginea.",
+  "settings.field.ui_show_hero_logos.label": "Sigle jocuri",
+  "settings.field.ui_show_hero_logos.tip": "Afișează sigla jocului deasupra barei de acțiuni în locul titlului text."
 }

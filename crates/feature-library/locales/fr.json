@@ -1742,5 +1742,9 @@
   "library.year.captures.clips_one": "{count} clip",
   "library.year.captures.clips_other": "{count} clips",
   "library.sideload.not_installed": "Non installé actuellement",
-  "library.sideload.not_installed_help": "Suivez ce jeu sans exécutable pour le moment et localisez-le plus tard."
+  "library.sideload.not_installed_help": "Suivez ce jeu sans exécutable pour le moment et localisez-le plus tard.",
+  "library.look.bg_blur": "Flou",
+  "library.look.bg_blur_soft": "Doux",
+  "library.look.bg_blur_standard": "Standard",
+  "library.look.bg_blur_sharp": "Net"
 }

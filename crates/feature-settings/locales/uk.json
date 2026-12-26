@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Пошук компонентів Winetricks",
   "settings.winetricks.search_placeholder": "Пошук компонентів, шрифтів і налаштувань",
   "settings.winetricks.showing": "Показано {shown} з {total}. Уточніть пошук, щоб скоротити список.",
-  "settings.winetricks.verb_installed": "{verb} встановлено"
+  "settings.winetricks.verb_installed": "{verb} встановлено",
+  "settings.field.ui_library_background_blur.label": "Розмиття",
+  "settings.field.ui_library_background_blur.tip": "Керує силою розмиття тла бібліотеки; Чітке зберігає всі деталі.",
+  "settings.option.library_background_blur.soft": "М'яке",
+  "settings.option.library_background_blur.standard": "Стандартне",
+  "settings.option.library_background_blur.sharp": "Чітке",
+  "settings.field.ui_hero_banner_strength.label": "Насиченість банера гри",
+  "settings.field.ui_hero_banner_strength.tip": "Налаштовує видимість банера на сторінці гри; 0% приховує зображення.",
+  "settings.field.ui_show_hero_logos.label": "Логотипи ігор",
+  "settings.field.ui_show_hero_logos.tip": "Показує логотип гри над панеллю дій замість звичайного тексту назви."
 }

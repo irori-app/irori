@@ -3643,5 +3643,14 @@
   "settings.winetricks.search_label": "Hledat komponenty Winetricks",
   "settings.winetricks.search_placeholder": "Hledat komponenty, písma a nastavení",
   "settings.winetricks.showing": "Zobrazeno {shown} z {total}. Seznam zúžíte hledáním.",
-  "settings.winetricks.verb_installed": "Nainstalováno: {verb}"
+  "settings.winetricks.verb_installed": "Nainstalováno: {verb}",
+  "settings.field.ui_library_background_blur.label": "Rozmazání",
+  "settings.field.ui_library_background_blur.tip": "Určuje míru rozmazání pozadí knihovny; Ostré zachovává plné detaily.",
+  "settings.option.library_background_blur.soft": "Jemné",
+  "settings.option.library_background_blur.standard": "Standardní",
+  "settings.option.library_background_blur.sharp": "Ostré",
+  "settings.field.ui_hero_banner_strength.label": "Výraznost banneru hry",
+  "settings.field.ui_hero_banner_strength.tip": "Upravuje viditelnost horního banneru na stránce hry; 0 % obrázek skryje.",
+  "settings.field.ui_show_hero_logos.label": "Loga her",
+  "settings.field.ui_show_hero_logos.tip": "Zobrazí logo hry nad panelem akcí místo obyčejného textu názvu."
 }
