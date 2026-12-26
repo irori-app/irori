@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Artwork opacity",
   "bigpicture.editor.backdrop_opacity_auto": "Auto",
   "bigpicture.editor.backdrop_opacity_custom": "Custom opacity",
-  "bigpicture.editor.backdrop_opacity_desc": "Adjust how strongly game artwork shows across Home, Library, and Game details."
+  "bigpicture.editor.backdrop_opacity_desc": "Adjust how strongly game artwork shows across Home, Library, and Game details.",
+  "bigpicture.editor.animated_art": "Animated artwork",
+  "bigpicture.editor.animated_art_off": "Off",
+  "bigpicture.editor.animated_art_hover": "Hover or focus",
+  "bigpicture.editor.animated_art_always": "Always"
 }

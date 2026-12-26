@@ -43,6 +43,7 @@
 /crates/ludusavi/ @countradooku @EdwardTheBanker
 /crates/media-hls/ @EdwardTheBanker @countradooku
 /crates/mods/ @countradooku @EdwardTheBanker
+/crates/packs/ @EdwardTheBanker @countradooku
 /crates/platform/ @countradooku @EdwardTheBanker
 /crates/reshade/ @countradooku @EdwardTheBanker
 /crates/rtss/ @countradooku @EdwardTheBanker

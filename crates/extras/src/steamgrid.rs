@@ -87,6 +87,9 @@ pub struct SgdbImage {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// MIME type reported by SteamGridDB (e.g. `"image/png"`, `"image/webp"`, `"image/gif"`).
+    #[serde(default)]
+    pub mime: Option<String>,
 }
 
 impl SgdbImage {
@@ -97,6 +100,19 @@ impl SgdbImage {
             self.height.filter(|h| *h > 0)?,
         ))
     }
+
+    /// Whether this SteamGridDB asset is animated (`image/webp` or `image/gif`).
+    pub fn is_animated(&self) -> bool {
+        if let Some(mime) = self.mime.as_deref() {
+            let m = mime.trim();
+            return m.eq_ignore_ascii_case("image/webp") || m.eq_ignore_ascii_case("image/gif");
+        }
+        let path = self.url.split(['?', '#']).next().unwrap_or(&self.url);
+        Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("gif") || e.eq_ignore_ascii_case("webp"))
+    }
 }
 
 /// Optional filters for artwork listings.
@@ -106,6 +122,8 @@ pub struct ImageFilter {
     pub dimensions: Vec<String>,
     /// e.g. `"alternate"`, `"material"`.
     pub styles: Vec<String>,
+    /// e.g. `"static"`, `"animated"`.
+    pub types: Vec<String>,
 }
 
 impl ImageFilter {
@@ -121,6 +139,12 @@ impl ImageFilter {
             parts.push(format!(
                 "styles={}",
                 util::encode_component(&self.styles.join(","))
+            ));
+        }
+        if !self.types.is_empty() {
+            parts.push(format!(
+                "types={}",
+                util::encode_component(&self.types.join(","))
             ));
         }
         if parts.is_empty() {
@@ -456,9 +480,14 @@ pub async fn resolve_missing_art(
         dirty,
     };
     let mut filled = false;
+    let static_only = ImageFilter {
+        types: vec!["static".into()],
+        ..Default::default()
+    };
     if needed.cover {
         let filter = ImageFilter {
             dimensions: vec!["600x900".into(), "342x482".into()],
+            types: vec!["static".into()],
             ..Default::default()
         };
         filled |= resolve_slot(
@@ -473,6 +502,7 @@ pub async fn resolve_missing_art(
     if needed.square {
         let filter = ImageFilter {
             dimensions: vec!["512x512".into(), "1024x1024".into()],
+            types: vec!["static".into()],
             ..Default::default()
         };
         filled |= resolve_slot(
@@ -487,6 +517,7 @@ pub async fn resolve_missing_art(
     if needed.wide {
         let filter = ImageFilter {
             dimensions: vec!["920x430".into(), "460x215".into()],
+            types: vec!["static".into()],
             ..Default::default()
         };
         filled |= resolve_slot(
@@ -501,7 +532,7 @@ pub async fn resolve_missing_art(
     if needed.background {
         filled |= resolve_slot(
             &mut ctx,
-            &format!("/heroes/game/{game_id}"),
+            &format!("/heroes/game/{game_id}{}", static_only.query()),
             "heroes",
             &mut cache.background,
             &mut info.art_background,
@@ -511,7 +542,7 @@ pub async fn resolve_missing_art(
     if needed.logo {
         filled |= resolve_slot(
             &mut ctx,
-            &format!("/logos/game/{game_id}"),
+            &format!("/logos/game/{game_id}{}", static_only.query()),
             "logos",
             &mut cache.logo,
             &mut info.art_logo,
@@ -521,7 +552,7 @@ pub async fn resolve_missing_art(
     if needed.icon {
         filled |= resolve_slot(
             &mut ctx,
-            &format!("/icons/game/{game_id}"),
+            &format!("/icons/game/{game_id}{}", static_only.query()),
             "icons",
             &mut cache.icon,
             &mut info.art_icon,

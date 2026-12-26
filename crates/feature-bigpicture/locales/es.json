@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Opacidad del arte",
   "bigpicture.editor.backdrop_opacity_auto": "Automático",
   "bigpicture.editor.backdrop_opacity_custom": "Opacidad personalizada",
-  "bigpicture.editor.backdrop_opacity_desc": "Ajusta con qué intensidad se muestra el arte del juego en Inicio, Biblioteca y Detalles."
+  "bigpicture.editor.backdrop_opacity_desc": "Ajusta con qué intensidad se muestra el arte del juego en Inicio, Biblioteca y Detalles.",
+  "bigpicture.editor.animated_art": "Arte animado",
+  "bigpicture.editor.animated_art_off": "Desactivado",
+  "bigpicture.editor.animated_art_hover": "Al pasar o enfocar",
+  "bigpicture.editor.animated_art_always": "Siempre"
 }

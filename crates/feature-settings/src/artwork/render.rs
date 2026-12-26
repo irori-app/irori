@@ -534,12 +534,41 @@ impl ArtworkPanel {
             c.muted
         };
 
-        let image =
-            url.map(|u| art_image(u, physical_width(Rems(decode_rem), window), contain, cx));
+        let decode_px = physical_width(Rems(decode_rem), window);
+        let well_px_h = physical_width(Rems(well_h), window);
+        let image = url.map(|u| art_image(u, decode_px, contain, cx));
+        let fit = || {
+            if contain {
+                ObjectFit::Contain
+            } else {
+                ObjectFit::Cover
+            }
+        };
+        let anim = matches!(image, Some(ArtImage::Ready(_)))
+            .then(|| {
+                let (h_px, rad) = if slot == ArtSlot::Icon {
+                    (decode_px, radius_lg)
+                } else {
+                    (well_px_h, gpui_kit::Pixels::ZERO)
+                };
+                url.and_then(|u| {
+                    irori_ui::animated_backdrop::animated_art_overlay(
+                        u,
+                        (decode_px, h_px),
+                        true,
+                        rad,
+                        fit(),
+                        1.0,
+                        cx,
+                    )
+                })
+            })
+            .flatten();
 
         let inner: AnyElement = match slot {
             ArtSlot::Icon => {
                 let icon_box = div()
+                    .relative()
                     .size(rems(5.0))
                     .rounded(radius_lg)
                     .overflow_hidden()
@@ -548,7 +577,8 @@ impl ArtworkPanel {
                     .justify_center();
                 let icon_el = match image {
                     Some(ArtImage::Ready(img)) => icon_box
-                        .child(img.size_full().object_fit(ObjectFit::Contain))
+                        .child(img.size_full().object_fit(fit()))
+                        .children(anim)
                         .into_any_element(),
                     Some(ArtImage::Loading) => icon_box.child(art_loading()).into_any_element(),
                     _ => icon_box
@@ -568,13 +598,11 @@ impl ArtworkPanel {
             }
             _ => match image {
                 Some(ArtImage::Ready(img)) => div()
+                    .relative()
                     .size_full()
                     .when(contain, |f| f.p_4())
-                    .child(img.size_full().object_fit(if contain {
-                        ObjectFit::Contain
-                    } else {
-                        ObjectFit::Cover
-                    }))
+                    .child(img.size_full().object_fit(fit()))
+                    .children(anim)
                     .into_any_element(),
                 Some(ArtImage::Loading) => {
                     div().size_full().child(art_loading()).into_any_element()

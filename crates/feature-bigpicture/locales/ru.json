@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Непрозрачность фона",
   "bigpicture.editor.backdrop_opacity_auto": "Авто",
   "bigpicture.editor.backdrop_opacity_custom": "Своя непрозрачность",
-  "bigpicture.editor.backdrop_opacity_desc": "Настройте яркость фонового арта игр на главной, в библиотеке и на странице игры."
+  "bigpicture.editor.backdrop_opacity_desc": "Настройте яркость фонового арта игр на главной, в библиотеке и на странице игры.",
+  "bigpicture.editor.animated_art": "Анимированные обложки",
+  "bigpicture.editor.animated_art_off": "Выкл.",
+  "bigpicture.editor.animated_art_hover": "При наведении или выборе",
+  "bigpicture.editor.animated_art_always": "Всегда"
 }

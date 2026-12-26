@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "アートワークの不透明度",
   "bigpicture.editor.backdrop_opacity_auto": "自動",
   "bigpicture.editor.backdrop_opacity_custom": "カスタム不透明度",
-  "bigpicture.editor.backdrop_opacity_desc": "ホーム、ライブラリ、ゲーム詳細でのゲームアートの濃さを調整します。"
+  "bigpicture.editor.backdrop_opacity_desc": "ホーム、ライブラリ、ゲーム詳細でのゲームアートの濃さを調整します。",
+  "bigpicture.editor.animated_art": "アニメーションアートワーク",
+  "bigpicture.editor.animated_art_off": "オフ",
+  "bigpicture.editor.animated_art_hover": "ホバーまたは選択時",
+  "bigpicture.editor.animated_art_always": "常に"
 }

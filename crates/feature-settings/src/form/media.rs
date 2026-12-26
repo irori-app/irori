@@ -127,7 +127,11 @@ const PLAYBACK: [&str; 4] = [
     "iroriAmbientMedia.previewDelayMs",
     "iroriAmbientMedia.storeTrailerFallback",
 ];
-const IMAGES: [&str; 2] = ["iroriPhysicalMediaLogos", "iroriUi.programIconArt"];
+const IMAGES: [&str; 3] = [
+    "iroriPhysicalMediaLogos",
+    "iroriUi.programIconArt",
+    "iroriUi.animatedArtwork",
+];
 const AUDIO: [&str; 5] = [
     "iroriAmbientMedia.previewSound",
     "iroriAmbientMedia.previewVolume",

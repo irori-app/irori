@@ -208,6 +208,23 @@ fn logo_heading(
         .into_any_element()
 }
 
+fn page_cover_frame(game: &Arc<GameInfo>, cover_w: f32, c: Colors) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .rounded(rems(0.95))
+        .overflow_hidden()
+        .shadow_2xl()
+        .border_1()
+        .border_color(c.foreground.opacity(0.22))
+        .child(
+            GameCover::new(game.clone())
+                .width(rems(cover_w))
+                .radius(c.radius_lg)
+                .animated_active(true),
+        )
+        .into_any_element()
+}
+
 fn stat_text(label: SharedString, value: impl Into<SharedString>, c: Colors) -> AnyElement {
     stat_item(label, div().child(value.into()).into_any_element(), c)
 }
@@ -551,20 +568,7 @@ impl BigPictureView {
             .pt(rems(if m.compact { 0.4 } else { 1.6 }))
             .gap(rems(if m.compact || narrow { 1.25 } else { 2.0 }))
             .items_end()
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .rounded(rems(0.95))
-                    .overflow_hidden()
-                    .shadow_2xl()
-                    .border_1()
-                    .border_color(c.foreground.opacity(0.22))
-                    .child(
-                        GameCover::new(game.clone())
-                            .width(rems(cover_w))
-                            .radius(c.radius_lg),
-                    ),
-            )
+            .child(page_cover_frame(game, cover_w, c))
             .child(
                 v_flex()
                     .flex_1()

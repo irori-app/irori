@@ -164,6 +164,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
+- `crates/packs` (`crates/packs/src/lib.rs`)
 - `crates/psn` (`crates/psn/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)

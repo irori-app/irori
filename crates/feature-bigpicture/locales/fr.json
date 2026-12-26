@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Opacité des illustrations",
   "bigpicture.editor.backdrop_opacity_auto": "Auto",
   "bigpicture.editor.backdrop_opacity_custom": "Opacité personnalisée",
-  "bigpicture.editor.backdrop_opacity_desc": "Réglez la visibilité des illustrations dans Accueil, Bibliothèque et Détails du jeu."
+  "bigpicture.editor.backdrop_opacity_desc": "Réglez la visibilité des illustrations dans Accueil, Bibliothèque et Détails du jeu.",
+  "bigpicture.editor.animated_art": "Illustrations animées",
+  "bigpicture.editor.animated_art_off": "Désactivé",
+  "bigpicture.editor.animated_art_hover": "Survol ou sélection",
+  "bigpicture.editor.animated_art_always": "Toujours"
 }

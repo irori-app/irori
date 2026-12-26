@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "背景插画不透明度",
   "bigpicture.editor.backdrop_opacity_auto": "自动",
   "bigpicture.editor.backdrop_opacity_custom": "自定义不透明度",
-  "bigpicture.editor.backdrop_opacity_desc": "调整主页、游戏库和游戏详情中游戏背景插画的显示强度。"
+  "bigpicture.editor.backdrop_opacity_desc": "调整主页、游戏库和游戏详情中游戏背景插画的显示强度。",
+  "bigpicture.editor.animated_art": "动态封面与横幅",
+  "bigpicture.editor.animated_art_off": "关闭",
+  "bigpicture.editor.animated_art_hover": "悬停或选中时",
+  "bigpicture.editor.animated_art_always": "始终"
 }

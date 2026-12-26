@@ -6309,6 +6309,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-packs"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "image",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "irori-platform"
 version = "1.6.8"
 dependencies = [
@@ -6725,6 +6735,7 @@ dependencies = [
  "irori-depot",
  "irori-extras",
  "irori-gamepad",
+ "irori-packs",
  "irori-platform",
  "irori-reshade",
  "irori-rtss",
@@ -6990,6 +7001,7 @@ dependencies = [
  "irori-engines",
  "irori-extras",
  "irori-gamepad",
+ "irori-packs",
  "irori-platform",
  "irori-rich-text",
  "irori-runtime",

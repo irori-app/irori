@@ -683,6 +683,7 @@ fn the_art_picker_moves_through_pictures_with_the_arrows(cx: &mut TestAppContext
                 thumb: String::new(),
                 width: Some(600),
                 height: Some(900),
+                mime: None,
             },
         })
         .collect();

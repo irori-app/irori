@@ -34,6 +34,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` unified declarative packs (`manifest_version: 1`, `archive_guard`/`fs_guard`, WCAG contrast), boot-sentinel safe-mode recovery, declarative UI slot validation, and lazy `irori-ext-host` supervisor |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
+| `crates/packs` | `irori-packs` | `#![forbid(unsafe_code)]` streaming animated backdrop and game artwork decoder and bounded worker pool (`animated_backdrop`) |
 | `crates/reshade` | `irori-reshade` | Bounded PE header/API detection and journaled ReShade, RenoDX, and OptiScaler installation and removal |
 | `crates/app-update` | `irori-app-update` | Release update checker, Linux terminal package-manager handoff (`app_update/terminal.rs`), and staged `irori --apply-update` self-updater (`self_update.rs`) |
 | `crates/ludusavi` | `irori-ludusavi` | Ludusavi `--api` CLI runner, one-click installer, prefix path redirection, restore planner, and undo snapshots |
@@ -156,6 +157,7 @@ flowchart TD
         Extensions["irori-extensions (crates/extensions)"]
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
+        Packs["irori-packs (crates/packs)"]
         Reshade["irori-reshade (crates/reshade)"]
         AppUpdate["irori-app-update (crates/app-update)"]
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
@@ -292,6 +294,8 @@ flowchart TD
     Services --> SvcDiscover
     Services --> SvcEmulation
     Services --> SvcMediaTuning
+    Packs --> SvcMediaTuning
+    Packs --> Ui
     UiKit --> Ui
     RichText --> Ui
     Ui --> UiBp

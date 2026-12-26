@@ -135,4 +135,5 @@ pub(crate) fn host_gaming_tools(software: &SoftwareVersions) -> Vec<ToolStatus> 
 }
 
 #[cfg(test)]
+#[path = "sysinfo_format_tests.rs"]
 mod tests;

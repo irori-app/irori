@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Artwork-dekking",
   "bigpicture.editor.backdrop_opacity_auto": "Automatisch",
   "bigpicture.editor.backdrop_opacity_custom": "Aangepaste dekking",
-  "bigpicture.editor.backdrop_opacity_desc": "Stel in hoe duidelijk game-artwork zichtbaar is op Start, Bibliotheek en Speldetails."
+  "bigpicture.editor.backdrop_opacity_desc": "Stel in hoe duidelijk game-artwork zichtbaar is op Start, Bibliotheek en Speldetails.",
+  "bigpicture.editor.animated_art": "Geanimeerde illustraties",
+  "bigpicture.editor.animated_art_off": "Uit",
+  "bigpicture.editor.animated_art_hover": "Aanwijzen of focus",
+  "bigpicture.editor.animated_art_always": "Altijd"
 }

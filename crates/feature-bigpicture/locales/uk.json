@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Непрозорість фону",
   "bigpicture.editor.backdrop_opacity_auto": "Авто",
   "bigpicture.editor.backdrop_opacity_custom": "Власна непрозорість",
-  "bigpicture.editor.backdrop_opacity_desc": "Налаштуйте видимість ігрового арту на Головній, у Бібліотеці та на сторінці гри."
+  "bigpicture.editor.backdrop_opacity_desc": "Налаштуйте видимість ігрового арту на Головній, у Бібліотеці та на сторінці гри.",
+  "bigpicture.editor.animated_art": "Анімовані обкладинки",
+  "bigpicture.editor.animated_art_off": "Вимк.",
+  "bigpicture.editor.animated_art_hover": "Наведення або фокус",
+  "bigpicture.editor.animated_art_always": "Завжди"
 }

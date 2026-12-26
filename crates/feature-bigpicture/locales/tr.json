@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Görsel opaklığı",
   "bigpicture.editor.backdrop_opacity_auto": "Otomatik",
   "bigpicture.editor.backdrop_opacity_custom": "Özel opaklık",
-  "bigpicture.editor.backdrop_opacity_desc": "Ana ekran, Kütüphane ve Oyun ayrıntılarında oyun görselinin görünürlüğünü ayarlayın."
+  "bigpicture.editor.backdrop_opacity_desc": "Ana ekran, Kütüphane ve Oyun ayrıntılarında oyun görselinin görünürlüğünü ayarlayın.",
+  "bigpicture.editor.animated_art": "Hareketli kapaklar",
+  "bigpicture.editor.animated_art_off": "Kapalı",
+  "bigpicture.editor.animated_art_hover": "Üzerinde veya odakta",
+  "bigpicture.editor.animated_art_always": "Her zaman"
 }

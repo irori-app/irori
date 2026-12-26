@@ -59,8 +59,8 @@ use super::super::{
     CapsuleBtnExt as _, error_xs, muted_xs, outline_btn, primary_btn, selectable_pill,
 };
 use super::{
-    API_KEY_PAGE, ArtKind, ArtKindExt as _, ArtPicker, ArtPickerEvent, ArtSource,
-    ArtSourceExt as _, Found, source_counts,
+    API_KEY_PAGE, ArtAnimationFilter, ArtKind, ArtKindExt as _, ArtPicker, ArtPickerEvent,
+    ArtSource, ArtSourceExt as _, Found, source_counts,
 };
 
 /// Cap a tile caption in characters so it fits under a thumbnail without
@@ -293,6 +293,32 @@ impl ArtPicker {
             .into_any_element()
     }
 
+    /// Compact pills to filter SteamGridDB results by All / Static / Animated.
+    pub(super) fn render_animation_filter(
+        &self,
+        found: &[Found],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let has_sgdb = self.source == ArtSource::SteamGridDb
+            || found.iter().any(|f| f.source == ArtSource::SteamGridDb);
+        if !has_sgdb {
+            return None;
+        }
+        let row = h_flex()
+            .gap_1()
+            .flex_wrap()
+            .children(ArtAnimationFilter::ALL.into_iter().map(|mode| {
+                selectable_pill(
+                    SharedString::from(format!("art-anim-{}", mode.slug())),
+                    mode.label(),
+                    self.anim_filter == mode,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_anim_filter(mode, cx)))
+            }));
+        Some(row.into_any_element())
+    }
+
     /// Compact tonal pills that filter results to one source when several found matches.
     pub(super) fn render_source_filter(
         &self,
@@ -384,36 +410,21 @@ impl ArtPicker {
             ),
         };
         let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
-        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
+        let is_animated = f.source == ArtSource::SteamGridDb && image.is_animated();
+        let tile_active = cursor == Some(ix) || self.hovered_tile == Some(ix);
         let url = image.url.clone();
         let selected = self
             .selection
             .as_ref()
             .is_some_and(|v| v.read(cx).value().trim() == url);
-        // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
-        // `cover_bounds` doesn't leak off-screen rows below the dialog.
-        let frame = div()
-            .w(width)
-            .h(rems(h))
-            .rounded(radius)
-            .border_1()
-            .border_color(c.hairline)
-            .bg(c.muted_bg)
-            .map(|el| match thumb {
-                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if keep_alpha {
-                    ObjectFit::Contain
-                } else {
-                    ObjectFit::Cover
-                })),
-                None => el.child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(c.muted)
-                        .child(Icon::new(IconName::Image)),
-                ),
-            });
+        let frame = Self::render_tile_frame(
+            image,
+            (width, rems(h), pixels, radius),
+            keep_alpha,
+            is_animated,
+            tile_active,
+            cx,
+        );
         let tile = gpui_kit::base::Button::new(ElementId::Name(format!("sgdb-image-{ix}").into()))
             .cursor_pointer()
             .rounded(rems(0.68))
@@ -455,11 +466,37 @@ impl ArtPicker {
                                     .whitespace_nowrap()
                                     .children(size),
                             )
-                            .when(hd, |row| {
-                                row.child(Pill::tonal("HD".into(), PillTone::Success).mono())
-                            }),
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .items_center()
+                                    .when(is_animated, |row| {
+                                        row.child(
+                                            Pill::tonal(
+                                                t("library.art.animated_badge"),
+                                                PillTone::Primary,
+                                            )
+                                            .mono(),
+                                        )
+                                    })
+                                    .when(hd, |row| {
+                                        row.child(
+                                            Pill::tonal("HD".into(), PillTone::Success).mono(),
+                                        )
+                                    }),
+                            ),
                     ),
             )
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.hovered_tile = Some(ix);
+                } else if this.hovered_tile == Some(ix) {
+                    this.hovered_tile = None;
+                } else {
+                    return;
+                }
+                cx.notify();
+            }))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(ArtPickerEvent::Picked(url.clone()))));
         div()
             .rounded(rems(0.75))
@@ -498,6 +535,62 @@ impl ArtPicker {
                 )
             })
             .into_any_element()
+    }
+
+    fn render_tile_frame(
+        image: &irori_extras::steamgrid::SgdbImage,
+        geom: (Rems, Rems, u32, gpui_kit::Pixels),
+        keep_alpha: bool,
+        is_animated: bool,
+        tile_active: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let (width, height, pixels, radius) = geom;
+        let c = UiColors::of(cx);
+        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
+        let fit = || {
+            if keep_alpha {
+                ObjectFit::Contain
+            } else {
+                ObjectFit::Cover
+            }
+        };
+        let anim_overlay = is_animated
+            .then(|| {
+                irori_ui::animated_backdrop::animated_art_overlay(
+                    &image.url,
+                    (pixels, pixels.saturating_mul(2)),
+                    tile_active,
+                    radius,
+                    fit(),
+                    1.0,
+                    cx,
+                )
+            })
+            .flatten();
+        // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
+        // `cover_bounds` doesn't leak off-screen rows below the dialog.
+        div()
+            .relative()
+            .w(width)
+            .h(height)
+            .rounded(radius)
+            .border_1()
+            .border_color(c.hairline)
+            .bg(c.muted_bg)
+            .map(|el| match thumb {
+                Some(img) => el
+                    .child(img.size_full().rounded(radius).object_fit(fit()))
+                    .children(anim_overlay),
+                None => el.child(
+                    v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .text_color(c.muted)
+                        .child(Icon::new(IconName::Image)),
+                ),
+            })
     }
 
     /// Where the pictures come from, for the compact attribution pill.

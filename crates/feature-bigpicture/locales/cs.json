@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Průhlednost grafiky",
   "bigpicture.editor.backdrop_opacity_auto": "Automaticky",
   "bigpicture.editor.backdrop_opacity_custom": "Vlastní krytí",
-  "bigpicture.editor.backdrop_opacity_desc": "Nastavte viditelnost herní grafiky v Domů, Knihovně a podrobnostech hry."
+  "bigpicture.editor.backdrop_opacity_desc": "Nastavte viditelnost herní grafiky v Domů, Knihovně a podrobnostech hry.",
+  "bigpicture.editor.animated_art": "Animovaná grafika",
+  "bigpicture.editor.animated_art_off": "Vypnuto",
+  "bigpicture.editor.animated_art_hover": "Najetí nebo výběr",
+  "bigpicture.editor.animated_art_always": "Vždy"
 }

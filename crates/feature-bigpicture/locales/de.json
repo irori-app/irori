@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Artwork-Deckkraft",
   "bigpicture.editor.backdrop_opacity_auto": "Automatisch",
   "bigpicture.editor.backdrop_opacity_custom": "Eigene Deckkraft",
-  "bigpicture.editor.backdrop_opacity_desc": "Passe an, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails sichtbar ist."
+  "bigpicture.editor.backdrop_opacity_desc": "Passe an, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails sichtbar ist.",
+  "bigpicture.editor.animated_art": "Animierte Grafiken",
+  "bigpicture.editor.animated_art_off": "Aus",
+  "bigpicture.editor.animated_art_hover": "Maus oder Fokus",
+  "bigpicture.editor.animated_art_always": "Immer"
 }

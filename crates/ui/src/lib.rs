@@ -5,6 +5,7 @@
 
 pub mod age_rating;
 pub mod ambient_media;
+pub mod animated_backdrop;
 pub mod app_update;
 pub mod appearance;
 pub mod art;
@@ -105,6 +106,7 @@ pub fn init(backend: Backend, cx: &mut App) {
     theme::follow_desktop(cx);
     theme::follow_text_scale(cx);
     art::install(cx);
+    animated_backdrop::install(cx);
     surface::install(cx);
     rich_text::install(cx);
     focus_zones::install(cx);

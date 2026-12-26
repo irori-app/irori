@@ -3,8 +3,10 @@
 //! shelves`, `Custom sound pack`, undo/redo snapshots, and `Reset to defaults`.
 
 use gpui_kit::SharedString;
+use irori_core::settings::AnimatedArtworkMode;
 use irori_ui::i18n::{t, t_args};
 
+use crate::animated_art::animated_artwork_label;
 use crate::backdrop_style::{BackdropBlur, backdrop_opacity_label};
 use crate::layout::HomeLayout;
 pub use crate::theme::looks::{accent_from_hue, accent_options, cover_shape_label};
@@ -71,6 +73,7 @@ pub struct EditorSnapshot {
     backdrop: Option<String>,
     backdrop_blur: BackdropBlur,
     backdrop_opacity: Option<u8>,
+    animated_artwork: AnimatedArtworkMode,
     shelves: Option<Vec<ShelfKind>>,
 }
 
@@ -91,6 +94,7 @@ pub struct Editor {
     pub backdrop_override: Option<String>,
     pub backdrop_blur: BackdropBlur,
     pub backdrop_opacity: Option<u8>,
+    pub animated_artwork: AnimatedArtworkMode,
     pub shelves_override: Option<Vec<ShelfKind>>,
     pub ix: usize,
     pub history: Vec<EditorSnapshot>,
@@ -113,6 +117,7 @@ impl Editor {
             rows.push(EditorRow::BackdropOpacity);
         }
         rows.extend([
+            EditorRow::AnimatedArtwork,
             EditorRow::HomeShelves,
             EditorRow::SoundPack,
             EditorRow::Reset,
@@ -135,6 +140,7 @@ impl Editor {
             backdrop: self.backdrop_override.clone(),
             backdrop_blur: self.backdrop_blur,
             backdrop_opacity: self.backdrop_opacity,
+            animated_artwork: self.animated_artwork,
             shelves: self.shelves_override.clone(),
         }
     }
@@ -150,6 +156,7 @@ impl Editor {
         self.backdrop_override = snap.backdrop;
         self.backdrop_blur = snap.backdrop_blur;
         self.backdrop_opacity = snap.backdrop_opacity;
+        self.animated_artwork = snap.animated_artwork;
         self.shelves_override = snap.shelves;
         self.rebuild_draft();
     }
@@ -203,6 +210,7 @@ impl Editor {
             && self.backdrop_override.is_none()
             && self.backdrop_blur == BackdropBlur::Auto
             && self.backdrop_opacity.is_none()
+            && self.animated_artwork == AnimatedArtworkMode::Off
             && self.shelves_override.is_none()
         {
             return false;
@@ -218,6 +226,7 @@ impl Editor {
             s.backdrop_override = None;
             s.backdrop_blur = BackdropBlur::Auto;
             s.backdrop_opacity = None;
+            s.animated_artwork = AnimatedArtworkMode::Off;
             s.shelves_override = None;
         })
     }
@@ -271,6 +280,7 @@ impl Editor {
             EditorRow::Backdrop => theme.background.label(),
             EditorRow::BackdropBlur => self.backdrop_blur.label(),
             EditorRow::BackdropOpacity => backdrop_opacity_label(self.backdrop_opacity),
+            EditorRow::AnimatedArtwork => animated_artwork_label(self.animated_artwork),
             EditorRow::HomeShelves => {
                 let count = ShelfKind::PRIMARY
                     .iter()

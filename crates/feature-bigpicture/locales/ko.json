@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "아트워크 불투명도",
   "bigpicture.editor.backdrop_opacity_auto": "자동",
   "bigpicture.editor.backdrop_opacity_custom": "사용자 지정 불투명도",
-  "bigpicture.editor.backdrop_opacity_desc": "홈, 라이브러리 및 게임 상세 화면에서 게임 아트워크의 선명도를 조절합니다."
+  "bigpicture.editor.backdrop_opacity_desc": "홈, 라이브러리 및 게임 상세 화면에서 게임 아트워크의 선명도를 조절합니다.",
+  "bigpicture.editor.animated_art": "애니메이션 아트워크",
+  "bigpicture.editor.animated_art_off": "끄기",
+  "bigpicture.editor.animated_art_hover": "가리키기 또는 선택",
+  "bigpicture.editor.animated_art_always": "항상"
 }

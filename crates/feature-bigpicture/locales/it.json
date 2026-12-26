@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Opacità grafica",
   "bigpicture.editor.backdrop_opacity_auto": "Auto",
   "bigpicture.editor.backdrop_opacity_custom": "Opacità personalizzata",
-  "bigpicture.editor.backdrop_opacity_desc": "Regola quanto è visibile la grafica di gioco in Home, Libreria e Dettagli gioco."
+  "bigpicture.editor.backdrop_opacity_desc": "Regola quanto è visibile la grafica di gioco in Home, Libreria e Dettagli gioco.",
+  "bigpicture.editor.animated_art": "Grafiche animate",
+  "bigpicture.editor.animated_art_off": "Disattivato",
+  "bigpicture.editor.animated_art_hover": "Passaggio o selezione",
+  "bigpicture.editor.animated_art_always": "Sempre"
 }

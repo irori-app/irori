@@ -71,7 +71,8 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "panel.launchbox"
         | "iroriPhysicalMediaLogos"
         | "panel.screenscraper"
-        | "iroriUi.programIconArt" => Some("artwork"),
+        | "iroriUi.programIconArt"
+        | "iroriUi.animatedArtwork" => Some("artwork"),
         "githubApiToken" => Some("integrations"),
         "defaultSteamPath"
         | "action.open-windows-files"
@@ -123,6 +124,7 @@ pub fn is_segmented_choice(path: &str) -> bool {
         "iroriUi.theme"
             | "iroriUi.translucency"
             | "iroriUi.density"
+            | "iroriUi.animatedArtwork"
             | "iroriUi.libraryBackground"
             | "iroriUi.libraryBackgroundBlur"
             | "iroriUi.coverHover"

@@ -240,3 +240,17 @@ fn backdrop_overrides_can_be_reset_independently_and_stay_dormant_without_art() 
     assert_eq!(app.big_picture.backdrop_blur, None);
     assert_eq!(ChangedSettingsIndex::compute(&app).total_count(), 0);
 }
+
+#[test]
+fn animated_artwork_setting_is_detected_and_resets_to_off() {
+    let mut app = AppSettings::default();
+    app.ui.animated_artwork = irori_core::settings::AnimatedArtworkMode::Always;
+    let snap = serde_json::to_value(&app).unwrap();
+    let spec = registry::find("iroriUi.animatedArtwork").unwrap();
+    assert!(is_field_changed(spec, &app, &snap));
+    assert!(reset_app_field(&mut app, "iroriUi.animatedArtwork"));
+    assert_eq!(
+        app.ui.animated_artwork,
+        irori_core::settings::AnimatedArtworkMode::Off
+    );
+}

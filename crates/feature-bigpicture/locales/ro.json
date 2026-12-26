@@ -1273,5 +1273,9 @@
   "bigpicture.editor.backdrop_opacity": "Opacitate grafică",
   "bigpicture.editor.backdrop_opacity_auto": "Automat",
   "bigpicture.editor.backdrop_opacity_custom": "Opacitate personalizată",
-  "bigpicture.editor.backdrop_opacity_desc": "Reglează cât de puternic apare grafica jocurilor în Acasă, Bibliotecă și Detalii joc."
+  "bigpicture.editor.backdrop_opacity_desc": "Reglează cât de puternic apare grafica jocurilor în Acasă, Bibliotecă și Detalii joc.",
+  "bigpicture.editor.animated_art": "Grafică animată",
+  "bigpicture.editor.animated_art_off": "Oprit",
+  "bigpicture.editor.animated_art_hover": "La trecere sau selecție",
+  "bigpicture.editor.animated_art_always": "Întotdeauna"
 }
