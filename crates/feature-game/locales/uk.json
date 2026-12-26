@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Перевірено",
   "game.compat.empty": "Для цієї гри ще немає звітів.",
   "game.compat.engine": "Рушій",
+  "game.compat.ext_action_failed": "Помилка дії розширення",
+  "game.compat.ext_copied": "Скопійовано в буфер обміну",
   "game.compat.failed": "Не вдалося завантажити звіти про сумісність. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Геймпад",

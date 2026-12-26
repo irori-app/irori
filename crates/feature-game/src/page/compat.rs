@@ -105,6 +105,7 @@ impl GamePage {
         self.compat = Load::Idle;
         self.quick_compat = None;
         self.load_compat(window, cx);
+        self.load_ext_slots(window, cx);
         cx.notify();
     }
 
@@ -200,6 +201,7 @@ impl GamePage {
         self.compat
             .ready()
             .is_some_and(CompatibilityInfo::has_extra_details)
+            || self.has_ext_slots()
     }
 
     fn build_badge(&self, spec: BadgeSpec, cx: &mut Context<Self>) -> AnyElement {
@@ -490,22 +492,32 @@ impl GamePage {
     /// Content of the Compatibility tab.
     pub(super) fn render_compat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let muted = UiColors::of(cx).muted;
-        let body: AnyElement = match &self.compat {
-            Load::Idle => return None,
-            Load::Loading => skeleton_lines(&[None, Some(12.)], rems(1.)),
-            Load::Failed(e) => sm(
-                t_args("game.compat.failed", &[("error", e.as_ref())]),
-                muted,
-            )
-            .into_any_element(),
-            Load::Ready(info) if info.is_empty() => {
-                sm(t("game.compat.empty"), muted).into_any_element()
-            }
-            Load::Ready(info) => v_flex()
-                .gap_2()
-                .children(self.compat_rows(info, cx))
+        let ext_cards = self.render_ext_slots(cx);
+        let has_ext = !ext_cards.is_empty();
+        let compat_body: Option<AnyElement> = match &self.compat {
+            Load::Idle => None,
+            Load::Loading => Some(skeleton_lines(&[None, Some(12.)], rems(1.))),
+            Load::Failed(e) => Some(
+                sm(
+                    t_args("game.compat.failed", &[("error", e.as_ref())]),
+                    muted,
+                )
                 .into_any_element(),
+            ),
+            Load::Ready(info) if info.is_empty() => {
+                (!has_ext).then(|| sm(t("game.compat.empty"), muted).into_any_element())
+            }
+            Load::Ready(info) => Some(
+                v_flex()
+                    .gap_2()
+                    .children(self.compat_rows(info, cx))
+                    .into_any_element(),
+            ),
         };
+        if compat_body.is_none() && !has_ext {
+            return None;
+        }
+        let body = v_flex().gap_4().children(compat_body).children(ext_cards);
         Some(div().max_w(rems(40.)).child(body).into_any_element())
     }
 

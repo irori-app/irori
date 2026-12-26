@@ -8,6 +8,7 @@ mod brand;
 mod clip;
 pub mod color_wheel;
 mod cover;
+mod ext_slot_bridge;
 pub mod fomod;
 mod logo_media;
 pub mod match_dialog;
@@ -58,6 +59,7 @@ pub use dialog_helpers::{
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
+pub use ext_slot_bridge::ui_slot_node_to_widget;
 pub use fomod::{
     FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog_any,
 };

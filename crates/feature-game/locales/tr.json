@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Doğrulandı",
   "game.compat.empty": "Bu oyun için henüz rapor yok.",
   "game.compat.engine": "Motor",
+  "game.compat.ext_action_failed": "Uzantı eylemi başarısız oldu",
+  "game.compat.ext_copied": "Panoya kopyalandı",
   "game.compat.failed": "Uyumluluk raporları yüklenemedi. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Oyun kumandası",

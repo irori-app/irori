@@ -42,7 +42,10 @@ pub use dialog_helpers::{
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
-pub use ext_slot::{ExtSlotActionFn, ExtSlotWidget, render_ext_slot_widget, slot_pill_tone};
+pub use ext_slot::{
+    ExtSlotActionFn, ExtSlotInteraction, ExtSlotWidget, apply_ext_slot_feedback,
+    ext_slot_action_handler, is_safe_https_href, render_ext_slot_widget, slot_pill_tone,
+};
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,

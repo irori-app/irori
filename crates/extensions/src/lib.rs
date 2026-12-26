@@ -14,6 +14,7 @@ pub mod packs;
 pub mod sandbox;
 pub mod sign_in;
 pub mod ui_slot;
+pub mod ui_slot_runner;
 
 pub use boot_sentinel::{BootDecision, BootGuard, BootSentinel};
 pub use consent::{
@@ -53,5 +54,12 @@ pub use sign_in::{
     sweep_orphaned_signin_dirs,
 };
 pub use ui_slot::{
-    MAX_SLOT_DEPTH, MAX_SLOT_NODES, UiSlotKind, UiSlotNode, UiSlotShelfEntry, validate_slot_tree,
+    GamePageSlotPayload, MAX_SLOT_DEPTH, MAX_SLOT_NODES, UiActionOutcome, UiActionPayload,
+    UiSlotKind, UiSlotNode, UiSlotShelfEntry, validate_action_outcome, validate_https_href,
+    validate_slot_tree,
+};
+pub use ui_slot_runner::{
+    GAME_PAGE_SLOT_TIMEOUT_MS, GamePageSlotState, RenderedSlotSection, UI_ACTION_TIMEOUT_MS,
+    current_os_name, discover_ui_slot_extensions, fetch_game_page_sections, game_page_slot_payload,
+    has_potential_ui_slot_extensions, invoke_game_page_action,
 };

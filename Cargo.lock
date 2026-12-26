@@ -5683,6 +5683,7 @@ version = "1.6.8"
 dependencies = [
  "anyhow",
  "irori-helper-ipc",
+ "parking_lot",
  "rquickjs",
  "serde",
  "serde_json",
@@ -5820,6 +5821,7 @@ dependencies = [
  "gpui-pre",
  "irori-core",
  "irori-engines",
+ "irori-extensions",
  "irori-extras",
  "irori-runtime",
  "irori-services",
@@ -6992,6 +6994,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-engines",
+ "irori-extensions",
  "irori-extras",
  "irori-gamepad",
  "irori-packs",

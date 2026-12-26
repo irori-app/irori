@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verified",
   "game.compat.empty": "No reports for this game yet.",
   "game.compat.engine": "Engine",
+  "game.compat.ext_action_failed": "Extension action failed",
+  "game.compat.ext_copied": "Copied to clipboard",
   "game.compat.failed": "Couldn't load compatibility reports. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Controller",
