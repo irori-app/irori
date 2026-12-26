@@ -67,7 +67,7 @@ use irori_services::journal::{JournalEntry, LeftOff};
 use irori_services::play_status::PlayStatusRecord;
 use irori_services::sessions::Session;
 use irori_services::smart_categories::{CategoryLook, SmartCategory};
-use irori_services::userdata::UserData;
+use irori_services::userdata::{RemovedGame, UserData};
 pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
 
 #[path = "merge_packs.rs"]
@@ -132,6 +132,9 @@ pub struct Registers {
     /// Games muted in the unified News feed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub news_muted: Lww<String, bool>,
+    /// Store games removed from the library, with their title, by game key.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: Lww<String, Option<RemovedGame>>,
     /// Synced local-file artwork overrides, by game key (`LinksAndFiles` only).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub art_files: Lww<String, Option<SyncedArtSlots>>,
@@ -188,6 +191,7 @@ impl Registers {
             max(&self.field_rules),
             max(&self.news_followed),
             max(&self.news_muted),
+            max(&self.removed),
             max(&self.art_files),
             self.game_settings.values().map(max).max().unwrap_or(0),
             max(&self.pack_slots),
@@ -447,6 +451,7 @@ fn record_with_view(
     changed += note(&mut regs.field_rules, &rules_view(data), me, |_| plain);
     changed += note(&mut regs.news_followed, &view.news_followed, me, |_| plain);
     changed += note(&mut regs.news_muted, &view.news_muted, me, |_| plain);
+    changed += note(&mut regs.removed, &view.removed, me, |_| plain);
     // Playtime removed here since the last sync, or back after a removal.
     for key in known_playtime {
         let removed = regs.playtime_removed.get(key).is_some_and(|r| r.value);
@@ -534,6 +539,7 @@ pub fn merge_with_artwork(
     take_all!(field_rules, ConflictField::Custom);
     take_all!(news_followed, ConflictField::Custom);
     take_all!(news_muted, ConflictField::Custom);
+    take_all!(removed, ConflictField::Custom);
     if artwork == SyncArtworkMode::LinksAndFiles {
         take_all!(art_files, ConflictField::Custom);
     }

@@ -16,6 +16,16 @@ use crate::search::SearchIndex;
 
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
+/// Whether `game` belongs in the library: not a DLC, and not a store game
+/// the user removed ([`crate::UserData::removed`]) unless it is installed,
+/// so one installed later outside Irori or on a synced computer shows again.
+fn in_library(user: &crate::UserData, game: &GameInfo) -> bool {
+    !game.is_dlc
+        && (game.is_installed
+            || user.removed.is_empty()
+            || !user.removed.contains_key(game.key_str().as_str()))
+}
+
 /// All visible (non-DLC) games of every store the user shows, sorted by
 /// title. Copies of one game from several stores are one entry
 /// ([`crate::copies`]): `games` holds its default copy and `other_copies`
@@ -283,12 +293,13 @@ impl Backend {
         &self,
         field: crate::field_rules::Field,
     ) -> Vec<crate::field_rules::FieldValue> {
+        let user = self.userdata.snapshot();
         let games: Vec<Arc<GameInfo>> = self
             .stores
             .read()
             .values()
             .flat_map(|s| s.games())
-            .filter(|g| !g.is_dlc)
+            .filter(|g| in_library(&user, g))
             .collect();
         crate::field_rules::values(&games, field)
     }
@@ -320,7 +331,7 @@ impl Backend {
                 .read()
                 .values()
                 .flat_map(|s| s.games())
-                .filter(|g| !g.is_dlc)
+                .filter(|g| in_library(&user, g))
                 .map(|g| {
                     let key = g.key_str();
                     let override_entry = user.overrides.get(key.as_str());
