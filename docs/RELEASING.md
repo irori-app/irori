@@ -62,7 +62,7 @@ To re-run channel publishing for an existing tag, trigger **Publish** via `workf
 | `Irori-X.Y.Z-windows-setup.exe`, `.zip`, `-portable.zip` | Windows Server 2022 (`x64`) | SignPath (when enabled) |
 | `Irori-X.Y.Z-windows-arm64-setup.exe`, `.zip`, `-portable.zip` | Windows 11 (`arm64`) | SignPath (when enabled) |
 
-AppImage tooling in `.github/workflows/release.yml` pins `appimagetool` `1.9.1` and type-2 runtime `20251108` with SHA-256 verification; update URLs and hashes together when bumping them.
+AppImage tooling in `.github/workflows/release.yml` pins `sharun` `v0.8.1` (`sharun-<arch>-lite`), `uruntime` `v0.8.5` (`uruntime-appimage-squashfs-lite-<arch>`), and `cross-libc-dlopen` `v0.2.13` (`<arch>-cross-libc-dlopen.so`) with SHA-256 verification (paired with host `mksquashfs` and `zsyncmake`); update URLs and hashes together when bumping them. `irori-sign-in` stays unwrapped inside the AppImage so it uses host WebKitGTK/GTK3 and falls back to the system browser when absent.
 
 ## Automated and Hardware QA Checklist
 
