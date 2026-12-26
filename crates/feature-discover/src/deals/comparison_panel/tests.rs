@@ -1,6 +1,8 @@
+use super::super::comparison_chart::nearest_month;
 use super::*;
 use crate::ui_tests::{draw, open_root_window};
-use gpui_kit::{Modifiers, TestAppContext};
+use gpui_kit::{Modifiers, TestAppContext, point, px};
+use irori_extras::discounts::PriceHistoryPoint;
 
 #[gpui_kit::test]
 fn deals_chart_mouse_tracks_period_and_resets_on_exit(cx: &mut TestAppContext) {

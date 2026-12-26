@@ -3,6 +3,7 @@
 //! with Price Alerts, and a contextual Price Comparison panel.
 
 mod cache;
+mod comparison_chart;
 mod comparison_panel;
 mod controls;
 mod query;
@@ -30,7 +31,7 @@ use query::{
 };
 pub(crate) use query::{
     DealQuery, deal_store_key, discount_percent, display_money, filter_and_sort_deals,
-    has_divergent_currency,
+    has_divergent_currency, is_deal_owned,
 };
 use sections::{owned_titles, render_proton_badge};
 
