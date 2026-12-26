@@ -165,6 +165,8 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertIn("conflicts=(irori-session-bin)", text)
         self.assertIn("if [ -f irori-bnet-gamelogin.exe ]; then", text)
         self.assertIn('install -Dm644 irori-bnet-gamelogin.exe "$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"', text)
+        self.assertIn("depends=(libgcc glibc ", text)
+        self.assertNotIn("gcc-libs", text)
         self.assertNotIn("releases/download", text)
 
         aur = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123")
@@ -172,6 +174,8 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertIn("provides=(irori)", aur)
         self.assertIn("provides=(irori-session)", aur)
         self.assertIn("if [ -f irori-bnet-gamelogin.exe ]; then", aur)
+        self.assertIn("depends=(libgcc glibc ", aur)
+        self.assertNotIn("gcc-libs", aur)
 
     def test_missing_archive_is_named(self):
         for name in ("Irori-1.2.3-macos-x86_64.dmg", "Irori-1.2.3-windows-arm64-setup.exe",

@@ -744,3 +744,348 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
         Some(crate::PlayStatus::Playing)
     );
 }
+
+#[test]
+fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_party() {
+    use irori_core::{
+        DynStore, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
+    };
+
+    struct ThirdPartyStore {
+        games: Vec<Arc<GameInfo>>,
+        info_launcher: parking_lot::Mutex<Option<String>>,
+    }
+
+    #[async_trait]
+    impl Store for ThirdPartyStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::Browser {
+                url: String::new(),
+                capture: String::new(),
+                instructions: String::new(),
+            }
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(irori_core::ExtraInfo::default())
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            let game = self.game(app_name).expect("game");
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                title: game.title.clone(),
+                platform,
+                third_party_managed_app: self
+                    .info_launcher
+                    .lock()
+                    .clone()
+                    .or_else(|| game.third_party_managed_app.clone()),
+                ..Default::default()
+            })
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    crate::tests::isolate_paths();
+    let ubi = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "ubi-fc2".into(),
+        title: "Far Cry 2".into(),
+        installable: true,
+        is_ubisoft_managed: true,
+        third_party_managed_app: Some("Ubisoft Connect".into()),
+        ..Default::default()
+    });
+    let ea = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "ea-sw".into(),
+        title: "Star Wars".into(),
+        installable: true,
+        is_ea_managed: true,
+        third_party_managed_app: Some("EA app".into()),
+        ..Default::default()
+    });
+    let other = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "other-tp".into(),
+        title: "Other Third Party".into(),
+        installable: true,
+        third_party_managed_app: Some("Rockstar Games Launcher".into()),
+        ..Default::default()
+    });
+    let info_only_other = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "info-only-tp".into(),
+        title: "Info Only Third Party".into(),
+        installable: true,
+        ..Default::default()
+    });
+    let store = Arc::new(ThirdPartyStore {
+        games: vec![ubi, ea, other, info_only_other],
+        info_launcher: parking_lot::Mutex::new(None),
+    });
+    let store_ref = Arc::clone(&store);
+    let b = Backend::start_headless(move |_, _| vec![store_ref as DynStore]).unwrap();
+    b.rebuild_library();
+
+    // Pause the download queue so enqueued items remain observable without racing.
+    b.pause_downloads();
+
+    b.runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "ubi-fc2")))
+        .expect("Ubisoft Connect Epic title must be allowed");
+    b.runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "ea-sw")))
+        .expect("EA app Epic title must be allowed");
+
+    let err = b
+        .runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "other-tp")))
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("Rockstar Games Launcher"),
+        "unexpected error: {err:#}"
+    );
+
+    *store.info_launcher.lock() = Some("Custom Launcher".into());
+    let info_err = b
+        .runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "info-only-tp")))
+        .unwrap_err();
+    assert!(
+        info_err.to_string().contains("Custom Launcher"),
+        "unexpected error: {info_err:#}"
+    );
+
+    let queued: Vec<String> = b
+        .downloads()
+        .active
+        .into_iter()
+        .map(|i| i.id.app_name.to_string())
+        .collect();
+    assert!(queued.contains(&"ubi-fc2".to_string()));
+    assert!(queued.contains(&"ea-sw".to_string()));
+    assert!(!queued.contains(&"other-tp".to_string()));
+    assert!(!queued.contains(&"info-only-tp".to_string()));
+    b.cancel_download(&GameId::new(Runner::Legendary, "ubi-fc2"), false);
+    b.cancel_download(&GameId::new(Runner::Legendary, "ea-sw"), false);
+}
+
+#[test]
+fn install_with_defaults_prefers_store_default_install_dir() {
+    use irori_core::{
+        DynStore, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
+    };
+
+    struct DefaultDirStore {
+        games: Vec<Arc<GameInfo>>,
+        default_dir: parking_lot::Mutex<Option<PathBuf>>,
+        seen_paths: parking_lot::Mutex<Vec<PathBuf>>,
+    }
+
+    #[async_trait]
+    impl Store for DefaultDirStore {
+        fn runner(&self) -> Runner {
+            Runner::Steam
+        }
+        fn manages_installs(&self) -> bool {
+            true
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(irori_core::ExtraInfo::default())
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                title: "ASTRONEER".into(),
+                platform,
+                default_install_dir: self.default_dir.lock().clone(),
+                ..Default::default()
+            })
+        }
+        async fn install(
+            &self,
+            _: &str,
+            req: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            self.seen_paths.lock().push(req.path.clone());
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let steam_lib = tmp.path().join("SteamLibrary");
+    let game = Arc::new(GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "361420".into(),
+        title: "ASTRONEER".into(),
+        installable: true,
+        platforms: vec![InstallPlatform::Windows],
+        ..Default::default()
+    });
+    let store = Arc::new(DefaultDirStore {
+        games: vec![game],
+        default_dir: parking_lot::Mutex::new(Some(steam_lib.clone())),
+        seen_paths: parking_lot::Mutex::new(Vec::new()),
+    });
+    let store_ref = Arc::clone(&store);
+    let b = Backend::start_headless(move |_, _| vec![store_ref as DynStore]).unwrap();
+    b.rebuild_library();
+    b.resume_downloads();
+
+    let id = GameId::new(Runner::Steam, "361420");
+    b.runtime()
+        .block_on(b.install_with_defaults(&id))
+        .expect("install_with_defaults should succeed");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while store.seen_paths.lock().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(store.seen_paths.lock().as_slice(), &[steam_lib]);
+
+    // When default_install_dir is None, fall back to app.install_folder(&runner).
+    *store.default_dir.lock() = None;
+    store.seen_paths.lock().clear();
+    let expected_fallback =
+        irori_core::paths::expand_home(&b.settings.app().install_folder(&Runner::Steam));
+    b.runtime()
+        .block_on(b.install_with_defaults(&id))
+        .expect("fallback install_with_defaults should succeed");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while store.seen_paths.lock().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(store.seen_paths.lock().as_slice(), &[expected_fallback]);
+}

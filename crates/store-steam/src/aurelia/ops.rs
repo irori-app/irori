@@ -277,6 +277,40 @@ impl SteamStore {
         evaluate_launch_safety(has_vac, &game.title, &game.app_name, db.as_deref())
     }
 
+    /// Cached Steam library folders from `libraryfolders.vdf` (memory-only, safe
+    /// on the UI thread). Falls back to the cached Steam directory before the
+    /// first scan or when no Steam `steamapps/` directory exists yet; never
+    /// performs disk or registry I/O.
+    pub fn steam_library_folders(&self) -> Vec<PathBuf> {
+        let libs = self.library.read().libraries.clone();
+        if !libs.is_empty() {
+            return libs;
+        }
+        self.cached_steam_dir
+            .read()
+            .clone()
+            .or_else(|| self.steam_dir.clone())
+            .into_iter()
+            .collect()
+    }
+
+    /// Preferred Steam library root for new Aurelia installs. Reads cached
+    /// libraries first, resolving Steam's directory off the async worker thread
+    /// only if the cache has not been populated yet.
+    pub(crate) async fn default_aurelia_library(&self) -> PathBuf {
+        if let Some(first) = self.steam_library_folders().into_iter().next() {
+            return first;
+        }
+        let settings = (self.settings)();
+        let dir = irori_core::task::spawn_blocking(move || {
+            irori_runtime::locations::steam_path(&settings)
+        })
+        .await
+        .unwrap_or_else(|_| self.steam_dir());
+        *self.cached_steam_dir.write() = Some(dir.clone());
+        dir
+    }
+
     pub(crate) async fn aurelia_install_info(
         &self,
         client: &AureliaClient,
@@ -295,6 +329,7 @@ impl SteamStore {
                 .await,
         )?;
         let host = HostPlatform::current().native();
+        let default_install_dir = Some(self.default_aurelia_library().await);
         Ok(InstallInfo {
             app_name: app_name.to_string(),
             title,
@@ -303,6 +338,7 @@ impl SteamStore {
             disk_size: est.disk_size,
             languages: est.languages,
             is_native: platform == host,
+            default_install_dir,
             ..Default::default()
         })
     }
@@ -345,10 +381,33 @@ impl SteamStore {
             .await
         {
             Ok(()) => {
-                let _ = self.scan().await;
+                if !request.path.as_os_str().is_empty() {
+                    self.record_aurelia_library(request.path.clone()).await;
+                }
+                if let Err(e) = self.scan().await {
+                    tracing::warn!("scanning Steam library after Aurelia install: {e:#}");
+                }
+                self.watch_libraries();
                 self.bus
                     .emit(irori_core::Event::LibraryChanged(irori_core::Runner::Steam));
-                Ok(Outcome::Done)
+                if self.game(app_name).is_some_and(|g| g.is_installed) {
+                    Ok(Outcome::Done)
+                } else {
+                    let target = if request.path.as_os_str().is_empty() {
+                        self.default_aurelia_library().await
+                    } else {
+                        request.path.clone()
+                    };
+                    tracing::warn!(
+                        app_id,
+                        path = %target.display(),
+                        "Aurelia install exited 0 but app manifest was missing or incomplete"
+                    );
+                    Ok(Outcome::Error(format!(
+                        "Aurelia finished without a valid installed Steam manifest for app {app_id} in {}",
+                        target.display()
+                    )))
+                }
             }
             Err(e) if ctx.cancel.is_cancelled() => {
                 tracing::info!("Aurelia install of {app_name} cancelled: {e:#}");
@@ -373,7 +432,9 @@ impl SteamStore {
         let app_id = parse_app_id(app_name)?;
         match client.update(app_id, &ctx).await {
             Ok(()) => {
-                let _ = self.scan().await;
+                if let Err(e) = self.scan().await {
+                    tracing::warn!("scanning Steam library after Aurelia update: {e:#}");
+                }
                 self.bus
                     .emit(irori_core::Event::LibraryChanged(irori_core::Runner::Steam));
                 Ok(Outcome::Done)

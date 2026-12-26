@@ -444,6 +444,21 @@ mod tests {
     }
 
     #[test]
+    fn deleting_the_active_profile_applies_the_next_one() {
+        let mut list = ModList {
+            mods: vec![entry("a-1", "Alpha", true)],
+            ..Default::default()
+        };
+        let empty = create_clean_profile(&mut list, "Empty").unwrap();
+        assert!(!list.get("a-1").unwrap().enabled);
+
+        delete_profile(&mut list, &empty.id).unwrap();
+
+        assert_eq!(list.active_profile.as_deref(), Some(DEFAULT_PROFILE_ID));
+        assert!(list.get("a-1").unwrap().enabled);
+    }
+
+    #[test]
     fn dependent_enabled_mods_only_reports_enabled_dependents() {
         let mut a = entry("bep-1", "BepInExPack", true);
         a.source = ModSource::Thunderstore {

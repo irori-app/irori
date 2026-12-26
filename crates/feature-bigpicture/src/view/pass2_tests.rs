@@ -2422,3 +2422,102 @@ fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_vi
     draw_window(cx, handle);
     cx.read(|cx| assert!(view.read(cx).page.is_some(), "Game Details must render"));
 }
+
+#[gpui_kit::test]
+fn quick_access_mouse_tab_click_switches_tab_without_double_lease_panic(cx: &mut TestAppContext) {
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Open Quick Access on Menu tab.
+    cx.dispatch_action(handle, gamepad::Menu);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+        assert_eq!(view.read(cx).quick_tab(cx), QuickTab::Menu);
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    };
+
+    // Wait for the drawer slide-in animation (`bp-menu-in`) to settle on-screen.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut prev_bounds: Option<Bounds<_>> = None;
+    loop {
+        draw(&mut vcx);
+        let cur = vcx.debug_bounds("bp-qa-tab-Performance");
+        if let Some(b) = cur
+            && b.size.width > px(0.0)
+            && b.size.height > px(0.0)
+            && b.left() >= px(0.0)
+            && b.right() <= px(1280.0)
+            && b.top() >= px(0.0)
+            && b.bottom() <= px(800.0)
+            && prev_bounds == Some(b)
+        {
+            break;
+        }
+        prev_bounds = cur;
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for #bp-qa-tab-Performance to settle on-screen"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    let click_tab = |vcx: &mut VisualTestContext, tab: QuickTab| {
+        draw(vcx);
+        let sel = match tab {
+            QuickTab::Menu => "bp-qa-tab-Menu",
+            QuickTab::Performance => "bp-qa-tab-Performance",
+            QuickTab::Audio => "bp-qa-tab-Audio",
+            QuickTab::Controllers => "bp-qa-tab-Controllers",
+            QuickTab::System => "bp-qa-tab-System",
+        };
+        let bounds = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("missing rendered bounds for {sel}"));
+        assert!(
+            bounds.size.width > px(0.0)
+                && bounds.size.height > px(0.0)
+                && bounds.right() <= px(1280.0)
+                && bounds.bottom() <= px(800.0),
+            "{sel} not on-screen: {bounds:?}"
+        );
+        vcx.simulate_click(bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        draw(vcx);
+    };
+
+    // Click each visible tab with the mouse: Performance first (reproduces #1081 double lease),
+    // then Audio, Controllers, System, and back to Menu.
+    for expected in [
+        QuickTab::Performance,
+        QuickTab::Audio,
+        QuickTab::Controllers,
+        QuickTab::System,
+        QuickTab::Menu,
+    ] {
+        click_tab(&mut vcx, expected);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).quick_tab(cx), expected);
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+        });
+    }
+
+    // Double-click the currently active tab (Menu): idempotent, no panic, stays on Menu ix 0.
+    click_tab(&mut vcx, QuickTab::Menu);
+    click_tab(&mut vcx, QuickTab::Menu);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).quick_tab(cx), QuickTab::Menu);
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+    });
+
+    // Focus must remain on BigPictureView so gamepad actions keep working immediately after mouse clicks.
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 1 })));
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
+}

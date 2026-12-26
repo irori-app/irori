@@ -73,6 +73,8 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn("app.irori.Irori.metainfo.xml", pkgbuild)
         self.assertIn("if [ -f target/release/irori-bnet-gamelogin.exe ]; then", pkgbuild)
         self.assertIn('"$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"', pkgbuild)
+        self.assertIn("libgcc", pkgbuild)
+        self.assertNotIn("gcc-libs", pkgbuild)
 
         nvchecker = tomllib.loads((ROOT / "packaging/cachyos/.nvchecker.toml").read_text(encoding="utf-8"))
         self.assertEqual(nvchecker["irori"]["source"], "github")

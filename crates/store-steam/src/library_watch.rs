@@ -114,6 +114,17 @@ impl super::SteamStore {
             return;
         }
         let mut folders = watch_folders(&self.steam_installs());
+        let mut seen: HashSet<PathBuf> = folders
+            .iter()
+            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+        for lib in self.extra_watch_libraries() {
+            let sa = lib.join("steamapps");
+            if sa.is_dir() && seen.insert(std::fs::canonicalize(&sa).unwrap_or_else(|_| sa.clone()))
+            {
+                folders.push(sa);
+            }
+        }
         let bottle_steam_dir = self
             .active_mac_bottle_config()
             .and_then(|cfg| crate::bottle::steam_dir_in_bottle(&cfg.expanded_prefix_path()));
