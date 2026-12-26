@@ -200,30 +200,10 @@ impl GameSettingsView {
         cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
-    pub(super) fn combined_upscaling(&self, cx: &Context<Self>) -> bool {
-        self.uses_wine(cx)
-            && self.supports_graphics_mods(cx)
-            && self.has_subtab_fields("upscalers", cx)
-    }
-
     pub(super) fn active_subtabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
         match self.section {
             GameSection::Wine => self.wine_tabs(cx),
             GameSection::DisplayPerformance => self.display_perf_tabs(cx),
-            GameSection::Upscaling | GameSection::OptiScaler if self.combined_upscaling(cx) => {
-                vec![
-                    crate::layout::tabs::tab(
-                        "upscalers",
-                        "settings.subtab.upscaling.overview",
-                        IconName::Monitor,
-                    ),
-                    crate::layout::tabs::tab(
-                        "optiscaler",
-                        "settings.group.optiscaler",
-                        GameSection::OptiScaler.icon(),
-                    ),
-                ]
-            }
             _ => Vec::new(),
         }
     }
@@ -242,9 +222,6 @@ impl GameSettingsView {
                 if !self.supports_graphics_mods(cx) && self.supports_vkbasalt(cx) =>
             {
                 SharedString::new_static("vkBasalt")
-            }
-            GameSection::OptiScaler if self.combined_upscaling(cx) => {
-                GameSection::Upscaling.label()
             }
             other => other.label(),
         }

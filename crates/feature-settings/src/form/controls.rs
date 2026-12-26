@@ -419,6 +419,7 @@ impl SettingsForm {
                             | PanelKind::GameRemaps
                             | PanelKind::ControllerTest
                             | PanelKind::Overlay
+                            | PanelKind::SteamGuideOverlay
                     ) {
                         self.build_panel(spec, kind, window, cx);
                     }

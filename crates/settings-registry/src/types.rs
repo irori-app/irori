@@ -71,6 +71,8 @@ pub enum PanelKind {
     Controllers,
     /// What the in-game overlay can do on this computer.
     Overlay,
+    /// Toggle to disable Steam's Guide/Home button focus and global in-game overlay.
+    SteamGuideOverlay,
     /// Manual cloud-save synchronisation of one game.
     SaveSync,
     /// One game's cover, background and logo, and fetching its details again.
@@ -173,7 +175,8 @@ impl PanelKind {
             | Self::ScoreRefresh
             | Self::ArtworkBacklog
             | Self::ScreenScraper
-            | Self::WebDebrid => PanelLayoutMode::Inline,
+            | Self::WebDebrid
+            | Self::SteamGuideOverlay => PanelLayoutMode::Inline,
             Self::PerformanceHud | Self::Optiscaler => PanelLayoutMode::Standalone,
             Self::SaveSync
             | Self::Ludusavi

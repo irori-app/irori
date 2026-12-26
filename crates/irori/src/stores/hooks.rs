@@ -186,6 +186,8 @@ fn tuning_hooks() -> Hooks {
         #[cfg(feature = "feature-controller")]
         controllers_panel: Some(Arc::new(irori_controller::controllers_panel_view)),
         #[cfg(feature = "feature-controller")]
+        steam_guide_overlay_panel: Some(Arc::new(irori_controller::steam_guide_overlay_panel_view)),
+        #[cfg(feature = "feature-controller")]
         button_map_panel: Some(Arc::new(irori_controller::button_map_panel_view)),
         #[cfg(feature = "feature-controller")]
         controller_test_panel: Some(Arc::new(irori_controller::controller_test_panel_handle)),

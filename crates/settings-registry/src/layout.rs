@@ -161,6 +161,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
         | "iroriUi.bigPictureHoldButton"
+        | "panel.steam-guide-overlay"
         | "iroriOverlay.toggleTrigger"
         | "panel.overlay"
         | "panel.big-screen-navigation"

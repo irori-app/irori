@@ -25,6 +25,7 @@ pub fn area(f: &FieldSpec) -> &'static str {
         "panel.big-screen-navigation" => "settings.big_screen.navigation",
         "panel.overlay" | "iroriOverlay.toggleTrigger" => "settings.big_screen.during",
         "iroriUi.bigPictureHoldButton"
+        | "panel.steam-guide-overlay"
         | "startInConsoleMode"
         | "iroriUi.bigPictureOnController"
         | "iroriUi.bigPictureInGameMode" => "settings.big_screen.access",

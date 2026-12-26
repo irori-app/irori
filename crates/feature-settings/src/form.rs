@@ -270,7 +270,6 @@ pub struct SettingsForm {
     github_test: github::GithubTokenTest,
     /// Whether the optional `settings.group.scripts` group is manually expanded when empty.
     scripts_expanded: bool,
-    upscalers_expanded: bool,
     /// Whether the Wine & Proton `Advanced` disclosure card is manually expanded.
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
@@ -328,7 +327,6 @@ impl SettingsForm {
             inspector: Default::default(),
             changed_expansion: HashMap::new(),
             reset_selection: Default::default(),
-            upscalers_expanded: matches!(&target, FormTarget::Game(_)),
             target,
             fields,
             snapshot: Value::Null,
@@ -647,8 +645,6 @@ impl SettingsForm {
         }
         if spec.group == "settings.group.scripts" {
             self.scripts_expanded = true;
-        } else if spec.group == "settings.group.upscalers" {
-            self.upscalers_expanded = true;
         } else if spec.group == "settings.page.advanced" {
             self.wine_advanced_expanded = true;
         } else if spec.group == "settings.group.gamescope" {

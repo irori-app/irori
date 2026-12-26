@@ -53,7 +53,8 @@ pub use tuning::{
     SettingsWriteFn, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
     drop_frame_gen_cached_logos, emu_panel, frame_gen_panel, hex_patches_panel, hud_panel,
     mods_quick_panel, optiscaler_panel, render_bp_appearance_field, renodx_panel, replay_panel,
-    reshade_panel, set_bp_appearance_field, set_emu_panel, vkbasalt_panel,
+    reshade_panel, set_bp_appearance_field, set_emu_panel, steam_guide_overlay_panel,
+    vkbasalt_panel,
 };
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
@@ -188,6 +189,7 @@ pub struct Hooks {
     /// `feature-graphics-tuning`, `feature-controller`).
     pub hud_panel: Option<HudPanelFn>,
     pub controllers_panel: Option<ViewFn>,
+    pub steam_guide_overlay_panel: Option<ViewFn>,
     pub button_map_panel: Option<ButtonMapPanelFn>,
     pub controller_test_panel: Option<ControllerTestPanelFn>,
     pub replay_panel: Option<ReplayPanelFn>,

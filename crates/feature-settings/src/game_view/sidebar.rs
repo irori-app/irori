@@ -324,14 +324,13 @@ impl GameSettingsView {
                     .into_any_element(),
             );
         }
-        let combined = self.combined_upscaling(cx);
         let mut rendered_group = show_changed;
         for group in GAME_SIDEBAR_GROUPS {
             let items: Vec<GameSection> = group
                 .sections
                 .iter()
                 .copied()
-                .filter(|s| applicable.contains(s) && !(combined && *s == GameSection::OptiScaler))
+                .filter(|s| applicable.contains(s))
                 .collect();
             if items.is_empty() {
                 continue;
@@ -372,9 +371,7 @@ impl GameSettingsView {
                         continue;
                     }
                 }
-                let parent = combined && s == GameSection::Upscaling;
-                let selected =
-                    s == self.section || (parent && self.section == GameSection::OptiScaler);
+                let selected = s == self.section;
                 if selected {
                     target = Some(rows.len());
                 }
@@ -382,11 +379,11 @@ impl GameSettingsView {
                     rows.push(self.wine_navigation(cx).into_any_element());
                     continue;
                 }
-                let status =
-                    self.section_status(if parent { GameSection::OptiScaler } else { s }, cx);
-                let changed_dot = self.changed_index.as_ref().is_some_and(|idx| {
-                    idx.has_section(s) || (parent && idx.has_section(GameSection::OptiScaler))
-                });
+                let status = self.section_status(s, cx);
+                let changed_dot = self
+                    .changed_index
+                    .as_ref()
+                    .is_some_and(|idx| idx.has_section(s));
                 rows.push(
                     nav_button_with_status(
                         ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),

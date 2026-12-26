@@ -34,19 +34,7 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Div {
         let is_scripts = group == "settings.group.scripts";
-        let (id, icon, title, badge, expanded) = if group == "settings.group.upscalers" {
-            let active = fields
-                .iter()
-                .filter(|f| self.bool_value(f.path) && f.path != "iroriDlssIndicator")
-                .count();
-            (
-                "upscalers-disclosure",
-                IconName::Scaling,
-                t("settings.graphics.upgrade_title"),
-                (active > 0).then(|| SharedString::from(active.to_string())),
-                self.upscalers_expanded,
-            )
-        } else if is_scripts {
+        let (id, icon, title, badge, expanded) = if is_scripts {
             (
                 "scripts-group-disclosure",
                 IconName::Terminal,
@@ -85,8 +73,6 @@ impl SettingsForm {
             cx.listener(move |this, _, _, cx| {
                 if is_scripts {
                     this.scripts_expanded = !expanded;
-                } else if group == "settings.group.upscalers" {
-                    this.upscalers_expanded = !expanded;
                 } else {
                     this.wine_advanced_expanded = !expanded;
                 }

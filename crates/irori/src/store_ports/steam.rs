@@ -14,7 +14,7 @@ use irori_ui::store_ports::steam::{
     AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryError,
     ClientLibraryMode, ClientLibraryState, DetectedBottle, FriendLink, FriendState, Friends,
     LaunchOptionsState, SteamCollectionPreview, SteamCollectionsInfo, SteamFriend,
-    SteamHiddenGames, SteamPort, SteamRunning,
+    SteamGuideOverlayState, SteamHiddenGames, SteamPort, SteamRunning,
 };
 
 struct SteamPortImpl(Arc<SteamStore>);
@@ -152,6 +152,24 @@ impl SteamPort for SteamPortImpl {
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
         self.0
             .set_launch_options(app_name, line)
+            .await
+            .map_err(map_steam_running_error)
+    }
+
+    async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
+        let s = self.0.guide_overlay_state().await?;
+        Ok(SteamGuideOverlayState {
+            available: s.available,
+            accounts: s.accounts,
+            disabled: s.disabled,
+            steam_running: s.steam_running,
+            can_close_steam: s.can_close_steam,
+        })
+    }
+
+    async fn set_guide_overlay_disabled(&self, disabled: bool) -> Result<usize> {
+        self.0
+            .set_guide_overlay_disabled(disabled)
             .await
             .map_err(map_steam_running_error)
     }

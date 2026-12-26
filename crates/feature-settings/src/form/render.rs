@@ -411,7 +411,6 @@ impl SettingsForm {
             && matches!(
                 first_spec.group,
                 "settings.group.scripts"
-                    | "settings.group.upscalers"
                     | "settings.page.advanced"
                     | "settings.group.gamescope"
                     | "settings.group.replay_buffer"
@@ -484,9 +483,7 @@ impl SettingsForm {
                             .children(self.panels.get("panel.replay").cloned()),
                     );
                 }
-                "settings.group.scripts"
-                | "settings.group.upscalers"
-                | "settings.page.advanced" => {
+                "settings.group.scripts" | "settings.page.advanced" => {
                     return Some(self.render_disclosure_group_card(
                         first.group,
                         fields,
@@ -696,7 +693,6 @@ impl SettingsForm {
                     "settings.group.frame_rate"
                         | "settings.group.gamescope"
                         | "settings.group.scripts"
-                        | "settings.group.upscalers"
                         | "settings.page.advanced"
                 )
             {

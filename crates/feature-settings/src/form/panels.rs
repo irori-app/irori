@@ -44,6 +44,7 @@ impl SettingsForm {
                         | PanelKind::GameRemaps
                         | PanelKind::ControllerTest
                         | PanelKind::Overlay
+                        | PanelKind::SteamGuideOverlay
                 )
             {
                 self.build_panel(spec, kind, window, cx);
@@ -55,6 +56,40 @@ impl SettingsForm {
         if built_test {
             self.sync_controller_test_telemetry(cx);
         }
+    }
+
+    fn build_hud_panel(
+        &mut self,
+        id: irori_core::GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyView> {
+        let weak = cx.entity().downgrade();
+        let on_open_fps_cap = Rc::new(move |_w: &mut Window, cx: &mut gpui_kit::App| {
+            drop(weak.update(cx, |_, cx| {
+                if let Some(spec) = crate::registry::find("enableDXVKFpsLimit") {
+                    cx.emit(super::JumpToField(spec));
+                }
+            }));
+        });
+        hud_panel(
+            HudPanelScope::PerGame {
+                is_native_linux: self.native,
+                is_steam: id.runner == Runner::Steam,
+                id,
+            },
+            false,
+            Some(on_open_fps_cap),
+            window,
+            cx,
+        )
+        .map(|h| {
+            if cfg!(target_os = "linux") {
+                self.hud_overview = Some(h.show_overview.clone());
+                Self::bind_hud(&cx.entity(), &h, cx);
+            }
+            h.view
+        })
     }
 
     pub(super) fn build_panel(
@@ -86,6 +121,7 @@ impl SettingsForm {
                 view
             }),
             PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
+            PanelKind::SteamGuideOverlay => irori_ui::hooks::steam_guide_overlay_panel(window, cx),
             PanelKind::UserActions => {
                 game_id.map(|id| cx.new(|cx| UserActionsPanel::new(id, window, cx)).into())
             }
@@ -120,36 +156,9 @@ impl SettingsForm {
                 Some(view)
             }),
             PanelKind::Replay => replay_panel(game_id, window, cx),
-            PanelKind::PerformanceHud => game_id.and_then(|id| {
-                let is_native_linux = self.native;
-                let is_steam = id.runner == Runner::Steam;
-                let weak = cx.entity().downgrade();
-                let on_open_fps_cap = Rc::new(move |_w: &mut Window, cx: &mut gpui_kit::App| {
-                    drop(weak.update(cx, |_, cx| {
-                        if let Some(spec) = crate::registry::find("enableDXVKFpsLimit") {
-                            cx.emit(super::JumpToField(spec));
-                        }
-                    }));
-                });
-                hud_panel(
-                    HudPanelScope::PerGame {
-                        id,
-                        is_native_linux,
-                        is_steam,
-                    },
-                    false,
-                    Some(on_open_fps_cap),
-                    window,
-                    cx,
-                )
-                .map(|h| {
-                    if cfg!(target_os = "linux") {
-                        self.hud_overview = Some(h.show_overview.clone());
-                        Self::bind_hud(&cx.entity(), &h, cx);
-                    }
-                    h.view
-                })
-            }),
+            PanelKind::PerformanceHud => {
+                game_id.and_then(|id| self.build_hud_panel(id, window, cx))
+            }
             PanelKind::Optiscaler => game_id.and_then(|id| {
                 optiscaler_panel(id, window, cx).map(|handle| {
                     let view = handle.view.clone();

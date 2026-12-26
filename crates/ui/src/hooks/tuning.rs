@@ -191,6 +191,10 @@ pub fn controllers_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
     Some(hook(cx, |h| &h.controllers_panel)?(window, cx))
 }
 
+pub fn steam_guide_overlay_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    Some(hook(cx, |h| &h.steam_guide_overlay_panel)?(window, cx))
+}
+
 pub fn button_map_panel(mode: ButtonMapMode, window: &mut Window, cx: &mut App) -> Option<AnyView> {
     Some(hook(cx, |h| &h.button_map_panel)?(mode, window, cx))
 }

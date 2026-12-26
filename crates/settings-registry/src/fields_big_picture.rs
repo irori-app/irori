@@ -163,6 +163,21 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "controle",
     ]),
     bp(
+        "panel.steam-guide-overlay",
+        "settings.big_screen.steam_guide_overlay.label",
+        super::types::FieldKind::Panel(super::types::PanelKind::SteamGuideOverlay),
+    )
+    .keywords(&[
+        "steam",
+        "home",
+        "guide",
+        "overlay",
+        "big screen",
+        "big picture",
+        "controller",
+        "gamepad",
+    ]),
+    bp(
         "iroriOverlay.toggleTrigger",
         "settings.big_screen.open_overlay",
         Choice(super::options::OVERLAY_TRIGGER),
