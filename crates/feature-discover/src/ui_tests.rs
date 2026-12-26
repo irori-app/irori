@@ -85,11 +85,17 @@ struct TestStore {
     runner: Runner,
     accounts: Vec<StoreAccount>,
     user: Option<UserInfo>,
+    games: Vec<Arc<GameInfo>>,
 }
 
 impl TestStore {
     /// A store with one signed-in account.
     fn signed_in(runner: Runner, name: &str) -> DynStore {
+        Self::with_games(runner, name, Vec::new())
+    }
+
+    /// A signed-in store with pre-seeded library games.
+    fn with_games(runner: Runner, name: &str, games: Vec<GameInfo>) -> DynStore {
         Arc::new(Self {
             runner,
             accounts: vec![StoreAccount {
@@ -97,10 +103,11 @@ impl TestStore {
                 account_id: "1".into(),
                 display_name: name.into(),
                 signed_in: true,
-                games: 8,
+                games: games.len().max(8),
                 ..Default::default()
             }],
             user: None,
+            games: games.into_iter().map(Arc::new).collect(),
         })
     }
 }
@@ -143,10 +150,10 @@ impl Store for TestStore {
         Ok(())
     }
     fn games(&self) -> Vec<Arc<GameInfo>> {
-        Vec::new()
+        self.games.clone()
     }
-    fn game(&self, _: &str) -> Option<Arc<GameInfo>> {
-        None
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        self.games.iter().find(|g| g.app_name == app_name).cloned()
     }
     async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
         Ok(ExtraInfo::default())
@@ -868,6 +875,95 @@ fn deals_hide_stores_filters_hidden_store_cards(cx: &mut TestAppContext) {
             .settings
             .update_app(|s| s.deals_hidden_stores.clear());
     });
+}
+
+#[gpui_kit::test]
+fn deals_owned_badge_renders_only_for_owned_games_and_respects_hide_owned(cx: &mut TestAppContext) {
+    let owned_game = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "hades-gog".into(),
+        title: "Hades".into(),
+        ..Default::default()
+    };
+    setup_with(cx, || {
+        vec![TestStore::with_games(
+            Runner::Gog,
+            "GogUser",
+            vec![owned_game],
+        )]
+    });
+    let _settings_guard = write_settings_lock();
+
+    let make_deal = |id: &str, title: &str, store: DealStore| CatalogProduct {
+        id: id.into(),
+        title: title.into(),
+        store,
+        store_link: "https://example.com/deal".into(),
+        price: CatalogPrice {
+            r#final: "$9.99".into(),
+            base: "$24.99".into(),
+            discount: "-60%".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    cx.update(|cx| {
+        backend(cx).settings.update_app(|s| {
+            s.deals_hide_owned = false;
+            s.deals_hidden_stores.clear();
+        });
+        crate::deals::seed_deals_cache_for_test(
+            Vec::new(),
+            vec![
+                make_deal("deal-hades", "Hades", DealStore::Steam),
+                make_deal("deal-celeste", "Celeste", DealStore::Gog),
+            ],
+            cx,
+        );
+    });
+
+    let (mut vcx, _view) = open_root_window(cx, 1400., 900., DealsSection::new);
+
+    // With hide_owned == false, both deals render; only the owned deal shows the badge.
+    assert!(vcx.debug_bounds("deal-grid-art-deal-hades").is_some());
+    assert!(vcx.debug_bounds("deal-grid-art-deal-celeste").is_some());
+    assert!(
+        vcx.debug_bounds("deal-owned-deal-hades").is_some(),
+        "owned deal must render the owned icon badge when hide_owned is false"
+    );
+    assert!(
+        vcx.debug_bounds("deal-owned-deal-celeste").is_none(),
+        "unowned deal must not render the owned icon badge"
+    );
+
+    // Selecting the owned deal shows the owned pill in the comparison panel;
+    // selecting the unowned deal hides it.
+    click(&mut vcx, "deal-grid-art-deal-hades");
+    assert!(
+        vcx.debug_bounds("deals-panel-owned").is_some(),
+        "comparison panel must display the owned badge for an owned deal"
+    );
+    click(&mut vcx, "deal-grid-art-deal-celeste");
+    assert!(
+        vcx.debug_bounds("deals-panel-owned").is_none(),
+        "comparison panel must not display the owned badge for an unowned deal"
+    );
+
+    // Enabling hide_owned == true continues to filter owned deals out unchanged.
+    vcx.update(|_, cx| {
+        backend(cx)
+            .settings
+            .update_app(|s| s.deals_hide_owned = true);
+    });
+    draw(&mut vcx);
+
+    assert!(
+        vcx.debug_bounds("deal-grid-art-deal-hades").is_none(),
+        "hide_owned == true must filter owned deals out"
+    );
+    assert!(vcx.debug_bounds("deal-owned-deal-hades").is_none());
+    assert!(vcx.debug_bounds("deal-grid-art-deal-celeste").is_some());
 }
 
 #[gpui_kit::test]

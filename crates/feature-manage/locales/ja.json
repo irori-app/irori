@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} ストア",
   "manage.deals.no_match": "この条件に一致するセールはありません。",
   "manage.deals.none": "セール中のゲームはありません。",
+  "manage.deals.owned": "ライブラリ内",
   "manage.deals.panel.title": "価格比較",
   "manage.deals.partial": "{stores} のセール情報を読み込めませんでした。",
   "manage.deals.price_cap.any": "指定なし",

@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} магаз.",
   "manage.deals.no_match": "Нет скидок, подходящих под эти фильтры.",
   "manage.deals.none": "Нет игр со скидкой.",
+  "manage.deals.owned": "В библиотеке",
   "manage.deals.panel.title": "Сравнение",
   "manage.deals.partial": "Не удалось загрузить скидки из: {stores}.",
   "manage.deals.price_cap.any": "Любая",

@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} obchody",
   "manage.deals.no_match": "Těmto filtrům neodpovídají žádné slevy.",
   "manage.deals.none": "Žádné zlevněné hry.",
+  "manage.deals.owned": "V knihovně",
   "manage.deals.panel.title": "Porovnání",
   "manage.deals.partial": "Nepodařilo se načíst slevy z: {stores}.",
   "manage.deals.price_cap.any": "Libovolná",

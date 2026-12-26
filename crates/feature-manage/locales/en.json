@@ -175,6 +175,7 @@
   "manage.deals.more_stores": "+{count} stores",
   "manage.deals.no_match": "No deals match these filters.",
   "manage.deals.none": "No discounted games.",
+  "manage.deals.owned": "In library",
   "manage.deals.panel.title": "Comparison",
   "manage.deals.partial": "Couldn’t load deals from {stores}.",
   "manage.deals.price_cap.any": "Any",

@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} Stores",
   "manage.deals.no_match": "Keine Angebote entsprechen diesen Filtern.",
   "manage.deals.none": "Keine reduzierten Spiele.",
+  "manage.deals.owned": "In Bibliothek",
   "manage.deals.panel.title": "Vergleich",
   "manage.deals.partial": "Angebote von {stores} konnten nicht geladen werden.",
   "manage.deals.price_cap.any": "Beliebig",

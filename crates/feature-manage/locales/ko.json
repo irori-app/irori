@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} 스토어",
   "manage.deals.no_match": "이 필터와 일치하는 할인이 없습니다.",
   "manage.deals.none": "할인 중인 게임이 없습니다.",
+  "manage.deals.owned": "라이브러리에 있음",
   "manage.deals.panel.title": "가격 비교",
   "manage.deals.partial": "다음 스토어의 할인 정보를 불러올 수 없습니다: {stores}.",
   "manage.deals.price_cap.any": "제한 없음",

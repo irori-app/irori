@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} 个商店",
   "manage.deals.no_match": "没有符合这些筛选条件的优惠。",
   "manage.deals.none": "暂无打折游戏。",
+  "manage.deals.owned": "已在库中",
   "manage.deals.panel.title": "比价",
   "manage.deals.partial": "无法加载来自 {stores} 的优惠。",
   "manage.deals.price_cap.any": "不限",

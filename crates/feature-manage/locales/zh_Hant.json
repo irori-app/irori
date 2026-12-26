@@ -181,6 +181,7 @@
   "manage.deals.more_stores": "+{count} 個商店",
   "manage.deals.no_match": "沒有符合這些篩選條件的優惠。",
   "manage.deals.none": "暫無特價遊戲。",
+  "manage.deals.owned": "已在收藏庫",
   "manage.deals.panel.title": "比價",
   "manage.deals.partial": "無法載入來自 {stores} 的優惠。",
   "manage.deals.price_cap.any": "不限",
