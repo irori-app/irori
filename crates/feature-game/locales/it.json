@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "{count} mod rimosse",
   "game.mods.coll_used_collections": "Anche in: {names}",
   "game.mods.coll_used_dependents": "Richiesta da: {names}",
-  "game.mods.coll_used_profiles": "Usata dai profili: {names}"
+  "game.mods.coll_used_profiles": "Usata dai profili: {names}",
+  "game.menu.move_to_prefix": "Sposta nel prefisso..."
 }

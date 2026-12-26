@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Reproduz capas e banners animados em GIF e WebP. Pausa automaticamente quando o Irori está em segundo plano, oculto, rodando um jogo ou com Reduzir movimento ativado.",
   "settings.option.animated_artwork.off": "Desativado",
   "settings.option.animated_artwork.hover": "Ao passar ou focar",
-  "settings.option.animated_artwork.always": "Sempre"
+  "settings.option.animated_artwork.always": "Sempre",
+  "settings.field.from_prefix": "Do prefixo: {name}",
+  "settings.wine.shared_build_warning": "O prefixo \"{prefix}\" é compartilhado com {games}. Mudar o Wine/Proton apenas para este jogo pode causar incompatibilidades."
 }

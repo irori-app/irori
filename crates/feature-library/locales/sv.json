@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Alla",
   "library.art.filter_static": "Statiska",
-  "library.art.filter_animated": "Animerade"
+  "library.art.filter_animated": "Animerade",
+  "library.filters.section.prefix": "Wine-prefix",
+  "library.group.palette.prefix": "Gruppera biblioteket efter Wine-prefix",
+  "library.group.prefix.none": "Inget Wine-prefix",
+  "library.group.prefix.own": "Eget prefix",
+  "library.sideload.prefix_tool_toggle": "Prefixverktyg (dölj från huvudbiblioteket)",
+  "library.smart.rule.prefix": "Wine-prefix",
+  "library.toolbar.group.prefix": "Prefix"
 }

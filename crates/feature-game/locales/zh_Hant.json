@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "已移除 {count} 個模組",
   "game.mods.coll_used_collections": "也在：{names}",
   "game.mods.coll_used_dependents": "相依於它的模組：{names}",
-  "game.mods.coll_used_profiles": "使用它的設定檔：{names}"
+  "game.mods.coll_used_profiles": "使用它的設定檔：{names}",
+  "game.menu.move_to_prefix": "移動至前綴..."
 }

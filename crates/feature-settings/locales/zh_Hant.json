@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "播放動態 GIF 與 WebP 封面與橫幅。當 Irori 失去焦點、隱藏、執行遊戲或開啟減少動態效果時會自動暫停。",
   "settings.option.animated_artwork.off": "關閉",
   "settings.option.animated_artwork.hover": "懸停或選取時",
-  "settings.option.animated_artwork.always": "一律"
+  "settings.option.animated_artwork.always": "一律",
+  "settings.field.from_prefix": "繼承自前綴：{name}",
+  "settings.wine.shared_build_warning": "前綴「{prefix}」與 {games} 共用。僅變更此遊戲的 Wine/Proton 版本可能會導致相容性問題。"
 }

@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Tümü",
   "library.art.filter_static": "Sabit",
-  "library.art.filter_animated": "Hareketli"
+  "library.art.filter_animated": "Hareketli",
+  "library.filters.section.prefix": "Wine ön eki",
+  "library.group.palette.prefix": "Kütüphaneyi Wine ön ekine göre grupla",
+  "library.group.prefix.none": "Wine ön eki yok",
+  "library.group.prefix.own": "Kendi ön eki",
+  "library.sideload.prefix_tool_toggle": "Ön ek aracı (ana kütüphaneden gizle)",
+  "library.smart.rule.prefix": "Wine ön eki",
+  "library.toolbar.group.prefix": "Ön ek"
 }

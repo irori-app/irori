@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Поиск",
   "ui.controller_hint.select": "Выбрать",
   "ui.controller_hint.tabs": "Переключить вкладки",
-  "ui.collections.connect_hint": "Подключите аккаунт Nexus Mods для просмотра файлов коллекции. Подойдёт бесплатный аккаунт. Вы вернётесь сюда автоматически."
+  "ui.collections.connect_hint": "Подключите аккаунт Nexus Mods для просмотра файлов коллекции. Подойдёт бесплатный аккаунт. Вы вернётесь сюда автоматически.",
+  "ui.prefix_backup.linked_folders_note_one": "1 связанная внешняя папка будет записана в манифест без копирования её файлов.",
+  "ui.prefix_backup.linked_folders_note_other": "Связанные внешние папки ({count}) будут записаны в манифест без копирования их файлов.",
+  "ui.prefix_backup.restore_link_missing": "Цель отсутствует на этом устройстве: {target}",
+  "ui.prefix_backup.restore_link_target": "Указывает на {target}",
+  "ui.prefix_backup.restore_links_header": "Воссоздать связанные внешние папки (необязательно)"
 }

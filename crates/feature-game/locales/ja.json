@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "{count}個のMODを削除しました",
   "game.mods.coll_used_collections": "他にも含まれる: {names}",
   "game.mods.coll_used_dependents": "必要とするMOD: {names}",
-  "game.mods.coll_used_profiles": "使用中のプロファイル: {names}"
+  "game.mods.coll_used_profiles": "使用中のプロファイル: {names}",
+  "game.menu.move_to_prefix": "プレフィックスへ移動..."
 }

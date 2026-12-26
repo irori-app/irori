@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Hareketli GIF ve WebP kapak ve afişleri oynatır. Irori odakta değilken, gizliyken, bir oyun çalışırken veya Hareketi azalt açıkken otomatik duraklar.",
   "settings.option.animated_artwork.off": "Kapalı",
   "settings.option.animated_artwork.hover": "Üzerinde veya odakta",
-  "settings.option.animated_artwork.always": "Her zaman"
+  "settings.option.animated_artwork.always": "Her zaman",
+  "settings.field.from_prefix": "Ön ekten: {name}",
+  "settings.wine.shared_build_warning": "\"{prefix}\" ön eki {games} ile paylaşılıyor. Wine/Proton sürümünü yalnızca bu oyun için değiştirmek uyumluluk sorunlarına yol açabilir."
 }

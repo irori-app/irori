@@ -68,6 +68,7 @@ pub enum SystemSheet {
     Wifi,
     Bluetooth,
     GameOsk,
+    Prefixes,
 }
 
 /// Read-only snapshot of `SystemHubState` needed by `QuickAccess` (in

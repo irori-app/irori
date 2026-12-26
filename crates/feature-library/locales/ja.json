@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "すべて",
   "library.art.filter_static": "静止画",
-  "library.art.filter_animated": "アニメーション"
+  "library.art.filter_animated": "アニメーション",
+  "library.filters.section.prefix": "Wine プレフィックス",
+  "library.group.palette.prefix": "ライブラリを Wine プレフィックス別にグループ化",
+  "library.group.prefix.none": "Wine プレフィックスなし",
+  "library.group.prefix.own": "専用プレフィックス",
+  "library.sideload.prefix_tool_toggle": "プレフィックスツール（メインライブラリから非表示）",
+  "library.smart.rule.prefix": "Wine プレフィックス",
+  "library.toolbar.group.prefix": "プレフィックス"
 }

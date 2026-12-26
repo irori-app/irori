@@ -1277,5 +1277,13 @@
   "bigpicture.editor.animated_art": "Animated artwork",
   "bigpicture.editor.animated_art_off": "Off",
   "bigpicture.editor.animated_art_hover": "Hover or focus",
-  "bigpicture.editor.animated_art_always": "Always"
+  "bigpicture.editor.animated_art_always": "Always",
+  "bigpicture.prefixes.build_updated": "Prefix Wine/Proton build updated",
+  "bigpicture.prefixes.create_pick_build": "Choose build for new prefix",
+  "bigpicture.prefixes.created": "Created prefix \"{name}\"",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks GUI and winecfg require Desktop mode.",
+  "bigpicture.prefixes.new": "Create prefix",
+  "bigpicture.prefixes.pick_build": "Choose Wine/Proton build",
+  "bigpicture.prefixes.switch_build": "Switch Wine/Proton build",
+  "bigpicture.prefixes.title": "Wine prefixes"
 }

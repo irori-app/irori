@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Pesquisar",
   "ui.controller_hint.select": "Selecionar",
   "ui.controller_hint.tabs": "Mudar separadores",
-  "ui.collections.connect_hint": "Conecte sua conta do Nexus Mods para ver os arquivos desta coleção. A conta gratuita funciona e você volta aqui automaticamente."
+  "ui.collections.connect_hint": "Conecte sua conta do Nexus Mods para ver os arquivos desta coleção. A conta gratuita funciona e você volta aqui automaticamente.",
+  "ui.prefix_backup.linked_folders_note_one": "1 pasta externa ligada será registada no manifesto sem copiar os seus ficheiros.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} pastas externas ligadas serão registadas no manifesto sem copiar os seus ficheiros.",
+  "ui.prefix_backup.restore_link_missing": "Destino em falta neste dispositivo: {target}",
+  "ui.prefix_backup.restore_link_target": "Aponta para {target}",
+  "ui.prefix_backup.restore_links_header": "Recriar pastas externas ligadas (opcional)"
 }

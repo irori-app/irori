@@ -1277,5 +1277,13 @@
   "bigpicture.editor.animated_art": "动态封面与横幅",
   "bigpicture.editor.animated_art_off": "关闭",
   "bigpicture.editor.animated_art_hover": "悬停或选中时",
-  "bigpicture.editor.animated_art_always": "始终"
+  "bigpicture.editor.animated_art_always": "始终",
+  "bigpicture.prefixes.build_updated": "已更新前缀的 Wine/Proton 版本",
+  "bigpicture.prefixes.create_pick_build": "为新前缀选择版本",
+  "bigpicture.prefixes.created": "已创建前缀“{name}”",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks 图形界面和 winecfg 需要桌面模式。",
+  "bigpicture.prefixes.new": "创建前缀",
+  "bigpicture.prefixes.pick_build": "选择 Wine/Proton 版本",
+  "bigpicture.prefixes.switch_build": "切换 Wine/Proton 版本",
+  "bigpicture.prefixes.title": "Wine 前缀"
 }

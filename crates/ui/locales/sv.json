@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Sök",
   "ui.controller_hint.select": "Välj",
   "ui.controller_hint.tabs": "Byt flikar",
-  "ui.collections.connect_hint": "Anslut ditt Nexus Mods-konto för att se samlingens filer. Ett gratiskonto räcker. Du kommer automatiskt tillbaka hit."
+  "ui.collections.connect_hint": "Anslut ditt Nexus Mods-konto för att se samlingens filer. Ett gratiskonto räcker. Du kommer automatiskt tillbaka hit.",
+  "ui.prefix_backup.linked_folders_note_one": "1 länkad extern mapp registreras i manifestet utan att kopiera dess filer.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} länkade externa mappar registreras i manifestet utan att kopiera deras filer.",
+  "ui.prefix_backup.restore_link_missing": "Målet saknas på den här enheten: {target}",
+  "ui.prefix_backup.restore_link_target": "Pekar på {target}",
+  "ui.prefix_backup.restore_links_header": "Återskapa länkade externa mappar (valfritt)"
 }

@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Pesquisar",
   "ui.controller_hint.select": "Selecionar",
   "ui.controller_hint.tabs": "Alternar abas",
-  "ui.collections.connect_hint": "Conecte sua conta do Nexus Mods para ver os arquivos desta coleção. A conta gratuita funciona e você volta aqui automaticamente."
+  "ui.collections.connect_hint": "Conecte sua conta do Nexus Mods para ver os arquivos desta coleção. A conta gratuita funciona e você volta aqui automaticamente.",
+  "ui.prefix_backup.linked_folders_note_one": "1 pasta externa vinculada será registrada no manifesto sem copiar seus arquivos.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} pastas externas vinculadas serão registradas no manifesto sem copiar seus arquivos.",
+  "ui.prefix_backup.restore_link_missing": "Destino ausente neste dispositivo: {target}",
+  "ui.prefix_backup.restore_link_target": "Aponta para {target}",
+  "ui.prefix_backup.restore_links_header": "Recriar pastas externas vinculadas (opcional)"
 }

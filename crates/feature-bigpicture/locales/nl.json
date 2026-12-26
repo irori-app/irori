@@ -1277,5 +1277,13 @@
   "bigpicture.editor.animated_art": "Geanimeerde illustraties",
   "bigpicture.editor.animated_art_off": "Uit",
   "bigpicture.editor.animated_art_hover": "Aanwijzen of focus",
-  "bigpicture.editor.animated_art_always": "Altijd"
+  "bigpicture.editor.animated_art_always": "Altijd",
+  "bigpicture.prefixes.build_updated": "Wine/Proton-versie van prefix bijgewerkt",
+  "bigpicture.prefixes.create_pick_build": "Kies versie voor nieuwe prefix",
+  "bigpicture.prefixes.created": "Prefix \"{name}\" aangemaakt",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks-GUI en winecfg vereisen de bureaubladmodus.",
+  "bigpicture.prefixes.new": "Prefix maken",
+  "bigpicture.prefixes.pick_build": "Kies Wine/Proton-versie",
+  "bigpicture.prefixes.switch_build": "Wine/Proton-versie wijzigen",
+  "bigpicture.prefixes.title": "Wine-prefixes"
 }

@@ -453,6 +453,7 @@ impl GamePage {
                     IconName::FolderOpen,
                     &path,
                     None,
+                    None,
                     move |_, w, cx| ops::open_install_folder(&id, w, cx),
                     cx,
                 )
@@ -479,17 +480,23 @@ impl GamePage {
             None
         };
         let prefix_pill = prefix.map(|path| {
+            use irori_services_prefixes::PrefixServiceExt as _;
             let id = self.id.clone();
+            let managed_label = (!proton)
+                .then(|| b.prefix_display_name(&path).map(SharedString::from))
+                .flatten();
+            let nav_path = path.clone();
             path_pill(
                 ("setup-open-prefix", "setup-copy-prefix"),
                 IconName::Wine,
                 &path,
+                managed_label,
                 self.needs_prepare.then(|| t("game.focus.prefix_pending")),
                 move |_, w, cx| {
                     if proton {
                         ops::open_proton_prefix(&id, w, cx)
                     } else {
-                        ops::open_prefix_folder(&id, w, cx)
+                        irori_ui::navigate(irori_ui::Route::WinePrefix(nav_path.clone()), cx);
                     }
                 },
                 cx,

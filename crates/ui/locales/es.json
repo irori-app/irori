@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Buscar",
   "ui.controller_hint.select": "Seleccionar",
   "ui.controller_hint.tabs": "Cambiar pestañas",
-  "ui.collections.connect_hint": "Conecta tu cuenta de Nexus Mods para ver los archivos de esta colección. Basta con una cuenta gratuita. Volverás aquí automáticamente."
+  "ui.collections.connect_hint": "Conecta tu cuenta de Nexus Mods para ver los archivos de esta colección. Basta con una cuenta gratuita. Volverás aquí automáticamente.",
+  "ui.prefix_backup.linked_folders_note_one": "1 carpeta externa vinculada se registrará en el manifiesto sin copiar sus archivos.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} carpetas externas vinculadas se registrarán en el manifiesto sin copiar sus archivos.",
+  "ui.prefix_backup.restore_link_missing": "Destino ausente en este dispositivo: {target}",
+  "ui.prefix_backup.restore_link_target": "Apunta a {target}",
+  "ui.prefix_backup.restore_links_header": "Recrear carpetas externas vinculadas (opcional)"
 }

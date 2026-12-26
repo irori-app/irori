@@ -1277,5 +1277,13 @@
   "bigpicture.editor.animated_art": "Hareketli kapaklar",
   "bigpicture.editor.animated_art_off": "Kapalı",
   "bigpicture.editor.animated_art_hover": "Üzerinde veya odakta",
-  "bigpicture.editor.animated_art_always": "Her zaman"
+  "bigpicture.editor.animated_art_always": "Her zaman",
+  "bigpicture.prefixes.build_updated": "Ön ekin Wine/Proton sürümü güncellendi",
+  "bigpicture.prefixes.create_pick_build": "Yeni ön ek için sürüm seç",
+  "bigpicture.prefixes.created": "\"{name}\" ön eki oluşturuldu",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks arayüzü ve winecfg Masaüstü modunu gerektirir.",
+  "bigpicture.prefixes.new": "Ön ek oluştur",
+  "bigpicture.prefixes.pick_build": "Wine/Proton sürümü seç",
+  "bigpicture.prefixes.switch_build": "Wine/Proton sürümünü değiştir",
+  "bigpicture.prefixes.title": "Wine ön ekleri"
 }

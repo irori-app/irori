@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "アニメーションGIFおよびWebPのカバーとバナーを再生します。Iroriが非アクティブ・非表示・ゲーム実行中、または視差効果を減らすがオンの場合は自動一時停止します。",
   "settings.option.animated_artwork.off": "オフ",
   "settings.option.animated_artwork.hover": "ホバーまたは選択時",
-  "settings.option.animated_artwork.always": "常に"
+  "settings.option.animated_artwork.always": "常に",
+  "settings.field.from_prefix": "プレフィックスから: {name}",
+  "settings.wine.shared_build_warning": "プレフィックス「{prefix}」は {games} と共有されています。このゲームだけ Wine/Proton ビルドを変更すると互換性の問題が起きる場合があります。"
 }

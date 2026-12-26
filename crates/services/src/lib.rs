@@ -292,7 +292,7 @@ pub struct Inner {
     /// network, the desktop or the system's settings.
     isolated: bool,
     sessions_adopted_tx: tokio::sync::watch::Sender<bool>,
-    extensions: extensions::ExtensionHost,
+    extensions: Arc<extensions::ExtensionHost>,
     auto_paused: AtomicBool,
     web_auto_paused: AtomicBool,
     screen_off_hold: AtomicBool,
@@ -418,7 +418,8 @@ impl Backend {
         ));
         let _guard = rt.enter();
         let bus = EventBus::new();
-        let settings = Arc::new(SettingsService::load(bus.clone()));
+        let extensions = Arc::new(extensions::ExtensionHost::default());
+        let settings = Arc::new(SettingsService::load(bus.clone(), extensions.clone()));
         if !isolated {
             settings.drive_network_policy();
         }
@@ -478,7 +479,7 @@ impl Backend {
             interactive,
             isolated,
             sessions_adopted_tx: tokio::sync::watch::Sender::new(false),
-            extensions: extensions::ExtensionHost::default(),
+            extensions,
             auto_paused: AtomicBool::new(false),
             web_auto_paused: AtomicBool::new(false),
             screen_off_hold: AtomicBool::new(false),

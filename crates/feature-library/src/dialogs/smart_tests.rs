@@ -78,6 +78,7 @@ fn typed_values_read_back_as_they_were_written() {
                 | Kind::Category
                 | Kind::Tags
                 | Kind::Genre
+                | Kind::Prefix
         );
         let ways = [kind.typed(), kind.hint().is_some(), picked];
         assert_eq!(ways.iter().filter(|w| **w).count(), 1, "{kind:?}");

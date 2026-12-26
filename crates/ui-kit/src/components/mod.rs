@@ -19,6 +19,7 @@ pub mod logo_backdrop;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
+pub mod popover_controls;
 pub mod protondb;
 pub mod restore_list_dialog;
 pub mod review_text;

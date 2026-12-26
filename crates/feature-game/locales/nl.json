@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "{count} mods verwijderd",
   "game.mods.coll_used_collections": "Ook in: {names}",
   "game.mods.coll_used_dependents": "Nodig voor: {names}",
-  "game.mods.coll_used_profiles": "Gebruikt door profielen: {names}"
+  "game.mods.coll_used_profiles": "Gebruikt door profielen: {names}",
+  "game.menu.move_to_prefix": "Verplaatsen naar prefix..."
 }

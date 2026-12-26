@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Alle",
   "library.art.filter_static": "Statisch",
-  "library.art.filter_animated": "Animiert"
+  "library.art.filter_animated": "Animiert",
+  "library.filters.section.prefix": "Wine-Präfix",
+  "library.group.palette.prefix": "Bibliothek nach Wine-Präfix gruppieren",
+  "library.group.prefix.none": "Kein Wine-Präfix",
+  "library.group.prefix.own": "Eigenes Präfix",
+  "library.sideload.prefix_tool_toggle": "Präfix-Werkzeug (in Hauptbibliothek ausblenden)",
+  "library.smart.rule.prefix": "Wine-Präfix",
+  "library.toolbar.group.prefix": "Präfix"
 }

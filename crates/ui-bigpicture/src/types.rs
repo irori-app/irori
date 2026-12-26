@@ -263,6 +263,8 @@ pub enum Overlay {
     BluetoothSheet,
     /// Compose & Send in-game OSK modal.
     GameOsk,
+    /// 10-foot Wine/Proton prefix browser and quick-switch sheet.
+    Prefixes,
     /// "Power off this computer?" and the like, the same way.
     Power {
         action: irori_services::PowerAction,

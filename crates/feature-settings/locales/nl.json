@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Speel geanimeerde GIF- en WebP-hoezen en banners af. Pauzeert automatisch wanneer Irori op de achtergrond of verborgen is, een spel draait of Beweging verminderen aan staat.",
   "settings.option.animated_artwork.off": "Uit",
   "settings.option.animated_artwork.hover": "Aanwijzen of focus",
-  "settings.option.animated_artwork.always": "Altijd"
+  "settings.option.animated_artwork.always": "Altijd",
+  "settings.field.from_prefix": "Van prefix: {name}",
+  "settings.wine.shared_build_warning": "Prefix \"{prefix}\" wordt gedeeld met {games}. De Wine/Proton-versie alleen voor deze game wijzigen kan compatibiliteitsproblemen veroorzaken."
 }

@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Toate",
   "library.art.filter_static": "Static",
-  "library.art.filter_animated": "Animat"
+  "library.art.filter_animated": "Animat",
+  "library.filters.section.prefix": "Prefix Wine",
+  "library.group.palette.prefix": "Grupează biblioteca după prefixul Wine",
+  "library.group.prefix.none": "Fără prefix Wine",
+  "library.group.prefix.own": "Prefix propriu",
+  "library.sideload.prefix_tool_toggle": "Instrument de prefix (ascunde din biblioteca principală)",
+  "library.smart.rule.prefix": "Prefix Wine",
+  "library.toolbar.group.prefix": "Prefix"
 }

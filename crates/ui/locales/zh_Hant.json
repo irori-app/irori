@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "搜尋",
   "ui.controller_hint.select": "選擇",
   "ui.controller_hint.tabs": "切換分頁",
-  "ui.collections.connect_hint": "連結 Nexus Mods 帳號即可檢視合集檔案。免費帳號也可以，完成後會自動返回此處。"
+  "ui.collections.connect_hint": "連結 Nexus Mods 帳號即可檢視合集檔案。免費帳號也可以，完成後會自動返回此處。",
+  "ui.prefix_backup.linked_folders_note_one": "1 個已連結的外部資料夾將記錄在清單中，不會複製其檔案。",
+  "ui.prefix_backup.linked_folders_note_other": "{count} 個已連結的外部資料夾將記錄在清單中，不會複製其檔案。",
+  "ui.prefix_backup.restore_link_missing": "此裝置上缺少目標：{target}",
+  "ui.prefix_backup.restore_link_target": "指向 {target}",
+  "ui.prefix_backup.restore_links_header": "重新建立已連結的外部資料夾（選用）"
 }

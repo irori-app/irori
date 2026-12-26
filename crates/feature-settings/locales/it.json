@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Riproduce copertine e banner animati GIF e WebP. Si mette automaticamente in pausa quando Irori non è in primo piano, è nascosto, un gioco è in esecuzione o Riduci movimento è attivo.",
   "settings.option.animated_artwork.off": "Disattivato",
   "settings.option.animated_artwork.hover": "Passaggio o selezione",
-  "settings.option.animated_artwork.always": "Sempre"
+  "settings.option.animated_artwork.always": "Sempre",
+  "settings.field.from_prefix": "Dal prefisso: {name}",
+  "settings.wine.shared_build_warning": "Il prefisso \"{prefix}\" è condiviso con {games}. Cambiare la versione di Wine/Proton solo per questo gioco può causare problemi di compatibilità."
 }

@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Přehrávat animované obaly a bannery GIF a WebP. Automaticky se pozastaví, když je Irori na pozadí, skryté, běží hra nebo je zapnuto Omezení pohybu.",
   "settings.option.animated_artwork.off": "Vypnuto",
   "settings.option.animated_artwork.hover": "Najetí nebo výběr",
-  "settings.option.animated_artwork.always": "Vždy"
+  "settings.option.animated_artwork.always": "Vždy",
+  "settings.field.from_prefix": "Z prefixu: {name}",
+  "settings.wine.shared_build_warning": "Prefix \"{prefix}\" je sdílen s {games}. Změna verze Wine/Proton pouze pro tuto hru může způsobit problémy s kompatibilitou."
 }

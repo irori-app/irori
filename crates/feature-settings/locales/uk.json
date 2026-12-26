@@ -4002,5 +4002,7 @@
   "settings.field.ui_animated_artwork.tip": "Відтворювати анімовані обкладинки та банери GIF і WebP. Автоматично призупиняється, коли Irori не у фокусі, приховано, запущено гру або увімкнено зменшення руху.",
   "settings.option.animated_artwork.off": "Вимк.",
   "settings.option.animated_artwork.hover": "Наведення або фокус",
-  "settings.option.animated_artwork.always": "Завжди"
+  "settings.option.animated_artwork.always": "Завжди",
+  "settings.field.from_prefix": "З префікса: {name}",
+  "settings.wine.shared_build_warning": "Префікс «{prefix}» використовується спільно з {games}. Зміна версії Wine/Proton лише для цієї гри може спричинити проблеми сумісності."
 }

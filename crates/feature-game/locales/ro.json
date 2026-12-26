@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "{count} moduri eliminate",
   "game.mods.coll_used_collections": "Și în: {names}",
   "game.mods.coll_used_dependents": "Necesar pentru: {names}",
-  "game.mods.coll_used_profiles": "Folosit de profilurile: {names}"
+  "game.mods.coll_used_profiles": "Folosit de profilurile: {names}",
+  "game.menu.move_to_prefix": "Mută în prefix..."
 }

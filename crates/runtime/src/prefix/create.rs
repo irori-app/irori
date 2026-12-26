@@ -218,6 +218,86 @@ pub async fn create_wine_prefix(
     })
 }
 
+/// Result of creating and initializing a standalone named Wine/Proton prefix
+/// ahead of adding any game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandalonePrefixResult {
+    /// Top-level prefix directory (the path stored in `prefixes.json`).
+    pub prefix: PathBuf,
+    /// Real Wine prefix directory (`<prefix>` or `<prefix>/pfx`).
+    pub wine_prefix_dir: PathBuf,
+    /// Whether Wine/Proton initialized a fresh prefix (`false` if an existing
+    /// complete prefix was reused).
+    pub newly_initialized: bool,
+    /// Result of applying an optional Winetricks profile during creation.
+    pub profile_report: Option<crate::PrefixProfileReport>,
+}
+
+/// Create and initialize a standalone Wine/Proton prefix at `prefix_dir`
+/// without requiring a game record or creating `drive_c/Games/<title>`.
+/// Optionally sets `WINEARCH` (`"win32"` / `"win64"`) and applies a Winetricks
+/// profile (`profile_id`).
+pub async fn create_standalone_prefix(
+    app: &AppSettings,
+    settings: &GameSettings,
+    prefix_dir: PathBuf,
+    arch: Option<&str>,
+    profile_id: Option<&str>,
+    ctx: &OpContext,
+) -> Result<StandalonePrefixResult> {
+    anyhow::ensure!(
+        !cfg!(windows),
+        "Wine prefixes are only used on Linux and macOS"
+    );
+    validate_resolved_prefix_path(&prefix_dir)?;
+    let mut effective_settings = settings.clone();
+    effective_settings.wine_prefix = prefix_dir.to_string_lossy().into_owned();
+    if let Some(arch) = arch
+        .map(str::trim)
+        .filter(|a| *a == "win32" || *a == "win64")
+    {
+        effective_settings
+            .environment_options
+            .retain(|v| !v.key.eq_ignore_ascii_case("WINEARCH"));
+        effective_settings
+            .environment_options
+            .push(irori_core::settings::EnvVar {
+                key: "WINEARCH".into(),
+                value: arch.to_string(),
+            });
+    }
+    let wc = crate::prefix_run::wine_context_for_prefix(
+        app,
+        &effective_settings,
+        prefix_dir,
+        ctx,
+        false,
+    )
+    .await?;
+    validate_resolved_prefix_path(&wc.prefix)?;
+    let effective = crate::with_wine(&effective_settings, &wc.wine);
+    let newly_initialized = Box::pin(verify_prefix(app, &effective, &wc, ctx)).await?;
+    let profile_report = match profile_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && !id.eq_ignore_ascii_case("none"))
+    {
+        Some(pid) => Some(
+            Box::pin(crate::tools::apply_prefix_profile_to_prefix(
+                app, &effective, &wc, "0", pid, ctx,
+            ))
+            .await?,
+        ),
+        None => None,
+    };
+    let wine_prefix_dir = wc.wine_prefix_dir();
+    Ok(StandalonePrefixResult {
+        prefix: wc.prefix,
+        wine_prefix_dir,
+        newly_initialized,
+        profile_report,
+    })
+}
+
 /// Create and initialize a managed game's Wine prefix ahead of installation or
 /// first launch (with resolved umu `GAMEID` and `STORE` when umu is enabled),
 /// without registering the game for post-install `prefix_initialized` hooks yet.

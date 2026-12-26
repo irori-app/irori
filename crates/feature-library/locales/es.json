@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Todo",
   "library.art.filter_static": "Estático",
-  "library.art.filter_animated": "Animado"
+  "library.art.filter_animated": "Animado",
+  "library.filters.section.prefix": "Prefijo de Wine",
+  "library.group.palette.prefix": "Agrupar la biblioteca por prefijo de Wine",
+  "library.group.prefix.none": "Sin prefijo de Wine",
+  "library.group.prefix.own": "Prefijo propio",
+  "library.sideload.prefix_tool_toggle": "Herramienta de prefijo (ocultar de la biblioteca principal)",
+  "library.smart.rule.prefix": "Prefijo de Wine",
+  "library.toolbar.group.prefix": "Prefijo"
 }

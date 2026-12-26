@@ -126,3 +126,42 @@ pub fn english(key: &str) -> &'static str {
 pub fn override_key(path: &str) -> &str {
     path.split('.').next().unwrap_or(path)
 }
+
+/// Filter [`FIELDS`] for a settings form target (`None` = App or Defaults via
+/// `defaults`, `Some(id)` = per-game form with optional loaded `GameInfo`).
+pub fn fields_for_form(
+    game: Option<(&irori_core::GameId, Option<&irori_core::GameInfo>)>,
+    defaults: bool,
+) -> Vec<&'static FieldSpec> {
+    let target_game = game.and_then(|(_, g)| g);
+    let is_flatpak = target_game.is_some_and(|g| g.flatpak_app_id.is_some());
+    let is_ms_store = target_game.is_some_and(|g| g.ms_store_aumid.is_some());
+    let is_packaged = is_flatpak || is_ms_store;
+    let is_trackable = game.is_some_and(|(id, _)| id.runner == irori_core::Runner::Sideload)
+        && target_game.is_none_or(|g| g.browser_url.is_none());
+    FIELDS
+        .iter()
+        .filter(|f| f.supported_on_host())
+        .filter(|f| match game {
+            None if !defaults => f.scope == Scope::App,
+            None => f.applies_to_game(false),
+            Some((id, _)) => {
+                f.applies_to_game(true)
+                    && ((!f.path.starts_with("iroriSandbox.") && f.path != "panel.windows-sandbox")
+                        || (!is_packaged && irori_runtime::sandbox::applies_to(id.runner)))
+                    && (!is_packaged || f.path != "targetExe")
+                    && (!is_ms_store || f.path != "launcherArgs")
+                    && (f.path != "iroriWorkingDir" || is_flatpak)
+                    && (!matches!(
+                        f.path,
+                        "iroriSessionTrackMode"
+                            | "iroriSessionTrackProcess"
+                            | "iroriSessionTrackFolder"
+                    ) || is_trackable)
+                    && (f.path != irori_services::file_achievements::APP_ID_KEY
+                        || irori_services::file_achievements::applies_to(id.runner))
+                    && (f.path != "iroriAureliaSteamMode" || id.runner == irori_core::Runner::Steam)
+            }
+        })
+        .collect()
+}

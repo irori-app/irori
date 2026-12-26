@@ -1221,5 +1221,6 @@
   "game.mods.coll_uninstalled": "{count} mod kaldırıldı",
   "game.mods.coll_used_collections": "Ayrıca: {names}",
   "game.mods.coll_used_dependents": "Gerektirenler: {names}",
-  "game.mods.coll_used_profiles": "Kullanan profiller: {names}"
+  "game.mods.coll_used_profiles": "Kullanan profiller: {names}",
+  "game.menu.move_to_prefix": "Ön eke taşı..."
 }

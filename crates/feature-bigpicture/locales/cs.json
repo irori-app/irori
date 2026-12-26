@@ -1277,5 +1277,13 @@
   "bigpicture.editor.animated_art": "Animovaná grafika",
   "bigpicture.editor.animated_art_off": "Vypnuto",
   "bigpicture.editor.animated_art_hover": "Najetí nebo výběr",
-  "bigpicture.editor.animated_art_always": "Vždy"
+  "bigpicture.editor.animated_art_always": "Vždy",
+  "bigpicture.prefixes.build_updated": "Verze Wine/Proton prefixu aktualizována",
+  "bigpicture.prefixes.create_pick_build": "Vybrat verzi pro nový prefix",
+  "bigpicture.prefixes.created": "Prefix \"{name}\" vytvořen",
+  "bigpicture.prefixes.desktop_only_note": "Rozhraní Winetricks a winecfg vyžadují režim plochy.",
+  "bigpicture.prefixes.new": "Vytvořit prefix",
+  "bigpicture.prefixes.pick_build": "Vybrat verzi Wine/Proton",
+  "bigpicture.prefixes.switch_build": "Přepnout verzi Wine/Proton",
+  "bigpicture.prefixes.title": "Prefixy Wine"
 }

@@ -581,55 +581,18 @@ impl FiltersPanel {
                 || f.has_categories();
             (systems, devs, years, cols)
         };
-        let theme = cx.theme();
         let panel_weak = cx.entity().downgrade();
-        let specs = [
-            (
-                !offered_stores.is_empty() || !f.selected_stores().is_empty(),
-                "filter-facet-store",
-                Facet::Store,
-                IconName::Store,
-                theme.info,
-            ),
-            (
+        let specs = drilldown::facet_specs(
+            f,
+            drilldown::FacetPresence {
+                has_stores: !offered_stores.is_empty(),
                 has_collections,
-                "filter-facet-collection",
-                Facet::Collection,
-                IconName::FolderOpen,
-                theme.chart_5,
-            ),
-            // Tags is always offered with the full library + POPULAR_TAGS catalog.
-            (
-                true,
-                "filter-facet-tags",
-                Facet::Tags,
-                IconName::Tags,
-                theme.success,
-            ),
-            (
-                has_devs || !f.developers.is_empty(),
-                "filter-facet-developer",
-                Facet::Developer,
-                IconName::Building2,
-                theme.warning,
-            ),
-            (
-                has_years
-                    || f.released != filter::ReleaseWindow::Any
-                    || !f.release_years.is_empty(),
-                "filter-facet-year",
-                Facet::ReleaseYear,
-                IconName::CalendarDays,
-                theme.info,
-            ),
-            (
-                has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty(),
-                "filter-facet-system",
-                Facet::System,
-                IconName::Cpu,
-                theme.chart_5,
-            ),
-        ];
+                has_devs,
+                has_years,
+                has_systems,
+            },
+            cx,
+        );
         let mut pills: Vec<AnyElement> = specs
             .into_iter()
             .filter(|s| s.0)

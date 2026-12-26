@@ -59,8 +59,8 @@ use gpui_kit::{
     AnyView, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
+use irori_core::GameId;
 use irori_core::settings::{GameSettings, WineInstallation};
-use irori_core::{GameId, Runner};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::hooks::{ControllerTestHandle, OptiscalerHandle};
@@ -69,7 +69,7 @@ use irori_ui::{backend, models};
 use serde_json::Value;
 
 use crate::i18n::LanguageStamp;
-use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
+use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec};
 use crate::widgets::muted;
 
 /// Whether `game` is installed as this system's own build: native Linux
@@ -187,6 +187,10 @@ pub struct SettingsForm {
     pref_open: HashSet<&'static str>,
     pref_game: usize,
     overridden: HashSet<String>,
+    /// Game target: 3-layer prefix provenance (Global -> Prefix -> Game).
+    prefix_provenance: Option<irori_services_prefixes::GamePrefixProvenance>,
+    /// Game target: warning when this game overrides `wineVersion` on a shared prefix.
+    shared_build_conflict: Option<irori_services_prefixes::SharedBuildConflict>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
     /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
@@ -305,42 +309,13 @@ impl SettingsForm {
             FormTarget::Game(id) => backend(cx).game(id),
             _ => None,
         };
-        let is_flatpak_game = target_game
-            .as_ref()
-            .is_some_and(|g| g.flatpak_app_id.is_some());
-        let is_ms_store_game = target_game
-            .as_ref()
-            .is_some_and(|g| g.ms_store_aumid.is_some());
-        let is_packaged_sideload = is_flatpak_game || is_ms_store_game;
-        let is_trackable_sideload = matches!(&target, FormTarget::Game(id) if id.runner == Runner::Sideload)
-            && target_game.as_ref().is_none_or(|g| g.browser_url.is_none());
-        let fields: Vec<&'static FieldSpec> = registry::FIELDS
-            .iter()
-            .filter(|f| f.supported_on_host())
-            .filter(|f| match &target {
-                FormTarget::App => f.scope == Scope::App,
-                FormTarget::Defaults => f.applies_to_game(false),
-                FormTarget::Game(id) => {
-                    f.applies_to_game(true)
-                        && ((!f.path.starts_with("iroriSandbox.")
-                            && f.path != "panel.windows-sandbox")
-                            || (!is_packaged_sideload
-                                && irori_runtime::sandbox::applies_to(id.runner)))
-                        && (!is_packaged_sideload || f.path != "targetExe")
-                        && (!is_ms_store_game || f.path != "launcherArgs")
-                        && (f.path != "iroriWorkingDir" || is_flatpak_game)
-                        && (!matches!(
-                            f.path,
-                            "iroriSessionTrackMode"
-                                | "iroriSessionTrackProcess"
-                                | "iroriSessionTrackFolder"
-                        ) || is_trackable_sideload)
-                        && (f.path != irori_services::file_achievements::APP_ID_KEY
-                            || irori_services::file_achievements::applies_to(id.runner))
-                        && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
-                }
-            })
-            .collect();
+        let fields = match &target {
+            FormTarget::App => registry::fields_for_form(None, false),
+            FormTarget::Defaults => registry::fields_for_form(None, true),
+            FormTarget::Game(id) => {
+                registry::fields_for_form(Some((id, target_game.as_deref())), false)
+            }
+        };
         let sections = match target {
             FormTarget::App => FieldSection::APP.to_vec(),
             _ => FieldSection::GAME.to_vec(),
@@ -371,6 +346,8 @@ impl SettingsForm {
             pref_open: HashSet::new(),
             pref_game: 0,
             overridden: HashSet::new(),
+            prefix_provenance: None,
+            shared_build_conflict: None,
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
             texts: HashMap::new(),

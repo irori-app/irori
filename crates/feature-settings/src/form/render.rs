@@ -217,24 +217,23 @@ impl SettingsForm {
         } else {
             (spec.label_text(), spec.tooltip_text())
         };
-        let inline_help = (matches!(
-            self.subtab,
-            Some("display-perf" | "performance" | "upscalers")
-        ) && matches!(
-            path,
-            "enableFSR"
-                | "enableHDR"
-                | "useGameMode"
-                | "enableWineWayland"
-                | "iroriGpu"
-                | "iroriWineDpi"
-                | "iroriShaderCacheSize"
-                | "iroriFsr4Upgrade"
-                | "iroriXessUpgrade"
-                | "iroriDlssUpgrade"
-        )) || matches!(self.subtab, Some("downloads" | "integrations"))
-            || path == "iroriAutoFillArtwork"
+        let inline_help = crate::layout::has_inline_help(self.subtab, path)
             || super::media::PROVIDERS.contains(&path);
+        let prefix_badge = (!overridden)
+            .then(|| {
+                match self
+                    .prefix_provenance
+                    .as_ref()?
+                    .sources
+                    .get(spec.override_key())?
+                {
+                    irori_services_prefixes::SettingSource::Prefix { prefix_name, .. } => {
+                        Some(irori_prefix_ui::prefix_provenance_badge(prefix_name, cx))
+                    }
+                    _ => None,
+                }
+            })
+            .flatten();
         let mut row = RowState {
             label,
             help: if inline_help {
@@ -248,6 +247,7 @@ impl SettingsForm {
                 .tag
                 .map(|tag| tag.text())
                 .or_else(|| overridden.then(|| t("settings.game.changed.custom_panel"))),
+            status: prefix_badge,
             hide_overridden_pill: !overridden || spec.tag.is_none(),
             reset,
             changed_from_default,

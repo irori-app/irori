@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Search",
   "ui.controller_hint.select": "Select",
   "ui.controller_hint.tabs": "Switch tabs",
-  "ui.collections.connect_hint": "Connect your Nexus Mods account to review this collection. A free account works. You’ll return here automatically."
+  "ui.collections.connect_hint": "Connect your Nexus Mods account to review this collection. A free account works. You’ll return here automatically.",
+  "ui.prefix_backup.linked_folders_note_one": "1 linked external folder will be recorded in the manifest without copying its files.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} linked external folders will be recorded in the manifest without copying their files.",
+  "ui.prefix_backup.restore_link_missing": "Target missing on this device: {target}",
+  "ui.prefix_backup.restore_link_target": "Points to {target}",
+  "ui.prefix_backup.restore_links_header": "Recreate linked external folders (optional)"
 }

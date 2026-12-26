@@ -153,6 +153,10 @@ impl Cli {
                 });
             }
             "wine" => self.route = Some(Route::WineManager),
+            "wine-prefix" if !decode(raw).contains("..") => {
+                self.route = irori_core::paths::parse_prefix_deep_link(&decode(url.path()))
+                    .map(Route::WinePrefix);
+            }
             "emulators" => self.route = Some(Route::Emulators),
             "lutris" => self.lutris = first_slug(),
             "addon" => {
@@ -619,5 +623,47 @@ mod tests {
         assert_eq!(addon.addon.as_deref(), Some("community.midnight-shelf"));
         assert!(addon.has_request());
         assert_eq!(parse(&["irori://addon/..%2Fescape"]).addon, None);
+    }
+
+    #[test]
+    fn wine_prefix_deep_link_preserves_full_path_and_rejects_traversal() {
+        assert_eq!(
+            parse(&["irori://wine-prefix/home/alice/Prefixes/RPGs"]).route,
+            Some(Route::WinePrefix(PathBuf::from(
+                "/home/alice/Prefixes/RPGs"
+            )))
+        );
+        assert_eq!(
+            parse(&["irori://wine-prefix/%2Fhome%2Falice%2FPrefixes%2FRPGs"]).route,
+            Some(Route::WinePrefix(PathBuf::from(
+                "/home/alice/Prefixes/RPGs"
+            )))
+        );
+        assert_eq!(
+            parse(&["irori://wine-prefix/C:/Prefixes/RPGs"]).route,
+            Some(Route::WinePrefix(PathBuf::from("C:/Prefixes/RPGs")))
+        );
+        assert_eq!(
+            parse(&["irori://wine-prefix/home/alice/../../etc/passwd"]).route,
+            None
+        );
+        assert_eq!(
+            parse(&["irori://wine-prefix/home/alice/%2e%2e/etc/passwd"]).route,
+            None
+        );
+        assert_eq!(
+            parse(&["irori://wine-prefix/home\\alice\\..\\etc"]).route,
+            None
+        );
+        assert_eq!(parse(&["irori://wine-prefix/C:"]).route, None);
+        assert_eq!(parse(&["irori://wine-prefix/C:/"]).route, None);
+        assert_eq!(
+            irori_core::paths::parse_prefix_deep_link("/home/alice\0/evil"),
+            None
+        );
+        assert_eq!(
+            irori_core::paths::parse_prefix_deep_link("\\\\server\\share\\pfx"),
+            None
+        );
     }
 }

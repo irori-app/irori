@@ -1639,5 +1639,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "全部",
   "library.art.filter_static": "静态",
-  "library.art.filter_animated": "动态"
+  "library.art.filter_animated": "动态",
+  "library.filters.section.prefix": "Wine 前缀",
+  "library.group.palette.prefix": "按 Wine 前缀分组游戏库",
+  "library.group.prefix.none": "无 Wine 前缀",
+  "library.group.prefix.own": "独立前缀",
+  "library.sideload.prefix_tool_toggle": "前缀工具（从主游戏库中隐藏）",
+  "library.smart.rule.prefix": "Wine 前缀",
+  "library.toolbar.group.prefix": "前缀"
 }

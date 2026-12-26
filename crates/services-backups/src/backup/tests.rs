@@ -381,3 +381,45 @@ fn removed_games_come_back_from_a_backup_and_newer_removals_stay() {
     let old: LibraryBackup = serde_json::from_str(r#"{"favourites":["gog:1"]}"#).unwrap();
     assert!(old.removed.is_empty());
 }
+
+#[test]
+fn backup_prefixes_round_trip_remaps_paths_and_remains_optional() {
+    use serde_json::json;
+    // Legacy backup JSON without a `prefixes` field deserializes cleanly.
+    let legacy: Backup =
+        serde_json::from_str(r#"{"format":"irori-backup","version":1,"settings":{}}"#).unwrap();
+    assert!(legacy.prefixes.is_none());
+
+    // Backup carrying managed prefix configs remaps paths on another host and
+    // preserves backward-compatible JSON shape.
+    let backup = Backup {
+        format: FORMAT.into(),
+        version: VERSION,
+        settings: Some(json!({})),
+        prefixes: Some(json!({
+            "version": 1,
+            "prefixes": {
+                "/home/alice/Prefixes/RPGs": {
+                    "id": "rpgs",
+                    "name": "RPGs",
+                    "path": "/home/alice/Prefixes/RPGs",
+                    "arch": "win64",
+                    "settings": { "useGameMode": true }
+                }
+            }
+        })),
+        ..Default::default()
+    };
+    let remaps = [Remap {
+        from: "/home/alice".into(),
+        to: "/home/bob".into(),
+    }];
+    let (remapped, _) = backup.rewritten(&remaps, false);
+    let text = serde_json::to_string(&remapped).unwrap();
+    assert!(
+        text.contains("/home/bob/Prefixes/RPGs"),
+        "prefix path must be remapped: {text}"
+    );
+    let parsed: Backup = serde_json::from_str(&text).unwrap();
+    assert_eq!(parsed.prefixes, remapped.prefixes);
+}
