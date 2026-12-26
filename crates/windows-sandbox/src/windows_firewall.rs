@@ -1,23 +1,34 @@
-//! Windows Filtering Platform (WFP) SID-scoped firewall isolation for
-//! `irori-sandbox`, plus unprivileged state tracking in
+//! Windows Filtering Platform (WFP) firewall isolation for both SID-scoped
+//! (`irori-sandbox`) and per-executable (`FWPM_CONDITION_ALE_APP_ID`) network
+//! blocking, plus unprivileged state tracking in
 //! `<data>/state/sandbox-firewall.json` and legacy `netsh` rule cleanup.
 
 #![cfg_attr(windows, expect(unsafe_code, reason = "Win32 firewall FFI"))]
-use std::collections::BTreeSet;
-use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
-use irori_core::{FirewallMode, GameId, SandboxProblem, SandboxUnavailable};
+mod app_block;
+mod state;
 
-use super::config::valid_firewall_rule;
-use super::{SandboxSystem, read_firewall_journal, update_firewall_journal, valid_legacy_rules};
+#[cfg(test)]
+pub(crate) use app_block::{app_wfp_filter_key, build_app_wfp_filter_specs, normalize_app_exe_key};
+#[cfg(windows)]
+pub(crate) use app_block::{helper_firewall_app_block, helper_firewall_app_clear};
+pub use state::{
+    cleanup_for_removed_games, cleanup_for_removed_games_split, cleanup_on_mode_or_global_change,
+    cleanup_on_mode_or_global_change_split,
+};
+pub(super) use state::{
+    clear_app_firewall_for_unblocked_launch, prepare_app_firewall_for_launch,
+    prepare_firewall_for_launch, recover_firewall_state, release_app_firewall_on_exit,
+    release_firewall_on_exit,
+};
 
 #[cfg(windows)]
 use {
     super::SANDBOX_USERNAME,
+    super::config::valid_firewall_rule,
     super::windows::wide,
     super::windows_acl::lookup_account_sid,
-    anyhow::anyhow,
+    anyhow::{Context as _, Result, anyhow, bail},
     windows_sys::Win32::Foundation::{
         ERROR_SUCCESS, FWP_E_ALREADY_EXISTS, FWP_E_FILTER_NOT_FOUND, FWP_E_IN_USE, FWP_E_NOT_FOUND,
         FWP_E_PROVIDER_NOT_FOUND, FWP_E_SUBLAYER_NOT_FOUND, HANDLE,
@@ -51,6 +62,8 @@ use {
 mod wfp_consts {
     pub(crate) const IRORI_WFP_PROVIDER_KEY_U128: u128 = 0x6f2a_3a9e_4b1c_4e8d_9c2f_1a7b_5d4e_8001;
     pub(crate) const IRORI_WFP_SUBLAYER_KEY_U128: u128 = 0x6f2a_3a9e_4b1c_4e8d_9c2f_1a7b_5d4e_8002;
+    pub(crate) const IRORI_WFP_APP_SUBLAYER_KEY_U128: u128 =
+        0x6f2a_3a9e_4b1c_4e8d_9c2f_1a7b_5d4e_8003;
     pub(crate) const IRORI_WFP_FILTER_CONNECT_V4_U128: u128 =
         0x6f2a_3a9e_4b1c_4e8d_9c2f_1a7b_5d4e_8011;
     pub(crate) const IRORI_WFP_FILTER_CONNECT_V6_U128: u128 =
@@ -84,7 +97,7 @@ const _: () = {
     assert!(WFP_ERR_NOT_FOUND == FWP_E_NOT_FOUND as u32);
 };
 
-/// ALE layer targeted by one of the four SID-scoped WFP filters.
+/// ALE layer targeted by one of the four WFP block filters.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WfpAleLayer {
@@ -94,7 +107,7 @@ pub(crate) enum WfpAleLayer {
     AuthRecvAcceptV6,
 }
 
-/// Cross-platform specification of one SID-scoped WFP block filter.
+/// Cross-platform specification of one WFP block filter.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WfpFilterSpec {
@@ -148,231 +161,12 @@ pub(crate) fn build_wfp_filter_specs(persistent: bool) -> [WfpFilterSpec; 4] {
     })
 }
 
-fn unavailable_provision(detail: impl Into<String>) -> anyhow::Error {
-    anyhow::Error::from(SandboxUnavailable {
-        problem: SandboxProblem::ProvisionFailed {
-            detail: detail.into(),
-        },
-    })
-}
-
-/// Prepare SID-scoped firewall state for a Windows sandbox launch.
-///
-/// - When `no_network == true`: installs WFP filters if not yet active in the
-///   requested `mode` (0 UAC when `Persistent` is already active and no legacy
-///   rules remain), and records `id` in `blocked_games`.
-/// - When `no_network == false`: if `sid_blocked` (or legacy rules exist),
-///   checks `active_no_network_game`; refuses if another `noNetwork = true`
-///   game is currently running in `irori-sandbox`, otherwise clears the SID
-///   filter once.
-pub(super) fn prepare_firewall_for_launch(
-    sys: &dyn SandboxSystem,
-    journal_path: &Path,
-    id: &GameId,
-    no_network: bool,
-    mode: FirewallMode,
-    active_no_network_game: Option<&str>,
-) -> Result<bool> {
-    let current = read_firewall_journal(journal_path);
-    let legacy = valid_legacy_rules(&current);
-
-    if no_network {
-        let persistent = mode == FirewallMode::Persistent;
-        let needs_apply = !current.sid_blocked || current.mode != mode || !legacy.is_empty();
-        if needs_apply {
-            sys.firewall_block(persistent, &legacy)
-                .map_err(|e| unavailable_provision(format!("{e:#}")))?;
-        }
-        update_firewall_journal(journal_path, |j| {
-            j.sid_blocked = true;
-            j.mode = mode;
-            j.blocked_games.insert(id.key());
-            j.rules.clear();
-        })?;
-        return Ok(true);
-    }
-
-    if current.sid_blocked || !legacy.is_empty() {
-        if let Some(running_title) = active_no_network_game {
-            bail!(
-                "Cannot launch with network access while {running_title} is running in the Windows sandbox with network blocking enabled. Close {running_title} first."
-            );
-        }
-        sys.firewall_clear(&legacy)
-            .map_err(|e| unavailable_provision(format!("{e:#}")))?;
-        update_firewall_journal(journal_path, |j| {
-            j.sid_blocked = false;
-            j.blocked_games.clear();
-            j.rules.clear();
-        })?;
-    }
-    Ok(false)
-}
-
-/// Release firewall state when a sandboxed game session ends.
-///
-/// In `Persistent` mode, keeps the WFP filters active (0 UAC on exit).
-/// In `Temporary` mode, removes `game_key` from `blocked_games` and clears the
-/// WFP filters only when no other `Temporary` `noNetwork = true` game remains.
-pub(super) fn release_firewall_on_exit(
-    sys: &dyn SandboxSystem,
-    journal_path: &Path,
-    game_key: &str,
-) -> Result<()> {
-    let current = read_firewall_journal(journal_path);
-    if current.mode == FirewallMode::Persistent {
-        return Ok(());
-    }
-    let legacy = valid_legacy_rules(&current);
-    let still_needed = current
-        .blocked_games
-        .iter()
-        .any(|existing| existing != game_key);
-    if !still_needed && (current.sid_blocked || !legacy.is_empty()) {
-        sys.firewall_clear(&legacy)
-            .context("Could not remove temporary sandbox firewall filters")?;
-    }
-    update_firewall_journal(journal_path, |j| {
-        j.blocked_games.remove(game_key);
-        if j.blocked_games.is_empty() {
-            j.sid_blocked = false;
-        }
-        j.rules.clear();
-    })
-}
-
-/// Startup recovery: clear temporary WFP filters left behind by a crash and
-/// migrate/remove any legacy `IroriSandbox-*` `netsh` rules. Persistent WFP
-/// filters are intentionally preserved across restarts.
-pub(super) fn recover_firewall_state(sys: &dyn SandboxSystem, journal_path: &Path) -> Result<()> {
-    let current = read_firewall_journal(journal_path);
-    let legacy = valid_legacy_rules(&current);
-    let had_invalid_legacy = current.rules.iter().any(|r| !valid_firewall_rule(&r.rule));
-
-    match current.mode {
-        FirewallMode::Temporary => {
-            if current.sid_blocked || !legacy.is_empty() {
-                sys.firewall_clear(&legacy)?;
-                update_firewall_journal(journal_path, |j| {
-                    j.sid_blocked = false;
-                    j.blocked_games.clear();
-                    j.rules.clear();
-                })?;
-            } else if had_invalid_legacy {
-                update_firewall_journal(journal_path, |j| j.rules.clear())?;
-            }
-        }
-        FirewallMode::Persistent => {
-            if !legacy.is_empty() {
-                if current.sid_blocked {
-                    sys.firewall_block(true, &legacy)?;
-                } else {
-                    sys.firewall_clear(&legacy)?;
-                }
-                update_firewall_journal(journal_path, |j| j.rules.clear())?;
-            } else if had_invalid_legacy {
-                update_firewall_journal(journal_path, |j| j.rules.clear())?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Clean up persistent firewall state when a game is uninstalled or its
-/// `noNetwork` setting is turned off.
-pub fn cleanup_for_removed_games(
-    sys: &dyn SandboxSystem,
-    journal_path: &Path,
-    removed_games: &[String],
-    active_no_network: bool,
-) -> Result<()> {
-    if !journal_path.exists() {
-        return Ok(());
-    }
-    let current = read_firewall_journal(journal_path);
-    let legacy = valid_legacy_rules(&current);
-    let remaining_after: usize = current
-        .blocked_games
-        .iter()
-        .filter(|g| !removed_games.iter().any(|r| r == *g))
-        .count();
-
-    let should_clear =
-        remaining_after == 0 && !active_no_network && (current.sid_blocked || !legacy.is_empty());
-    if should_clear {
-        sys.firewall_clear(&legacy)?;
-    }
-
-    let changed = removed_games
-        .iter()
-        .any(|g| current.blocked_games.contains(g))
-        || should_clear;
-    if changed {
-        update_firewall_journal(journal_path, |j| {
-            for g in removed_games {
-                j.blocked_games.remove(g);
-            }
-            if should_clear {
-                j.sid_blocked = false;
-                j.rules.clear();
-            }
-        })?;
-    }
-    Ok(())
-}
-
-/// Clean up all persistent firewall filters when global `noNetwork` is turned off
-/// (clearing any games whose effective sandbox no longer blocks the network) or
-/// when `FirewallMode` switches from `Persistent` to `Temporary`.
-pub fn cleanup_on_mode_or_global_change(
-    sys: &dyn SandboxSystem,
-    journal_path: &Path,
-    new_mode: FirewallMode,
-    retain_game: impl Fn(&str) -> bool,
-    active_no_network: bool,
-) -> Result<()> {
-    if !journal_path.exists() {
-        return Ok(());
-    }
-    let current = read_firewall_journal(journal_path);
-    let legacy = valid_legacy_rules(&current);
-
-    let retained: BTreeSet<String> = if new_mode == FirewallMode::Temporary {
-        BTreeSet::new()
-    } else {
-        current
-            .blocked_games
-            .iter()
-            .filter(|k| retain_game(k))
-            .cloned()
-            .collect()
-    };
-
-    let should_clear =
-        retained.is_empty() && !active_no_network && (current.sid_blocked || !legacy.is_empty());
-    if should_clear {
-        sys.firewall_clear(&legacy)?;
-    }
-
-    if current.mode != new_mode || current.blocked_games != retained || should_clear {
-        update_firewall_journal(journal_path, |j| {
-            j.mode = new_mode;
-            j.blocked_games = retained;
-            if should_clear {
-                j.sid_blocked = false;
-                j.rules.clear();
-            }
-        })?;
-    }
-    Ok(())
-}
-
 #[cfg(windows)]
-struct OwnedWfpEngine(HANDLE);
+pub(super) struct OwnedWfpEngine(pub(super) HANDLE);
 
 #[cfg(windows)]
 impl OwnedWfpEngine {
-    fn open() -> Result<Self> {
+    pub(super) fn open() -> Result<Self> {
         let mut engine: HANDLE = std::ptr::null_mut();
         let session = FWPM_SESSION0::default();
         // SAFETY: `session` and `engine` are live locals; opens a local BFE engine session.
@@ -404,14 +198,14 @@ impl Drop for OwnedWfpEngine {
 }
 
 #[cfg(windows)]
-struct WfpTransaction<'a> {
+pub(super) struct WfpTransaction<'a> {
     engine: &'a OwnedWfpEngine,
     committed: bool,
 }
 
 #[cfg(windows)]
 impl<'a> WfpTransaction<'a> {
-    fn begin(engine: &'a OwnedWfpEngine) -> Result<Self> {
+    pub(super) fn begin(engine: &'a OwnedWfpEngine) -> Result<Self> {
         // SAFETY: `engine.0` is an open WFP engine handle.
         let err = unsafe { FwpmTransactionBegin0(engine.0, 0) };
         if err != ERROR_SUCCESS {
@@ -423,7 +217,7 @@ impl<'a> WfpTransaction<'a> {
         })
     }
 
-    fn commit(mut self) -> Result<()> {
+    pub(super) fn commit(mut self) -> Result<()> {
         // SAFETY: `self.engine.0` holds an active WFP write transaction.
         let err = unsafe { FwpmTransactionCommit0(self.engine.0) };
         self.committed = true;
@@ -463,7 +257,7 @@ impl Drop for EnumHandleGuard<'_> {
 
 #[cfg(windows)]
 impl WfpFilterSpec {
-    fn layer_guid(self) -> GUID {
+    pub(super) fn layer_guid(self) -> GUID {
         match self.layer {
             WfpAleLayer::AuthConnectV4 => FWPM_LAYER_ALE_AUTH_CONNECT_V4,
             WfpAleLayer::AuthConnectV6 => FWPM_LAYER_ALE_AUTH_CONNECT_V6,
@@ -471,6 +265,63 @@ impl WfpFilterSpec {
             WfpAleLayer::AuthRecvAcceptV6 => FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
         }
     }
+}
+
+#[cfg(windows)]
+fn guid_eq(a: &GUID, b: &GUID) -> bool {
+    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
+}
+
+#[cfg(windows)]
+pub(super) fn ensure_wfp_provider(engine: HANDLE) -> Result<GUID> {
+    let provider_key = GUID::from_u128(IRORI_WFP_PROVIDER_KEY_U128);
+    let mut provider_name = wide("Irori Sandbox");
+    let mut provider_desc = wide("Irori game network isolation");
+    let provider = FWPM_PROVIDER0 {
+        providerKey: provider_key,
+        displayData: FWPM_DISPLAY_DATA0 {
+            name: provider_name.as_mut_ptr(),
+            description: provider_desc.as_mut_ptr(),
+        },
+        flags: FWPM_PROVIDER_FLAG_PERSISTENT,
+        ..Default::default()
+    };
+    // SAFETY: `provider` and its wide strings remain live across `FwpmProviderAdd0`.
+    let err = unsafe { FwpmProviderAdd0(engine, &provider, std::ptr::null_mut()) };
+    if err != ERROR_SUCCESS && err != FWP_E_ALREADY_EXISTS as u32 {
+        bail!("FwpmProviderAdd0 failed (WFP error {err:#x})");
+    }
+    Ok(provider_key)
+}
+
+#[cfg(windows)]
+pub(super) fn ensure_wfp_sublayer(
+    engine: HANDLE,
+    provider_key: &mut GUID,
+    sublayer_u128: u128,
+    name: &str,
+    description: &str,
+) -> Result<GUID> {
+    let sublayer_key = GUID::from_u128(sublayer_u128);
+    let mut sublayer_name = wide(name);
+    let mut sublayer_desc = wide(description);
+    let sublayer = FWPM_SUBLAYER0 {
+        subLayerKey: sublayer_key,
+        displayData: FWPM_DISPLAY_DATA0 {
+            name: sublayer_name.as_mut_ptr(),
+            description: sublayer_desc.as_mut_ptr(),
+        },
+        flags: FWPM_SUBLAYER_FLAG_PERSISTENT,
+        providerKey: provider_key,
+        weight: u16::MAX,
+        ..Default::default()
+    };
+    // SAFETY: `sublayer`, `provider_key`, and wide strings remain live across `FwpmSubLayerAdd0`.
+    let err = unsafe { FwpmSubLayerAdd0(engine, &sublayer, std::ptr::null_mut()) };
+    if err != ERROR_SUCCESS && err != FWP_E_ALREADY_EXISTS as u32 {
+        bail!("FwpmSubLayerAdd0 failed (WFP error {err:#x})");
+    }
+    Ok(sublayer_key)
 }
 
 /// Build a 4-byte-aligned self-relative `SECURITY_DESCRIPTOR` granting
@@ -540,7 +391,7 @@ fn build_sid_security_descriptor(sid: PSID) -> Result<(Vec<u32>, u32)> {
 }
 
 #[cfg(windows)]
-fn delete_wfp_filter_by_key(engine: HANDLE, filter_key: &GUID) -> Result<()> {
+pub(super) fn delete_wfp_filter_by_key(engine: HANDLE, filter_key: &GUID) -> Result<()> {
     // SAFETY: `engine` is an open WFP engine handle and `filter_key` is a valid GUID.
     let err = unsafe { FwpmFilterDeleteByKey0(engine, filter_key) };
     if err != ERROR_SUCCESS && !is_wfp_not_found(err, WFP_ERR_FILTER_NOT_FOUND) {
@@ -550,9 +401,80 @@ fn delete_wfp_filter_by_key(engine: HANDLE, filter_key: &GUID) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn check_wfp_delete_result(op: &str, err: u32, not_found: u32) -> Result<()> {
+pub(super) fn check_wfp_delete_result(op: &str, err: u32, not_found: u32) -> Result<()> {
     if err != ERROR_SUCCESS && !is_wfp_not_found(err, not_found) && err != FWP_E_IN_USE as u32 {
         bail!("{op} failed (WFP error {err:#x})");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) fn delete_provider_filters_on_sublayer(
+    engine: &OwnedWfpEngine,
+    provider_key: &mut GUID,
+    sublayer_key: &GUID,
+) -> Result<()> {
+    for spec in build_wfp_filter_specs(true) {
+        let template = FWPM_FILTER_ENUM_TEMPLATE0 {
+            providerKey: provider_key,
+            layerKey: spec.layer_guid(),
+            enumType: FWP_FILTER_ENUM_OVERLAPPING,
+            flags: FWP_FILTER_ENUM_FLAG_INCLUDE_DISABLED,
+            actionMask: u32::MAX,
+            ..Default::default()
+        };
+        let mut enum_handle: HANDLE = std::ptr::null_mut();
+        // SAFETY: `template` and `enum_handle` are live locals.
+        let err = unsafe { FwpmFilterCreateEnumHandle0(engine.0, &template, &mut enum_handle) };
+        if err != ERROR_SUCCESS {
+            bail!("FwpmFilterCreateEnumHandle0 failed (WFP error {err:#x})");
+        }
+        let guard = EnumHandleGuard {
+            engine,
+            handle: enum_handle,
+        };
+        loop {
+            let mut entries: *mut *mut FWPM_FILTER0 = std::ptr::null_mut();
+            let mut count = 0u32;
+            // SAFETY: `guard.handle` is open; `entries` is freed via `FwpmFreeMemory0`.
+            let err =
+                unsafe { FwpmFilterEnum0(engine.0, guard.handle, 64, &mut entries, &mut count) };
+            if err != ERROR_SUCCESS {
+                if !entries.is_null() {
+                    // SAFETY: frees any buffer returned by `FwpmFilterEnum0`.
+                    unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
+                }
+                bail!("FwpmFilterEnum0 failed (WFP error {err:#x})");
+            }
+            for idx in 0..count as usize {
+                // SAFETY: `idx < count` within the array returned by `FwpmFilterEnum0`.
+                let item = unsafe { *entries.add(idx) };
+                if !item.is_null() {
+                    // SAFETY: `item` is a valid non-null `FWPM_FILTER0` entry.
+                    let (item_sublayer, filter_id) =
+                        unsafe { ((*item).subLayerKey, (*item).filterId) };
+                    if !guid_eq(&item_sublayer, sublayer_key) {
+                        continue;
+                    }
+                    // SAFETY: deletes the enumerated filter by id inside the active transaction.
+                    let del_err = unsafe { FwpmFilterDeleteById0(engine.0, filter_id) };
+                    if del_err != ERROR_SUCCESS
+                        && !is_wfp_not_found(del_err, WFP_ERR_FILTER_NOT_FOUND)
+                    {
+                        // SAFETY: frees `entries` before returning error.
+                        unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
+                        bail!("FwpmFilterDeleteById0 failed (WFP error {del_err:#x})");
+                    }
+                }
+            }
+            if !entries.is_null() {
+                // SAFETY: `entries` was allocated by `FwpmFilterEnum0`.
+                unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
+            }
+            if count < 64 {
+                break;
+            }
+        }
     }
     Ok(())
 }
@@ -569,43 +491,14 @@ fn install_wfp_filters(persistent: bool) -> Result<()> {
     let engine = OwnedWfpEngine::open()?;
     let txn = WfpTransaction::begin(&engine)?;
 
-    let mut provider_key = GUID::from_u128(IRORI_WFP_PROVIDER_KEY_U128);
-    let mut provider_name = wide("Irori Sandbox");
-    let mut provider_desc = wide("Irori restricted local account network isolation");
-    let provider = FWPM_PROVIDER0 {
-        providerKey: provider_key,
-        displayData: FWPM_DISPLAY_DATA0 {
-            name: provider_name.as_mut_ptr(),
-            description: provider_desc.as_mut_ptr(),
-        },
-        flags: FWPM_PROVIDER_FLAG_PERSISTENT,
-        ..Default::default()
-    };
-    // SAFETY: `provider` and its wide strings remain live across `FwpmProviderAdd0`.
-    let err = unsafe { FwpmProviderAdd0(engine.0, &provider, std::ptr::null_mut()) };
-    if err != ERROR_SUCCESS && err != FWP_E_ALREADY_EXISTS as u32 {
-        bail!("FwpmProviderAdd0 failed (WFP error {err:#x})");
-    }
-
-    let sublayer_key = GUID::from_u128(IRORI_WFP_SUBLAYER_KEY_U128);
-    let mut sublayer_name = wide("Irori Sandbox Sublayer");
-    let mut sublayer_desc = wide("Blocks all network traffic for the irori-sandbox SID");
-    let sublayer = FWPM_SUBLAYER0 {
-        subLayerKey: sublayer_key,
-        displayData: FWPM_DISPLAY_DATA0 {
-            name: sublayer_name.as_mut_ptr(),
-            description: sublayer_desc.as_mut_ptr(),
-        },
-        flags: FWPM_SUBLAYER_FLAG_PERSISTENT,
-        providerKey: &raw mut provider_key,
-        weight: u16::MAX,
-        ..Default::default()
-    };
-    // SAFETY: `sublayer`, `provider_key`, and wide strings remain live across `FwpmSubLayerAdd0`.
-    let err = unsafe { FwpmSubLayerAdd0(engine.0, &sublayer, std::ptr::null_mut()) };
-    if err != ERROR_SUCCESS && err != FWP_E_ALREADY_EXISTS as u32 {
-        bail!("FwpmSubLayerAdd0 failed (WFP error {err:#x})");
-    }
+    let mut provider_key = ensure_wfp_provider(engine.0)?;
+    let sublayer_key = ensure_wfp_sublayer(
+        engine.0,
+        &mut provider_key,
+        IRORI_WFP_SUBLAYER_KEY_U128,
+        "Irori Sandbox Sublayer",
+        "Blocks all network traffic for the irori-sandbox SID",
+    )?;
 
     let mut condition = FWPM_FILTER_CONDITION0 {
         fieldKey: FWPM_CONDITION_ALE_USER_ID,
@@ -671,68 +564,10 @@ fn clear_wfp_filters() -> Result<()> {
         delete_wfp_filter_by_key(engine.0, &GUID::from_u128(spec.filter_key))?;
     }
 
-    // Enumerate any lingering filters belonging to Irori's provider across each layer.
     let mut provider_key = GUID::from_u128(IRORI_WFP_PROVIDER_KEY_U128);
-    for spec in build_wfp_filter_specs(true) {
-        let template = FWPM_FILTER_ENUM_TEMPLATE0 {
-            providerKey: &raw mut provider_key,
-            layerKey: spec.layer_guid(),
-            enumType: FWP_FILTER_ENUM_OVERLAPPING,
-            flags: FWP_FILTER_ENUM_FLAG_INCLUDE_DISABLED,
-            actionMask: u32::MAX,
-            ..Default::default()
-        };
-        let mut enum_handle: HANDLE = std::ptr::null_mut();
-        // SAFETY: `template` and `enum_handle` are live locals.
-        let err = unsafe { FwpmFilterCreateEnumHandle0(engine.0, &template, &mut enum_handle) };
-        if err != ERROR_SUCCESS {
-            bail!("FwpmFilterCreateEnumHandle0 failed (WFP error {err:#x})");
-        }
-        let guard = EnumHandleGuard {
-            engine: &engine,
-            handle: enum_handle,
-        };
-        loop {
-            let mut entries: *mut *mut FWPM_FILTER0 = std::ptr::null_mut();
-            let mut count = 0u32;
-            // SAFETY: `guard.handle` is open; `entries` is freed via `FwpmFreeMemory0`.
-            let err =
-                unsafe { FwpmFilterEnum0(engine.0, guard.handle, 64, &mut entries, &mut count) };
-            if err != ERROR_SUCCESS {
-                if !entries.is_null() {
-                    // SAFETY: frees any buffer returned by `FwpmFilterEnum0`.
-                    unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
-                }
-                bail!("FwpmFilterEnum0 failed (WFP error {err:#x})");
-            }
-            for idx in 0..count as usize {
-                // SAFETY: `idx < count` within the array returned by `FwpmFilterEnum0`.
-                let item = unsafe { *entries.add(idx) };
-                if !item.is_null() {
-                    // SAFETY: `item` is a valid non-null `FWPM_FILTER0` entry.
-                    let filter_id = unsafe { (*item).filterId };
-                    // SAFETY: deletes the enumerated filter by id inside the active transaction.
-                    let del_err = unsafe { FwpmFilterDeleteById0(engine.0, filter_id) };
-                    if del_err != ERROR_SUCCESS
-                        && !is_wfp_not_found(del_err, WFP_ERR_FILTER_NOT_FOUND)
-                    {
-                        // SAFETY: frees `entries` before returning error.
-                        unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
-                        bail!("FwpmFilterDeleteById0 failed (WFP error {del_err:#x})");
-                    }
-                }
-            }
-            if !entries.is_null() {
-                // SAFETY: `entries` was allocated by `FwpmFilterEnum0`.
-                unsafe { FwpmFreeMemory0((&raw mut entries).cast()) };
-            }
-            if count < 64 {
-                break;
-            }
-        }
-    }
-
     let sublayer_key = GUID::from_u128(IRORI_WFP_SUBLAYER_KEY_U128);
+    delete_provider_filters_on_sublayer(&engine, &mut provider_key, &sublayer_key)?;
+
     // SAFETY: `sublayer_key` is a valid local GUID.
     let err = unsafe { FwpmSubLayerDeleteByKey0(engine.0, &sublayer_key) };
     check_wfp_delete_result("FwpmSubLayerDeleteByKey0", err, WFP_ERR_SUBLAYER_NOT_FOUND)?;

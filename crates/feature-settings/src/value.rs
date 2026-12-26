@@ -607,6 +607,33 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_leaf_write_preserves_inherited_network_flag() {
+        let defaults = GameSettings {
+            sandbox: irori_core::SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            ..GameSettings::default()
+        };
+        let plan = plan_game_write(&defaults, &defaults, "iroriSandbox.noHome", false.into())
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan, serde_json::json!({"noHome": false}));
+
+        let mut overrides = GameSettingsOverrides::default();
+        overrides.set("iroriSandbox", plan);
+        let eff = overrides.apply(&defaults);
+        assert!(eff.sandbox.no_network);
+        assert!(!eff.sandbox.no_home);
+
+        // Changing global `noNetwork` off is not frozen by the `noHome` override.
+        let mut updated = defaults;
+        updated.sandbox.no_network = false;
+        assert!(!overrides.apply(&updated).sandbox.no_network);
+        assert!(!overrides.apply(&updated).sandbox.no_home);
+    }
+
+    #[test]
     fn stale_overrides_are_not_reported() {
         let mut defaults = GameSettings::default();
         let mut o = GameSettingsOverrides::default();

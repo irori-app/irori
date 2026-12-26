@@ -1354,6 +1354,72 @@ fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
 }
 
 #[test]
+fn irori_sandbox_overrides_merge_per_leaf_and_preserve_inherited_flags() {
+    let defaults = GameSettings {
+        sandbox: SandboxSettings {
+            no_network: true,
+            no_home: true,
+        },
+        ..GameSettings::default()
+    };
+
+    // Overriding only `noHome = false` stores a sparse leaf override.
+    let mut effective = defaults.clone();
+    effective.sandbox.no_home = false;
+    let diff = GameSettingsOverrides::diff(&defaults, &effective);
+    assert_eq!(
+        diff.0.get("iroriSandbox"),
+        Some(&serde_json::json!({"noHome": false}))
+    );
+
+    // Applying the sparse override preserves inherited `noNetwork = true`.
+    let applied = diff.apply(&defaults);
+    assert_eq!(
+        applied.sandbox,
+        SandboxSettings {
+            no_network: true,
+            no_home: false,
+        }
+    );
+
+    // Later changing global default `noNetwork = false` propagates to the game
+    // because only `noHome` was overridden.
+    let mut updated_defaults = defaults.clone();
+    updated_defaults.sandbox.no_network = false;
+    assert_eq!(
+        diff.apply(&updated_defaults).sandbox,
+        SandboxSettings {
+            no_network: false,
+            no_home: false,
+        }
+    );
+
+    // Setting `noHome` back to the default drops the override completely.
+    assert_eq!(
+        GameSettingsOverrides::override_value(
+            &defaults,
+            "iroriSandbox",
+            serde_json::json!({"noNetwork": true, "noHome": true}),
+        ),
+        None
+    );
+
+    // Legacy whole-object overrides saved by older versions still apply cleanly.
+    let mut legacy = GameSettingsOverrides::default();
+    legacy.set(
+        "iroriSandbox",
+        serde_json::json!({"noNetwork": true, "noHome": false}),
+    );
+    assert_eq!(
+        legacy.apply(&defaults).sandbox,
+        SandboxSettings {
+            no_network: true,
+            no_home: false,
+        }
+    );
+}
+
+#[test]
 fn shortcut_icon_from_exe_defaults_to_true_and_respects_explicit_false() {
     assert!(AppSettings::default().shortcut_icon_from_exe);
     let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
