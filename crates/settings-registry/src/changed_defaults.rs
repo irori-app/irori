@@ -80,6 +80,7 @@ pub fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &Value) -
         FieldKind::Panel(PanelKind::AchievementDetails) => {
             app.achievement_notices && achievement_details_changed(app)
         }
+        FieldKind::Panel(PanelKind::DefaultDetailRows) => !app.ui.hidden_detail_rows.is_empty(),
         FieldKind::Panel(PanelKind::StoreSandbox) => !app.store_sandbox.is_empty(),
         FieldKind::Panel(PanelKind::WebDebrid) => {
             app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
@@ -134,6 +135,7 @@ pub fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
             a.show_progress = d.show_progress;
             a.show_points = d.show_points;
         }
+        "panel.default-detail-rows" => app.ui.hidden_detail_rows.clear(),
         "panel.store-sandbox" => app.store_sandbox.clear(),
         "panel.web-debrid" => {
             app.web_downloads.debrid_provider = def.web_downloads.debrid_provider;

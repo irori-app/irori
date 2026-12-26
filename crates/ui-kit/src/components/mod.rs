@@ -6,6 +6,7 @@ pub mod capsule_controls;
 pub mod capsule_tabs;
 pub mod color_wheel;
 pub mod controller_hint_bar;
+pub mod detail_row_chips;
 pub mod dialog_controls;
 pub mod dialog_helpers;
 pub mod drag;
@@ -42,6 +43,7 @@ pub use color_wheel::{
     hsla_to_hex6, hsv_to_hex6, hsv_to_rgb, rgb_to_hsv, wcag_contrast_ratio, wheel_point_to_hs,
 };
 pub use controller_hint_bar::{ControllerHintItem, controller_hint_bar, desktop_hint_bar};
+pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
     modal_footer, open_modal_shell,

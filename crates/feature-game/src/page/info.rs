@@ -343,10 +343,20 @@ impl GamePage {
         };
         let attribution = self.render_metadata_attribution(cx);
         v_flex()
-            .max_w(rems(52.))
+            .id("game-about-content")
+            .debug_selector(|| "game-about-content".into())
+            .w_full()
+            .min_w_0()
             .gap_6()
             .children(crate::recomp_setup::render_game_page_card(&self.id, cx))
-            .child(v_flex().gap_2().child(body).children(attribution))
+            .child(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(body)
+                    .children(attribution),
+            )
             .children(self.render_redmod(game, cx))
             .into_any_element()
     }

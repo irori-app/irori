@@ -123,6 +123,8 @@ pub enum PanelKind {
     RemovedGames,
     /// Shortcut card opening the live Library -> Look popover.
     LibraryLookShortcut,
+    /// Toggle chips controlling global default Details rows on game pages.
+    DefaultDetailRows,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
     /// Windows sandbox status badge and 1-click setup or removal controls.
@@ -156,6 +158,7 @@ impl PanelKind {
             | Self::Overlay
             | Self::Artwork => PanelLayoutMode::FullBleed,
             Self::LibraryLookShortcut
+            | Self::DefaultDetailRows
             | Self::LibraryFolders
             | Self::RemovedGames
             | Self::QuickLaunch
