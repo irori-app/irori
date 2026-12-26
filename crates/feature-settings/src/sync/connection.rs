@@ -1,5 +1,6 @@
 //! Card 1 of `Sync`: connection status, method selector (`Off | Folder |
-//! WebDAV | rclone`), credentials/paths, device name, and playtime-only toggle.
+//! WebDAV | rclone | Google Drive`), credentials/paths, device name, and
+//! playtime-only toggle.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,7 +17,7 @@ use gpui_kit::{
 use irori_core::{SyncArtworkMode, SyncMode, SyncPrefs};
 use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::sync::rclone::INSTALL_URL as RCLONE_INSTALL_URL;
-use irori_ui::components::{PillTone, pill_div};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::{UiColors, backend};
@@ -28,11 +29,12 @@ use crate::widgets::{
 
 use super::{SyncPanel, counted};
 
-const MODES: [SyncMode; 4] = [
+const MODES: [SyncMode; 5] = [
     SyncMode::Off,
     SyncMode::Folder,
     SyncMode::Webdav,
     SyncMode::Rclone,
+    SyncMode::GoogleDrive,
 ];
 
 const ARTWORK_MODES: [SyncArtworkMode; 3] = [
@@ -56,7 +58,14 @@ impl SyncPanel {
                 !matches!(self.rclone, Some(None))
                     && irori_services_backups::sync::rclone::is_remote(&p.rclone_remote)
             }
+            SyncMode::GoogleDrive => self.gdrive.account.is_some(),
         }
+    }
+
+    pub(crate) fn sync_unavailable_for_mode(&self, mode: SyncMode) -> bool {
+        let rclone_missing = mode == SyncMode::Rclone && matches!(self.rclone, Some(None));
+        let gdrive_signed_out = mode == SyncMode::GoogleDrive && self.gdrive.account.is_none();
+        rclone_missing || gdrive_signed_out
     }
 
     pub(super) fn render_connection_card(
@@ -127,6 +136,7 @@ impl SyncPanel {
                 SyncMode::Folder => t("settings.sync.mode_folder"),
                 SyncMode::Webdav => SharedString::new_static("WebDAV"),
                 SyncMode::Rclone => SharedString::new_static("rclone"),
+                SyncMode::GoogleDrive => SharedString::new_static("Google Drive"),
             };
             SegmentedOption {
                 id: ElementId::Name(format!("sync-mode-{ix}").into()),
@@ -257,67 +267,7 @@ impl SyncPanel {
         match prefs.mode {
             SyncMode::Off => div().into_any_element(),
             SyncMode::Folder => {
-                let folder = prefs.folder.trim().to_string();
-                let mono = cx.theme().mono_font_family.clone();
-                h_flex()
-                    .px_4()
-                    .py_3()
-                    .w_full()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(label_with_tooltip(
-                                t("settings.sync.folder_label"),
-                                Some((
-                                    SharedString::new_static("sync-folder-hint"),
-                                    t("settings.sync.folder_hint"),
-                                )),
-                                c.muted,
-                            ))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(c.muted)
-                                    .when(!folder.is_empty(), |d| d.font_family(mono))
-                                    .truncate()
-                                    .child(if folder.is_empty() {
-                                        t("settings.sync.folder_none")
-                                    } else {
-                                        folder.into()
-                                    }),
-                            ),
-                    )
-                    .child(
-                        Button::new("sync-folder")
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::FolderOpen)
-                            .label(t("settings.sync.choose_folder"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
-                            ),
-                    )
-                    .when(!prefs.folder.trim().is_empty(), |row| {
-                        row.child(
-                            Button::new("sync-folder-reset")
-                                .ghost()
-                                .small()
-                                .label(t("settings.backup.use_default_folder"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    backend(cx).settings.update_app(|a| a.sync.folder.clear());
-                                    this.devices = None;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .into_any_element()
-            }
+            SyncMode::Folder => self.render_folder(prefs, c, cx),
             SyncMode::Webdav => {
                 let login = match &self.saved_user {
                     Some(user) => h_flex()
@@ -334,14 +284,10 @@ impl SyncPanel {
                                 .child(t_args("settings.sync.login_saved_as", &[("user", user)])),
                         )
                         .child(
-                            Button::new("sync-forget-login")
-                                .ghost()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.sync.forget_login"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.confirm_forget_login(window, cx)
-                                })),
+                            CapsuleBtn::ghost("sync-forget-login", t("settings.sync.forget_login"))
+                                .on_press(
+                                    cx.listener(|this, _, w, cx| this.confirm_forget_login(w, cx)),
+                                ),
                         )
                         .into_any_element(),
                     None => h_flex()
@@ -366,15 +312,9 @@ impl SyncPanel {
                             ),
                         )
                         .child(
-                            Button::new("sync-save-login")
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::LogIn)
-                                .label(t("settings.sync.save_login"))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.save_login(window, cx)),
-                                ),
+                            CapsuleBtn::outline("sync-save-login", t("settings.sync.save_login"))
+                                .btn_icon(IconName::LogIn)
+                                .on_press(cx.listener(|this, _, w, cx| this.save_login(w, cx))),
                         )
                         .into_any_element(),
                 };
@@ -411,7 +351,70 @@ impl SyncPanel {
                 .py_3()
                 .child(self.render_rclone(prefs, c, cx))
                 .into_any_element(),
+            SyncMode::GoogleDrive => self.render_gdrive(c, cx),
         }
+    }
+
+    fn render_folder(&self, prefs: &SyncPrefs, c: UiColors, cx: &Context<Self>) -> AnyElement {
+        let folder = prefs.folder.trim().to_string();
+        let mono = cx.theme().mono_font_family.clone();
+        v_flex()
+            .w_full()
+            .px_4()
+            .py_3()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(label_with_tooltip(
+                                t("settings.sync.folder_label"),
+                                Some((
+                                    SharedString::new_static("sync-folder-hint"),
+                                    t("settings.sync.folder_hint"),
+                                )),
+                                c.muted,
+                            ))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .when(!folder.is_empty(), |d| d.font_family(mono))
+                                    .truncate()
+                                    .child(if folder.is_empty() {
+                                        t("settings.sync.folder_none")
+                                    } else {
+                                        folder.into()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        CapsuleBtn::outline("sync-folder", t("settings.sync.choose_folder"))
+                            .btn_icon(IconName::FolderOpen)
+                            .on_press(cx.listener(|this, _, w, cx| this.pick_folder(w, cx))),
+                    )
+                    .when(!prefs.folder.trim().is_empty(), |row| {
+                        row.child(
+                            Button::new("sync-folder-reset")
+                                .ghost()
+                                .small()
+                                .label(t("settings.backup.use_default_folder"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    backend(cx).settings.update_app(|a| a.sync.folder.clear());
+                                    this.devices = None;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .into_any_element()
     }
 
     fn render_playtime_row(&self, playtime_only: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -630,33 +633,22 @@ impl SyncPanel {
                             .gap_2()
                             .flex_wrap()
                             .child(
-                                Button::new("rclone-get")
-                                    .primary()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::ExternalLink)
-                                    .label(t("settings.sync.rclone_get"))
-                                    .on_click(|_, _, cx| cx.open_url(RCLONE_INSTALL_URL)),
+                                CapsuleBtn::primary("rclone-get", t("settings.sync.rclone_get"))
+                                    .btn_icon(IconName::ExternalLink)
+                                    .on_press(|_, _, cx| cx.open_url(RCLONE_INSTALL_URL)),
                             )
                             .child(
-                                Button::new("rclone-choose")
-                                    .outline()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("settings.sync.rclone_choose"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.choose_rclone(window, cx)
-                                    })),
+                                CapsuleBtn::outline(
+                                    "rclone-choose",
+                                    t("settings.sync.rclone_choose"),
+                                )
+                                .btn_icon(IconName::FolderOpen)
+                                .on_press(cx.listener(|this, _, w, cx| this.choose_rclone(w, cx))),
                             )
                             .child(
-                                Button::new("rclone-again")
-                                    .ghost()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::RefreshCw)
-                                    .label(t("settings.sync.rclone_again"))
-                                    .on_click(
+                                CapsuleBtn::ghost("rclone-again", t("settings.sync.rclone_again"))
+                                    .btn_icon(IconName::RefreshCw)
+                                    .on_press(
                                         cx.listener(|this, _, _, cx| this.look_for_rclone(cx)),
                                     ),
                             ),
@@ -717,16 +709,15 @@ impl SyncPanel {
                                         )
                                     })
                                     .child(
-                                        Button::new("rclone-refresh")
-                                            .ghost()
-                                            .xsmall()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .icon(IconName::RefreshCw)
-                                            .accessibility_label(t("settings.sync.rclone_again"))
-                                            .tooltip(t("settings.sync.rclone_again"))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.look_for_rclone(cx)
-                                            })),
+                                        CapsuleBtn::icon_only(
+                                            "rclone-refresh",
+                                            IconName::RefreshCw,
+                                            t("settings.sync.rclone_again"),
+                                        )
+                                        .xs()
+                                        .on_press(
+                                            cx.listener(|this, _, _, cx| this.look_for_rclone(cx)),
+                                        ),
                                     ),
                             ),
                     )

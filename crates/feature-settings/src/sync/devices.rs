@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,7 +13,7 @@ use irori_services_backups::SyncDevice;
 use irori_services_backups::backup_schedule::{backup_folder, local_time};
 use irori_services_backups::sync::copies::CopyKind;
 use irori_ui::UiColors;
-use irori_ui::components::Pill;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, Pill};
 use irori_ui::i18n::{t, t_args};
 
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, group_panel, open_confirm_dialog};
@@ -263,12 +263,9 @@ impl SyncPanel {
             t("settings.sync.conflicts_title"),
             "sync-conflicts-desc",
             t("settings.sync.conflicts_description"),
-            Button::new("sync-clear-conflicts")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .label(t("settings.sync.clear"))
-                .on_click(cx.listener(|this, _, _, cx| this.clear_conflicts(cx)))
+            CapsuleBtn::ghost("sync-clear-conflicts", t("settings.sync.clear"))
+                .xs()
+                .on_press(cx.listener(|this, _, _, cx| this.clear_conflicts(cx)))
                 .into_any_element(),
             cx,
         );
@@ -303,4 +300,5 @@ impl SyncPanel {
 }
 
 #[cfg(test)]
+#[path = "devices_tests.rs"]
 mod tests;
