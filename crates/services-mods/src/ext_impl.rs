@@ -19,9 +19,10 @@ use irori_services::{Backend, LaunchParams};
 
 use crate::workshop::{self, WorkshopCard, WorkshopPage};
 use crate::{
-    CollectionPage, CollectionPreview, CollectionReport, CollectionRun, CollectionSort,
-    GameModsSummary, InstallOutcome, ModProgress, ModToolPrefixStatus, ModVersionEntry,
-    ModsServiceExt, ModsView, NexusArchiveImport, RemovedModUndo, StoreInstallOutcome, Svc,
+    CollectionPage, CollectionPreview, CollectionRemoval, CollectionReport, CollectionRun,
+    CollectionSort, GameModsSummary, InstallOutcome, InstalledCollectionSummary, ModProgress,
+    ModToolPrefixStatus, ModVersionEntry, ModsServiceExt, ModsView, NexusArchiveImport,
+    RemovedModUndo, StoreInstallOutcome, Svc,
 };
 
 impl ModsServiceExt for Backend {
@@ -446,6 +447,40 @@ impl ModsServiceExt for Backend {
     }
     fn deliver_collection_companion_done(&self, domain: &str, mod_id: u64) -> bool {
         Svc(self).deliver_collection_companion_done(domain, mod_id)
+    }
+    async fn installed_collections(&self, id: &GameId) -> Result<Vec<InstalledCollectionSummary>> {
+        Svc(self).installed_collections(id).await
+    }
+    async fn collection_removal(
+        &self,
+        id: &GameId,
+        slug: String,
+        file_ids: Vec<u64>,
+    ) -> Result<CollectionRemoval> {
+        Svc(self).collection_removal(id, slug, file_ids).await
+    }
+    async fn set_collection_enabled(&self, id: &GameId, slug: String, on: bool) -> Result<usize> {
+        Svc(self).set_collection_enabled(id, slug, on).await
+    }
+    async fn uninstall_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+    ) -> Result<()> {
+        Svc(self).uninstall_collection(id, slug, remove).await
+    }
+    async fn adopt_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        name: String,
+        required: Vec<u64>,
+        file_ids: Vec<u64>,
+    ) {
+        Svc(self)
+            .adopt_collection(id, slug, name, required, file_ids)
+            .await;
     }
     async fn install_collection(
         &self,

@@ -1420,10 +1420,11 @@ mod fomod_helpers;
 mod nxm;
 pub mod tools;
 pub use collection::{
-    COLLECTION_PAGE_SIZE, CollectionOrigin, CollectionPage, CollectionPlan, CollectionPlanMod,
-    CollectionPreview, CollectionRef, CollectionReport, CollectionRevision, CollectionRun,
-    CollectionSort, CollectionSummary, ExternalResource, ItemState as CollectionItem,
-    NxmCollectionLink, parse_collection_url, pe_version_matches_any,
+    COLLECTION_PAGE_SIZE, CollectionActivity, CollectionOrigin, CollectionPage, CollectionPlan,
+    CollectionPlanMod, CollectionPreview, CollectionRef, CollectionRemoval, CollectionRemovalMod,
+    CollectionReport, CollectionRevision, CollectionRun, CollectionSort, CollectionSummary,
+    ExternalResource, InstalledCollectionSummary, ItemState as CollectionItem, NxmCollectionLink,
+    parse_collection_url, pe_version_matches_any,
 };
 use fomod_helpers::{effective_mod_files, enabled_files, enabled_mod_paths, present_files};
 pub use nxm::can_handle_nxm_links;

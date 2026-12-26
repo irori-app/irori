@@ -6,7 +6,8 @@ mod batch;
 mod bulk_actions;
 mod details;
 mod fomod;
-mod helpers;
+pub(crate) mod helpers;
+mod installed_collections;
 mod link;
 mod list;
 mod loot;
@@ -35,7 +36,9 @@ use irori_mods::DeployMethod;
 use irori_mods::thunderstore::Community;
 use irori_services::Backend;
 use irori_services_mods::mod_batch::{ArchiveBatch, InstalledSelection};
-use irori_services_mods::{InstallOutcome, ModProgress, ModsServiceExt as _, ModsView};
+use irori_services_mods::{
+    InstallOutcome, InstalledCollectionSummary, ModProgress, ModsServiceExt as _, ModsView,
+};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec, open_confirm_modal};
@@ -62,6 +65,8 @@ pub struct ModsPanel {
     selected: Option<String>,
     bulk_selection: InstalledSelection,
     tool_output: Option<(String, usize)>,
+    /// Nexus Mods collections installed into this game.
+    collections: Vec<InstalledCollectionSummary>,
     busy: Option<Busy>,
     archive_batch: Option<ArchiveBatch>,
     /// LOOT is sorting the plugins.
@@ -125,6 +130,7 @@ impl ModsPanel {
             selected: None,
             bulk_selection: InstalledSelection::default(),
             tool_output: None,
+            collections: Vec::new(),
             busy: None,
             archive_batch: None,
             sorting: false,
@@ -163,6 +169,7 @@ impl ModsPanel {
             }
             Err(e) => this.view = Load::Failed(format!("{e:#}").into()),
         });
+        self.load_collections(window, cx);
     }
 
     fn load_community(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -561,6 +568,7 @@ impl Render for ModsPanel {
                     v_flex()
                         .gap_4()
                         .children(self.render_loot(&view, cx))
+                        .children(self.render_installed_collections(cx))
                         .child(list)
                         .children(details)
                         .child(self.render_options(&view, cx))
