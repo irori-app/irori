@@ -198,6 +198,7 @@ fn describe_override(
                 GameHudMode::InheritGlobal => t("settings.hud.mode.inherit_global"),
                 GameHudMode::Disabled => t("settings.hud.mode.disabled"),
                 GameHudMode::Custom => t("settings.hud.mode.custom"),
+                GameHudMode::MangoHudUserConfig => t("settings.hud.mode.user_config"),
             },
             Some(GameSection::PerformanceHud),
         ),

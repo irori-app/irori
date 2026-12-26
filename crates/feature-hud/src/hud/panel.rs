@@ -517,12 +517,26 @@ impl HudPanel {
             HudPanelScope::Global => self.effective_global_mode() == GlobalHudMode::IroriProfile,
             HudPanelScope::PerGame { .. } => match self.game.mode {
                 GameHudMode::Custom => true,
-                GameHudMode::Disabled => false,
+                GameHudMode::Disabled | GameHudMode::MangoHudUserConfig => false,
                 GameHudMode::InheritGlobal => {
                     self.effective_global_mode() == GlobalHudMode::IroriProfile
                 }
             },
         }
+    }
+
+    pub(super) fn using_user_config(&self) -> bool {
+        self.backend == HudBackend::MangoHud
+            && match &self.scope {
+                HudPanelScope::Global => {
+                    self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig
+                }
+                HudPanelScope::PerGame { .. } => {
+                    self.game.mode == GameHudMode::MangoHudUserConfig
+                        || (self.game.mode == GameHudMode::InheritGlobal
+                            && self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig)
+                }
+            }
     }
 
     pub(super) fn effective_global_mode(&self) -> GlobalHudMode {
@@ -654,7 +668,10 @@ impl HudPanel {
     }
 
     fn ensure_per_game_custom(&mut self) {
-        if self.game.mode == GameHudMode::InheritGlobal {
+        if matches!(
+            self.game.mode,
+            GameHudMode::InheritGlobal | GameHudMode::MangoHudUserConfig
+        ) {
             self.game.mode = GameHudMode::Custom;
             self.game.restore_from_global(&self.global);
         } else {

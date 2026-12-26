@@ -118,7 +118,7 @@ impl HudPanel {
             }
             HudPanelScope::PerGame { .. } => {
                 let cur = self.game.mode;
-                let entries = [
+                let mut entries = vec![
                     (
                         "hud-game-mode-inherit",
                         "settings.hud.mode.inherit_global",
@@ -129,14 +129,21 @@ impl HudPanel {
                         "settings.hud.mode.custom",
                         GameHudMode::Custom,
                     ),
-                    (
-                        "hud-game-mode-disabled",
-                        "settings.hud.mode.disabled",
-                        GameHudMode::Disabled,
-                    ),
                 ];
+                if self.backend == HudBackend::MangoHud {
+                    entries.push((
+                        "hud-game-mode-user-config",
+                        "settings.hud.mode.user_config",
+                        GameHudMode::MangoHudUserConfig,
+                    ));
+                }
+                entries.push((
+                    "hud-game-mode-disabled",
+                    "settings.hud.mode.disabled",
+                    GameHudMode::Disabled,
+                ));
                 capsule_choice(
-                    entries.map(|(id, key, mode)| {
+                    entries.into_iter().map(|(id, key, mode)| {
                         seg_opt(
                             id,
                             t(key),
@@ -191,6 +198,9 @@ impl HudPanel {
                     if self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig {
                         notes.push(self.display.user_config_note.clone());
                     }
+                }
+                GameHudMode::MangoHudUserConfig => {
+                    notes.push(self.display.user_config_note.clone());
                 }
                 GameHudMode::Disabled => notes.push(t("settings.hud.mode.disabled_note")),
                 GameHudMode::Custom => {}

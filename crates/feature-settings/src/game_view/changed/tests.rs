@@ -36,6 +36,11 @@ fn describes_panel_overrides_with_readable_summaries() {
         .insert("retroarch".into(), serde_json::Map::new());
     let emu_opts = describe_override("iroriEngineOptions", &s, None);
     assert_eq!(emu_opts.summary, t("settings.game.overridden_one"));
+
+    s.game_hud.mode = GameHudMode::MangoHudUserConfig;
+    let hud = describe_override("iroriGameHud", &s, None);
+    assert_eq!(hud.summary, t("settings.hud.mode.user_config"));
+    assert_eq!(hud.target, Some(GameSection::PerformanceHud));
 }
 
 #[test]

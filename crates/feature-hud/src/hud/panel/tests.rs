@@ -916,9 +916,33 @@ fn mangohud_user_config_hides_editor_and_renders_global_and_per_game(cx: &mut Te
 
             p.set_game_mode(GameHudMode::Custom, window, cx);
             assert!(p.is_editing_profile());
+            assert!(!p.using_user_config());
 
             p.set_game_mode(GameHudMode::Disabled, window, cx);
             assert!(!p.is_editing_profile());
+            assert!(!p.using_user_config());
+        });
+        // Per-game MangoHudUserConfig works independently even when global is IroriProfile.
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::IroriProfile;
+        });
+        g_panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            p.set_game_mode(GameHudMode::MangoHudUserConfig, window, cx);
+            assert_eq!(p.game.mode, GameHudMode::MangoHudUserConfig);
+            assert!(!p.is_editing_profile());
+            assert!(p.using_user_config());
+            let snippet = p
+                .display
+                .steam_snippet
+                .as_deref()
+                .expect("expected Steam snippet for per-game MangoHudUserConfig");
+            assert!(
+                !snippet.contains("MANGOHUD_CONFIGFILE"),
+                "unexpected MANGOHUD_CONFIGFILE in per-game snippet: {snippet}"
+            );
+            p.set_game_mode(GameHudMode::Disabled, window, cx);
+            assert_eq!(p.game.last_mode, GameHudMode::MangoHudUserConfig);
         });
         window.refresh();
         let _ = window.draw(cx);

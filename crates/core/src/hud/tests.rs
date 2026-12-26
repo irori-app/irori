@@ -453,6 +453,65 @@ fn mangohud_user_config_mode_round_trips_and_resolves() {
         resolve_effective_hud(&global, &inherit, false, false, HudBackend::Unsupported),
         ResolvedHud::Off
     );
+
+    // Per-game MangoHudUserConfig round-trips and overrides Off or IroriProfile global mode.
+    let per_game_user_cfg = GameHudSettings {
+        mode: GameHudMode::MangoHudUserConfig,
+        ..Default::default()
+    };
+    let game_json = serde_json::to_string(&per_game_user_cfg).unwrap();
+    assert!(
+        game_json.contains("\"mangoHudUserConfig\""),
+        "json: {game_json}"
+    );
+    let game_decoded: GameHudSettings = serde_json::from_str(&game_json).unwrap();
+    assert_eq!(game_decoded.mode, GameHudMode::MangoHudUserConfig);
+
+    let global_off = GlobalHudSettings::default();
+    let global_irori = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(
+            &global_off,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MangoHud
+        ),
+        ResolvedHud::MangoHudUserConfig
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MangoHud
+        ),
+        ResolvedHud::MangoHudUserConfig
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MetalHud
+        ),
+        ResolvedHud::Off
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::Rtss
+        ),
+        ResolvedHud::Off
+    );
 }
 
 #[test]

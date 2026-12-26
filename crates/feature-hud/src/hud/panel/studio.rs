@@ -148,9 +148,11 @@ impl HudPanel {
         match self.scope {
             HudPanelScope::Global => self.effective_global_mode() != GlobalHudMode::Off,
             _ => {
-                self.game.mode == GameHudMode::Custom
-                    || self.game.mode == GameHudMode::InheritGlobal
-                        && self.effective_global_mode() != GlobalHudMode::Off
+                matches!(
+                    self.game.mode,
+                    GameHudMode::Custom | GameHudMode::MangoHudUserConfig
+                ) || self.game.mode == GameHudMode::InheritGlobal
+                    && self.effective_global_mode() != GlobalHudMode::Off
             }
         }
     }
@@ -196,7 +198,9 @@ impl HudPanel {
                         ),
                         _ => this.set_game_mode(
                             if *on {
-                                if this.game.last_mode == GameHudMode::InheritGlobal
+                                if this.game.last_mode == GameHudMode::MangoHudUserConfig {
+                                    GameHudMode::MangoHudUserConfig
+                                } else if this.game.last_mode == GameHudMode::InheritGlobal
                                     && this.effective_global_mode() != GlobalHudMode::Off
                                 {
                                     GameHudMode::InheritGlobal
@@ -267,6 +271,14 @@ impl HudPanel {
             .child(header)
             .when(matches!(self.scope, HudPanelScope::PerGame { .. }), |v| {
                 v.child(self.render_mode_group(cx))
+                    .when(self.using_user_config(), |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .child(self.display.user_config_note.clone()),
+                        )
+                    })
             })
             .when(
                 enabled && matches!(self.scope, HudPanelScope::Global),
@@ -609,10 +621,7 @@ impl HudPanel {
         };
         let mut right = v_flex().w_full().gap_3().child(self.monitoring_card(cx));
         #[cfg(target_os = "linux")]
-        if !edit
-            && (self.is_editing_profile()
-                || self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig)
-        {
+        if !edit && (self.is_editing_profile() || self.using_user_config()) {
             if !form.gamescope(cx) {
                 right = right.child(self.engine_row(cx));
             } else if self.monitoring_enabled() {

@@ -113,6 +113,9 @@ pub enum GameHudMode {
     /// Older settings saved as `systemDefault` load as this mode.
     #[serde(alias = "systemDefault")]
     Custom,
+    /// Linux: enable MangoHud using the user's own config files
+    /// (`~/.config/MangoHud/MangoHud.conf`, `<game>.conf`, `presets.conf`).
+    MangoHudUserConfig,
     /// Explicitly disable the HUD for this game (`DISABLE_MANGOHUD=1` / `MTL_HUD_ENABLED=0`).
     Disabled,
 }
@@ -1344,6 +1347,10 @@ pub fn resolve_effective_hud(
     legacy_show_fps: bool,
     backend: HudBackend,
 ) -> ResolvedHud {
+    let hydrate = |mut profile: MangoHudProfile| {
+        global.hydrate_profile(&mut profile);
+        Box::new(profile)
+    };
     match backend {
         HudBackend::Unsupported => ResolvedHud::Off,
         HudBackend::MangoHud => match game.mode {
@@ -1353,34 +1360,26 @@ pub fn resolve_effective_hud(
                 if let Some(custom) = game.custom_mangohud.as_ref()
                     && (custom.fps_limit.is_some() || custom.vsync != HudVsync::Default)
                 {
-                    let mut profile = custom.clone();
-                    global.hydrate_profile(&mut profile);
+                    let mut profile = hydrate(custom.clone());
                     profile.no_display = true;
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(profile)
                 } else {
                     ResolvedHud::Disabled
                 }
             }
-            GameHudMode::Custom => {
-                let mut profile = game
-                    .custom_mangohud
+            GameHudMode::Custom => ResolvedHud::MangoHudProfile(hydrate(
+                game.custom_mangohud
                     .clone()
-                    .unwrap_or_else(|| global.mangohud.clone());
-                global.hydrate_profile(&mut profile);
-                ResolvedHud::MangoHudProfile(Box::new(profile))
-            }
+                    .unwrap_or_else(|| global.mangohud.clone()),
+            )),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::MangoHudUserConfig,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::MangoHudUserConfig => ResolvedHud::MangoHudUserConfig,
-                // The legacy `showMangohud` toggle counts as "On".
                 GlobalHudMode::Off if legacy_show_mangohud => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::Off => ResolvedHud::Off,
             },
@@ -1392,9 +1391,9 @@ pub fn resolve_effective_hud(
                     .clone()
                     .unwrap_or_else(|| global.metal.clone()),
             ),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::Off,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => ResolvedHud::MetalHud(global.metal.clone()),
-                // The legacy `showFps` toggle counts as "On".
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_show_fps => {
                     ResolvedHud::MetalHud(global.metal.clone())
                 }
@@ -1408,27 +1407,22 @@ pub fn resolve_effective_hud(
                 if let Some(custom) = game.custom_mangohud.as_ref()
                     && custom.fps_limit.is_some()
                 {
-                    let mut profile = custom.clone();
-                    global.hydrate_profile(&mut profile);
+                    let mut profile = hydrate(custom.clone());
                     profile.no_display = true;
-                    ResolvedHud::RtssProfile(Box::new(profile))
+                    ResolvedHud::RtssProfile(profile)
                 } else {
                     ResolvedHud::Disabled
                 }
             }
-            GameHudMode::Custom => {
-                let mut profile = game
-                    .custom_mangohud
+            GameHudMode::Custom => ResolvedHud::RtssProfile(hydrate(
+                game.custom_mangohud
                     .clone()
-                    .unwrap_or_else(|| global.mangohud.clone());
-                global.hydrate_profile(&mut profile);
-                ResolvedHud::RtssProfile(Box::new(profile))
-            }
+                    .unwrap_or_else(|| global.mangohud.clone()),
+            )),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::Off,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::RtssProfile(Box::new(profile))
+                    ResolvedHud::RtssProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => ResolvedHud::Off,
             },

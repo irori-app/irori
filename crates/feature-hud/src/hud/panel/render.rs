@@ -252,9 +252,7 @@ impl Render for HudPanel {
         }
 
         let editing = self.is_editing_profile();
-        let using_user_config = self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig
-            && (matches!(self.scope, HudPanelScope::Global)
-                || self.game.mode == GameHudMode::InheritGlobal);
+        let using_user_config = self.using_user_config();
         let steam_preview = self.is_steam()
             && self.display.steam_snippet.is_some()
             && self.game.mode != GameHudMode::Disabled
