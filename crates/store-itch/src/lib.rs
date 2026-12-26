@@ -194,8 +194,8 @@ impl ItchStore {
             bus,
             settings,
             Layout {
-                config: paths.store_config_dir(Runner::Itch),
-                cache: paths.store_cache_dir(Runner::Itch),
+                config: paths.store_config_dir(&Runner::Itch),
+                cache: paths.store_cache_dir(&Runner::Itch),
             },
             irori_itch_api::API_BASE,
         )
@@ -297,7 +297,7 @@ impl ItchStore {
     }
 
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
-        irori_core::store_helpers::resolve_install_base(request, Runner::Itch, &(self.settings)())
+        irori_core::store_helpers::resolve_install_base(request, &Runner::Itch, &(self.settings)())
     }
 }
 

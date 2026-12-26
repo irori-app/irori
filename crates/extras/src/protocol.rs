@@ -7,6 +7,8 @@
 //! - `launch?appName=<app>&runner=<runner>[&arg=a&arg=b][&altExe=/abs][&gui=false]`
 //!   (also `launch/?…`)
 //! - `install/<runner>/<app>` and `install?appName=…&runner=…`
+//! - `addon/<id>` (`irori://` only; opens preview and explicit consent flow,
+//!   never silently installs)
 //! - `ping[?…]`
 //!
 //! Runner names accept Heroic's ids plus `epic` / `amazon`. An unknown runner
@@ -53,8 +55,41 @@ pub struct LaunchUrl {
 impl LaunchUrl {
     /// The game ID when the runner is known.
     pub fn game_id(&self) -> Option<GameId> {
-        self.runner.map(|r| GameId::new(r, self.app_name.as_str()))
+        self.runner
+            .as_ref()
+            .map(|r| GameId::new(r.clone(), self.app_name.as_str()))
     }
+}
+
+/// What opening an `irori://addon/<id>` deep link asks the UI to do.
+///
+/// Deep links never trigger silent installation: they only navigate to the
+/// addon's preview and explicit user consent flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddonLinkIntent {
+    PreviewAndConsent,
+}
+
+/// A validated `irori://addon/<id>` preview/consent navigation intent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonPreviewRequest {
+    pub addon_id: String,
+    pub intent: AddonLinkIntent,
+}
+
+/// Validate a pack or addon ID (matching `irori_packs::is_valid_pack_id`).
+///
+/// Rejects empty IDs, lengths over 96 bytes, leading/trailing dots, `..`
+/// traversal, uppercase ASCII, path separators, whitespace, and invalid chars.
+pub fn is_valid_pack_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && !id.starts_with('.')
+        && !id.ends_with('.')
+        && !id.contains("..")
+        && id.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'_')
+        })
 }
 
 /// What a protocol URL asks for.
@@ -67,6 +102,9 @@ pub enum ProtocolAction {
         runner: Option<Runner>,
         app_name: String,
     },
+    /// Open preview and explicit user consent for a community addon (`irori://addon/<id>`).
+    /// Never triggers silent installation.
+    AddonPreview(AddonPreviewRequest),
     /// Liveness check; only logged. Carries the query parameters.
     Ping { params: Vec<(String, String)> },
     /// Anything else (ignored by the caller).
@@ -98,6 +136,14 @@ pub fn launch_url(id: &GameId) -> String {
         id.runner.id(),
         util::encode_component(&id.app_name)
     )
+}
+
+/// `irori://addon/<id>` preview/consent link after validating `addon_id`.
+pub fn addon_preview_url(addon_id: &str) -> Result<String> {
+    if !is_valid_pack_id(addon_id) {
+        bail!("invalid addon id for deep link: {addon_id}");
+    }
+    Ok(format!("irori://addon/{addon_id}"))
 }
 
 /// Parse an `irori://` or `heroic://` URL.
@@ -169,6 +215,16 @@ pub fn parse(input: &str) -> Result<ProtocolRequest> {
             }
             ProtocolAction::Install { runner, app_name }
         }
+        "addon" => {
+            if scheme != Scheme::Irori {
+                bail!("addon deep links require the irori:// scheme");
+            }
+            let addon_id = parse_addon_id(trimmed, &segments)?;
+            ProtocolAction::AddonPreview(AddonPreviewRequest {
+                addon_id,
+                intent: AddonLinkIntent::PreviewAndConsent,
+            })
+        }
         "ping" => ProtocolAction::Ping { params: query },
         other => ProtocolAction::Unknown {
             action: other.to_string(),
@@ -239,6 +295,45 @@ where
 fn starts_with_ci(s: &str, prefix: &str) -> bool {
     s.get(..prefix.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+}
+
+/// Extract and strictly validate `<id>` from `irori://addon/<id>`.
+///
+/// Inspects both the raw path before URL dot-segment normalization (so inputs
+/// like `irori://addon/foo/../community.ok` cannot bypass traversal checks)
+/// and the decoded path segment against [`is_valid_pack_id`].
+fn parse_addon_id(raw_url: &str, decoded_segments: &[String]) -> Result<String> {
+    let after_scheme = raw_url
+        .get("irori://".len()..)
+        .ok_or_else(|| anyhow!("missing irori:// scheme in addon link"))?;
+    let before_query = after_scheme
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(after_scheme);
+    let raw_path = before_query
+        .split_once('/')
+        .map(|(_, path)| path)
+        .unwrap_or("");
+    let raw_lower = raw_path.to_ascii_lowercase();
+    if raw_path.is_empty()
+        || raw_path.contains("..")
+        || raw_path.contains('\\')
+        || raw_lower.contains("%2e")
+        || raw_lower.contains("%2f")
+        || raw_lower.contains("%5c")
+    {
+        bail!("invalid addon id path in deep link");
+    }
+    if raw_path.split('/').filter(|s| !s.is_empty()).count() != 1 || decoded_segments.len() != 1 {
+        bail!("addon deep link must contain exactly one pack id segment");
+    }
+    let Some(id) = decoded_segments.first() else {
+        bail!("missing addon id in protocol URL");
+    };
+    if !is_valid_pack_id(id) {
+        bail!("invalid addon id `{id}` in protocol URL");
+    }
+    Ok(id.clone())
 }
 
 #[cfg(test)]
@@ -357,5 +452,64 @@ mod tests {
         assert_eq!(r.scheme, Scheme::Heroic);
         assert!(r.hides_window(false));
         assert!(find_in_args(["irori", "--foo"]).is_none());
+    }
+
+    #[test]
+    fn addon_deep_link_accepts_valid_ids_and_returns_preview_consent_only() {
+        let req = parse("irori://addon/community.midnight-shelf").unwrap();
+        assert_eq!(req.scheme, Scheme::Irori);
+        assert!(!req.hides_window(true));
+        assert_eq!(
+            req.action,
+            ProtocolAction::AddonPreview(AddonPreviewRequest {
+                addon_id: "community.midnight-shelf".into(),
+                intent: AddonLinkIntent::PreviewAndConsent,
+            })
+        );
+
+        let reverse_dns = parse("irori://addon/org.irori.ember_dusk").unwrap();
+        assert_eq!(
+            reverse_dns.action,
+            ProtocolAction::AddonPreview(AddonPreviewRequest {
+                addon_id: "org.irori.ember_dusk".into(),
+                intent: AddonLinkIntent::PreviewAndConsent,
+            })
+        );
+
+        // Even with install/silent query parameters, intent MUST remain PreviewAndConsent.
+        let with_query = parse("irori://addon/community.ember?install=true&silent=1").unwrap();
+        assert_eq!(
+            with_query.action,
+            ProtocolAction::AddonPreview(AddonPreviewRequest {
+                addon_id: "community.ember".into(),
+                intent: AddonLinkIntent::PreviewAndConsent,
+            })
+        );
+
+        let built = addon_preview_url("community.midnight-shelf").unwrap();
+        assert_eq!(built, "irori://addon/community.midnight-shelf");
+        assert!(addon_preview_url("../escape").is_err());
+    }
+
+    #[test]
+    fn addon_deep_link_rejects_traversal_uppercase_and_malformed_ids() {
+        for bad in [
+            "irori://addon/",
+            "irori://addon",
+            "irori://addon/..%2Fescape",
+            "irori://addon/../community.ok",
+            "irori://addon/foo/../community.ok",
+            "irori://addon/community..bad",
+            "irori://addon/.hidden",
+            "irori://addon/trailing.",
+            "irori://addon/Community.Upper",
+            "irori://addon/community.bad/extra",
+            "irori://addon/community.bad!char",
+            "irori://addon/community%20space",
+            "irori://addon/community%5Cslash",
+            "heroic://addon/community.midnight-shelf",
+        ] {
+            assert!(parse(bad).is_err(), "expected `{bad}` to be rejected");
+        }
     }
 }

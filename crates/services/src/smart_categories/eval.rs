@@ -208,15 +208,6 @@ impl CategoryIndex {
         self.smart.get(id).is_some_and(|s| s.contains(game))
     }
 
-    /// The smart categories `game` is in.
-    pub fn smart_of(&self, game: &GameId) -> Vec<&str> {
-        self.smart
-            .iter()
-            .filter(|(_, games)| games.contains(game))
-            .map(|(id, _)| id.as_str())
-            .collect()
-    }
-
     /// How many games a category shows (hidden ones aside).
     pub fn count(&self, category: &CategoryRef) -> usize {
         self.counts.get(category).copied().unwrap_or(0)

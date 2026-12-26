@@ -197,7 +197,7 @@ impl Backend {
             "Close the game before merging it"
         );
         let store = self
-            .store(Runner::Sideload)
+            .store(&Runner::Sideload)
             .context("added games aren't available")?;
         self.carry_over_game(other, keep)?;
         store

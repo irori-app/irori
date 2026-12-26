@@ -494,11 +494,11 @@ impl YearReviewView {
 
     fn story_stores(&self, c: StoryCtx<'_>) -> AnyElement {
         let top = c.r.stores.first().map_or(1, |(_, s)| *s).max(1);
-        let rows = c.r.stores.iter().map(|&(runner, s)| {
+        let rows = c.r.stores.iter().map(|(runner, s)| {
             bar_row(
-                runner.store_name().into(),
-                hours(s),
-                s as f32 / top as f32,
+                runner.store_name().to_string().into(),
+                hours(*s),
+                *s as f32 / top as f32,
                 c.primary,
                 c.ink,
             )

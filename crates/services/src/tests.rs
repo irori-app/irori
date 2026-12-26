@@ -128,7 +128,18 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Emulation,
         Runner::Sideload,
     ] {
-        assert!(crate::refreshes_offline(runner), "{runner}");
+        assert!(
+            irori_core::StoreDescriptor::native(
+                runner.clone(),
+                runner.manages_installs(),
+                false,
+                false,
+                false
+            )
+            .capabilities
+            .refreshes_offline,
+            "{runner}"
+        );
     }
     for runner in [
         Runner::Legendary,
@@ -138,7 +149,18 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Itch,
         Runner::Xbox,
     ] {
-        assert!(!crate::refreshes_offline(runner), "{runner}");
+        assert!(
+            !irori_core::StoreDescriptor::native(
+                runner.clone(),
+                runner.manages_installs(),
+                false,
+                false,
+                false
+            )
+            .capabilities
+            .refreshes_offline,
+            "{runner}"
+        );
     }
 }
 
@@ -204,7 +226,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
     for _ in 0..2 {
         let e = b
             .runtime()
-            .block_on(b.refresh_store(Runner::Gog, false))
+            .block_on(b.refresh_store(&Runner::Gog, false))
             .unwrap_err();
         assert!(SessionExpired::of(&e).is_some());
     }
@@ -220,7 +242,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
 
     store.refused.store(false, Ordering::SeqCst);
     b.runtime()
-        .block_on(b.refresh_store(Runner::Gog, false))
+        .block_on(b.refresh_store(&Runner::Gog, false))
         .unwrap();
     assert!(b.expired_logins().is_empty());
 }
@@ -255,7 +277,7 @@ struct LoggedOutUpdateStore {
 #[async_trait]
 impl Store for LoggedOutUpdateStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -1113,7 +1135,7 @@ impl ListStore {
             .map(|(app, title)| {
                 Arc::new(
                     GameInfo {
-                        runner: Some(runner),
+                        runner: Some(runner.clone()),
                         app_name: (*app).into(),
                         title: (*title).into(),
                         ..Default::default()
@@ -1129,7 +1151,7 @@ impl ListStore {
 #[async_trait]
 impl Store for ListStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -2122,7 +2144,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     #[irori_core::async_trait]
     impl irori_core::Store for CountingStore {
         fn runner(&self) -> Runner {
-            self.runner
+            self.runner.clone()
         }
         async fn init(&self) -> anyhow::Result<()> {
             Ok(())
@@ -2251,11 +2273,11 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     let b = Backend::start_headless(|_, _| vec![gog_store, steam_store]).unwrap();
     let rt = b.runtime();
 
-    let cookies = irori_core::Paths::get().store_window_dir(Runner::Gog);
+    let cookies = irori_core::Paths::get().store_window_dir(&Runner::Gog);
     std::fs::create_dir_all(&cookies).unwrap();
     std::fs::write(cookies.join("Cookies"), "secret").unwrap();
 
-    rt.block_on(b.disconnect_store(Runner::Gog)).unwrap();
+    rt.block_on(b.disconnect_store(&Runner::Gog)).unwrap();
     assert_eq!(gog_disc.load(Ordering::Relaxed), 1);
     assert!(!cookies.exists(), "disconnect removes store window cookies");
 
@@ -2639,7 +2661,7 @@ fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
 
     // Write `launchers.json` for a third-party launcher prefix.
     let launchers_path = irori_core::Paths::get()
-        .store_config_dir(Runner::Launchers)
+        .store_config_dir(&Runner::Launchers)
         .join("launchers.json");
     irori_core::json_store::write(
         &launchers_path,
@@ -2861,7 +2883,7 @@ impl FakeStartupStore {
 #[async_trait]
 impl Store for FakeStartupStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         if let Some(started) = &self.init_started {
@@ -2876,7 +2898,7 @@ impl Store for FakeStartupStore {
         *self.user.lock() = self.pending_user.clone();
         *self.games.lock() = self.pending_games.clone();
         if let Some(bus) = &self.bus {
-            bus.emit(Event::LibraryChanged(self.runner));
+            bus.emit(Event::LibraryChanged(self.runner.clone()));
         }
         Ok(())
     }
@@ -3180,11 +3202,11 @@ fn startup_coalesces_mid_init_events_into_single_library_updated() {
         runners
             .iter()
             .enumerate()
-            .map(|(i, &runner)| {
-                let mut store = FakeStartupStore::new(runner);
+            .map(|(i, runner)| {
+                let mut store = FakeStartupStore::new(runner.clone());
                 store.bus = Some(bus.clone());
                 store.pending_games = vec![fake_game(
-                    runner,
+                    runner.clone(),
                     &format!("game-{i}"),
                     &format!("Game {i}"),
                     true,

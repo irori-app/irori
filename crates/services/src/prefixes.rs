@@ -247,7 +247,7 @@ impl Backend {
         let default = app.game.wine_prefix.trim();
         let default_prefix = (!default.is_empty()).then(|| irori_core::paths::expand_home(default));
         let launchers_state = Paths::get()
-            .store_config_dir(Runner::Launchers)
+            .store_config_dir(&Runner::Launchers)
             .join("launchers.json");
         irori_core::task::spawn_blocking(move || {
             let mut sources = Sources {

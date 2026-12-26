@@ -43,7 +43,7 @@ impl GamePage {
         let id = self.id.clone();
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(id.runner)
+                .store(&id.runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
             store.extras(&id.app_name).await
         });

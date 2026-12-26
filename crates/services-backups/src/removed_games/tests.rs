@@ -23,7 +23,7 @@ struct ListStore {
 #[async_trait]
 impl Store for ListStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())

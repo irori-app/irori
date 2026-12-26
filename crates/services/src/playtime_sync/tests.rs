@@ -67,7 +67,7 @@ impl FakePlaytimeStore {
 #[irori_core::async_trait]
 impl irori_core::Store for FakePlaytimeStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> anyhow::Result<()> {
         Ok(())
@@ -218,7 +218,7 @@ fn connect_steam_local_and_refresh_account_sync_playtime() {
         .last_played
         .lock()
         .insert("620".into(), "2026-02-01T15:30:00Z".into());
-    rt.block_on(b.refresh_account(Runner::Steam, "main", true))
+    rt.block_on(b.refresh_account(&Runner::Steam, "main", true))
         .unwrap();
     assert_eq!(
         steam
@@ -268,7 +268,7 @@ fn sync_store_playtime_now_and_for_report_counts_and_work_offline_for_steam() {
     // Explicit sync_store_playtime_now refreshes Steam and returns updated count.
     steam.playtime.lock().insert("400".into(), 120);
     let report = rt
-        .block_on(b.sync_store_playtime_now(Runner::Steam))
+        .block_on(b.sync_store_playtime_now(&Runner::Steam))
         .unwrap();
     assert_eq!(report.playtime_games, 1);
     assert_eq!(report.updated_games(), 1);
@@ -277,7 +277,7 @@ fn sync_store_playtime_now_and_for_report_counts_and_work_offline_for_steam() {
 
     // Second call with no new playtime reports 0 updated games.
     let again = rt
-        .block_on(b.sync_store_playtime_now(Runner::Steam))
+        .block_on(b.sync_store_playtime_now(&Runner::Steam))
         .unwrap();
     assert!(!again.changed());
     assert_eq!(again.updated_games(), 0);
@@ -286,7 +286,7 @@ fn sync_store_playtime_now_and_for_report_counts_and_work_offline_for_steam() {
     let before = steam.refreshes.load(std::sync::atomic::Ordering::SeqCst);
     steam.playtime.lock().insert("400".into(), 150);
     let loaded = rt
-        .block_on(b.sync_store_playtime_for(Runner::Steam))
+        .block_on(b.sync_store_playtime_for(&Runner::Steam))
         .unwrap();
     assert_eq!(loaded.playtime_games, 1);
     assert_eq!(
@@ -344,7 +344,7 @@ fn steam_playtime_sync_surfaces_newer_game_in_recent_and_undismisses_on_new_play
         .lock()
         .insert("620991".into(), "2026-02-01T15:00:00Z".into());
     let report = rt
-        .block_on(b.sync_store_playtime_for(Runner::Steam))
+        .block_on(b.sync_store_playtime_for(&Runner::Steam))
         .unwrap();
     assert_eq!(report.last_played_games, 1);
 
@@ -354,7 +354,7 @@ fn steam_playtime_sync_surfaces_newer_game_in_recent_and_undismisses_on_new_play
     // Dismissing Portal 2 keeps it out across re-syncs with the same timestamp.
     b.userdata.remove_recent(&steam_id);
     let again = rt
-        .block_on(b.sync_store_playtime_for(Runner::Steam))
+        .block_on(b.sync_store_playtime_for(&Runner::Steam))
         .unwrap();
     assert_eq!(again.last_played_games, 0);
     let after_dismiss: Vec<GameId> = b.recent_games(false).into_iter().map(|g| g.id()).collect();
@@ -366,7 +366,7 @@ fn steam_playtime_sync_surfaces_newer_game_in_recent_and_undismisses_on_new_play
         .lock()
         .insert("620991".into(), "2026-02-02T12:00:00Z".into());
     let newer = rt
-        .block_on(b.sync_store_playtime_for(Runner::Steam))
+        .block_on(b.sync_store_playtime_for(&Runner::Steam))
         .unwrap();
     assert_eq!(newer.last_played_games, 1);
     let after_replay: Vec<GameId> = b.recent_games(false).into_iter().map(|g| g.id()).collect();

@@ -94,7 +94,7 @@ impl GamePage {
         let store_pill = pill_shell(self.ink.panel, c.hairline)
             .id("drawer-hero-store")
             .text_color(self.ink.text);
-        let store_pill = match StoreLogo::of_runner(game.runner()) {
+        let store_pill = match StoreLogo::of_runner(&game.runner()) {
             Some(logo) => store_pill
                 .size(rems(1.65))
                 .flex_shrink_0()
@@ -290,8 +290,8 @@ impl GamePage {
 
         let mut buttons: Vec<AnyElement> = Vec::new();
         if let Some(url) = self.details_store_url(game) {
-            let runner = self.id.runner;
-            let icon = match StoreLogo::of_runner(runner) {
+            let runner = self.id.runner.clone();
+            let icon = match StoreLogo::of_runner(&runner) {
                 Some(logo) => logo.icon().small().into_any_element(),
                 None => Icon::new(IconName::Store).small().into_any_element(),
             };
@@ -300,7 +300,7 @@ impl GamePage {
             buttons.push(
                 circle(("drawer-link-store", 0), tip, icon)
                     .on_click(move |_, window, cx| {
-                        irori_ui::hooks::open_store_page(runner, url.clone(), window, cx)
+                        irori_ui::hooks::open_store_page(runner.clone(), url.clone(), window, cx)
                     })
                     .into_any_element(),
             );

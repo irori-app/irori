@@ -69,6 +69,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/framegen",
     "crates/helper-ipc",
     "crates/media-hls",
+    "crates/packs",
     "crates/rich-text",
     "crates/services",
     "crates/services-backups",
@@ -77,6 +78,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-media-tuning",
     "crates/services-mods",
     "crates/steam-controller",
+    "crates/store-extension",
     "crates/ui-bigpicture",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
@@ -111,6 +113,7 @@ LAYER_3_DOMAIN = frozenset({
     "crates/ludusavi",
     "crates/media-hls",
     "crates/mods",
+    "crates/packs",
     "crates/platform",
     "crates/reshade",
     "crates/rtss",
@@ -122,6 +125,22 @@ LAYER_3_DOMAIN = frozenset({
     "crates/troubleshoot",
     "crates/web-downloads",
     "crates/windows-sandbox",
+})
+LAYER_4_STORE_ADAPTERS = frozenset({
+    "crates/store-amazon",
+    "crates/store-emulation",
+    "crates/store-epic",
+    "crates/store-extension",
+    "crates/store-gamejolt",
+    "crates/store-gog",
+    "crates/store-itch",
+    "crates/store-launchers",
+    "crates/store-psn",
+    "crates/store-recomp",
+    "crates/store-sideload",
+    "crates/store-steam",
+    "crates/store-xbox",
+    "crates/store-zoom",
 })
 LAYER_4_SERVICES = frozenset({
     "crates/services",
@@ -275,6 +294,7 @@ def check_five_layer_dag(
         | LAYER_1_DEPOT
         | LAYER_2_PROTOCOL
         | LAYER_3_DOMAIN
+        | LAYER_4_STORE_ADAPTERS
         | LAYER_4_SERVICES
         | LAYER_5_UI_KIT
         | LAYER_5_UI
@@ -285,7 +305,7 @@ def check_five_layer_dag(
 
     for rel in sorted(pkgs):
         wd = deps_map.get(rel, set()) & active_pkgs
-        if rel not in known_fixed and rel not in store_rels and rel not in feature_rels:
+        if rel not in known_fixed and rel not in feature_rels:
             problems.append(
                 f"{rel}/Cargo.toml: active crate is not assigned to a layer in .github/scripts/check_architecture.py"
             )
@@ -311,6 +331,13 @@ def check_five_layer_dag(
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: domain crate must not depend on store/services/UI (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_4_STORE_ADAPTERS:
+            other_stores = {pkgs[r] for r in store_rels if r != rel}
+            bad = wd & (other_stores | services_pkgs | ui_pkgs)
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: store adapter must not depend on other store-*/services/UI crates (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_4_SERVICES:
             bad = wd & (store_pkgs | ui_pkgs)

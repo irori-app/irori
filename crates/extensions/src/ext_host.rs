@@ -1,45 +1,147 @@
 //! Lazy out-of-process supervisor for `irori-ext-host` (`docs/EXTENSIONS.md` Section 3).
 //!
 //! Invariants:
-//! - Zero spawned processes, zero idle CPU, and zero extra RAM when zero
-//!   extensions are enabled.
+//! - Zero spawned processes, zero idle CPU, and zero extra RAM before explicit
+//!   invocation or when zero extensions are enabled.
+//! - Dedicated `irori-ext-host` worker process per `(ext_id, slot_id)` under
+//!   `max_concurrent_spawns = 2` and `max_active_workers = 4` with LRU eviction
+//!   of idle workers.
+//! - Event-driven idle hibernation (`tokio::time::sleep_until` + `Notify`,
+//!   TTL 60 s for store/general extensions, 30 s for UI-only extensions) plus
+//!   `hibernate_idle()` hooked from `Backend::clear_volatile_caches()`.
 //! - Resolves `irori-ext-host` strictly beside `current_exe()` (no PATH lookup).
-//! - Communicates over private `stdin`/`stdout` pipes using `Content-Length`
-//!   JSON-RPC 2.0 via `irori-helper-ipc`.
-//! - Enforces the 3-failures-in-60s kill-switch per extension and mediates all
-//!   outbound HTTP requests through `irori_core::http` with `https`-only exact
-//!   host allowlist and offline-mode checks.
+//! - Communicates over multiplexed bidirectional `Content-Length` JSON-RPC 2.0
+//!   pipes (8 MiB cap) via `irori-helper-ipc`.
+//! - Enforces the 3-failures-in-60s kill-switch per `ext_id`, strictly
+//!   excluding aborts caused by `CancellationToken` (user pause/cancel or
+//!   offline mode).
+
+pub(crate) mod factory;
+mod pool;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_helper_ipc::content_length_rpc::{
-    DEFAULT_MAX_FRAME_BYTES, RpcRequest, RpcResponse, read_frame, write_frame,
-};
-use irori_helper_ipc::supervisor::{
-    DEFAULT_STDERR_CAP, KillSwitch, drain_bounded_stderr, spawn_piped_helper,
-};
+use irori_core::process::CancellationToken;
+use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
+use irori_helper_ipc::supervisor::KillSwitch;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::BufReader;
-use tokio::process::{Child, ChildStdin, ChildStdout};
 use url::Url;
+
+use crate::consent::ConsentStore;
+use crate::host_api::HostCapabilities;
+
+use self::factory::ProcessWorkerFactory;
+use self::pool::{WorkerPool, classify_rpc_error};
+
+/// Default account/isolation slot identifier for single-slot extensions.
+pub const DEFAULT_SLOT_ID: &str = "default";
+/// Maximum worker processes booting/loading concurrently.
+pub const MAX_CONCURRENT_SPAWNS: usize = 2;
+/// Maximum live `irori-ext-host` worker processes in the pool (LRU eviction).
+pub const MAX_ACTIVE_WORKERS: usize = 4;
+/// Idle hibernation TTL for store adapters and general/background extensions.
+pub const DEFAULT_IDLE_TTL: Duration = Duration::from_secs(60);
+/// Idle hibernation TTL for UI-only extensions.
+pub const UI_ONLY_IDLE_TTL: Duration = Duration::from_secs(30);
+/// Maximum response body accepted by [`ExtHostManager::mediated_get`] (4 MiB).
+pub const MAX_MEDIATED_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_HOOK_TIMEOUT_MS: u64 = 30_000;
 const RPC_TIMEOUT_HEADROOM: Duration = Duration::from_secs(1);
 const KILL_SWITCH_THRESHOLD: usize = 3;
 const KILL_SWITCH_WINDOW: Duration = Duration::from_secs(60);
-/// Maximum response body accepted by [`ExtHostManager::mediated_get`] (4 MiB).
-pub const MAX_MEDIATED_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(windows)]
 const EXT_HOST_BIN_NAME: &str = "irori-ext-host.exe";
 #[cfg(not(windows))]
 const EXT_HOST_BIN_NAME: &str = "irori-ext-host";
+
+/// Alias matching the Phase 2a architecture specification.
+pub type ExtHostSupervisor = ExtHostManager;
+
+/// Unique isolation key for a worker process (`(ext_id, slot_id)`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WorkerKey {
+    pub ext_id: String,
+    pub slot_id: String,
+}
+
+impl WorkerKey {
+    pub fn new(ext_id: impl Into<String>, slot_id: impl Into<String>) -> Self {
+        Self {
+            ext_id: ext_id.into(),
+            slot_id: slot_id.into(),
+        }
+    }
+
+    pub fn default_slot(ext_id: impl Into<String>) -> Self {
+        Self::new(ext_id, DEFAULT_SLOT_ID)
+    }
+}
+
+/// Pool capacity and hibernation settings for [`ExtHostManager`].
+#[derive(Debug, Clone)]
+pub struct ExtHostConfig {
+    pub max_concurrent_spawns: usize,
+    pub max_active_workers: usize,
+    pub general_idle_ttl: Duration,
+    pub ui_only_idle_ttl: Duration,
+}
+
+impl Default for ExtHostConfig {
+    fn default() -> Self {
+        Self {
+            max_concurrent_spawns: MAX_CONCURRENT_SPAWNS,
+            max_active_workers: MAX_ACTIVE_WORKERS,
+            general_idle_ttl: DEFAULT_IDLE_TTL,
+            ui_only_idle_ttl: UI_ONLY_IDLE_TTL,
+        }
+    }
+}
+
+/// Error returned when an extension invocation is aborted via
+/// [`CancellationToken`] (user pause/cancel or offline mode). Never trips the
+/// per-extension kill-switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallCancelledError;
+
+impl CallCancelledError {
+    pub fn is_in(err: &anyhow::Error) -> bool {
+        err.chain().any(|cause| cause.is::<Self>())
+    }
+}
+
+impl std::fmt::Display for CallCancelledError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "extension invocation cancelled")
+    }
+}
+
+impl std::error::Error for CallCancelledError {}
+
+/// Context supplied to host reverse-RPC handlers invoked by a worker.
+#[derive(Debug, Clone)]
+pub struct ReverseRpcContext {
+    pub key: WorkerKey,
+    pub manifest: ExtensionManifest,
+}
+
+/// Boxed async return type for [`ReverseRpcHandler`].
+pub type ReverseRpcFuture =
+    Pin<Box<dyn std::future::Future<Output = std::result::Result<Value, RpcError>> + Send>>;
+
+/// Pluggable host-side handler for worker-originated reverse-RPC requests.
+pub type ReverseRpcHandler =
+    Arc<dyn Fn(ReverseRpcContext, RpcRequest) -> ReverseRpcFuture + Send + Sync>;
 
 /// Default-deny capability manifest matching `crates/ext-host/src/manifest.rs`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +155,19 @@ pub struct ExtensionPermissions {
     #[serde(default)]
     pub pre_launch_hook: bool,
     #[serde(default)]
+    pub store_adapter: bool,
+    #[serde(default)]
     pub ui_slots: Vec<String>,
+    #[serde(default)]
+    pub kv: bool,
+    #[serde(default)]
+    pub secrets: bool,
+    #[serde(default)]
+    pub fs_read_roots: Vec<String>,
+    #[serde(default)]
+    pub launch_uri_schemes: Vec<String>,
+    #[serde(default)]
+    pub multi_account: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +180,17 @@ pub struct ExtensionManifest {
     pub entry: String,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
+}
+
+impl ExtensionManifest {
+    /// True when the extension declares UI slots without store-adapter,
+    /// metadata-write, or pre-launch capabilities (30 s hibernation TTL).
+    pub fn is_ui_only(&self) -> bool {
+        !self.permissions.ui_slots.is_empty()
+            && !self.permissions.store_adapter
+            && !self.permissions.metadata_write
+            && !self.permissions.pre_launch_hook
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,19 +219,18 @@ impl std::fmt::Display for MediatedFetchError {
 
 impl std::error::Error for MediatedFetchError {}
 
-struct RunningHost {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: u64,
-    loaded: BTreeSet<String>,
+thread_local! {
+    static SCOPED_EXT_HOST: std::cell::RefCell<Option<Arc<ExtHostManager>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Lazy supervisor for `irori-ext-host`.
+/// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
-    suppressed: std::sync::atomic::AtomicBool,
-    host: tokio::sync::Mutex<Option<RunningHost>>,
+    suppressed: AtomicBool,
+    pool: Arc<WorkerPool>,
+    next_invocation_seq: AtomicU64,
+    enabled: Mutex<BTreeSet<String>>,
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
     auto_disabled: Mutex<BTreeSet<String>>,
 }
@@ -118,38 +242,163 @@ impl Default for ExtHostManager {
 }
 
 impl ExtHostManager {
-    /// Create a lazy manager. Does NOT spawn `irori-ext-host`.
+    /// Create a lazy supervisor. Does NOT spawn any `irori-ext-host` processes.
     pub fn new() -> Self {
+        Self::with_config(ExtHostConfig::default())
+    }
+
+    /// Create a lazy supervisor wired with [`HostCapabilities`] and
+    /// [`ConsentStore`] rooted at `paths`. Does NOT spawn any worker processes.
+    pub fn for_paths(paths: &irori_core::Paths) -> Self {
+        let storage = Arc::new(crate::ExtensionStorageLayout::from_paths(paths));
+        let consent = Arc::new(ConsentStore::new(
+            crate::ExtensionStorageLayout::from_paths(paths),
+        ));
+        let host_caps = Arc::new(HostCapabilities::new(
+            storage,
+            crate::ConfinedFsPolicy::from_paths(paths),
+        ));
+        let mgr = Self::new();
+        mgr.set_host_capabilities(host_caps);
+        mgr.set_consent_store(consent);
+        mgr
+    }
+
+    /// Run `f` with `mgr` bound as the thread-local active [`ExtHostManager`]
+    /// so store construction callbacks (e.g. `stores::build`) share the exact
+    /// same supervisor instance owned by `Backend::ext_host`.
+    pub fn scope_current<R>(mgr: &Arc<Self>, f: impl FnOnce() -> R) -> R {
+        struct Reset(Option<Arc<ExtHostManager>>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                SCOPED_EXT_HOST.with(|cell| {
+                    *cell.borrow_mut() = self.0.take();
+                });
+            }
+        }
+        let prev = SCOPED_EXT_HOST.with(|cell| cell.borrow_mut().replace(Arc::clone(mgr)));
+        let _reset = Reset(prev);
+        f()
+    }
+
+    /// Retrieve the thread-local [`ExtHostManager`] bound by [`Self::scope_current`].
+    pub fn current_scoped() -> Option<Arc<Self>> {
+        SCOPED_EXT_HOST.with(|cell| cell.borrow().clone())
+    }
+
+    /// Create a lazy supervisor with custom pool/TTL configuration.
+    pub fn with_config(config: ExtHostConfig) -> Self {
+        let factory = Arc::new(ProcessWorkerFactory::new(None));
+        Self::from_parts(None, config, factory)
+    }
+
+    /// Test constructor pointing at an explicit `irori-ext-host` binary path.
+    pub fn with_binary_path(path: PathBuf) -> Self {
+        let factory = Arc::new(ProcessWorkerFactory::new(Some(path.clone())));
+        Self::from_parts(Some(path), ExtHostConfig::default(), factory)
+    }
+
+    /// Test constructor pointing at an explicit binary path with custom config.
+    pub fn with_binary_and_config(path: PathBuf, config: ExtHostConfig) -> Self {
+        let factory = Arc::new(ProcessWorkerFactory::new(Some(path.clone())));
+        Self::from_parts(Some(path), config, factory)
+    }
+
+    pub(crate) fn from_parts(
+        binary_override: Option<PathBuf>,
+        config: ExtHostConfig,
+        factory: Arc<dyn self::factory::WorkerFactory>,
+    ) -> Self {
         Self {
-            binary_override: None,
-            suppressed: std::sync::atomic::AtomicBool::new(false),
-            host: tokio::sync::Mutex::new(None),
+            binary_override,
+            suppressed: AtomicBool::new(false),
+            pool: WorkerPool::new(config, factory),
+            next_invocation_seq: AtomicU64::new(1),
+            enabled: Mutex::new(BTreeSet::new()),
             kill_switches: Mutex::new(BTreeMap::new()),
             auto_disabled: Mutex::new(BTreeSet::new()),
         }
     }
 
-    /// Test constructor pointing at an explicit `irori-ext-host` binary path.
-    pub fn with_binary_path(path: PathBuf) -> Self {
-        Self {
-            binary_override: Some(path),
-            ..Self::new()
-        }
+    /// Install a custom host reverse-RPC dispatcher for workers spawned by this
+    /// supervisor (used by Phase 2b host capabilities and offline tests).
+    pub fn set_reverse_rpc_handler(&self, handler: ReverseRpcHandler) {
+        self.pool.set_reverse_handler(handler);
+    }
+
+    /// Wire the mediated host capability suite (`host.http.fetch`, `host.kv.*`,
+    /// `host.secrets.*`, `host.fs.*`) into reverse-RPC dispatch and close
+    /// per-slot `kv.sqlite` connections automatically on worker hibernation.
+    pub fn set_host_capabilities(&self, caps: Arc<HostCapabilities>) {
+        let on_hibernate = Arc::clone(&caps);
+        self.pool
+            .set_shutdown_hook(Arc::new(move |key| on_hibernate.on_worker_hibernate(key)));
+        self.pool.set_reverse_handler(caps.as_reverse_rpc_handler());
+    }
+
+    /// Enforce SHA-256 bundle and grant verification via `store` before every
+    /// `irori-ext-host` worker spawn.
+    pub fn set_consent_store(&self, store: Arc<ConsentStore>) {
+        self.pool.set_consent_store(store);
     }
 
     /// Suppress helper spawning (used under `--safe-mode` or crash recovery).
     pub fn set_suppressed(&self, suppressed: bool) {
-        self.suppressed
-            .store(suppressed, std::sync::atomic::Ordering::Relaxed);
+        self.suppressed.store(suppressed, Ordering::Relaxed);
     }
 
     pub fn is_suppressed(&self) -> bool {
-        self.suppressed.load(std::sync::atomic::Ordering::Relaxed)
+        self.suppressed.load(Ordering::Relaxed)
     }
 
-    /// True if `irori-ext-host` is currently spawned.
+    /// Record the set of enabled extension IDs tracked by the supervisor.
+    pub fn set_enabled_extensions(&self, ids: impl IntoIterator<Item = String>) {
+        let mut enabled = self.enabled.lock();
+        enabled.clear();
+        for id in ids {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                enabled.insert(trimmed.to_string());
+            }
+        }
+    }
+
+    /// Sorted list of enabled extension IDs currently tracked by the supervisor.
+    pub fn enabled_extensions(&self) -> Vec<String> {
+        self.enabled.lock().iter().cloned().collect()
+    }
+
+    /// Sorted, deduplicated union of supervisor-tracked and settings-configured
+    /// enabled extension IDs.
+    pub fn enabled_extensions_with(&self, configured: &[String]) -> Vec<String> {
+        let mut ids = self.enabled.lock().clone();
+        for id in configured {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                ids.insert(trimmed.to_string());
+            }
+        }
+        ids.into_iter().collect()
+    }
+
+    /// Lock-free check indicating whether at least one worker process is active.
+    pub fn has_active_workers(&self) -> bool {
+        self.pool.has_active_workers()
+    }
+
+    /// Number of currently active `irori-ext-host` worker processes.
+    pub fn active_worker_count(&self) -> usize {
+        self.pool.active_worker_count()
+    }
+
+    /// Sorted list of active `(ext_id, slot_id)` worker keys.
+    pub fn active_worker_keys(&self) -> Vec<WorkerKey> {
+        self.pool.active_worker_keys()
+    }
+
+    /// True if at least one `irori-ext-host` worker is currently spawned.
     pub async fn is_running(&self) -> bool {
-        self.host.lock().await.is_some()
+        self.pool.has_active_workers()
     }
 
     /// Extensions tripped by the 3-failures-in-60s kill-switch.
@@ -167,18 +416,57 @@ impl ExtHostManager {
 
     /// Resolve `irori-ext-host` beside the currently running `irori` executable.
     pub fn resolve_binary(&self) -> Result<PathBuf> {
-        if let Some(p) = &self.binary_override {
-            return Ok(p.clone());
-        }
-        let exe = std::env::current_exe().context("locate current executable")?;
-        let dir = exe
-            .parent()
-            .context("current executable has no parent directory")?;
-        Ok(dir.join(EXT_HOST_BIN_NAME))
+        ProcessWorkerFactory::new(self.binary_override.clone()).resolve_binary()
     }
 
-    /// Load an extension, spawning `irori-ext-host` lazily on demand.
+    /// Register an extension bundle for `(manifest.id, slot_id)` without
+    /// spawning any worker process (zero spawns before explicit invocation).
+    pub fn register_extension(&self, slot_id: &str, manifest: ExtensionManifest, source: String) {
+        let ext_id = manifest.id.clone();
+        self.pool
+            .register(WorkerKey::new(ext_id.clone(), slot_id), manifest, source);
+        self.enabled.lock().insert(ext_id);
+    }
+
+    /// Validate an extension browser sign-in URL against its registered
+    /// `permissions.hosts` and return `(allow_hosts, capture_url_origin)`.
+    pub fn validate_extension_sign_in_url(
+        &self,
+        ext_id: &str,
+        raw_url: &str,
+    ) -> Result<(Vec<String>, String)> {
+        let manifest = self
+            .pool
+            .manifest_for(ext_id)
+            .with_context(|| format!("extension `{ext_id}` is not registered"))?;
+        crate::sign_in::validate_extension_sign_in_url(raw_url, &manifest.permissions.hosts)
+    }
+
+    /// Create a `0o700` ephemeral `--data-dir` for `irori-sign-in --extension-auth`.
+    pub fn create_ephemeral_sign_in_dir(&self, cache_dir: &Path) -> Result<PathBuf> {
+        crate::sign_in::create_ephemeral_sign_in_dir(cache_dir)
+    }
+
+    /// Remove an ephemeral `--data-dir` with bounded retries.
+    pub async fn remove_ephemeral_sign_in_dir(&self, dir: &Path) -> bool {
+        crate::sign_in::remove_ephemeral_dir_with_retry(dir).await
+    }
+
+    /// Load an extension into the default slot, spawning its dedicated worker
+    /// lazily on demand.
     pub async fn load_extension(&self, manifest: &ExtensionManifest, source: &str) -> Result<()> {
+        self.load_extension_for_slot(DEFAULT_SLOT_ID, manifest, source)
+            .await
+    }
+
+    /// Load an extension into a specific account/isolation `slot_id`, spawning
+    /// its dedicated `(ext_id, slot_id)` worker under pool limits.
+    pub async fn load_extension_for_slot(
+        &self,
+        slot_id: &str,
+        manifest: &ExtensionManifest,
+        source: &str,
+    ) -> Result<()> {
         if self.is_suppressed() {
             bail!("extensions are suppressed in safe mode");
         }
@@ -188,68 +476,52 @@ impl ExtHostManager {
                 manifest.id
             );
         }
-        let mut guard = self.host.lock().await;
-        if guard.is_none() {
-            *guard = Some(self.spawn_host()?);
+        let key = WorkerKey::new(manifest.id.clone(), slot_id);
+        if let Some(old) = self.pool.remove_worker(&key) {
+            old.shutdown().await;
         }
-        let Some(host) = guard.as_mut() else {
-            bail!("extension host failed to initialize");
-        };
-        let res = rpc_call(host, "load_extension", build_load_params(manifest, source)).await;
-        match res {
-            Ok(_) => {
-                host.loaded.insert(manifest.id.clone());
-                Ok(())
-            }
-            Err(fail) => {
-                self.record_failure(&manifest.id);
-                let transport_broken = fail.is_transport();
-                if transport_broken || host.loaded.is_empty() {
-                    *guard = None;
+        self.pool
+            .register(key.clone(), manifest.clone(), source.to_owned());
+        self.enabled.lock().insert(manifest.id.clone());
+
+        let cancel = CancellationToken::new();
+        match self.pool.acquire_worker(&key, &cancel).await {
+            Ok(_acquired) => Ok(()),
+            Err(err) => {
+                if !CallCancelledError::is_in(&err) {
+                    self.record_failure(&manifest.id);
                 }
-                Err(fail.into_error())
+                Err(err)
             }
         }
     }
 
-    /// Unload an extension; terminates `irori-ext-host` cleanly once the last
-    /// extension is unloaded.
+    /// Unload an extension across every account slot and terminate its workers.
     pub async fn unload_extension(&self, id: &str) -> Result<()> {
-        let mut guard = self.host.lock().await;
-        let Some(host) = guard.as_mut() else {
-            return Ok(());
-        };
-        let transport_broken = match rpc_call(host, "unload_extension", json!({ "id": id })).await {
-            Ok(_) => false,
-            Err(fail) => {
-                let broken = fail.is_transport();
-                tracing::warn!(
-                    ext_id = id,
-                    "unload_extension RPC failed: {:#}",
-                    fail.into_error()
-                );
-                broken
-            }
-        };
-        host.loaded.remove(id);
-        if transport_broken {
-            *guard = None;
-        } else if host.loaded.is_empty() {
-            shutdown_running(host).await;
-            *guard = None;
+        self.enabled.lock().remove(id);
+        let handles = self.pool.unregister_ext_all_slots(id);
+        for handle in handles {
+            handle.shutdown().await;
         }
         Ok(())
     }
 
-    /// Invoke a hook on a loaded extension; tracks crashes/timeouts against the
-    /// per-extension 3-failures-in-60s kill-switch.
+    /// Unload a single `(id, slot_id)` worker slot and terminate its process.
+    pub async fn unload_extension_slot(&self, slot_id: &str, id: &str) -> Result<()> {
+        let key = WorkerKey::new(id, slot_id);
+        if let Some(handle) = self.pool.unregister_and_take(&key) {
+            handle.shutdown().await;
+        }
+        Ok(())
+    }
+
+    /// Invoke a hook on a loaded/registered extension in the default slot.
     pub async fn invoke_hook(&self, id: &str, hook: &str, payload: Value) -> Result<Value> {
         self.invoke_hook_with_options(id, hook, payload, None, None)
             .await
     }
 
-    /// Invoke a hook on a loaded extension with optional declarative UI `slot`
-    /// (`game_card_badge`, `game_page_section`, `sidebar_page`, `bigpicture_shelf`)
+    /// Invoke a hook on the default slot with optional declarative UI `slot`
     /// and custom `timeout_ms` deadline.
     pub async fn invoke_hook_with_options(
         &self,
@@ -259,139 +531,137 @@ impl ExtHostManager {
         slot: Option<&str>,
         timeout_ms: Option<u64>,
     ) -> Result<Value> {
+        self.invoke_hook_for_slot(
+            &WorkerKey::default_slot(id),
+            hook,
+            payload,
+            slot,
+            timeout_ms,
+            CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// Invoke a hook on a dedicated `(ext_id, slot_id)` worker with cancellation
+    /// support. Aborts caused by `cancel` strictly bypass the kill-switch.
+    pub async fn invoke_hook_for_slot(
+        &self,
+        key: &WorkerKey,
+        hook: &str,
+        payload: Value,
+        ui_slot: Option<&str>,
+        timeout_ms: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
+        let id = key.ext_id.as_str();
+        let slot_id = key.slot_id.as_str();
+        if cancel.is_cancelled() {
+            return Err(CallCancelledError.into());
+        }
         if self.is_suppressed() {
             bail!("extensions are suppressed in safe mode");
         }
         if self.auto_disabled.lock().contains(id) {
             bail!("extension `{id}` is auto-disabled");
         }
-        let mut guard = self.host.lock().await;
-        let Some(host) = guard.as_mut() else {
-            bail!("extension host is not running");
+
+        let acquired = match self.pool.acquire_worker(key, &cancel).await {
+            Ok(worker) => worker,
+            Err(err) => {
+                if !CallCancelledError::is_in(&err) {
+                    self.record_failure(id);
+                }
+                return Err(err);
+            }
         };
-        let params = build_invoke_params(id, hook, payload, slot, timeout_ms);
-        match rpc_call_with_timeout(host, "hook.invoke", params, rpc_timeout_for(timeout_ms)).await
-        {
+
+        let inv_seq = self.next_invocation_seq.fetch_add(1, Ordering::Relaxed);
+        let invocation_id = format!("inv:{inv_seq}");
+        let _inv_budget = acquired.handle.client.begin_invocation(&invocation_id);
+        let params = build_invoke_params(id, hook, payload, ui_slot, timeout_ms, &invocation_id);
+        let timeout = rpc_timeout_for(timeout_ms);
+
+        let call_res = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(CallCancelledError.into());
+            }
+            res = acquired.handle.client.call("hook.invoke", params, timeout) => res,
+        };
+
+        match call_res {
             Ok(value) => Ok(value),
-            Err(fail) => {
+            Err(rpc_err) => {
+                let (transport_broken, err) = classify_rpc_error(rpc_err);
                 let tripped = self.record_failure(id);
-                let transport_broken = fail.is_transport();
                 if transport_broken {
                     tracing::warn!(
                         ext_id = id,
-                        "resetting irori-ext-host after transport/timeout failure"
+                        slot_id,
+                        "resetting irori-ext-host worker after transport/timeout failure"
                     );
-                    *guard = None;
-                } else if tripped {
+                    if let Some(dead) = self.pool.remove_worker(key) {
+                        dead.shutdown().await;
+                    }
+                }
+                if tripped {
                     tracing::warn!(
                         ext_id = id,
                         "auto-disabling extension after repeated timeouts or crashes"
                     );
-                    host.loaded.remove(id);
-                    if host.loaded.is_empty() {
-                        shutdown_running(host).await;
-                        *guard = None;
-                    } else if let Err(uerr) =
-                        rpc_call(host, "unload_extension", json!({ "id": id })).await
-                    {
-                        let unload_broken = uerr.is_transport();
-                        tracing::warn!(
-                            ext_id = id,
-                            "unload_extension after kill-switch failed: {:#}",
-                            uerr.into_error()
-                        );
-                        if unload_broken {
-                            *guard = None;
-                        }
+                    self.enabled.lock().remove(id);
+                    let handles = self.pool.unregister_ext_all_slots(id);
+                    for h in handles {
+                        h.shutdown().await;
                     }
                 }
-                Err(fail.into_error())
+                Err(err)
             }
         }
     }
 
-    /// Cleanly shut down `irori-ext-host` if running (no-op when never spawned).
+    /// Hibernate all idle workers (`in_flight == 0`), leaving any worker with
+    /// active calls untouched. Returns the number of workers shut down.
+    pub async fn hibernate_idle(&self) -> usize {
+        self.pool.hibernate_idle().await
+    }
+
+    /// Cleanly shut down every active `irori-ext-host` worker (no-op when idle).
     pub async fn shutdown(&self) {
-        let mut guard = self.host.lock().await;
-        if let Some(mut host) = guard.take() {
-            shutdown_running(&mut host).await;
-        }
+        self.pool.shutdown_all().await;
     }
 
     /// Validate a mediated outbound URL against `https`-only, exact allowed
-    /// origins/hosts, and Irori's offline mode before issuing any request.
+    /// origins/hosts, global-IP-only literal check, and Irori's offline mode
+    /// before issuing any request.
     pub fn validate_mediated_url(
         allowed_hosts: &[String],
         offline_mode: bool,
         raw_url: &str,
     ) -> std::result::Result<Url, MediatedFetchError> {
-        if offline_mode || irori_core::net::working_offline() {
-            return Err(MediatedFetchError::OfflineMode);
-        }
-        let parsed =
-            Url::parse(raw_url).map_err(|e| MediatedFetchError::InvalidUrl(e.to_string()))?;
-        if parsed.scheme() != "https" {
-            return Err(MediatedFetchError::NonHttpsScheme);
-        }
-        if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err(MediatedFetchError::InvalidUrl(
-                "credentials in URL are not permitted".into(),
-            ));
-        }
-        let Some(req_host) = parsed.host_str() else {
-            return Err(MediatedFetchError::InvalidUrl("missing host".into()));
-        };
-        let req_port = parsed.port_or_known_default();
-        let allowed = allowed_hosts.iter().any(|entry| {
-            Url::parse(entry).ok().is_some_and(|u| {
-                u.scheme() == "https"
-                    && u.host_str()
-                        .is_some_and(|h| h.eq_ignore_ascii_case(req_host))
-                    && u.port_or_known_default() == req_port
-            })
-        });
-        if !allowed {
-            return Err(MediatedFetchError::HostNotAllowed(req_host.to_string()));
-        }
-        Ok(parsed)
+        crate::host_api::http::validate_mediated_url(allowed_hosts, offline_mode, raw_url)
     }
 
-    /// Perform a mediated HTTP GET through `irori_core::http::no_redirect_client()`,
-    /// stripping ambient cookies/credentials, stripping URLs from transport errors,
-    /// capping response size at [`MAX_MEDIATED_BODY_BYTES`], and obeying offline
-    /// mode + allowlist.
+    /// Perform a mediated HTTP GET through a global-IP-only, no-redirect,
+    /// no-cookie client, stripping URLs from transport errors, capping response
+    /// size at [`MAX_MEDIATED_BODY_BYTES`], and obeying offline mode + allowlist.
     pub async fn mediated_get(
         allowed_hosts: &[String],
         offline_mode: bool,
         raw_url: &str,
     ) -> Result<String> {
-        let url = Self::validate_mediated_url(allowed_hosts, offline_mode, raw_url)?;
-        let mut resp = irori_core::http::no_redirect_client()
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| e.without_url())
-            .context("mediated extension HTTP request failed")?;
-        let status = resp.status();
-        if !status.is_success() {
-            bail!("mediated HTTP request returned status {status}");
+        let req = crate::host_api::http::MediatedHttpRequest {
+            url: raw_url.to_string(),
+            method: Some("GET".to_string()),
+            headers: BTreeMap::new(),
+            body: None,
+            timeout_ms: None,
+        };
+        let resp = crate::host_api::http::mediated_fetch(allowed_hosts, offline_mode, &req).await?;
+        if !(200..300).contains(&resp.status) {
+            bail!("mediated HTTP request returned status {}", resp.status);
         }
-        if resp
-            .content_length()
-            .is_some_and(|len| len > MAX_MEDIATED_BODY_BYTES as u64)
-        {
-            bail!("mediated HTTP response exceeded {MAX_MEDIATED_BODY_BYTES} byte limit");
-        }
-        let mut buf = Vec::new();
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| e.without_url())
-            .context("read mediated HTTP body")?
-        {
-            append_bounded_body(&mut buf, &chunk, MAX_MEDIATED_BODY_BYTES)?;
-        }
-        String::from_utf8(buf).context("mediated HTTP response is not valid UTF-8")
+        Ok(resp.body)
     }
 
     fn record_failure(&self, id: &str) -> bool {
@@ -405,66 +675,14 @@ impl ExtHostManager {
         }
         tripped
     }
-
-    fn spawn_host(&self) -> Result<RunningHost> {
-        let bin = self.resolve_binary()?;
-        let mut child = spawn_piped_helper(&bin, &[])
-            .with_context(|| format!("spawn extension host {}", bin.display()))?;
-        let stdin = child
-            .stdin
-            .take()
-            .context("extension host missing piped stdin")?;
-        let stdout = child
-            .stdout
-            .take()
-            .context("extension host missing piped stdout")?;
-        if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(async move {
-                let drained = drain_bounded_stderr(stderr, DEFAULT_STDERR_CAP, |line| {
-                    tracing::debug!(target: "irori_ext_host", "{line}");
-                })
-                .await;
-                if !drained.is_empty() {
-                    tracing::trace!(bytes = drained.len(), "irori-ext-host stderr closed");
-                }
-            });
-        }
-        Ok(RunningHost {
-            child,
-            stdin,
-            stdout: BufReader::new(stdout),
-            next_id: 1,
-            loaded: BTreeSet::new(),
-        })
-    }
 }
 
-enum RpcFailure {
-    Remote(anyhow::Error),
-    Transport(anyhow::Error),
-}
-
-impl RpcFailure {
-    fn is_transport(&self) -> bool {
-        matches!(self, Self::Transport(_))
-    }
-
-    fn into_error(self) -> anyhow::Error {
-        match self {
-            Self::Remote(e) | Self::Transport(e) => e,
-        }
-    }
-}
-
+#[cfg(test)]
 fn append_bounded_body(buf: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
-    if buf.len().saturating_add(chunk.len()) > limit {
-        bail!("mediated HTTP response exceeded {limit} byte limit");
-    }
-    buf.extend_from_slice(chunk);
-    Ok(())
+    crate::host_api::http::append_bounded_body(buf, chunk, limit)
 }
 
-fn build_load_params(manifest: &ExtensionManifest, bundle: &str) -> Value {
+pub(crate) fn build_load_params(manifest: &ExtensionManifest, bundle: &str) -> Value {
     json!({ "manifest": manifest, "bundle": bundle })
 }
 
@@ -474,11 +692,13 @@ fn build_invoke_params(
     payload: Value,
     slot: Option<&str>,
     timeout_ms: Option<u64>,
+    invocation_id: &str,
 ) -> Value {
     let mut map = serde_json::Map::new();
     map.insert("id".into(), Value::from(id));
     map.insert("hook".into(), Value::from(hook));
     map.insert("payload".into(), payload);
+    map.insert("invocation_id".into(), Value::from(invocation_id));
     if let Some(slot) = slot {
         map.insert("slot".into(), Value::from(slot));
     }
@@ -494,98 +714,6 @@ fn rpc_timeout_for(timeout_ms: Option<u64>) -> Duration {
             Duration::from_millis(ms.min(MAX_HOOK_TIMEOUT_MS)).saturating_add(RPC_TIMEOUT_HEADROOM)
         })
         .unwrap_or(RPC_TIMEOUT)
-}
-
-async fn rpc_call_streams<W, R>(
-    writer: &mut W,
-    reader: &mut R,
-    id: u64,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-) -> std::result::Result<Value, RpcFailure>
-where
-    W: tokio::io::AsyncWrite + Unpin,
-    R: tokio::io::AsyncBufRead + Unpin,
-{
-    let req = RpcRequest::new(id, method, params);
-    let bytes = serde_json::to_vec(&req).map_err(|e| RpcFailure::Remote(e.into()))?;
-    if bytes.len() > DEFAULT_MAX_FRAME_BYTES {
-        return Err(RpcFailure::Remote(anyhow::anyhow!(
-            "extension host RPC request ({} bytes) exceeded maximum {DEFAULT_MAX_FRAME_BYTES} byte frame limit",
-            bytes.len()
-        )));
-    }
-    tokio::time::timeout(timeout, async {
-        write_frame(writer, &bytes)
-            .await
-            .map_err(RpcFailure::Transport)?;
-        let frame = read_frame(reader, DEFAULT_MAX_FRAME_BYTES)
-            .await
-            .map_err(RpcFailure::Transport)?
-            .context("extension host closed stdout unexpectedly")
-            .map_err(RpcFailure::Transport)?;
-        let resp: RpcResponse = serde_json::from_slice(&frame)
-            .context("decode extension host JSON-RPC response")
-            .map_err(RpcFailure::Transport)?;
-        if resp.id != id {
-            return Err(RpcFailure::Transport(anyhow::anyhow!(
-                "extension host RPC response id mismatch: expected {id}, got {}",
-                resp.id
-            )));
-        }
-        if let Some(err) = resp.error {
-            return Err(RpcFailure::Remote(anyhow::anyhow!(
-                "extension host RPC error ({}): {}",
-                err.code,
-                err.message
-            )));
-        }
-        Ok(resp.result.unwrap_or(Value::Null))
-    })
-    .await
-    .map_err(|_| RpcFailure::Transport(anyhow::anyhow!("extension host RPC timed out")))?
-}
-
-async fn rpc_call_with_timeout(
-    host: &mut RunningHost,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-) -> std::result::Result<Value, RpcFailure> {
-    let id = host.next_id;
-    host.next_id = host.next_id.saturating_add(1);
-    rpc_call_streams(
-        &mut host.stdin,
-        &mut host.stdout,
-        id,
-        method,
-        params,
-        timeout,
-    )
-    .await
-}
-
-async fn rpc_call(
-    host: &mut RunningHost,
-    method: &str,
-    params: Value,
-) -> std::result::Result<Value, RpcFailure> {
-    rpc_call_with_timeout(host, method, params, RPC_TIMEOUT).await
-}
-
-async fn shutdown_running(host: &mut RunningHost) {
-    let req = RpcRequest::new(host.next_id, "shutdown", Value::Null);
-    if let Ok(bytes) = serde_json::to_vec(&req)
-        && let Err(e) = write_frame(&mut host.stdin, &bytes).await
-    {
-        tracing::debug!("could not send shutdown to irori-ext-host: {e:#}");
-    }
-    match tokio::time::timeout(Duration::from_secs(2), host.child.wait()).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(e)) => tracing::debug!("waiting on irori-ext-host exit failed: {e}"),
-        Err(_) => tracing::debug!("timed out waiting for irori-ext-host shutdown; killing on drop"),
-    }
 }
 
 #[cfg(test)]

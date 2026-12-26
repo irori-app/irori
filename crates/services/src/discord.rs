@@ -86,7 +86,7 @@ impl Shown {
         started_ms: i64,
         fallback_cover: impl FnOnce() -> Option<String>,
     ) -> Self {
-        let source = match id.runner {
+        let source = match &id.runner {
             Runner::Sideload => None,
             Runner::Emulation => game
                 .system

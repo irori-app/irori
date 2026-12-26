@@ -175,18 +175,23 @@ impl GameInfo {
 
     pub fn id(&self) -> GameId {
         GameId::new(
-            self.runner.unwrap_or(Runner::Sideload),
+            self.runner.clone().unwrap_or(Runner::Sideload),
             self.app_name.as_str(),
         )
     }
 
+    /// Borrowed runner without cloning `Runner::Extension`.
+    pub fn runner_ref(&self) -> &Runner {
+        self.runner.as_ref().unwrap_or(&Runner::Sideload)
+    }
+
     /// Borrowable `runner:app_name` key without allocating a `GameId` or `String`.
     pub fn key_str(&self) -> GameKey {
-        GameKey::from_parts(self.runner(), &self.app_name)
+        GameKey::from_parts(self.runner_ref(), &self.app_name)
     }
 
     pub fn runner(&self) -> Runner {
-        self.runner.unwrap_or(Runner::Sideload)
+        self.runner.clone().unwrap_or(Runner::Sideload)
     }
 
     /// Best art for a vertical tile, falling back through the alternatives.

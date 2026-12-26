@@ -232,3 +232,99 @@ fn list_games_filters_installed_and_hidden_games() {
         .collect();
     assert_eq!(installed, ["visible-installed"]);
 }
+
+#[test]
+fn pack_cli_shim_dispatches_new_check_and_build_without_keyring() {
+    let s = |list: &[&str]| -> Vec<String> { list.iter().map(|v| v.to_string()).collect() };
+    assert!(COMMANDS.contains(&"pack"));
+    assert!(!needs_os_keyring(&s(&["pack", "new", "demo"])));
+    assert!(!needs_os_keyring(&s(&["pack", "check", "demo"])));
+    assert!(!needs_os_keyring(&s(&["pack", "build", "demo"])));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("community.ember-dusk");
+    let zip = tmp.path().join("ember.irori-pack.zip");
+    let dir_s = dir.to_string_lossy().into_owned();
+    let zip_s = zip.to_string_lossy().into_owned();
+
+    // `irori pack new`
+    let created = addons::run_pack_command(&s(&[
+        "new",
+        &dir_s,
+        "--name",
+        "Ember Dusk",
+        "--id",
+        "community.ember-dusk",
+        "--author",
+        "Irori",
+    ]))
+    .unwrap();
+    assert_eq!(created.exit_code, 0, "stderr: {}", created.stderr);
+    assert!(dir.join("manifest.json").is_file());
+
+    // `irori pack check --hub --json`
+    let checked = addons::run_pack_command(&s(&["check", &dir_s, "--hub", "--json"])).unwrap();
+    assert_eq!(checked.exit_code, 0, "stdout: {}", checked.stdout);
+    let report: irori_packs::ValidationReport = serde_json::from_str(&checked.stdout).unwrap();
+    assert_eq!(report.pack_id.as_deref(), Some("community.ember-dusk"));
+    assert!(report.is_ok());
+
+    // `irori pack build --output <zip>` + `run(&["pack", "check", ...])`
+    let built = addons::run_pack_command(&s(&["build", &dir_s, "--output", &zip_s])).unwrap();
+    assert_eq!(built.exit_code, 0, "stderr: {}", built.stderr);
+    assert!(zip.is_file());
+    assert_eq!(run(&s(&["pack", "check", &zip_s, "--hub"])).unwrap(), 0);
+
+    // Invalid subcommand or missing path returns exit code 2.
+    assert_eq!(addons::run_pack_command(&s(&[])).unwrap().exit_code, 2);
+    assert_eq!(
+        addons::run_pack_command(&s(&["unknown"]))
+            .unwrap()
+            .exit_code,
+        2
+    );
+    assert_eq!(
+        addons::run_pack_command(&s(&["check"])).unwrap().exit_code,
+        2
+    );
+}
+
+#[test]
+fn ext_cli_shim_dispatches_new_check_and_build_without_keyring() {
+    let s = |list: &[&str]| -> Vec<String> { list.iter().map(|v| v.to_string()).collect() };
+    assert!(COMMANDS.contains(&"ext"));
+    assert!(!needs_os_keyring(&s(&["ext", "new", "demo"])));
+    assert!(!needs_os_keyring(&s(&["ext", "check", "demo"])));
+    assert!(!needs_os_keyring(&s(&["ext", "build", "demo"])));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("community.demo-store");
+    let zip = tmp.path().join("demo.irori-ext.zip");
+    let dir_s = dir.to_string_lossy().into_owned();
+    let zip_s = zip.to_string_lossy().into_owned();
+
+    let created = addons::run_ext_command(&s(&["new", &dir_s, "--kind", "store-adapter"])).unwrap();
+    assert_eq!(created.exit_code, 0, "stderr: {}", created.stderr);
+    assert!(dir.join("extension.json").is_file());
+    assert!(dir.join("irori.d.ts").is_file());
+
+    let checked = addons::run_ext_command(&s(&["check", &dir_s, "--hub", "--json"])).unwrap();
+    assert_eq!(checked.exit_code, 0, "stdout: {}", checked.stdout);
+
+    let built = addons::run_ext_command(&s(&["build", &dir_s, "--output", &zip_s])).unwrap();
+    assert_eq!(built.exit_code, 0, "stderr: {}", built.stderr);
+    assert!(zip.is_file());
+    assert_eq!(run(&s(&["ext", "check", &zip_s, "--hub"])).unwrap(), 0);
+
+    assert_eq!(addons::run_ext_command(&s(&[])).unwrap().exit_code, 2);
+    assert_eq!(
+        addons::run_ext_command(&s(&["unknown"])).unwrap().exit_code,
+        2
+    );
+    assert_eq!(
+        addons::run_ext_command(&s(&["new", &dir_s, "--kind", "nope"]))
+            .unwrap()
+            .exit_code,
+        2
+    );
+}

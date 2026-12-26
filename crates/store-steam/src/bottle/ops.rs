@@ -492,7 +492,7 @@ pub async fn create_managed_bottle_named(
         enabled: true,
     };
     validate_bottle_runtime(&pending_cfg, &runtime).await?;
-    let cache_dir = Paths::get().store_cache_dir(Runner::Steam).join("bottle");
+    let cache_dir = Paths::get().store_cache_dir(&Runner::Steam).join("bottle");
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .with_context(|| format!("creating {}", cache_dir.display()))?;

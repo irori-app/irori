@@ -422,7 +422,7 @@ impl GamePage {
         stacked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = if backend(cx).store_manages_installs(self.id.runner) {
+        let label = if backend(cx).store_manages_installs(&self.id.runner) {
             t("game.common.install_ellipsis")
         } else {
             t_args(

@@ -379,10 +379,10 @@ impl Svc<'_> {
     /// wishlist without overwriting existing local entries or price alerts.
     pub async fn sync_deals_wishlist(&self) -> Result<WishlistSyncReport> {
         let steam_id = self
-            .store(Runner::Steam)
+            .store(&Runner::Steam)
             .and_then(|s| s.user())
             .and_then(|u| u.account_id.parse::<u64>().ok());
-        let gog_store = self.store(Runner::Gog).filter(|s| s.user().is_some());
+        let gog_store = self.store(&Runner::Gog).filter(|s| s.user().is_some());
 
         let steam_fut = async {
             match steam_id {

@@ -290,7 +290,7 @@ impl NewsSection {
             .child(tonal_badge(kind_label, kind_tone, cx))
             .when(entry.via_steam, |r| {
                 r.child(tonal_badge(
-                    store_chip_label(entry.store, true),
+                    store_chip_label(entry.store.clone(), true),
                     c.muted,
                     cx,
                 ))

@@ -51,7 +51,7 @@ impl BpTuningView {
             PerfScope::Game(_, title) => SharedString::from(title.clone()),
         };
         let scope_icon = match &st.scope {
-            PerfScope::Game(id, _) => StoreLogo::of_runner(id.runner)
+            PerfScope::Game(id, _) => StoreLogo::of_runner(&id.runner)
                 .map(|logo| logo.icon().small().text_color(c.primary).into_any_element())
                 .unwrap_or_else(|| {
                     Icon::new(IconName::Gamepad2)

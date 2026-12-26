@@ -13,7 +13,13 @@
 pub mod cover_aspect;
 pub mod gallery;
 pub mod looks;
+pub mod pack;
 pub mod store;
+
+pub use pack::{
+    BpPackResolveInput, BpUserOverrides, CORE_PACK_LAYOUTS, FocusIndicatorStyle, ResolvedBpPack,
+    ResolvedCoverStyle, ResolvedFocusStyle,
+};
 
 use std::fmt;
 use std::io::Cursor;

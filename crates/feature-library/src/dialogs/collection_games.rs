@@ -332,7 +332,7 @@ fn game_row_shell(
                             .radius(px(5.)),
                     )
                     .child(
-                        irori_ui::components::runner_icon(g.runner(), IconName::Gamepad2)
+                        irori_ui::components::runner_icon(&g.runner(), IconName::Gamepad2)
                             .xsmall()
                             .text_color(c.muted),
                     )

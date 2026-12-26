@@ -67,6 +67,11 @@ pub(super) fn apply_flatpak_wrapping(wanted: &[Wanted], flatpak_host: bool) -> V
         .collect()
 }
 
+pub(super) struct ExtensionPreserve<'a> {
+    pub suppressed: bool,
+    pub pending_consent: &'a std::collections::HashSet<String>,
+}
+
 /// Apply `wanted` to `client`, learning from Sunshine's own cover paths when
 /// the host runs as a Flatpak (which also covers remote hosts and sandboxed
 /// Irori installs that cannot read `~/.var/app/dev.lizardbyte.app.Sunshine`).
@@ -75,6 +80,7 @@ pub(super) async fn sync_for_target(
     wanted: &[Wanted],
     program: &str,
     host_key: &str,
+    preserve: ExtensionPreserve<'_>,
     state: &mut SunshineState,
 ) -> Result<(SunshineReport, Vec<Wanted>)> {
     let initial = client.apps().await?;
@@ -93,6 +99,7 @@ pub(super) async fn sync_for_target(
         initial,
         &effective,
         program,
+        &preserve,
         state,
         &mut uploaded_paths,
     )
@@ -111,6 +118,7 @@ pub(super) async fn sync_for_target(
                 follow_initial,
                 &effective,
                 program,
+                &preserve,
                 state,
                 &mut extra_paths,
             )
@@ -136,7 +144,21 @@ pub(super) async fn sync(
 ) -> Result<SunshineReport> {
     let initial = client.apps().await?;
     let mut uploaded = Vec::new();
-    sync_with_initial(client, initial, wanted, program, state, &mut uploaded).await
+    let empty = std::collections::HashSet::new();
+    let preserve = ExtensionPreserve {
+        suppressed: false,
+        pending_consent: &empty,
+    };
+    sync_with_initial(
+        client,
+        initial,
+        wanted,
+        program,
+        &preserve,
+        state,
+        &mut uploaded,
+    )
+    .await
 }
 
 async fn sync_with_initial(
@@ -144,11 +166,18 @@ async fn sync_with_initial(
     current: Vec<serde_json::Value>,
     wanted: &[Wanted],
     program: &str,
+    preserve: &ExtensionPreserve<'_>,
     state: &mut SunshineState,
     uploaded_paths: &mut Vec<String>,
 ) -> Result<SunshineReport> {
     let mut report = SunshineReport::default();
-    let mut steps = plan::steps(&current, wanted, program);
+    let mut steps = plan::steps_preserving(
+        &current,
+        wanted,
+        program,
+        preserve.suppressed,
+        preserve.pending_consent,
+    );
     // A new cover is an update too.
     for w in wanted {
         let listed = steps.iter().any(|s| match s {

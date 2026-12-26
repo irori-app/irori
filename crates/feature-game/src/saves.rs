@@ -239,8 +239,8 @@ impl CloudSavesPanel {
     pub fn new(game: Arc<GameInfo>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let b = backend(cx);
         let id = game.id();
-        let store_supports = b.store(id.runner).is_some_and(|s| s.supports_cloud_saves());
-        let support = CloudSupport::of(&game, store_supports);
+        let store = b.store(&id.runner);
+        let support = CloudSupport::of(&game, store.is_some_and(|s| s.supports_cloud_saves()));
         // A folder found in a prefix the game has left is found again below.
         b.forget_stale_save_path(&id);
         let settings = b.settings.game(&id);
@@ -449,8 +449,8 @@ impl CloudSavesPanel {
         let game = self.game.clone();
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(id.runner)
-                .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
+                .store(&id.runner)
+                .ok_or_else(|| crate::i18n::store_unavailable(id.runner.clone()))?;
             let prefix =
                 irori_runtime::prefix_path(&b.settings.app(), &b.settings.game(&id), &game);
             let path = store.default_save_path(&id.app_name, Some(&prefix)).await?;

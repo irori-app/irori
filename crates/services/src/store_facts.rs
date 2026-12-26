@@ -452,7 +452,7 @@ impl Backend {
         seed_learned: bool,
     ) -> Result<irori_core::ExtraInfo> {
         let store = self
-            .store(id.runner)
+            .store(&id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
         let app = self.settings.app();
         if !app.metadata_order.is_empty() {
@@ -520,7 +520,7 @@ impl Backend {
                 .await;
         }
         self.forget_steamgrid_auto(game).await;
-        if let Some(store) = self.store(id.runner) {
+        if let Some(store) = self.store(&id.runner) {
             store.forget_extra_cache(&id.app_name).await;
         }
     }

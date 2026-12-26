@@ -318,7 +318,7 @@ impl DownloadsView {
                                                                     ),
                                                             )
                                                             .child(
-                                                                StoreBadge::new(id.runner).large(),
+                                                                StoreBadge::new(&id.runner).large(),
                                                             ),
                                                     )
                                                     .child(
@@ -415,7 +415,7 @@ impl DownloadsView {
                     h_flex()
                         .p_3()
                         .gap_3()
-                        .child(StoreBadge::new(id.runner).large())
+                        .child(StoreBadge::new(&id.runner).large())
                         .child(
                             div()
                                 .flex_1()

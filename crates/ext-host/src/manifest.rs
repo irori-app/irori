@@ -19,6 +19,11 @@ pub enum UiSlotKind {
     BigpictureShelf,
 }
 
+/// Default per-extension heap memory ceiling (32 MiB).
+pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
+/// Elevated heap memory ceiling for `store_adapter` extensions (64 MiB).
+pub const STORE_ADAPTER_MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+
 /// Default-deny capability set declared in `extension.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionPermissions {
@@ -30,6 +35,8 @@ pub struct ExtensionPermissions {
     pub metadata_write: bool,
     #[serde(default)]
     pub pre_launch_hook: bool,
+    #[serde(default)]
+    pub store_adapter: bool,
     #[serde(default)]
     pub ui_slots: Vec<UiSlotKind>,
 }
@@ -81,6 +88,16 @@ impl ExtensionManifest {
         Ok(())
     }
 
+    /// QuickJS heap limit for this extension: 64 MiB for `store_adapter`,
+    /// 32 MiB for general and UI-only extensions.
+    pub const fn heap_limit_bytes(&self) -> usize {
+        if self.permissions.store_adapter {
+            STORE_ADAPTER_MEMORY_LIMIT_BYTES
+        } else {
+            DEFAULT_MEMORY_LIMIT_BYTES
+        }
+    }
+
     /// Enforce default-deny permissions before invoking `hook`.
     pub fn authorize_hook(&self, hook: &str, requested_slot: Option<UiSlotKind>) -> Result<()> {
         match hook {
@@ -112,6 +129,14 @@ impl ExtensionManifest {
                 if !self.permissions.ui_slots.contains(&slot) {
                     bail!(
                         "extension '{}' lacks ui_slots permission for '{slot:?}'",
+                        self.id
+                    );
+                }
+            }
+            other if other.starts_with("store.") => {
+                if !self.permissions.store_adapter {
+                    bail!(
+                        "extension '{}' lacks 'store_adapter' permission for '{other}'",
                         self.id
                     );
                 }

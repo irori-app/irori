@@ -152,11 +152,11 @@ fn library_folders_list_the_default_first_and_each_folder_once() {
     // Each folder gets the stores' own folders like the default one.
     app.install_per_store = true;
     assert_eq!(
-        app.install_folder_in("/run/media/me/SD", Runner::Gog),
+        app.install_folder_in("/run/media/me/SD", &Runner::Gog),
         "/run/media/me/SD/GOG"
     );
     assert_eq!(
-        app.install_folder_in("/run/media/me/SD", Runner::Sideload),
+        app.install_folder_in("/run/media/me/SD", &Runner::Sideload),
         "/run/media/me/SD"
     );
     // Older settings without the list read as before.
@@ -169,26 +169,26 @@ fn stores_can_install_in_folders_of_their_own() {
     let mut app: AppSettings =
         serde_json::from_str(r#"{"defaultInstallPath": "~/Games/Irori/"}"#).unwrap();
     assert!(!app.install_per_store, "off unless the user turns it on");
-    assert_eq!(app.install_folder(Runner::Gog), "~/Games/Irori/");
+    assert_eq!(app.install_folder(&Runner::Gog), "~/Games/Irori/");
     app.install_per_store = true;
-    assert_eq!(app.install_folder(Runner::Gog), "~/Games/Irori/GOG");
+    assert_eq!(app.install_folder(&Runner::Gog), "~/Games/Irori/GOG");
     assert_eq!(
-        app.install_folder(Runner::Legendary),
+        app.install_folder(&Runner::Legendary),
         "~/Games/Irori/Epic Games"
     );
-    assert_eq!(app.install_folder(Runner::Itch), "~/Games/Irori/itch.io");
+    assert_eq!(app.install_folder(&Runner::Itch), "~/Games/Irori/itch.io");
     assert_eq!(
-        app.install_folder(Runner::GameJolt),
+        app.install_folder(&Runner::GameJolt),
         "~/Games/Irori/Game Jolt"
     );
-    assert_eq!(app.install_folder(Runner::Recomp), "~/Games/Irori/Recomp");
+    assert_eq!(app.install_folder(&Runner::Recomp), "~/Games/Irori/Recomp");
     // Games Irori doesn't download keep the folder itself.
-    assert_eq!(app.install_folder(Runner::Sideload), "~/Games/Irori/");
-    assert_eq!(app.install_folder(Runner::Steam), "~/Games/Irori/");
+    assert_eq!(app.install_folder(&Runner::Sideload), "~/Games/Irori/");
+    assert_eq!(app.install_folder(&Runner::Steam), "~/Games/Irori/");
     app.default_install_path = r"D:\Games".into();
-    assert_eq!(app.install_folder(Runner::Nile), r"D:\Games\Amazon Games");
+    assert_eq!(app.install_folder(&Runner::Nile), r"D:\Games\Amazon Games");
     app.default_install_path = String::new();
-    assert_eq!(app.install_folder(Runner::Gog), "");
+    assert_eq!(app.install_folder(&Runner::Gog), "");
     let json = serde_json::to_value(&app).unwrap();
     assert_eq!(json["iroriInstallPerStore"], true);
 }
@@ -1300,7 +1300,7 @@ fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
     let mut app: AppSettings = serde_json::from_str("{}").unwrap();
     assert!(app.store_sandbox.is_empty());
     assert_eq!(
-        app.store_sandbox_for(Runner::Gog),
+        app.store_sandbox_for(&Runner::Gog),
         SandboxSettings::default()
     );
 
@@ -1308,7 +1308,7 @@ fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
         no_network: true,
         no_home: false,
     };
-    assert_eq!(app.store_sandbox_for(Runner::Gog), app.game.sandbox);
+    assert_eq!(app.store_sandbox_for(&Runner::Gog), app.game.sandbox);
 
     let parsed: AppSettings = serde_json::from_str(
         r#"{
@@ -1321,14 +1321,14 @@ fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
     )
     .unwrap();
     assert_eq!(
-        parsed.store_sandbox_for(Runner::Gog),
+        parsed.store_sandbox_for(&Runner::Gog),
         SandboxSettings {
             no_network: false,
             no_home: true,
         }
     );
     assert_eq!(
-        parsed.store_sandbox_for(Runner::Legendary),
+        parsed.store_sandbox_for(&Runner::Legendary),
         SandboxSettings {
             no_network: true,
             no_home: false,

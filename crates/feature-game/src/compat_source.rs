@@ -31,7 +31,7 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
     let run_ac_early = game.runner() != Runner::Sideload && upfront_steam_id.is_some();
     let (wiki, fix, early_ac) = futures::join!(
         backend.wiki_info(&game),
-        known_fixes::lookup(game.runner(), &game.app_name),
+        known_fixes::lookup(game.runner_ref(), &game.app_name),
         async {
             if run_ac_early {
                 let query = AntiCheatQuery {

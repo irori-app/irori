@@ -45,15 +45,18 @@ impl NewsSection {
 
     pub(super) fn render_my_games_filter_btn(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted_games = Self::muted_news_games(cx);
-        let (hide_promos, current_store) = (self.my_games.hide_promos, self.my_games.store_filter);
+        let (hide_promos, current_store) = (
+            self.my_games.hide_promos,
+            self.my_games.store_filter.clone(),
+        );
         let mut stores: Vec<Runner> = self
             .my_games
             .snapshot
             .entries
             .iter()
-            .map(|e| e.store)
+            .map(|e| e.store.clone())
             .collect();
-        stores.sort_by_key(|r| r.store_name());
+        stores.sort_by(|a, b| a.store_name().cmp(b.store_name()));
         stores.dedup();
 
         let active_count = usize::from(hide_promos) + usize::from(current_store.is_some());
@@ -104,11 +107,12 @@ impl NewsSection {
             if has_store_filter {
                 menu = menu.separator().label(t("manage.news.filter.store_header"));
                 let store_items = std::iter::once((None, t("manage.news.filter.all_stores")))
-                    .chain(
-                        stores
-                            .iter()
-                            .map(|&s| (Some(s), SharedString::from(s.store_name()))),
-                    );
+                    .chain(stores.iter().map(|s| {
+                        (
+                            Some(s.clone()),
+                            SharedString::from(s.store_name().to_string()),
+                        )
+                    }));
                 for (target, item_label) in store_items {
                     menu = menu.item(menu_item(
                         item_label,
@@ -117,7 +121,7 @@ impl NewsSection {
                         &view,
                         move |this, _, cx| {
                             if this.my_games.store_filter != target {
-                                this.my_games.store_filter = target;
+                                this.my_games.store_filter = target.clone();
                                 this.my_games.sync_selection(&this.news_state);
                                 cx.notify();
                             }

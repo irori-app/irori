@@ -26,7 +26,7 @@ use super::importers::ExternalLauncher;
 
 /// Which item in the Stores Hub left rail is currently selected in the right
 /// detail canvas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum SourceSelection {
     Store(Runner),
     Importer(ExternalLauncher),
@@ -40,13 +40,13 @@ pub(crate) enum SourceSelection {
 pub(crate) fn store_priority_rank(priority: &[Runner], runner: Runner) -> usize {
     priority
         .iter()
-        .position(|&r| r == runner)
+        .position(|r| *r == runner)
         .unwrap_or(priority.len())
 }
 
 /// Sort connected store cards to match the user's effective store priority.
 pub(crate) fn sort_connected_by_priority(cards: &mut [StoreCard], priority: &[Runner]) {
-    irori_core::util::sort_by_key(cards, |c| store_priority_rank(priority, c.runner));
+    irori_core::util::sort_by_key(cards, |c| store_priority_rank(priority, c.runner.clone()));
 }
 
 /// Build the full store priority order after dropping `from` onto `to` inside
@@ -61,8 +61,8 @@ pub(crate) fn reordered_after_drop(
     if from == to {
         return None;
     }
-    let from_ix = visible.iter().position(|&r| r == from)?;
-    let to_ix = visible.iter().position(|&r| r == to)?;
+    let from_ix = visible.iter().position(|r| *r == from)?;
+    let to_ix = visible.iter().position(|r| *r == to)?;
     let mut moved = visible.to_vec();
     let item = moved.remove(from_ix);
     moved.insert(to_ix, item);
@@ -73,9 +73,9 @@ pub(crate) fn reordered_after_drop(
             next.push(runner);
         }
     }
-    for &runner in full {
-        if !next.contains(&runner) {
-            next.push(runner);
+    for runner in full {
+        if !next.contains(runner) {
+            next.push(runner.clone());
         }
     }
     Some(next)
@@ -89,12 +89,12 @@ pub(crate) fn reordered_after_shift(
     runner: Runner,
     delta: isize,
 ) -> Option<Vec<Runner>> {
-    let from_ix = visible.iter().position(|&r| r == runner)?;
+    let from_ix = visible.iter().position(|r| *r == runner)?;
     let to_ix = from_ix.checked_add_signed(delta)?;
     if to_ix >= visible.len() {
         return None;
     }
-    reordered_after_drop(full, visible, runner, visible[to_ix])
+    reordered_after_drop(full, visible, runner, visible[to_ix].clone())
 }
 
 /// Theme-harmonized accent token for a store's atmospheric hero banner & logo
@@ -150,7 +150,7 @@ pub(super) fn render_storefront_buttons(
     style: StorefrontStyle,
     _cx: &App,
 ) -> Option<AnyElement> {
-    let (url, _) = website_url_and_blurb(runner)?;
+    let (url, _) = website_url_and_blurb(runner.clone())?;
     let open_id = ElementId::Name(format!("open-store-{}", runner.id()).into());
     let selector: SharedString = format!("store-open-{}", runner.id()).into();
     let open_store = move |cx: &mut App| {

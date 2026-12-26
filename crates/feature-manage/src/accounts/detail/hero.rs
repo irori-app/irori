@@ -38,10 +38,10 @@ pub(super) fn render_store_hero(
     cx: &mut App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let accent = store_accent(props.runner, cx);
+    let accent = store_accent(props.runner.clone(), cx);
     let accent_icon = legible(accent, &[c.bg, c.secondary], ICON_CONTRAST, cx);
 
-    let caps = store_capability_tags(props.runner);
+    let caps = store_capability_tags(props.runner.clone());
     let caps_row = (!caps.is_empty()).then(|| {
         h_flex()
             .flex_wrap()
@@ -98,12 +98,12 @@ pub(super) fn render_store_hero(
     actions.extend(props.turn_off);
 
     let runner = props.runner;
-    let (backdrop, caption) = activity_layers(store_icon(runner), accent, recent, cx);
+    let (backdrop, caption) = activity_layers(store_icon(&runner), accent, recent, cx);
     render_source_hero(
         SourceHeroSpec {
             id: format!("store-detail-hero-{}", runner.id()).into(),
             debug_id: format!("store-detail-{}", runner.id()).into(),
-            icon: store_icon(runner),
+            icon: store_icon(&runner),
             title: runner.store_name().into(),
             accent,
             is_connected: props.is_connected,

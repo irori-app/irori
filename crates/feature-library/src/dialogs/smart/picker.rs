@@ -130,7 +130,7 @@ pub(super) fn options_for_rule(
         Rule::Store { stores } => {
             let counts = count_with_extras(
                 snapshot.games.iter().map(|g| g.runner()),
-                stores.iter().copied(),
+                stores.iter().cloned(),
             );
             sorted_counts(counts, |r| r.store_name().to_owned())
                 .into_iter()

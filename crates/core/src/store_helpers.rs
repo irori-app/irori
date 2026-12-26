@@ -26,7 +26,7 @@ pub struct StoreLayout {
 
 impl StoreLayout {
     /// Default on-disk directories for `runner` under process-wide [`paths::Paths`].
-    pub fn for_runner(runner: Runner) -> Self {
+    pub fn for_runner(runner: &Runner) -> Self {
         let p = paths::Paths::get();
         Self {
             config: p.store_config_dir(runner),
@@ -94,7 +94,7 @@ pub fn sanitized_file(dir: &Path, key: &str, ext: &str) -> PathBuf {
 /// fall back to `settings.install_folder(runner)`.
 pub fn resolve_install_base(
     request: &InstallRequest,
-    runner: Runner,
+    runner: &Runner,
     settings: &AppSettings,
 ) -> PathBuf {
     if request.path.as_os_str().is_empty() {
@@ -108,7 +108,7 @@ pub fn resolve_install_base(
 /// is empty or whitespace.
 pub fn resolve_install_dir(
     request: &InstallRequest,
-    runner: Runner,
+    runner: &Runner,
     folder_name: &str,
     fallback_id: &str,
     settings: &AppSettings,

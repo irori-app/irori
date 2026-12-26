@@ -119,7 +119,12 @@ pub fn initial_route(cx: &App) -> Route {
 }
 
 pub(super) fn wants_onboarding(cx: &App) -> bool {
-    let has_sideload = models(cx).library.read(cx).snapshot.count(Runner::Sideload) > 0;
+    let has_sideload = models(cx)
+        .library
+        .read(cx)
+        .snapshot
+        .count(&Runner::Sideload)
+        > 0;
     irori_onboarding::should_show_onboarding(cx) && !has_sideload
 }
 

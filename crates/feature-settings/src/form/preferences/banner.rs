@@ -225,7 +225,7 @@ impl SettingsForm {
                         div()
                             .text_xs()
                             .text_color(ink.text)
-                            .child(game.runner().store_name()),
+                            .child(game.runner().store_name().to_string()),
                     )
                 },
             );

@@ -244,8 +244,7 @@ fn main() -> Result<()> {
     }
 
     let Some(listener) = instance::acquire(&args)? else {
-        // Forwarded to the running instance.
-        return Ok(());
+        return cli::validate_forwarded_instance(&cli);
     };
     init_logging(true);
     crash::install_and_log_startup();
@@ -276,7 +275,8 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let application = gpui_kit::application().with_assets(icons::IroriAssets);
+    let (icon_overlay, assets) = icons::IroriAssets::shared();
+    let application = gpui_kit::application().with_assets(assets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
         let _ = url_tx.unbounded_send(ShellCommand::Args(urls, None));
@@ -320,7 +320,7 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        helpers::apply_boot_safety(cli.safe_mode, &backend, cx);
+        helpers::apply_boot_safety(&cli, icon_overlay, &backend, cx);
 
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
@@ -449,6 +449,16 @@ fn start_background_services(backend: &Backend) {
             }
         });
     }
+    backend.spawn(async {
+        let cache_dir = Paths::get().cache.clone();
+        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
+            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
+        })
+        .await
+        {
+            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
+        }
+    });
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());
@@ -613,7 +623,9 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         ..TitleBar::window_options()
     };
     nav::navigator(cx).update(cx, |n, cx| n.replace(route, cx));
+    let armed = helpers::arm_boot_sentinel(&irori_ui::backend(cx));
     match gpui_kit::open_window(options, cx, |window, cx| {
+        helpers::clear_after_first_paint(armed, window);
         let shell = cx.new(|cx| AppShell::new(window, cx));
         let focus = shell.read(cx).focus_handle(cx);
         focus.focus(window, cx);
@@ -777,6 +789,14 @@ fn listen(
                 }
                 ShellCommand::Args(args, activation_token) => {
                     let cli = Cli::parse(args);
+                    if let Err(err) = cli::validate_forwarded_instance(&cli) {
+                        tracing::warn!("{err:#}");
+                        irori_ui::backend(cx).bus.notice(irori_core::Notice::new(
+                            irori_core::NoticeLevel::Warning,
+                            err.to_string(),
+                        ));
+                        return;
+                    }
                     with_activation_token(activation_token, || {
                         if !cli.has_request() {
                             open_main_window(&app, cx);

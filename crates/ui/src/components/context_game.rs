@@ -100,7 +100,7 @@ pub fn game_identity(
                         .text_color(c.fg)
                         .child(div().flex_none().size(px(6.)).rounded_full().bg(dot))
                         .child(
-                            runner_icon(game.runner(), IconName::Gamepad2)
+                            runner_icon(&game.runner(), IconName::Gamepad2)
                                 .xsmall()
                                 .flex_shrink_0(),
                         )

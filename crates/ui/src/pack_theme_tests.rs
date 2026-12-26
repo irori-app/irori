@@ -1,0 +1,384 @@
+use std::path::PathBuf;
+
+use gpui_kit::TestAppContext;
+use gpui_kit::component::ActiveTheme as _;
+use irori_core::settings::{LibraryBackground, PackSlotsPrefs, ThemePreference, UiPrefs};
+use irori_packs::{
+    DesktopPackConfig, DiscoveredAssets, PackManifest, ValidationProfile, WallpaperSpec,
+};
+
+use super::*;
+
+fn sample_pack(id: &str, wallpaper: Option<WallpaperSpec>, is_dev: bool) -> LoadedDesktopPack {
+    let manifest_json = format!(
+        r##"{{
+            "manifest_version": 2,
+            "id": "{id}",
+            "name": "Ember Dusk",
+            "version": "1.0.0",
+            "seed": {{
+                "mode": "dark",
+                "background": "#121016",
+                "surface": "#1c1824",
+                "foreground": "#f3effa",
+                "accent": "#ff6b2c",
+                "highlight": "#ff8e53"
+            }}
+        }}"##
+    );
+    let mut manifest = PackManifest::parse_bytes_with_profile(
+        manifest_json.as_bytes(),
+        ValidationProfile::LocalDraft,
+        Some(id),
+        None,
+    )
+    .expect("valid test pack manifest");
+    if let Some(wp) = wallpaper {
+        manifest.desktop = Some(DesktopPackConfig {
+            wallpaper: Some(wp),
+            ..DesktopPackConfig::default()
+        });
+    }
+    LoadedDesktopPack {
+        dir: PathBuf::from("/tmp/test-pack"),
+        manifest,
+        discovered: DiscoveredAssets::default(),
+        is_dev,
+    }
+}
+
+#[gpui_kit::test]
+fn desktop_pack_applies_vivaldi_tokens_and_respects_user_overrides_and_fallback(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::install(cx);
+    });
+
+    // 1. Legacy theme_name works when no pack slot is set.
+    let legacy_prefs = UiPrefs {
+        theme: ThemePreference::Dark,
+        theme_name: "Catppuccin Mocha".into(),
+        ..UiPrefs::default()
+    };
+    cx.update(|cx| crate::theme::apply(&legacy_prefs, None, cx));
+    let catppuccin_bg = cx.read(|cx| cx.theme().background);
+
+    // 2. Active desktop pack matching `primary_pack` (or `desktop_pack`) overrides legacy `theme_name`.
+    let pack = sample_pack(
+        "community.ember-dusk",
+        Some(WallpaperSpec::Gradient {
+            stops: vec!["#121016".into(), "#1c1824".into(), "#2b1d2e".into()],
+            angle: 135,
+        }),
+        false,
+    );
+    cx.update(|cx| set_active_pack(Some(pack), cx));
+
+    let pack_prefs = UiPrefs {
+        theme: ThemePreference::Dark,
+        theme_name: "Catppuccin Mocha".into(),
+        pack_slots: PackSlotsPrefs {
+            primary_pack: Some("community.ember-dusk".into()),
+            ..PackSlotsPrefs::default()
+        },
+        ..UiPrefs::default()
+    };
+    cx.update(|cx| crate::theme::apply(&pack_prefs, None, cx));
+    let pack_bg = cx.read(|cx| cx.theme().background);
+    let pack_primary = cx.read(|cx| cx.theme().primary);
+    assert_ne!(pack_bg, catppuccin_bg, "pack background must apply");
+    assert!(matches!(
+        cx.read(active_backdrop),
+        Some(ResolvedDesktopBackdrop::Gradient { stops, angle: 135, weight })
+            if stops.len() == 3 && weight > 0.0
+    ));
+
+    // 3. Explicit user `accent_color` and `font_family` override the active pack.
+    let installed_other_font = cx
+        .update(crate::theme::font_names)
+        .iter()
+        .find(|n| n.as_ref() != crate::theme::FONT_FAMILY)
+        .cloned();
+    let overridden = UiPrefs {
+        accent_color: "#22d3ee".into(),
+        font_family: installed_other_font
+            .as_ref()
+            .map(|s| s.to_string())
+            .unwrap_or_default(),
+        ..pack_prefs.clone()
+    };
+    cx.update(|cx| crate::theme::apply(&overridden, None, cx));
+    assert_ne!(
+        cx.read(|cx| cx.theme().primary),
+        pack_primary,
+        "explicit UiPrefs::accent_color must override pack accent"
+    );
+    if let Some(other) = installed_other_font {
+        assert_eq!(cx.read(|cx| cx.theme().font_family.clone()), other);
+    }
+
+    // 4. `desktop_pack` taking a different id falls back cleanly to legacy `theme_name` when not loaded.
+    let fallback_prefs = UiPrefs {
+        pack_slots: PackSlotsPrefs {
+            primary_pack: Some("community.ember-dusk".into()),
+            desktop_pack: Some("community.missing-pack".into()),
+            ..PackSlotsPrefs::default()
+        },
+        ..pack_prefs
+    };
+    cx.update(|cx| crate::theme::apply(&fallback_prefs, None, cx));
+    assert_eq!(
+        cx.read(|cx| cx.theme().background),
+        catppuccin_bg,
+        "unloaded desktop_pack must fall back to legacy theme_name"
+    );
+    assert!(cx.read(active_backdrop).is_none());
+}
+
+#[test]
+fn backdrop_resolver_handles_solid_gradient_image_game_art_and_legibility() {
+    let bg = try_parse_color("#121016").unwrap();
+    let fg = try_parse_color("#f3effa").unwrap();
+    let muted = try_parse_color("#b6adc8").unwrap();
+    let inks = [fg, muted];
+    let prefs = UiPrefs::default();
+
+    // Solid color
+    let solid_pack = sample_pack(
+        "local.solid",
+        Some(WallpaperSpec::Solid {
+            color: Some("#181420".into()),
+        }),
+        true,
+    );
+    let solid = resolve_desktop_backdrop(
+        &solid_pack,
+        &BackdropInputs {
+            bg,
+            inks: &inks,
+            image_tones: None,
+            prefs: &prefs,
+            reduce_transparency: false,
+        },
+    );
+    assert_eq!(
+        solid,
+        ResolvedDesktopBackdrop::Solid {
+            color: try_parse_color("#181420").unwrap()
+        }
+    );
+
+    // Multi-stop gradient (2..=8 stops valid; 1 or 9 stops fall back to solid)
+    let grad_pack = sample_pack(
+        "local.grad",
+        Some(WallpaperSpec::Gradient {
+            stops: vec!["#121016".into(), "#1b1428".into(), "#2c1c3d".into()],
+            angle: 90,
+        }),
+        true,
+    );
+    let grad = resolve_desktop_backdrop(
+        &grad_pack,
+        &BackdropInputs {
+            bg,
+            inks: &inks,
+            image_tones: None,
+            prefs: &prefs,
+            reduce_transparency: false,
+        },
+    );
+    match grad {
+        ResolvedDesktopBackdrop::Gradient {
+            stops,
+            angle,
+            weight,
+        } => {
+            assert_eq!(stops.len(), 3);
+            assert_eq!(angle, 90);
+            assert!(weight > 0.0 && weight <= 1.0);
+        }
+        other => panic!("expected gradient backdrop, got {other:?}"),
+    }
+
+    let bad_grad_pack = sample_pack(
+        "local.bad-grad",
+        Some(WallpaperSpec::Gradient {
+            stops: vec!["#111111".into(); 9],
+            angle: 180,
+        }),
+        true,
+    );
+    assert!(matches!(
+        resolve_desktop_backdrop(
+            &bad_grad_pack,
+            &BackdropInputs {
+                bg,
+                inks: &inks,
+                image_tones: None,
+                prefs: &prefs,
+                reduce_transparency: false,
+            },
+        ),
+        ResolvedDesktopBackdrop::Solid { .. }
+    ));
+
+    // Static wallpaper image clamps bright image tones via strongest_legible_weight and rejects traversal
+    let img_pack = sample_pack(
+        "local.img",
+        Some(WallpaperSpec::Image {
+            path: "wallpaper.webp".into(),
+            fit: Some("cover".into()),
+            blur_px: Some(12.0),
+            opacity: Some(1.0),
+            dim: Some(0.2),
+        }),
+        true,
+    );
+    let bright_img = resolve_desktop_backdrop(
+        &img_pack,
+        &BackdropInputs {
+            bg,
+            inks: &inks,
+            image_tones: Some([[240, 240, 240], [255, 255, 255]]),
+            prefs: &prefs,
+            reduce_transparency: false,
+        },
+    );
+    match bright_img {
+        ResolvedDesktopBackdrop::Image {
+            path, weight, dim, ..
+        } => {
+            assert_eq!(path, PathBuf::from("/tmp/test-pack/wallpaper.webp"));
+            assert!((dim - 0.2).abs() < 1e-6);
+            assert!(
+                weight < 0.5,
+                "bright wallpaper over dark theme must be clamped by strongest_legible_weight, got {weight}"
+            );
+        }
+        other => panic!("expected image backdrop, got {other:?}"),
+    }
+
+    let traversal_pack = sample_pack(
+        "local.escape",
+        Some(WallpaperSpec::Image {
+            path: "../../etc/passwd".into(),
+            fit: None,
+            blur_px: None,
+            opacity: None,
+            dim: None,
+        }),
+        true,
+    );
+    assert!(matches!(
+        resolve_desktop_backdrop(
+            &traversal_pack,
+            &BackdropInputs {
+                bg,
+                inks: &inks,
+                image_tones: None,
+                prefs: &prefs,
+                reduce_transparency: false,
+            },
+        ),
+        ResolvedDesktopBackdrop::Solid { .. }
+    ));
+
+    // GameArt mode
+    let game_art_pack = sample_pack(
+        "local.art",
+        Some(WallpaperSpec::GameArt {
+            blur_px: Some(20.0),
+            dim: Some(0.5),
+        }),
+        true,
+    );
+    assert_eq!(
+        resolve_desktop_backdrop(
+            &game_art_pack,
+            &BackdropInputs {
+                bg,
+                inks: &inks,
+                image_tones: None,
+                prefs: &prefs,
+                reduce_transparency: false,
+            },
+        ),
+        ResolvedDesktopBackdrop::GameArt {
+            blur_px: 20.0,
+            dim: 0.5,
+        }
+    );
+
+    // reduce_transparency collapses any pack backdrop to solid theme background
+    assert_eq!(
+        resolve_desktop_backdrop(
+            &img_pack,
+            &BackdropInputs {
+                bg,
+                inks: &inks,
+                image_tones: None,
+                prefs: &prefs,
+                reduce_transparency: true,
+            },
+        ),
+        ResolvedDesktopBackdrop::Solid { color: bg }
+    );
+
+    // Explicit user Picture override wins over pack wallpaper
+    let user_pic_prefs = UiPrefs {
+        library_background: LibraryBackground::Picture,
+        library_background_picture: "/home/user/bg.png".into(),
+        ..UiPrefs::default()
+    };
+    assert!(matches!(
+        resolve_desktop_backdrop(
+            &solid_pack,
+            &BackdropInputs {
+                bg,
+                inks: &inks,
+                image_tones: None,
+                prefs: &user_pic_prefs,
+                reduce_transparency: false,
+            },
+        ),
+        ResolvedDesktopBackdrop::Image { path, .. } if path == Path::new("/home/user/bg.png")
+    ));
+}
+
+#[gpui_kit::test]
+fn safe_mode_suppression_clears_pack_slots_and_dev_pack(cx: &mut TestAppContext) {
+    let dir = Box::leak(Box::new(tempfile::tempdir().expect("tempdir")));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::state::AppState::install(backend.clone(), cx);
+        crate::theme::install(cx);
+        set_active_pack(Some(sample_pack("local.dev", None, true)), cx);
+    });
+
+    let prefs = UiPrefs {
+        theme: ThemePreference::Dark,
+        pack_slots: PackSlotsPrefs {
+            primary_pack: Some("local.dev".into()),
+            ..PackSlotsPrefs::default()
+        },
+        ..UiPrefs::default()
+    };
+    cx.update(|cx| crate::theme::apply(&prefs, None, cx));
+    let pack_bg = cx.read(|cx| cx.theme().background);
+
+    // Suppress addons (as `--safe-mode` / crash recovery does): pack must be ignored.
+    backend.ext_host.set_suppressed(true);
+    cx.update(|cx| crate::theme::apply(&prefs, None, cx));
+    assert!(cx.read(active_backdrop).is_none());
+    let safe_bg = cx.read(|cx| cx.theme().background);
+    assert_ne!(
+        safe_bg, pack_bg,
+        "safe mode must suppress active pack colors"
+    );
+}

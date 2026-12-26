@@ -126,8 +126,15 @@ fn system_image(
         let image = if let Some(cached) = map.get(id) {
             cached.clone()
         } else {
-            let raw =
-                crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx).unwrap_or_default();
+            let raw = cx
+                .asset_source()
+                .load(&format!("icons/systems/{id}.svg"))
+                .ok()
+                .flatten()
+                .map(std::borrow::Cow::into_owned)
+                .unwrap_or_else(|| {
+                    crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx).unwrap_or_default()
+                });
             let bytes = match String::from_utf8(raw) {
                 Ok(svg) if svg.contains("currentColor") => {
                     let hex = format!("#{r:02x}{g:02x}{b:02x}");
@@ -187,6 +194,12 @@ impl SystemLogo {
     pub fn all_ids() -> impl Iterator<Item = &'static str> {
         LOGO_IDS.iter().copied()
     }
+
+    /// Embedded raw SVG bytes for a bundled system id (`icons/systems/<id>.svg`).
+    pub fn raw_svg(system_id: &str) -> Option<Vec<u8>> {
+        let (idx, _) = lookup(system_id)?;
+        crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx)
+    }
 }
 
 impl RenderOnce for SystemLogo {
@@ -201,36 +214,5 @@ impl RenderOnce for SystemLogo {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_system_logo_is_a_pure_vector_svg_with_viewbox_and_dimensions() {
-        let svgs = crate::theme::unpack_zstd_bundle(SYSTEM_LOGOS_ZST)
-            .expect("system logos bundle decompresses");
-        assert_eq!(svgs.len(), LOGO_IDS.len());
-        for (&id, raw) in LOGO_IDS.iter().zip(svgs.iter()) {
-            let svg = std::str::from_utf8(raw).expect("UTF-8 SVG");
-            assert!(svg.contains("<svg "), "{id}");
-            assert!(svg.contains("viewBox="), "{id} missing viewBox");
-            assert!(svg.contains("width=\""), "{id} missing width");
-            assert!(svg.contains("height=\""), "{id} missing height");
-            assert!(
-                !svg.to_ascii_lowercase().contains("<image"),
-                "{id} must not embed raster <image>"
-            );
-            assert!(
-                !svg.to_ascii_lowercase().contains("<text"),
-                "{id} must not depend on external fonts via <text>"
-            );
-        }
-    }
-
-    #[test]
-    fn unknown_system_returns_none() {
-        assert!(
-            SystemLogo::of("unknown-console", gpui_kit::rems(8.), gpui_kit::rems(4.)).is_none()
-        );
-        assert!(SystemLogo::of("ps2", gpui_kit::rems(8.), gpui_kit::rems(4.)).is_some());
-    }
-}
+#[path = "system_logo_tests.rs"]
+mod tests;

@@ -25,11 +25,14 @@
 //!   exit or Stop.
 
 mod config;
+pub mod ext_worker;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]
 mod windows;
 mod windows_acl;
+#[cfg(windows)]
+mod windows_ext_worker;
 pub mod windows_firewall;
 #[cfg(windows)]
 mod windows_spawn;
@@ -53,8 +56,17 @@ pub use config::{
     save_credentials_at, valid_firewall_rule, valid_pipe_name, validate_firewall_exe,
     validate_grant_path, windows_command_line,
 };
+pub use ext_worker::{
+    DEFAULT_EXT_WORKER_ACTIVE_PROCESS_LIMIT, DEFAULT_EXT_WORKER_MEMORY_BYTES, ExtWorkerJobLimits,
+    ExtWorkerSandboxConfig, JOB_LIMIT_ACTIVE_PROCESS, JOB_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_LIMIT_JOB_MEMORY, JOB_LIMIT_KILL_ON_JOB_CLOSE, JOB_LIMIT_PROCESS_MEMORY, JOB_UILIMIT_ALL,
+    LOW_INTEGRITY_SID, MAX_EXT_WORKER_MEMORY_BYTES, MAX_INHERITABLE_STDIO_HANDLES,
+    MIN_EXT_WORKER_MEMORY_BYTES, ext_worker_env, validate_inheritable_handle_list,
+};
 #[cfg(windows)]
 pub use windows::helper_main;
+#[cfg(windows)]
+pub use windows_ext_worker::{SandboxedExtWorker, spawn_restricted_ext_worker};
 #[cfg(windows)]
 pub use windows_spawn::SandboxedChild;
 

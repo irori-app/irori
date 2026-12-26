@@ -186,7 +186,7 @@ impl Svc<'_> {
         let app = self.settings.app();
         if !app.steam_use_aurelia
             || !app.steam_aurelia_launch
-            || !self.store_manages_installs(Runner::Steam)
+            || !self.store_manages_installs(&Runner::Steam)
         {
             return None;
         }

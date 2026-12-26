@@ -361,7 +361,7 @@ impl SyncPanel {
             .filter_map(|c| {
                 let (runner, app) = c.subject.split_once(':')?;
                 let runner = Runner::from_id(runner)?;
-                let id = GameId::new(runner, app);
+                let id = GameId::new(runner.clone(), app);
                 let title = b.game(&id).map(|g| g.title.clone()).or_else(|| {
                     (runner == Runner::Sideload).then(|| {
                         self.status

@@ -847,7 +847,7 @@ mod ui {
 fn games_of_other_stores_offer_a_steam_link_in_their_level() {
     let offers = |runner: Runner| {
         let g = GameInfo {
-            runner: Some(runner),
+            runner: Some(runner.clone()),
             app_name: "1".into(),
             title: "Hades".into(),
             ..Default::default()
@@ -866,7 +866,7 @@ fn games_of_other_stores_offer_a_steam_link_in_their_level() {
 fn every_game_offers_its_links_in_its_level() {
     for runner in [Runner::Gog, Runner::Steam, Runner::Emulation] {
         let g = GameInfo {
-            runner: Some(runner),
+            runner: Some(runner.clone()),
             app_name: "1".into(),
             title: "Hades".into(),
             ..Default::default()

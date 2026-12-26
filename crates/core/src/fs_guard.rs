@@ -162,19 +162,26 @@ pub fn ensure_deletable(dir: &Path, app: &AppSettings) -> Result<()> {
     check_other_launchers(&resolved, &OtherLaunchers::load().resolved())
 }
 
+fn normalize_lexical(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .collect()
+}
+
 fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
-    if let Ok(c) = std::fs::canonicalize(path) {
+    let path = normalize_lexical(path);
+    if let Ok(c) = std::fs::canonicalize(&path) {
         return c;
     }
     if path.components().any(|c| c == Component::ParentDir) {
-        return path.to_path_buf();
+        return path;
     }
     let mut tail = Vec::new();
-    let mut cur = path;
+    let mut cur = path.as_path();
     while let Some(name) = cur.file_name() {
         tail.push(name.to_os_string());
         let Some(parent) = cur.parent() else {
-            return path.to_path_buf();
+            return path;
         };
         if let Ok(mut resolved) = std::fs::canonicalize(parent) {
             for part in tail.into_iter().rev() {
@@ -184,7 +191,57 @@ fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
         }
         cur = parent;
     }
-    path.to_path_buf()
+    path
+}
+
+/// Reject `dir` unless it is a plain absolute path disjoint from every root in
+/// `roots` in both directions (`dir` neither contains any root nor lies inside
+/// one, checked on both normalized and symlink-resolved paths).
+///
+/// Used by extension installs and download jobs so an extension can never write
+/// to or delete inside another extension, packs, caches, or native credentials.
+pub fn check_outside_irori_dirs(dir: &Path, roots: &[PathBuf]) -> Result<()> {
+    if !dir.is_absolute() || dir.components().any(|c| c == Component::ParentDir) {
+        bail!(
+            "Refusing path {} because it is not a plain absolute path.",
+            dir.display()
+        );
+    }
+    let norm_dir = normalize_lexical(dir);
+    let resolved_dir = canonicalize_existing_ancestor(&norm_dir);
+    for root in roots {
+        let norm_root = normalize_lexical(root);
+        let resolved_root = canonicalize_existing_ancestor(&norm_root);
+        if path_contains(&norm_dir, &norm_root)
+            || path_contains(&norm_root, &norm_dir)
+            || path_contains(&resolved_dir, &resolved_root)
+            || path_contains(&resolved_root, &resolved_dir)
+        {
+            bail!(
+                "Refusing path {} because it overlaps protected Irori directory {}.",
+                dir.display(),
+                root.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Reject `dir` when it equals, encloses, or lies inside Irori's `config`,
+/// `data`, `cache`, or `state` directories.
+pub fn check_outside_paths(dir: &Path, paths: &Paths) -> Result<()> {
+    let roots = [
+        paths.config.clone(),
+        paths.data.clone(),
+        paths.cache.clone(),
+        paths.state_dir(),
+    ];
+    check_outside_irori_dirs(dir, &roots)
+}
+
+/// Convenience wrapper running [`check_outside_paths`] against [`Paths::get`].
+pub fn ensure_outside_irori_dirs(dir: &Path) -> Result<()> {
+    check_outside_paths(dir, Paths::get())
 }
 
 fn check_baseline_deletable(dir: &Path) -> std::io::Result<()> {
@@ -353,173 +410,5 @@ pub fn check_other_launchers(dir: &Path, others: &[(PathBuf, String)]) -> Result
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(windows)]
-    #[test]
-    fn refuses_windows_roots_and_case_variants() {
-        let home = Path::new(r"C:\Users\Player");
-        let protected = vec![PathBuf::from(r"D:\Games\Irori")];
-        for bad in [
-            r"C:\",
-            r"C:\Users",
-            r"c:\users\player",
-            r"C:\USERS\PLAYER\Downloads",
-            r"D:\Games\Irori",
-            r"C:\Users\Player\x\..\Games",
-        ] {
-            assert!(
-                check_deletable(Path::new(bad), Some(home), &protected).is_err(),
-                "{bad}"
-            );
-        }
-        assert!(
-            check_deletable(Path::new(r"D:\Games\Irori\Hades"), Some(home), &protected).is_ok()
-        );
-        let windows = std::env::var_os("SystemRoot").unwrap();
-        assert!(
-            check_deletable(&PathBuf::from(windows).join("System32"), Some(home), &[]).is_err()
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn other_launchers_folders_and_whats_inside_them_stay() {
-        let others = vec![
-            (PathBuf::from("/home/u/Games/witcher"), "Lutris".to_string()),
-            (
-                PathBuf::from("/home/u/.local/share/bottles/bottles/Gaming"),
-                "Bottles".to_string(),
-            ),
-        ];
-        let check = |p: &str| check_other_launchers(Path::new(p), &others);
-        for bad in [
-            "/home/u/Games/witcher",
-            "/home/u/.local/share/bottles/bottles",
-            "/home/u/.local/share/bottles/bottles/Gaming",
-        ] {
-            let e = check(bad).unwrap_err().to_string();
-            assert!(e.contains("Lutris") || e.contains("Bottles"), "{bad}: {e}");
-        }
-        for ok in [
-            "/home/u/Games/witcher2",
-            "/home/u/Games/Irori/Hades",
-            "/home/u/Games/witcher/shadercache",
-        ] {
-            assert!(check(ok).is_ok(), "{ok} should be allowed");
-        }
-    }
-
-    #[test]
-    fn launchers_pointing_at_broad_folders_are_not_recorded() {
-        let home = dirs::home_dir().unwrap();
-        let kept = keepable([
-            home.clone(),
-            home.join("Games"),
-            PathBuf::from("/"),
-            home.join("Games/witcher"),
-            home.join("Games/witcher"),
-        ]);
-        assert_eq!(kept, [home.join("Games/witcher")]);
-        let text = r#"{"found":{"Lutris":["/a/b"]},"imported":{"/c/d":"Bottles"},"later":1}"#;
-        let o: OtherLaunchers = serde_json::from_str(text).unwrap();
-        assert_eq!(o.found["Lutris"], [PathBuf::from("/a/b")]);
-        assert_eq!(o.imported[Path::new("/c/d")], "Bottles");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_broad_folders() {
-        let home = Path::new("/home/u");
-        let protected = vec![
-            PathBuf::from("/home/u/.config/irori"),
-            PathBuf::from("/home/u/Games/Irori"),
-        ];
-        let check = |p: &str| check_deletable(Path::new(p), Some(home), &protected);
-        for bad in [
-            "/",
-            "/games",
-            "/home",
-            "/home/u",
-            "/home/u/Games",
-            "/home/u/Downloads",
-            "/home/u/Games/Irori",
-            "/usr/share/x",
-            "relative/dir",
-            "/home/u/a/../b",
-        ] {
-            assert!(check(bad).is_err(), "{bad} should be refused");
-        }
-        for ok in [
-            "/home/u/Games/Irori/Hades",
-            "/mnt/disk/games/Hades",
-            "/home/u/Games/Other/x",
-            "/var/mnt/Games - M2/Irori Launcher/EA app",
-            "/run/media/mmcblk0p1/Hades",
-            "/run/media/u/SDCard/Games/Hades",
-        ] {
-            assert!(check(ok).is_ok(), "{ok} should be allowed");
-        }
-        for bad_mount in [
-            "/var/mnt",
-            "/var/mnt/Games - M2",
-            "/run/media",
-            "/run/media/u",
-            "/var/lib/flatpak/app",
-            "/var/home/other/Games/Hades",
-            "/run/user/1000/irori",
-        ] {
-            assert!(check(bad_mount).is_err(), "{bad_mount} should be refused");
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn allows_nested_folders_under_ostree_var_home_while_protecting_roots() {
-        let home = Path::new("/var/home/u");
-        let protected = vec![PathBuf::from("/var/home/u/.config/irori")];
-        let check = |p: &str| check_deletable(Path::new(p), Some(home), &protected);
-        for bad in [
-            "/var",
-            "/var/home",
-            "/var/home/u",
-            "/var/home/u/Games",
-            "/var/home/u/.config/irori",
-            "/var/home/other/Games/Hades",
-            "/var/log/journal/x",
-        ] {
-            assert!(check(bad).is_err(), "{bad} should be refused");
-        }
-        for ok in [
-            "/var/home/u/.local/share/Steam/compatibilitytools.d/irori-GE-Proton-latest",
-            "/var/home/u/Games/Irori/Hades",
-        ] {
-            assert!(check(ok).is_ok(), "{ok} should be allowed");
-        }
-    }
-
-    #[test]
-    fn remove_wrappers_refuse_unsafe_paths_and_delete_valid_temp_subdir() {
-        let temp_root = std::env::temp_dir();
-        let traversal = temp_root.join("irori-test").join("..").join("escape");
-        assert_eq!(
-            remove_dir_all(&traversal).unwrap_err().kind(),
-            std::io::ErrorKind::PermissionDenied
-        );
-        if let Some(home) = dirs::home_dir() {
-            assert_eq!(
-                remove_dir_all(&home).unwrap_err().kind(),
-                std::io::ErrorKind::PermissionDenied
-            );
-        }
-        let target = temp_root.join(format!("irori-fs-guard-test-{}", std::process::id()));
-        std::fs::create_dir_all(target.join("nested")).unwrap();
-        remove_dir_all(&target).unwrap();
-        assert!(!target.exists());
-        assert_eq!(
-            remove_dir_all(&target).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
-        );
-    }
-}
+#[path = "fs_guard_tests.rs"]
+mod tests;

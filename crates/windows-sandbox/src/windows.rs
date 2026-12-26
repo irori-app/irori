@@ -112,6 +112,12 @@ impl OwnedHandle {
         self.0
     }
 
+    pub(super) fn into_raw(mut self) -> HANDLE {
+        let raw = self.0;
+        self.0 = std::ptr::null_mut();
+        raw
+    }
+
     pub(super) fn is_valid(h: HANDLE) -> bool {
         !h.is_null() && h != INVALID_HANDLE_VALUE
     }

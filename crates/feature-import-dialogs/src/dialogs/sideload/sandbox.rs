@@ -57,7 +57,7 @@ impl SideloadDialog {
         self.platform != SideloadPlatform::Browser
             && !self.s.flatpak_mode
             && !self.s.ms_store_mode
-            && irori_runtime::sandbox::applies_to(Runner::Sideload)
+            && irori_runtime::sandbox::applies_to(&Runner::Sideload)
     }
 
     pub(super) fn with_sandbox_card(

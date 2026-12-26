@@ -65,7 +65,7 @@ const NOT_INSTALLABLE: &str = "Apps added manually are not installed or updated 
 /// version, prefix, launcher arguments) live in Heroic's `GamesConfig` and are
 /// imported with the other game settings, not here.
 pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
-    let target = library_file(&Paths::get().store_config_dir(Runner::Sideload));
+    let target = library_file(&Paths::get().store_config_dir(&Runner::Sideload));
     let added = heroic::import_into(heroic_config_dir, &target)?;
     tracing::info!("imported {added} sideloaded apps from Heroic");
     Ok(())
@@ -77,7 +77,7 @@ pub fn import_unseen_from_heroic(
     heroic_config_dir: &Path,
     seen: &mut std::collections::BTreeSet<String>,
 ) -> Result<usize> {
-    let target = library_file(&Paths::get().store_config_dir(Runner::Sideload));
+    let target = library_file(&Paths::get().store_config_dir(&Runner::Sideload));
     heroic::import_unseen_into(heroic_config_dir, &target, seen)
 }
 
@@ -193,7 +193,7 @@ impl SideloadStore {
         Self::with_config_dir(
             bus,
             settings,
-            Paths::get().store_config_dir(Runner::Sideload),
+            Paths::get().store_config_dir(&Runner::Sideload),
         )
     }
 

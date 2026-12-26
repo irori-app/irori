@@ -13,6 +13,8 @@ use irori_core::{
 };
 use irori_services::{Backend, DownloadState};
 
+mod addons;
+
 pub const COMMANDS: &[&str] = &[
     "import-heroic",
     "import-lutris",
@@ -30,6 +32,8 @@ pub const COMMANDS: &[&str] = &[
     "sunshine-sync",
     "steam-shortcuts",
     "displays",
+    "pack",
+    "ext",
 ];
 
 pub const HELP: &str = "Commands (run without opening a window):
@@ -61,7 +65,19 @@ pub const HELP: &str = "Commands (run without opening a window):
                                       installed game, or the games named (Steam must be
                                       closed; --remove: take them out of Steam)
   irori displays [--json]             Show the displays: modes, HDR and VRR (--json:
-                                      for other tools)";
+                                      for other tools)
+  irori pack new <dir> [--name NAME] [--id ID] [--author AUTHOR]
+                                      Scaffold a minimal v2 declarative pack
+  irori pack check <dir|zip> [--fix] [--hub] [--json]
+                                      Validate a pack folder or .irori-pack.zip archive
+  irori pack build <dir> [--output FILE]
+                                      Validate under HubStrict and build a .irori-pack.zip
+  irori ext new <dir> [--kind general|ui-slot|store-adapter]
+                                      Scaffold an extension with $schema and irori.d.ts
+  irori ext check <dir|zip> [--hub] [--json]
+                                      Validate an extension folder or .irori-ext.zip archive
+  irori ext build <dir> [--output FILE]
+                                      Validate under strict Hub rules and build .irori-ext.zip";
 
 /// Parsed options for `irori list`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -90,7 +106,7 @@ fn parse_list_args(args: &[String]) -> std::result::Result<ListArgs, String> {
 /// scripts never trigger desktop unlock prompts.
 pub fn needs_os_keyring(args: &[String]) -> bool {
     match args.first().map(String::as_str) {
-        Some("list" | "displays") => false,
+        Some("list" | "displays" | "pack" | "ext") => false,
         Some("playtime") => parse_id(args.get(1)).is_ok_and(|id| id.runner == Runner::Gog),
         _ => true,
     }
@@ -98,6 +114,26 @@ pub fn needs_os_keyring(args: &[String]) -> bool {
 
 /// Run a headless command. Returns the process exit code.
 pub fn run(args: &[String]) -> Result<i32> {
+    if args.first().map(String::as_str) == Some("pack") {
+        let out = addons::run_pack_command(&args[1..])?;
+        if !out.stdout.is_empty() {
+            print!("{}", out.stdout);
+        }
+        if !out.stderr.is_empty() {
+            eprint!("{}", out.stderr);
+        }
+        return Ok(out.exit_code);
+    }
+    if args.first().map(String::as_str) == Some("ext") {
+        let out = addons::run_ext_command(&args[1..])?;
+        if !out.stdout.is_empty() {
+            print!("{}", out.stdout);
+        }
+        if !out.stderr.is_empty() {
+            eprint!("{}", out.stderr);
+        }
+        return Ok(out.exit_code);
+    }
     if args.first().map(String::as_str) == Some("displays") {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -318,21 +354,28 @@ async fn steam_shortcuts(backend: &Backend, args: &[String]) -> Result<i32> {
         let library = backend.library();
         let games = steam_shortcut_games(library.all_games(), |id| backend.concealed(id));
         let known: HashSet<GameId> = library.all_games().map(|g| g.id()).collect();
+        let suppressed = backend.boot_guard.is_suppressed() || backend.ext_host.is_suppressed();
+        let pending = backend.stores_registry().pending_consent_extensions();
         // A store that is signed out lists fewer games; its shortcuts stay.
         let listing: HashSet<Runner> = backend
             .stores()
-            .filter(|s| !s.runner().has_account() || s.user().is_some())
+            .into_iter()
+            .filter(|s| !s.descriptor().capabilities.has_account || s.user().is_some())
             .map(|s| s.runner())
             .collect();
-        let gone = |id: &GameId| !known.contains(id) && listing.contains(&id.runner);
+        let gone = |id: &GameId| {
+            !shortcuts::steam::sync::is_protected_extension_game(id, suppressed, &pending)
+                && !known.contains(id)
+                && listing.contains(&id.runner)
+        };
         shortcuts::sync_steam(&games, Some(&gone), &app).await?
     } else {
         let games = picked
             .iter()
             .map(|id| {
-                backend.game(id).with_context(|| {
-                    format!("{}/{} isn't in your library", id.runner.id(), id.app_name)
-                })
+                backend
+                    .game(id)
+                    .with_context(|| format!("{id} isn't in your library"))
             })
             .collect::<Result<Vec<_>>>()?;
         shortcuts::sync_steam(&games, None, &app).await?
@@ -349,16 +392,17 @@ async fn steam_shortcuts(backend: &Backend, args: &[String]) -> Result<i32> {
 
 fn accounts(backend: &Backend) -> Result<i32> {
     for store in backend.stores() {
-        let name = store.runner().store_name();
+        let runner = store.runner();
+        let name = runner.store_name();
         let accounts = store.accounts();
-        if accounts.is_empty() || !store.runner().has_account() {
+        if accounts.is_empty() || !store.descriptor().capabilities.has_account {
             let state = store.user().map_or_else(
                 || "not logged in".into(),
                 |u| format!("logged in as {}", u.display_name),
             );
             println!(
                 "{name:<16} {state} ({} games)",
-                backend.library().count(store.runner())
+                backend.library().count(&runner)
             );
             continue;
         }
@@ -510,7 +554,7 @@ fn list(backend: &Backend, installed_only: bool) -> Result<i32> {
 
 async fn info(backend: &Backend, args: &[String]) -> Result<i32> {
     let id = parse_id(args.first())?;
-    let store = backend.store(id.runner).context("store not available")?;
+    let store = backend.store(&id.runner).context("store not available")?;
     let platform = flag_value(args, "--platform")
         .and_then(|p| InstallPlatform::parse(p))
         .unwrap_or_default();
@@ -567,7 +611,7 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
     if game.is_installed {
         bail!("{} is already installed", game.title);
     }
-    let store = backend.store(id.runner).context("store not available")?;
+    let store = backend.store(&id.runner).context("store not available")?;
     let platform = flag_value(args, "--platform")
         .and_then(|p| InstallPlatform::parse(p))
         .unwrap_or_else(|| {
@@ -579,7 +623,7 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
         });
     let path = flag_value(args, "--path")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(backend.settings.app().install_folder(id.runner)));
+        .unwrap_or_else(|| PathBuf::from(backend.settings.app().install_folder(&id.runner)));
     let info = store
         .install_info(&id.app_name, platform, &InstallInfoQuery::default())
         .await?;
@@ -665,7 +709,7 @@ async fn uninstall(backend: &Backend, args: &[String]) -> Result<i32> {
         backend.uninstall(&id, remove).await?;
     } else {
         // A stopped install: discard its partial download.
-        let store = backend.store(id.runner).context("store not available")?;
+        let store = backend.store(&id.runner).context("store not available")?;
         store.uninstall(&id.app_name, remove).await?;
     }
     println!("Done.");

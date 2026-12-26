@@ -253,7 +253,7 @@ pub fn compute(
         g.0 += s.seconds;
         g.1 += 1;
         g.2.insert(day);
-        *stores_map.entry(s.game.runner).or_default() += s.seconds;
+        *stores_map.entry(s.game.runner.clone()).or_default() += s.seconds;
         if longest_session.is_none_or(|l| s.seconds > l.seconds) {
             longest_session = Some(s);
         }

@@ -63,7 +63,7 @@ pub fn badge_marks(game: &Arc<GameInfo>, cx: &App) -> Vec<BadgeMark> {
     });
     stores
         .into_iter()
-        .map(|runner| match (runner, &launcher, &emulator) {
+        .map(|runner| match (&runner, &launcher, &emulator) {
             (Runner::Launchers, Some(id), _) => BadgeMark::Launcher(id.clone()),
             (Runner::Emulation, _, Some((Some(name), engine))) => BadgeMark::Emulator {
                 name: name.clone().into(),
@@ -93,11 +93,11 @@ fn stores_of(id: &GameId, copies: &[GameId]) -> Vec<Runner> {
     let mut stores = Vec::with_capacity(copies.len().max(1));
     for copy in copies {
         if !stores.contains(&copy.runner) {
-            stores.push(copy.runner);
+            stores.push(copy.runner.clone());
         }
     }
     if stores.is_empty() {
-        stores.push(id.runner);
+        stores.push(id.runner.clone());
     }
     stores
 }

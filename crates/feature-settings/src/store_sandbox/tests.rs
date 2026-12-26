@@ -35,7 +35,7 @@ fn toggle_and_reset_inherit_global_sandbox_defaults() {
     };
 
     assert_eq!(
-        app.store_sandbox_for(Runner::Gog),
+        app.store_sandbox_for(&Runner::Gog),
         SandboxSettings {
             no_network: true,
             no_home: false,
@@ -63,7 +63,7 @@ fn toggle_and_reset_inherit_global_sandbox_defaults() {
     reset_store_sandbox(&mut app, Runner::Gog);
     assert!(!app.store_sandbox.contains_key(Runner::Gog.id()));
     assert_eq!(
-        app.store_sandbox_for(Runner::Gog),
+        app.store_sandbox_for(&Runner::Gog),
         SandboxSettings {
             no_network: true,
             no_home: false,
@@ -85,7 +85,7 @@ fn game_defaults_overlay_store_sandbox_and_preserve_false_override() {
     app.store_sandbox.insert(Runner::Gog.id().into(), store_sb);
 
     let id = GameId::new(Runner::Gog, "witcher");
-    let defaults = game_defaults_for(&app, id.runner);
+    let defaults = game_defaults_for(&app, id.runner.clone());
     assert_eq!(defaults.sandbox, store_sb);
 
     let mut overrides = GameSettingsOverrides::default();

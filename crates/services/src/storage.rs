@@ -879,7 +879,7 @@ fn delete(kind: CleanupKind, item: &CleanupItem, app: &AppSettings) -> Result<Di
         }
         CleanupKind::ArtCache if item.note == ItemNote::StoreCatalogs => {
             let installers = Paths::get()
-                .store_cache_dir(Runner::Launchers)
+                .store_cache_dir(&Runner::Launchers)
                 .join("installers");
             remove_dir_except(path, &installers)
         }
@@ -992,7 +992,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
         irori_core::paths::expand_home(&app.default_wine_prefix_dir)
     };
     let launchers_state = paths
-        .store_config_dir(Runner::Launchers)
+        .store_config_dir(&Runner::Launchers)
         .join("launchers.json");
     if let Ok(Some(state)) = irori_core::json_store::read::<serde_json::Value>(&launchers_state) {
         let mut named = Vec::new();
@@ -1215,7 +1215,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
     }
     irori_core::util::sort_by_key(&mut shaders, |item| std::cmp::Reverse(item.bytes));
 
-    let installers = paths.store_cache_dir(Runner::Launchers).join("installers");
+    let installers = paths.store_cache_dir(&Runner::Launchers).join("installers");
     let installers_bytes = measurer
         .measure(&installers)
         .filter(|s| s.bytes > 0)

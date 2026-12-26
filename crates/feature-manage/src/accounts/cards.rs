@@ -28,7 +28,7 @@ use super::widgets::tip_wrap;
 
 impl AccountsView {
     pub(super) fn turn_off_button(runner: Runner) -> Option<AnyElement> {
-        store_is_opt_in(runner).then(|| {
+        store_is_opt_in(runner.clone()).then(|| {
             let id: SharedString = format!("turn-off-{}", runner.id()).into();
             tip_wrap(
                 format!("turn-off-tip-{}", runner.id()).into(),
@@ -38,9 +38,10 @@ impl AccountsView {
                     icon: Some(IconName::PowerOff),
                     label: Some(t("manage.accounts.turn_off")),
                     on_click: Some(Box::new(move |_, _, cx| {
+                        let runner = runner.clone();
                         backend_op(cx, move |b| {
                             b.settings
-                                .update_app(|s| set_store_enabled(s, runner, false))
+                                .update_app(|s| set_store_enabled(s, &runner, false))
                         })
                     })),
                     ..CapsuleBtn::new(ElementId::Name(id), CapsuleBtnVariant::Ghost)
@@ -64,7 +65,7 @@ impl AccountsView {
         let c = UiColors::of(cx);
         let name = account_name(account);
         let (detail, warn) = account_summary(account);
-        let actions = self.account_actions(runner, account, several, is_default, cx);
+        let actions = self.account_actions(runner.clone(), account, several, is_default, cx);
         let default_badge = (several && is_default && account.signed_in)
             .then(|| Pill::tonal(t("manage.accounts.default_badge"), PillTone::Primary));
         let auto_switch_indicator = steam_auto_switch_ready.map(|ready| {
@@ -168,20 +169,21 @@ impl AccountsView {
         is_default: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = (runner, account.slot.clone());
+        let key = (runner.clone(), account.slot.clone());
         let refreshing = self.refreshing.contains(&key) || self.syncing_all;
         let logging_out = self.logging_out.contains(&key);
         let disconnecting = self.disconnecting_all || self.disconnecting.contains(&runner);
         let busy = refreshing || logging_out || disconnecting;
         let login = |id: &'static str, label: SharedString, primary: bool| {
             let slot = account.slot.clone();
+            let login_runner = runner.clone();
             CapsuleBtn {
                 icon: Some(IconName::LogIn),
                 label: Some(label),
                 disabled: !self.online || disconnecting,
                 tooltip: (!self.online).then(|| t("manage.accounts.offline")),
                 on_click: Some(Box::new(move |_, window, cx| {
-                    open_account_login_dialog(runner, Some(slot.clone()), window, cx)
+                    open_account_login_dialog(login_runner.clone(), Some(slot.clone()), window, cx)
                 })),
                 ..CapsuleBtn::new(
                     id.into(),
@@ -196,6 +198,7 @@ impl AccountsView {
         let account_overflow = {
             let view = cx.entity().downgrade();
             let account = account.clone();
+            let menu_runner = runner.clone();
             let menu_debug = format!("acc-more-{}-{}", runner.id(), account.slot);
             let menu_id = ElementId::Name(menu_debug.clone().into());
             let show_set_default = several && account.signed_in && !is_default;
@@ -222,6 +225,7 @@ impl AccountsView {
                     if show_set_default {
                         let v = view.clone();
                         let account_id = account.account_id.clone();
+                        let value = menu_runner.clone();
                         menu = menu
                             .item(
                                 PopupMenuItem::new(t("manage.accounts.set_default"))
@@ -229,7 +233,7 @@ impl AccountsView {
                                     .on_click(move |_, _, cx| {
                                         let _ = v.update(cx, |this, cx| {
                                             this.set_store_default_account(
-                                                runner,
+                                                value.clone(),
                                                 Some(account_id.clone()),
                                                 cx,
                                             )
@@ -240,6 +244,7 @@ impl AccountsView {
                     }
                     let v = view.clone();
                     let acc = account.clone();
+                    let value = menu_runner.clone();
                     menu.item(
                         danger_menu_item(
                             t("manage.accounts.logout"),
@@ -248,7 +253,7 @@ impl AccountsView {
                         )
                         .on_click(move |_, window, cx| {
                             let _ = v.update(cx, |this, cx| {
-                                this.confirm_logout(runner, acc.clone(), several, window, cx)
+                                this.confirm_logout(value.clone(), acc.clone(), several, window, cx)
                             });
                         }),
                     )
@@ -266,6 +271,8 @@ impl AccountsView {
             let set_default_id: SharedString =
                 format!("set-default-{}-{}", runner.id(), account.slot).into();
             let default_account_id = account.account_id.clone();
+            let default_runner = runner.clone();
+            let refresh_runner = runner.clone();
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
@@ -278,7 +285,11 @@ impl AccountsView {
                         icon: Some(IconName::Star),
                         label: Some(t("manage.accounts.set_default")),
                         on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
-                            this.set_store_default_account(runner, Some(account_id.clone()), cx);
+                            this.set_store_default_account(
+                                default_runner.clone(),
+                                Some(account_id.clone()),
+                                cx,
+                            );
                         }))),
                         ..CapsuleBtn::new(
                             ElementId::Name(set_default_id.clone()),
@@ -315,7 +326,7 @@ impl AccountsView {
                     loading: refreshing,
                     disabled: !self.online || busy,
                     on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                        this.refresh(runner, slot.clone(), window, cx)
+                        this.refresh(refresh_runner.clone(), slot.clone(), window, cx)
                     }))),
                     ..CapsuleBtn::new("refresh".into(), CapsuleBtnVariant::Outline)
                 })

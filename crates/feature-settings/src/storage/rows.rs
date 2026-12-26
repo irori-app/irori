@@ -82,11 +82,11 @@ pub(super) fn game_row(
         }
     }));
 
-    let origin = match id.runner {
+    let origin = match &id.runner {
         Runner::Sideload => t("settings.storage.source_manual"),
         Runner::Emulation => t("settings.storage.source_emulation"),
         Runner::Launchers => t("settings.storage.source_launchers"),
-        store => SharedString::new_static(store.short_name()),
+        store => SharedString::from(store.short_name().to_string()),
     };
     let uninstall_tip = if row.can_uninstall {
         t("settings.storage.uninstall")

@@ -88,7 +88,7 @@ fn launcher_header_settings(
     }
     let (launcher_id, _) = game.app_name.split_once(':')?;
     let state_path = irori_core::Paths::get()
-        .store_config_dir(irori_core::Runner::Launchers)
+        .store_config_dir(&irori_core::Runner::Launchers)
         .join("launchers.json");
     let state: serde_json::Value = irori_core::json_store::read(&state_path).ok()??;
     let setup = state.get("setups")?.get(launcher_id)?;

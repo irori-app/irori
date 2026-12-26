@@ -92,8 +92,8 @@ impl AmazonStore {
         Self::with_dirs(
             bus,
             settings,
-            paths.store_config_dir(Runner::Nile),
-            paths.store_cache_dir(Runner::Nile),
+            paths.store_config_dir(&Runner::Nile),
+            paths.store_cache_dir(&Runner::Nile),
             paths.tools_dir().join("amazon-games-sdk"),
             irori_amazon_api::Endpoints::default(),
             None,
@@ -554,7 +554,7 @@ impl Store for AmazonStore {
         let game = self.require_game(app_name)?;
         let dir = irori_core::store_helpers::resolve_install_dir(
             request,
-            Runner::Nile,
+            &Runner::Nile,
             game.folder_name.as_deref().unwrap_or(""),
             app_name,
             &(self.settings)(),
@@ -800,7 +800,7 @@ impl Store for AmazonStore {
 /// Irori login is kept; install records are merged. Does nothing when
 /// Heroic has no Amazon data.
 pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
-    let layout = Layout::new(Paths::get().store_config_dir(Runner::Nile));
+    let layout = Layout::new(Paths::get().store_config_dir(&Runner::Nile));
     import::import_nile_dir(&heroic_config_dir.join("nile_config").join("nile"), &layout)
         .context("Could not import the Amazon Games data from Heroic")?;
     Ok(())
@@ -813,7 +813,7 @@ pub fn import_unseen_installs_from_heroic(
     heroic_config_dir: &Path,
     seen: &mut std::collections::BTreeSet<String>,
 ) -> Result<usize> {
-    let layout = Layout::new(Paths::get().store_config_dir(Runner::Nile));
+    let layout = Layout::new(Paths::get().store_config_dir(&Runner::Nile));
     import::import_unseen_installs(
         &heroic_config_dir.join("nile_config").join("nile"),
         &layout,

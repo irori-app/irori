@@ -24,8 +24,8 @@ impl GogPaths {
     pub fn from_irori() -> Self {
         let p = Paths::get();
         Self {
-            config: p.store_config_dir(Runner::Gog),
-            cache: p.store_cache_dir(Runner::Gog),
+            config: p.store_config_dir(&Runner::Gog),
+            cache: p.store_cache_dir(&Runner::Gog),
             redist: p.tools_dir().join("redist").join("gog"),
         }
     }
