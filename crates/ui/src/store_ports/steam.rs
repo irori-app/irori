@@ -350,6 +350,7 @@ pub trait SteamPort: Send + Sync {
     async fn forget_client_library(&self) -> Result<()>;
 
     fn steam_dir_path(&self) -> PathBuf;
+    fn steam_library_folders(&self) -> Vec<PathBuf>;
     fn local_remembered_steamids(&self) -> HashSet<String>;
     fn detected_local_steamid(&self, settings: &AppSettings) -> Option<String>;
     fn web_login_input(&self, webview_payload_json: &str) -> Result<String>;

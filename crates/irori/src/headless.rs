@@ -2,7 +2,6 @@
 //! Useful for scripts, SSH sessions and troubleshooting.
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -621,12 +620,19 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
                 InstallPlatform::Windows
             }
         });
-    let path = flag_value(args, "--path")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(backend.settings.app().install_folder(&id.runner)));
     let info = store
         .install_info(&id.app_name, platform, &InstallInfoQuery::default())
         .await?;
+    let path = flag_value(args, "--path")
+        .map(|p| irori_core::paths::expand_home(p))
+        .or_else(|| {
+            info.default_install_dir
+                .clone()
+                .filter(|p| !p.as_os_str().is_empty())
+        })
+        .unwrap_or_else(|| {
+            irori_core::paths::expand_home(&backend.settings.app().install_folder(&id.runner))
+        });
     println!(
         "Installing {} ({platform}) to {} — download {}, on disk {}",
         game.title,

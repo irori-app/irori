@@ -115,7 +115,6 @@
   "crates/store-itch/src/setup.rs": 2,
   "crates/store-recomp/src/byod.rs": 1,
   "crates/store-recomp/src/install.rs": 2,
-  "crates/store-steam/src/bottle/store.rs": 1,
   "crates/store-xbox/src/install/mod.rs": 1,
   "crates/store-xbox/src/install/resume.rs": 1,
   "crates/store-xbox/src/install/update.rs": 1,
