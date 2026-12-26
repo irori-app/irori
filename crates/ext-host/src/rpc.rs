@@ -1,13 +1,13 @@
-//! Length-prefixed JSON-RPC 2.0 request dispatcher for `irori-ext-host`.
+//! Multiplexed bidirectional JSON-RPC 2.0 request dispatcher for `irori-ext-host`.
+
+use std::sync::atomic::Ordering;
 
 use anyhow::Result;
-use irori_helper_ipc::content_length_rpc::{
-    DEFAULT_MAX_FRAME_BYTES, RpcRequest, RpcResponse, read_json_frame, write_frame,
-    write_json_frame,
-};
+use irori_helper_ipc::content_length_rpc::RpcRequest;
+use irori_helper_ipc::multiplex::{IncomingRequest, RpcClient, RpcEndpoint, RpcTransportConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncWrite, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::manifest::{ExtensionManifest, UiSlotKind};
 use crate::sandbox::ExtensionRegistry;
@@ -37,191 +37,223 @@ struct InvokeParams {
     slot: Option<UiSlotKind>,
     #[serde(default)]
     timeout_ms: Option<u64>,
+    #[serde(default)]
+    invocation_id: Option<String>,
 }
 
-/// Serve JSON-RPC 2.0 `Content-Length` frames until `shutdown` or `reader` EOF.
-pub async fn run_stdio_loop<R, W>(reader: R, mut writer: W) -> Result<()>
+/// Serve multiplexed JSON-RPC 2.0 `Content-Length` frames (8 MiB cap) until
+/// `shutdown` or `reader` EOF. Exits cleanly and immediately on stdin EOF.
+pub async fn run_stdio_loop<R, W>(reader: R, writer: W) -> Result<()>
 where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
 {
-    let mut reader = BufReader::new(reader);
-    let mut registry = ExtensionRegistry::default();
+    let (client, mut incoming_rx) =
+        RpcEndpoint::spawn(reader, writer, RpcTransportConfig::worker());
+    let mut registry = ExtensionRegistry::default().with_rpc_client(client.clone());
+    let shutdown_flag = registry.shutdown_flag();
 
-    while let Some(req) =
-        read_json_frame::<_, RpcRequest>(&mut reader, DEFAULT_MAX_FRAME_BYTES).await?
-    {
-        let id = req.id.clone().unwrap_or(Value::Null);
-        let (response, stop) = dispatch(&mut registry, req, id.clone());
-        if let Some(resp) = response {
-            let payload = serde_json::to_vec(&resp)?;
-            if payload.len() > DEFAULT_MAX_FRAME_BYTES {
-                let err_resp = RpcResponse::err(
-                    id,
-                    ERR_EXECUTION_FAILED,
-                    format!(
-                        "extension response ({} bytes) exceeded maximum {DEFAULT_MAX_FRAME_BYTES} byte frame limit",
-                        payload.len()
-                    ),
-                );
-                write_json_frame(&mut writer, &err_resp, DEFAULT_MAX_FRAME_BYTES).await?;
-            } else {
-                write_frame(&mut writer, &payload).await?;
-            }
-        }
+    loop {
+        let next = tokio::select! {
+            biased;
+            req = incoming_rx.recv() => req,
+            () = client.closed() => None,
+        };
+        let Some(incoming) = next else {
+            shutdown_flag.store(true, Ordering::Release);
+            break;
+        };
+        let stop = handle_incoming(&mut registry, &client, incoming).await?;
         if stop {
+            shutdown_flag.store(true, Ordering::Release);
+            client.flush().await;
             break;
         }
     }
+
+    client.close();
     Ok(())
 }
 
-fn dispatch(
+async fn handle_incoming(
+    registry: &mut ExtensionRegistry,
+    client: &RpcClient,
+    incoming: IncomingRequest,
+) -> Result<bool> {
+    let IncomingRequest { request, responder } = incoming;
+    let req_id_str = request
+        .id
+        .as_ref()
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let (outcome, stop) = dispatch(registry, request, req_id_str.as_deref()).await;
+
+    if !responder.is_notification() {
+        let send_res = match outcome {
+            DispatchOutcome::Ok(val) => responder.ok(val).await,
+            DispatchOutcome::Err(code, msg) => responder.err(code, msg).await,
+        };
+        if let Err(err) = send_res {
+            if client.is_closed() {
+                return Ok(true);
+            }
+            return Err(err);
+        }
+    }
+    Ok(stop)
+}
+
+enum DispatchOutcome {
+    Ok(Value),
+    Err(i64, String),
+}
+
+async fn dispatch(
     registry: &mut ExtensionRegistry,
     req: RpcRequest,
-    id: Value,
-) -> (Option<RpcResponse>, bool) {
-    let is_notification = req.id.is_none();
-    let (resp, stop) = match req.method.as_str() {
+    req_id: Option<&str>,
+) -> (DispatchOutcome, bool) {
+    match req.method.as_str() {
         "ping" => (
-            RpcResponse::ok(
-                id,
-                json!({
-                    "ok": true,
-                    "loaded": registry.loaded_count(),
-                }),
-            ),
+            DispatchOutcome::Ok(json!({
+                "ok": true,
+                "loaded": registry.loaded_count(),
+            })),
             false,
         ),
         "load_extension" => match serde_json::from_value::<LoadParams>(req.params) {
-            Ok(p) => match registry.load_extension(p.manifest, &p.bundle) {
-                Ok(()) => (RpcResponse::ok(id, json!({ "loaded": true })), false),
+            Ok(p) => match registry.load_extension(p.manifest, &p.bundle).await {
+                Ok(()) => (DispatchOutcome::Ok(json!({ "loaded": true })), false),
                 Err(e) => (
-                    RpcResponse::err(id, ERR_EXECUTION_FAILED, format!("{e:#}")),
+                    DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
                     false,
                 ),
             },
             Err(e) => (
-                RpcResponse::err(id, ERR_INVALID_PARAMS, format!("{e}")),
+                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
                 false,
             ),
         },
         "unload_extension" => match serde_json::from_value::<UnloadParams>(req.params) {
             Ok(p) => {
                 let removed = registry.unload_extension(&p.id);
-                (RpcResponse::ok(id, json!({ "unloaded": removed })), false)
+                (DispatchOutcome::Ok(json!({ "unloaded": removed })), false)
             }
             Err(e) => (
-                RpcResponse::err(id, ERR_INVALID_PARAMS, format!("{e}")),
+                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
                 false,
             ),
         },
         "hook.invoke" => match serde_json::from_value::<InvokeParams>(req.params) {
-            Ok(p) => match registry.invoke_hook(&p.id, &p.hook, &p.payload, p.slot, p.timeout_ms) {
-                Ok(val) => (RpcResponse::ok(id, val), false),
-                Err(e) => (
-                    RpcResponse::err(id, ERR_EXECUTION_FAILED, format!("{e:#}")),
-                    false,
-                ),
-            },
+            Ok(p) => {
+                let inv_id = p.invocation_id.as_deref().or(req_id);
+                match registry
+                    .invoke_hook(&p.id, &p.hook, &p.payload, p.slot, p.timeout_ms, inv_id)
+                    .await
+                {
+                    Ok(val) => (DispatchOutcome::Ok(val), false),
+                    Err(e) => (
+                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
+                        false,
+                    ),
+                }
+            }
             Err(e) => (
-                RpcResponse::err(id, ERR_INVALID_PARAMS, format!("{e}")),
+                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
                 false,
             ),
         },
-        "shutdown" => (RpcResponse::ok(id, json!({ "stopped": true })), true),
+        "shutdown" => (DispatchOutcome::Ok(json!({ "stopped": true })), true),
         other => (
-            RpcResponse::err(
-                id,
-                ERR_METHOD_NOT_FOUND,
-                format!("unknown method '{other}'"),
-            ),
+            DispatchOutcome::Err(ERR_METHOD_NOT_FOUND, format!("unknown method '{other}'")),
             false,
         ),
-    };
-    if is_notification {
-        (None, stop)
-    } else {
-        (Some(resp), stop)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use irori_helper_ipc::content_length_rpc::{read_json_frame, write_json_frame};
-    use tokio::io::BufReader;
+    use std::time::Duration;
+
+    use irori_helper_ipc::content_length_rpc::EXT_HOST_MAX_FRAME_BYTES;
+    use irori_helper_ipc::multiplex::{RpcCallError, RpcEndpoint, RpcTransportConfig};
 
     use super::*;
 
     #[tokio::test]
-    async fn stdio_loop_handles_load_invoke_unload_and_shutdown() {
+    async fn stdio_loop_handles_load_invoke_reverse_rpc_and_shutdown() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (mut client_tx, host_rx) = tokio::io::duplex(8192);
-                let (host_tx, client_rx) = tokio::io::duplex(8192);
+                let (host_tx, worker_rx) = tokio::io::duplex(64 * 1024);
+                let (worker_tx, host_rx) = tokio::io::duplex(64 * 1024);
                 let server =
-                    tokio::task::spawn_local(async move { run_stdio_loop(host_rx, host_tx).await });
-                let mut reader = BufReader::new(client_rx);
+                    tokio::task::spawn_local(async move { run_stdio_loop(worker_rx, worker_tx).await });
+                let (host_client, mut host_in) =
+                    RpcEndpoint::spawn(host_rx, host_tx, RpcTransportConfig::host());
 
-                let load = RpcRequest::new(
-                    1,
-                    "load_extension",
-                    json!({
-                        "manifest": {
-                            "manifest_version": 1,
+                let host_rev = tokio::spawn(async move {
+                    while let Some(inc) = host_in.recv().await {
+                        let seed = inc.request.params["seed"].as_str().unwrap_or("");
+                        inc.responder
+                            .ok(json!({ "resolved": format!("rev:{seed}") }))
+                            .await
+                            .unwrap();
+                    }
+                });
+
+                let loaded = host_client
+                    .call(
+                        "load_extension",
+                        json!({
+                            "manifest": {
+                                "manifest_version": 1,
+                                "id": "community.demo",
+                                "name": "Demo",
+                                "version": "1.0.0",
+                                "api_version": "1",
+                                "entry": "index.js",
+                                "permissions": { "library_read": true, "ui_slots": ["bigpicture_shelf"] }
+                            },
+                            "bundle": r#"
+                                irori.registerHook('ui.slot', async (p) => {
+                                    const r = await irori.callHost('host.lookup', { seed: p.seed });
+                                    return { title: 'Demo', items: [r.resolved] };
+                                });
+                            "#
+                        }),
+                        Duration::from_secs(5),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(loaded, json!({ "loaded": true }));
+
+                let _inv = host_client.begin_invocation("inv-1");
+                let out = host_client
+                    .call(
+                        "hook.invoke",
+                        json!({
                             "id": "community.demo",
-                            "name": "Demo",
-                            "version": "1.0.0",
-                            "api_version": "1",
-                            "entry": "index.js",
-                            "permissions": { "library_read": true, "ui_slots": ["bigpicture_shelf"] }
-                        },
-                        "bundle": "irori.registerHook('ui.slot', (p) => ({ title: 'Demo', items: [p.seed] }));"
-                    }),
-                );
-                write_json_frame(&mut client_tx, &load, DEFAULT_MAX_FRAME_BYTES)
+                            "hook": "ui.slot",
+                            "slot": "bigpicture_shelf",
+                            "invocation_id": "inv-1",
+                            "payload": { "seed": "steam:440" }
+                        }),
+                        Duration::from_secs(5),
+                    )
                     .await
                     .unwrap();
-                let resp1: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(resp1.result, Some(json!({ "loaded": true })));
+                assert_eq!(out, json!({ "title": "Demo", "items": ["rev:steam:440"] }));
 
-                let invoke = RpcRequest::new(
-                    2,
-                    "hook.invoke",
-                    json!({
-                        "id": "community.demo",
-                        "hook": "ui.slot",
-                        "slot": "bigpicture_shelf",
-                        "payload": { "seed": "steam:440" }
-                    }),
-                );
-                write_json_frame(&mut client_tx, &invoke, DEFAULT_MAX_FRAME_BYTES)
+                let stopped = host_client
+                    .call("shutdown", json!({}), Duration::from_secs(5))
                     .await
                     .unwrap();
-                let resp2: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(
-                    resp2.result,
-                    Some(json!({ "title": "Demo", "items": ["steam:440"] }))
-                );
+                assert_eq!(stopped, json!({ "stopped": true }));
 
-                let shutdown = RpcRequest::new(3, "shutdown", json!({}));
-                write_json_frame(&mut client_tx, &shutdown, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap();
-                let resp3: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(resp3.result, Some(json!({ "stopped": true })));
-
+                drop(host_client);
                 server.await.unwrap().unwrap();
+                host_rev.abort();
             })
             .await;
     }
@@ -231,68 +263,62 @@ mod tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (mut client_tx, host_rx) = tokio::io::duplex(64 * 1024);
-                let (host_tx, client_rx) = tokio::io::duplex(64 * 1024);
+                let (host_tx, worker_rx) = tokio::io::duplex(256 * 1024);
+                let (worker_tx, host_rx) = tokio::io::duplex(256 * 1024);
                 let server =
-                    tokio::task::spawn_local(async move { run_stdio_loop(host_rx, host_tx).await });
-                let mut reader = BufReader::new(client_rx);
+                    tokio::task::spawn_local(async move { run_stdio_loop(worker_rx, worker_tx).await });
+                let (host_client, _host_in) =
+                    RpcEndpoint::spawn(host_rx, host_tx, RpcTransportConfig::host());
 
-                let load = RpcRequest::new(
-                    1,
-                    "load_extension",
-                    json!({
-                        "manifest": {
-                            "manifest_version": 1,
+                let loaded = host_client
+                    .call(
+                        "load_extension",
+                        json!({
+                            "manifest": {
+                                "manifest_version": 1,
+                                "id": "community.huge",
+                                "name": "Huge",
+                                "version": "1.0.0",
+                                "api_version": "1",
+                                "entry": "index.js",
+                                "permissions": { "library_read": true, "store_adapter": true }
+                            },
+                            "bundle": format!(
+                                "irori.registerHook('metadata.resolve', () => ({{ blob: 'x'.repeat({}) }}));",
+                                EXT_HOST_MAX_FRAME_BYTES + 1024
+                            )
+                        }),
+                        Duration::from_secs(5),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(loaded, json!({ "loaded": true }));
+
+                let err = host_client
+                    .call(
+                        "hook.invoke",
+                        json!({
                             "id": "community.huge",
-                            "name": "Huge",
-                            "version": "1.0.0",
-                            "api_version": "1",
-                            "entry": "index.js",
-                            "permissions": { "library_read": true }
-                        },
-                        "bundle": "irori.registerHook('metadata.resolve', () => ({ blob: 'x'.repeat(2500000) }));"
-                    }),
+                            "hook": "metadata.resolve",
+                            "payload": {}
+                        }),
+                        Duration::from_secs(5),
+                    )
+                    .await
+                    .unwrap_err();
+                assert!(
+                    matches!(err, RpcCallError::Remote(_)),
+                    "oversized response must return an RPC error, got {err:?}"
                 );
-                write_json_frame(&mut client_tx, &load, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap();
-                let resp1: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(resp1.result, Some(json!({ "loaded": true })));
 
-                let invoke = RpcRequest::new(
-                    2,
-                    "hook.invoke",
-                    json!({
-                        "id": "community.huge",
-                        "hook": "metadata.resolve",
-                        "payload": {}
-                    }),
-                );
-                write_json_frame(&mut client_tx, &invoke, DEFAULT_MAX_FRAME_BYTES)
+                // Worker must stay alive for subsequent calls.
+                let pong = host_client
+                    .call("ping", json!({}), Duration::from_secs(5))
                     .await
-                    .unwrap();
-                let resp2: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
-                    .expect("oversized response must return an RPC error instead of closing stdout");
-                assert_eq!(resp2.id, json!(2));
-                assert!(resp2.error.is_some(), "expected RPC error, got {resp2:?}");
-
-                // Worker must remain healthy for subsequent requests from other extensions.
-                let ping = RpcRequest::new(3, "ping", json!({}));
-                write_json_frame(&mut client_tx, &ping, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap();
-                let resp3: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-                    .await
-                    .unwrap()
                     .expect("worker must stay alive after oversized hook response");
-                assert_eq!(resp3.result, Some(json!({ "ok": true, "loaded": 1 })));
+                assert_eq!(pong, json!({ "ok": true, "loaded": 1 }));
 
-                drop(client_tx);
+                drop(host_client);
                 server.await.unwrap().unwrap();
             })
             .await;

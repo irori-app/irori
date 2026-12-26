@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Hry od Blizzard a Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "Hry od EA, včetně těch, které vlastníte na Steam nebo Epic a které vyžadují EA app.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption a další hry od Rockstar.",
+  "manage.launchers.about.taptap": "PC hry z TapTap (CN), včetně her nainstalovaných přes klienta TapTap PC.",
   "manage.launchers.about.ubisoft": "Hry od Ubisoft, včetně těch, které ke spuštění potřebují Ubisoft Connect.",
   "manage.launchers.about.xbox": "Hry z Microsoft Store a PC Game Pass.",
   "manage.launchers.add_shortcut": "Přidat zástupce",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Přihlášeno",
   "manage.launchers.state.signed_out": "Nepřihlášeno",
   "manage.launchers.state.windows_only": "Jen Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Zobrazují se pouze hry nainstalované v TapTap, protože TapTap lokálně neukládá celou knihovnu vašeho účtu.",
   "manage.launchers.title": "Další spouštěče",
   "manage.launchers.wine": "Výchozí Proton / Wine",
   "manage.launchers.wine.build": "Sestavení Wine",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Stejná stránka modu · {mods}",
   "manage.mod_store.groups.title": "Skupiny",
   "manage.mod_store.config.invalid_toml": "Neplatný TOML na řádku {line} ve sloupci {column}. Změny zůstaly v editoru.",
-  "manage.mod_store.config.write_denied": "Konfiguraci nelze uložit. Zkontrolujte oprávnění k zápisu do souboru a složky."
+  "manage.mod_store.config.write_denied": "Konfiguraci nelze uložit. Zkontrolujte oprávnění k zápisu do souboru a složky.",
+  "manage.accounts.cap.extension": "Rozšíření",
+  "manage.accounts.extension_blurb": "Poskytováno nainstalovaným rozšířením obchodu. Oprávnění nebo vypnutí spravujte v Doplňcích.",
+  "manage.accounts.manage_addon": "Spravovat doplněk",
+  "manage.accounts.state.extension_active": "Aktivní"
 }

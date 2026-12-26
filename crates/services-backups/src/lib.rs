@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, GameSettings, async_trait};
 use irori_ludusavi::client::{Ludusavi, TitleMatch};
 use irori_services::Backend;
 use irori_services::backup_paths::Remap;
-use irori_services::extensions::{LaunchHook, PeriodicTask, SaveSnapshotHook, SessionHandle};
+use irori_services::extensions::{LaunchHook, PeriodicTask, SessionHandle};
 use irori_services::local_tasks::LocalTaskId;
 use irori_sync::rclone;
 use parking_lot::RwLock;
@@ -27,6 +27,7 @@ mod backup_restore;
 pub mod backup_schedule;
 pub mod ludusavi;
 mod ludusavi_actions;
+pub mod manual_sessions;
 pub mod prefix_backup;
 pub mod prefix_snapshots;
 pub mod removed_games;
@@ -43,6 +44,7 @@ pub use backup_schedule::{BackupEntry, BackupKind, BackupStatus};
 pub use ludusavi::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
 };
+pub use manual_sessions::{ManualSession, ManualSessionDate};
 pub use prefix_backup::*;
 pub use prefix_snapshots::PrefixSnapshot;
 pub use removed_games::{
@@ -290,6 +292,22 @@ pub trait BackupsServiceExt {
     fn set_webdav_login(&self, login: Option<WebDavLogin>) -> Result<()>;
     fn rclone(&self) -> impl Future<Output = Option<rclone::Rclone>> + Send;
     fn rclone_info(&self) -> impl Future<Output = Option<RcloneInfo>> + Send;
+
+    fn list_manual_sessions(&self, id: &GameId) -> Vec<ManualSession>;
+    fn add_manual_session(
+        &self,
+        id: &GameId,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession>;
+    fn edit_manual_session(
+        &self,
+        id: &GameId,
+        manual_id: &str,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession>;
+    fn remove_manual_session(&self, id: &GameId, manual_id: &str) -> Result<bool>;
 }
 
 impl BackupsServiceExt for Backend {
@@ -634,6 +652,29 @@ impl BackupsServiceExt for Backend {
     async fn rclone_info(&self) -> Option<RcloneInfo> {
         Svc(self.clone()).rclone_info().await
     }
+    fn list_manual_sessions(&self, id: &GameId) -> Vec<ManualSession> {
+        Svc(self.clone()).list_manual_sessions(id)
+    }
+    fn add_manual_session(
+        &self,
+        id: &GameId,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession> {
+        Svc(self.clone()).add_manual_session(id, date, seconds)
+    }
+    fn edit_manual_session(
+        &self,
+        id: &GameId,
+        manual_id: &str,
+        date: ManualSessionDate,
+        seconds: u64,
+    ) -> Result<ManualSession> {
+        Svc(self.clone()).edit_manual_session(id, manual_id, date, seconds)
+    }
+    fn remove_manual_session(&self, id: &GameId, manual_id: &str) -> Result<bool> {
+        Svc(self.clone()).remove_manual_session(id, manual_id)
+    }
 }
 
 struct PeriodicBackupSession {
@@ -714,37 +755,8 @@ impl PeriodicTask for BackupsPeriodicTask {
     }
 }
 
-struct BackupsSaveSnapshotHook;
-
-#[async_trait]
-impl SaveSnapshotHook for BackupsSaveSnapshotHook {
-    async fn take_snapshot(&self, backend: &Backend, id: &GameId, saves: &str, reason: &str) {
-        let keep = backend.settings.app().save_snapshots;
-        let (id, saves, reason) = (id.clone(), saves.to_string(), reason.to_string());
-        let taken = backend
-            .spawn_blocking(move || {
-                save_snapshots::take(&id, &saves, &reason, keep)
-                    .with_context(|| format!("snapshot of {id}'s saves"))
-            })
-            .await;
-        match taken {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("{e:#}"),
-            Err(e) => tracing::warn!("snapshot of saves: {e}"),
-        }
-    }
-
-    async fn before_prefix_tool(
-        &self,
-        backend: &Backend,
-        prefix: &Path,
-        tool: &str,
-    ) -> anyhow::Result<()> {
-        Svc(backend.clone())
-            .maybe_auto_snapshot_before_tools(prefix, tool)
-            .await
-    }
-}
+mod hooks;
+use hooks::BackupsSaveSnapshotHook;
 
 /// Register backup scheduler, library sync, save/prefix snapshot hooks, and
 /// startup backup/sync tasks on `backend`.

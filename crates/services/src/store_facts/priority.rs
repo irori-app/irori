@@ -109,7 +109,7 @@ impl Backend {
             .game(id)
             .ok_or_else(|| anyhow::anyhow!("Game removed"))?;
         let store = self
-            .store(id.runner)
+            .store(&id.runner)
             .ok_or_else(|| anyhow::anyhow!("Store unavailable"))?;
         let mut info = store.extra_info(&id.app_name).await?;
         if let Some(base) = store.game(&id.app_name) {

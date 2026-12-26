@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Spel från Blizzard och Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "EA-spel, även de du äger på Steam eller Epic som kräver EA app.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption och andra Rockstar-spel.",
+  "manage.launchers.about.taptap": "TapTap PC (CN)-spel installerade via TapTaps skrivbordsklient.",
   "manage.launchers.about.ubisoft": "Ubisoft-spel, även de som behöver Ubisoft Connect för att starta.",
   "manage.launchers.about.xbox": "Microsoft Store- och PC Game Pass-spel.",
   "manage.launchers.add_shortcut": "Lägg till genväg",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Inloggad",
   "manage.launchers.state.signed_out": "Inte inloggad",
   "manage.launchers.state.windows_only": "Endast Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Endast spel som är installerade i TapTap visas, eftersom TapTap inte lagrar hela kontobiblioteket lokalt.",
   "manage.launchers.title": "Andra startprogram",
   "manage.launchers.wine": "Standard Proton / Wine",
   "manage.launchers.wine.build": "Wine-version",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Samma modsida · {mods}",
   "manage.mod_store.groups.title": "Grupper",
   "manage.mod_store.config.invalid_toml": "Ogiltig TOML på rad {line}, kolumn {column}. Dina ändringar finns kvar i redigeraren.",
-  "manage.mod_store.config.write_denied": "Det gick inte att spara. Kontrollera skrivbehörigheterna för filen och mappen."
+  "manage.mod_store.config.write_denied": "Det gick inte att spara. Kontrollera skrivbehörigheterna för filen och mappen.",
+  "manage.accounts.cap.extension": "Tillägg",
+  "manage.accounts.extension_blurb": "Tillhandahålls av ett installerat butikstillägg. Hantera behörigheter eller inaktivera det i Tillägg.",
+  "manage.accounts.manage_addon": "Hantera tillägg",
+  "manage.accounts.state.extension_active": "Aktiv"
 }

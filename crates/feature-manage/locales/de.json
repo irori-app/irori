@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Spiele von Blizzard und Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "EA-Spiele, auch solche, die du auf Steam oder Epic besitzt und die die EA app brauchen.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption und weitere Rockstar-Spiele.",
+  "manage.launchers.about.taptap": "PC-Spiele von TapTap (CN), einschließlich Titeln, die über den TapTap PC-Client installiert wurden.",
   "manage.launchers.about.ubisoft": "Ubisoft-Spiele, auch solche, die Ubisoft Connect zum Starten brauchen.",
   "manage.launchers.about.xbox": "Microsoft-Store- und PC-Game-Pass-Spiele.",
   "manage.launchers.add_shortcut": "Verknüpfung anlegen",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Angemeldet",
   "manage.launchers.state.signed_out": "Nicht angemeldet",
   "manage.launchers.state.windows_only": "Nur Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Es werden nur in TapTap installierte Spiele angezeigt, da TapTap deine vollständige Kontobibliothek nicht lokal speichert.",
   "manage.launchers.title": "Weitere Launcher",
   "manage.launchers.wine": "Standard-Proton / Wine",
   "manage.launchers.wine.build": "Wine-Version",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Gleiche Mod-Seite · {mods}",
   "manage.mod_store.groups.title": "Gruppen",
   "manage.mod_store.config.invalid_toml": "Ungültiges TOML in Zeile {line}, Spalte {column}. Deine Änderungen bleiben im Editor.",
-  "manage.mod_store.config.write_denied": "Speichern fehlgeschlagen. Prüfe die Schreibrechte für die Datei und den Ordner."
+  "manage.mod_store.config.write_denied": "Speichern fehlgeschlagen. Prüfe die Schreibrechte für die Datei und den Ordner.",
+  "manage.accounts.cap.extension": "Erweiterung",
+  "manage.accounts.extension_blurb": "Wird von einer installierten Store-Erweiterung bereitgestellt. Berechtigungen oder Deaktivierung unter Addons verwalten.",
+  "manage.accounts.manage_addon": "Addon verwalten",
+  "manage.accounts.state.extension_active": "Aktiv"
 }

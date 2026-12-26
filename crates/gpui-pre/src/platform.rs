@@ -1793,6 +1793,12 @@ pub trait PlatformAtlas {
     ) -> Result<Option<AtlasTile>>;
     fn remove(&self, key: &AtlasKey);
 
+    /// Evicts every cached SVG sprite whose asset path starts with `prefix`,
+    /// returning the number of evicted tiles.
+    fn evict_prefix(&self, _prefix: &str) -> usize {
+        0
+    }
+
     #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
     fn contains(&self, _key: &AtlasKey) -> bool {
         false
@@ -1868,6 +1874,22 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
             self.backend.remove(tile);
         }
     }
+
+    /// Evicts every cached SVG sprite whose asset path starts with `prefix`,
+    /// delegating each tile to [`AtlasBackend::remove`] and returning the count.
+    pub fn evict_prefix(&mut self, prefix: &str) -> usize {
+        let keys: Vec<AtlasKey> = self
+            .tiles_by_key
+            .keys()
+            .filter(|key| matches!(key, AtlasKey::Svg(params) if params.path.starts_with(prefix)))
+            .cloned()
+            .collect();
+        let count = keys.len();
+        for key in keys {
+            self.remove(&key);
+        }
+        count
+    }
 }
 
 /// A sprite atlas for windows without a GPU. It hands out uniquely identified
@@ -1921,6 +1943,10 @@ impl PlatformAtlas for HeadlessAtlas {
 
     fn remove(&self, key: &AtlasKey) {
         self.0.lock().remove(key);
+    }
+
+    fn evict_prefix(&self, prefix: &str) -> usize {
+        self.0.lock().evict_prefix(prefix)
     }
 
     #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
@@ -3631,6 +3657,73 @@ mod atlas_tests {
         assert_eq!(reset_calls, 1);
         assert!(!state.contains(&other_key));
         assert_eq!(state.backend.removed_tiles, vec![tile]);
+        Ok(())
+    }
+
+    fn svg_key(path: &'static str, width: i32) -> AtlasKey {
+        AtlasKey::Svg(RenderSvgParams {
+            path: SharedString::from(path),
+            size: Size {
+                width: DevicePixels(width),
+                height: DevicePixels(width),
+            },
+        })
+    }
+
+    #[test]
+    fn evict_prefix_removes_only_matching_svg_tiles() -> Result<()> {
+        let mut state = AtlasState::new(RecordingAtlasBackend::default());
+        let icon_play_24 = svg_key("icons/play.svg", 24);
+        let icon_play_48 = svg_key("icons/play.svg", 48);
+        let icon_store = svg_key("icons/stores/steam.svg", 24);
+        let other_svg = svg_key("badges/custom.svg", 24);
+        let img = image_key(7);
+
+        let t1 = state
+            .get_or_insert_with(icon_play_24.clone(), &mut build_tile)?
+            .context("t1")?;
+        let t2 = state
+            .get_or_insert_with(icon_play_48.clone(), &mut build_tile)?
+            .context("t2")?;
+        let t3 = state
+            .get_or_insert_with(icon_store.clone(), &mut build_tile)?
+            .context("t3")?;
+        state
+            .get_or_insert_with(other_svg.clone(), &mut build_tile)?
+            .context("other_svg")?;
+        state
+            .get_or_insert_with(img.clone(), &mut build_tile)?
+            .context("img")?;
+
+        // Targeted prefix evicts only `icons/stores/*`.
+        assert_eq!(state.evict_prefix("icons/stores/"), 1);
+        assert!(!state.contains(&icon_store));
+        assert!(state.contains(&icon_play_24));
+        assert!(state.contains(&icon_play_48));
+        assert!(state.contains(&other_svg));
+        assert!(state.contains(&img));
+        assert_eq!(state.backend.removed_tiles, vec![t3]);
+
+        // Broader prefix evicts remaining `icons/*` entries across all sizes without touching other assets.
+        assert_eq!(state.evict_prefix("icons/"), 2);
+        assert!(!state.contains(&icon_play_24));
+        assert!(!state.contains(&icon_play_48));
+        assert!(state.contains(&other_svg));
+        assert!(state.contains(&img));
+        assert_eq!(state.backend.removed_tiles.len(), 3);
+        assert!(state.backend.removed_tiles.contains(&t1));
+        assert!(state.backend.removed_tiles.contains(&t2));
+
+        // Second eviction for the same prefix is a clean no-op.
+        assert_eq!(state.evict_prefix("icons/"), 0);
+
+        // HeadlessAtlas delegates evict_prefix through PlatformAtlas.
+        let headless = HeadlessAtlas::default();
+        headless.get_or_insert_with(icon_play_24.clone(), &mut build_tile)?;
+        headless.get_or_insert_with(other_svg.clone(), &mut build_tile)?;
+        assert_eq!(headless.evict_prefix("icons/"), 1);
+        assert!(!headless.contains(&icon_play_24));
+        assert!(headless.contains(&other_svg));
         Ok(())
     }
 }

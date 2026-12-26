@@ -185,7 +185,7 @@ async fn hltb_nds_and_unlinked_cache() {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
     for runner in [Runner::Emulation, Runner::Sideload] {
         let game = GameInfo {
-            runner: Some(runner),
+            runner: Some(runner.clone()),
             app_name: "bleach-cached-test".into(),
             system: (runner == Runner::Emulation).then(|| "nds".into()),
             title: "Bleach: The 3rd Phantom".into(),
@@ -255,7 +255,7 @@ struct StubStore {
 #[irori_core::async_trait]
 impl irori_core::Store for StubStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     fn user(&self) -> Option<irori_core::UserInfo> {
         Some(irori_core::UserInfo::default())

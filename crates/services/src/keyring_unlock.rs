@@ -1,7 +1,7 @@
 //! Retrying OS keyring unlock and reloading saved store accounts without
 //! restarting Irori.
 
-use irori_core::{Event, Notice, NoticeLevel, Runner};
+use irori_core::{Event, Notice, NoticeLevel};
 
 use crate::Backend;
 
@@ -59,20 +59,17 @@ impl Backend {
         let b = self.clone();
         let _ = self.spawn_blocking(move || b.hidden_lock.reload()).await;
 
-        let runners: Vec<Runner> = self.stores.keys().copied().collect();
-        let inits = self.stores.values().map(|s| {
-            let s = s.clone();
-            async move {
-                if let Err(e) = s.init().await {
-                    tracing::error!("reloading {}: {e:#}", s.runner().store_name());
-                }
+        let stores = self.stores();
+        let inits = stores.iter().cloned().map(|s| async move {
+            if let Err(e) = s.init().await {
+                tracing::error!("reloading {}: {e:#}", s.descriptor().display_name);
             }
         });
         futures::future::join_all(inits).await;
 
-        for runner in runners {
-            if runner.has_account() {
-                self.bus.emit(Event::AccountChanged(runner));
+        for store in stores {
+            if store.descriptor().capabilities.has_account {
+                self.bus.emit(Event::AccountChanged(store.runner()));
             }
         }
         self.rebuild_library();

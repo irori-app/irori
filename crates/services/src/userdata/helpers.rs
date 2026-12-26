@@ -88,7 +88,7 @@ pub(super) fn grown_totals(
     totals
         .iter()
         .filter_map(|(app, minutes)| {
-            let key = irori_core::GameKey::from_parts(runner, app);
+            let key = irori_core::GameKey::from_parts(&runner, app);
             (*minutes > data.counted_seconds(key.as_str()) / 60)
                 .then(|| (key.as_str().to_string(), *minutes))
         })
@@ -113,7 +113,7 @@ pub(super) fn later_last_played(
         .filter(|(app, _)| playable.contains(app.as_str()))
         .filter_map(|(app, at)| {
             let secs = util::parse_rfc3339(at)?;
-            let key = irori_core::GameKey::from_parts(runner, app);
+            let key = irori_core::GameKey::from_parts(&runner, app);
             let known = data
                 .playtime
                 .get(key.as_str())

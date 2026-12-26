@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Blizzard と Activision のゲーム：World of Warcraft、Diablo、Overwatch、Call of Duty。",
   "manage.launchers.about.ea": "EA のゲーム。Steam や Epic で所有していて EA app が必要なゲームも含みます。",
   "manage.launchers.about.rockstar": "Grand Theft Auto、Red Dead Redemption などの Rockstar のゲーム。",
+  "manage.launchers.about.taptap": "TapTap PC（CN）デスクトップクライアントからインストールされたPCゲーム。",
   "manage.launchers.about.ubisoft": "Ubisoft のゲーム。起動に Ubisoft Connect が必要なゲームも含みます。",
   "manage.launchers.about.xbox": "Microsoft Store と PC Game Pass のゲーム。",
   "manage.launchers.add_shortcut": "ショートカットを追加",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "サインイン済み",
   "manage.launchers.state.signed_out": "未サインイン",
   "manage.launchers.state.windows_only": "Windows のみ",
+  "manage.launchers.taptap.installed_only_tooltip": "TapTapはアカウントの全ライブラリをローカルに保存しないため、TapTapでインストール済みのゲームのみが表示されます。",
   "manage.launchers.title": "その他のランチャー",
   "manage.launchers.wine": "既定の Proton / Wine",
   "manage.launchers.wine.build": "Wine のビルド",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "同じ MOD ページ · {mods}",
   "manage.mod_store.groups.title": "グループ",
   "manage.mod_store.config.invalid_toml": "TOML の {line} 行 {column} 列に誤りがあります。変更内容はエディターに残っています。",
-  "manage.mod_store.config.write_denied": "設定を保存できません。ファイルとフォルダーの書き込み権限を確認してください。"
+  "manage.mod_store.config.write_denied": "設定を保存できません。ファイルとフォルダーの書き込み権限を確認してください。",
+  "manage.accounts.cap.extension": "拡張機能",
+  "manage.accounts.extension_blurb": "インストール済みのストア拡張機能によって提供されています。権限の管理や無効化はアドオンで行えます。",
+  "manage.accounts.manage_addon": "アドオンを管理",
+  "manage.accounts.state.extension_active": "有効"
 }

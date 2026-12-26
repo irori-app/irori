@@ -145,6 +145,38 @@ class CiAffectedTests(unittest.TestCase):
         self.assertEqual(scope, "-p irori")
         self.assertFalse(has_library_targets(REPO_ROOT, affected))
 
+    def test_live_repository_core_change_includes_ext_host_runtime_helper(self) -> None:
+        scope, affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/core/src/lib.rs"],
+            event="pull_request",
+        )
+        self.assertIn("irori-extensions", affected)
+        self.assertIn("irori-store-extension", affected)
+        self.assertIn("irori-ext-host", affected)
+        self.assertIn(" -p irori-ext-host ", f" {scope} ")
+
+    def test_runtime_helper_added_for_extension_crates_only(self) -> None:
+        for path in [
+            "crates/extensions/src/lib.rs",
+            "crates/store-extension/src/lib.rs",
+        ]:
+            with self.subTest(path=path):
+                scope, affected = compute_cargo_scope(
+                    REPO_ROOT,
+                    [path],
+                    event="pull_request",
+                )
+                self.assertIn("irori-ext-host", affected)
+                self.assertIn(" -p irori-ext-host ", f" {scope} ")
+
+        _, zoom_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/store-zoom/src/lib.rs"],
+            event="pull_request",
+        )
+        self.assertNotIn("irori-ext-host", zoom_affected)
+
 
 if __name__ == "__main__":
     unittest.main()

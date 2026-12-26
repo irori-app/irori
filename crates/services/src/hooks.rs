@@ -17,7 +17,7 @@ pub(crate) struct KnownFixHooks {
 #[async_trait]
 impl LaunchHooks for KnownFixHooks {
     async fn known_fixes_env(&self, id: &GameId) -> BTreeMap<String, String> {
-        irori_extras::known_fixes::lookup(id.runner, &id.app_name)
+        irori_extras::known_fixes::lookup(&id.runner, &id.app_name)
             .await
             .map(|f| f.env_variables)
             .unwrap_or_default()
@@ -30,7 +30,7 @@ impl LaunchHooks for KnownFixHooks {
         prefix: &Path,
         ctx: &OpContext,
     ) -> Result<()> {
-        let Some(fix) = irori_extras::known_fixes::lookup(id.runner, &id.app_name).await else {
+        let Some(fix) = irori_extras::known_fixes::lookup(&id.runner, &id.app_name).await else {
             return Ok(());
         };
         if !fix.has_prefix_fixes() {

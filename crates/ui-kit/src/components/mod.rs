@@ -6,6 +6,7 @@ pub mod capsule_controls;
 pub mod capsule_tabs;
 pub mod color_wheel;
 pub mod controller_hint_bar;
+pub mod detail_row_chips;
 pub mod dialog_controls;
 pub mod dialog_helpers;
 pub mod drag;
@@ -42,13 +43,17 @@ pub use color_wheel::{
     hsla_to_hex6, hsv_to_hex6, hsv_to_rgb, rgb_to_hsv, wcag_contrast_ratio, wheel_point_to_hs,
 };
 pub use controller_hint_bar::{ControllerHintItem, controller_hint_bar, desktop_hint_bar};
+pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
     modal_footer, open_modal_shell,
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
-pub use ext_slot::{ExtSlotActionFn, ExtSlotWidget, render_ext_slot_widget, slot_pill_tone};
+pub use ext_slot::{
+    ExtSlotActionFn, ExtSlotInteraction, ExtSlotWidget, apply_ext_slot_feedback,
+    ext_slot_action_handler, is_safe_https_href, render_ext_slot_widget, slot_pill_tone,
+};
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,

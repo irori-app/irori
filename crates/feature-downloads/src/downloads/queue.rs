@@ -280,7 +280,7 @@ pub(crate) fn store_label(runner: Runner) -> SharedString {
 pub(crate) fn placeholder_game(id: &GameId, title: &str) -> Arc<GameInfo> {
     Arc::new(
         GameInfo {
-            runner: Some(id.runner),
+            runner: Some(id.runner.clone()),
             app_name: id.app_name.to_string(),
             title: if title.is_empty() {
                 id.app_name.to_string()
@@ -316,7 +316,7 @@ pub(crate) mod tests {
     fn known(id: &GameId) -> Option<Arc<GameInfo>> {
         (id.runner != Runner::Zoom).then(|| {
             Arc::new(GameInfo {
-                runner: Some(id.runner),
+                runner: Some(id.runner.clone()),
                 app_name: id.app_name.to_string(),
                 title: format!("Known {}", id.app_name),
                 ..Default::default()
@@ -480,7 +480,7 @@ pub(crate) mod tests {
     fn history_filter_and_play() {
         let installed = |id: &GameId| {
             Some(Arc::new(GameInfo {
-                runner: Some(id.runner),
+                runner: Some(id.runner.clone()),
                 app_name: id.app_name.to_string(),
                 is_installed: id.app_name.as_ref() != "gone",
                 ..Default::default()

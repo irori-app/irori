@@ -52,7 +52,7 @@ pub struct Export {
 pub struct ExportedGame {
     /// `<runner>/<app>`, as `irori --launch` takes it.
     pub id: String,
-    pub runner: &'static str,
+    pub runner: String,
     pub app_name: String,
     pub title: String,
     /// `windows`, `linux` or `osx` (Heroic's spelling): the installed build.
@@ -112,7 +112,7 @@ fn include_game(
     hidden: impl Fn(&GameId) -> bool,
 ) -> bool {
     let id = game.id();
-    listed(id.runner, options.include_clients)
+    listed(id.runner.clone(), options.include_clients)
         && !game.is_dlc
         && game.is_installed
         && game.install.is_some()
@@ -306,7 +306,7 @@ pub fn entry(
     };
     Some(ExportedGame {
         id: key.clone(),
-        runner: id.runner.id(),
+        runner: id.runner.id().to_owned(),
         app_name: id.app_name.to_string(),
         title: game.title.clone(),
         platform: install.platform.as_str().to_owned(),

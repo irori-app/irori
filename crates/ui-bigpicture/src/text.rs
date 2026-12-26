@@ -49,7 +49,7 @@ pub fn status_with_percent(kind: StatusKind, percent: Option<f32>) -> SharedStri
 pub fn store_name(runner: Runner) -> SharedString {
     match runner {
         Runner::Sideload => t("bigpicture.store.sideload"),
-        other => SharedString::new_static(other.store_name()),
+        other => SharedString::from(other.store_name().to_string()),
     }
 }
 

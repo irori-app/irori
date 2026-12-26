@@ -18,42 +18,9 @@ use super::{
     de_false_or_string, ser_false_or_string,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WineKind {
-    #[default]
-    Wine,
-    Proton,
-    Crossover,
-    Toolkit,
-}
-
-/// A Wine or Proton build usable to run Windows games.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WineInstallation {
-    /// `bin/wine` for Wine builds, the `proton` script for Proton.
-    pub bin: String,
-    pub name: String,
-    #[serde(rename = "type")]
-    pub kind: WineKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lib: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lib32: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wineserver: Option<String>,
-}
-
-impl WineInstallation {
-    pub fn is_proton(&self) -> bool {
-        self.kind == WineKind::Proton
-    }
-
-    pub fn is_set(&self) -> bool {
-        !self.bin.is_empty()
-    }
-}
+#[path = "wine.rs"]
+mod wine;
+pub use wine::{WineInstallation, WineKind};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -546,6 +513,15 @@ pub struct GameSettings {
     /// is `folder`. Per game only. Irori-only.
     #[serde(rename = "iroriSessionTrackFolder", default)]
     pub session_track_folder: String,
+    /// Per-game Details rows override (`iroriHiddenDetailRows`). `None` inherits
+    /// global `UiPrefs::hidden_detail_rows`; `Some(vec![])` explicitly uses
+    /// built-in defaults. Per game only. Irori-only.
+    #[serde(
+        rename = "iroriHiddenDetailRows",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hidden_detail_rows: Option<Vec<String>>,
 }
 
 fn default_prefix_profile() -> String {
@@ -790,6 +766,7 @@ impl Default for GameSettings {
             session_track_mode: SessionTrackMode::Auto,
             session_track_process: String::new(),
             session_track_folder: String::new(),
+            hidden_detail_rows: None,
         }
     }
 }

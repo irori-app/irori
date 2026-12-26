@@ -166,8 +166,16 @@ impl SideloadPort for TestSideload {
         to_app(app.clone()).normalized_synced().map(|_| ())
     }
 
+    fn validate_uninstalled_app(&self, app: &SideloadApp) -> Result<()> {
+        to_app(app.clone()).normalized_uninstalled().map(|_| ())
+    }
+
     async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         self.0.add_app(to_app(app)).await
+    }
+
+    async fn add_uninstalled_app(&self, app: SideloadApp) -> Result<GameId> {
+        self.0.add_uninstalled_app(to_app(app)).await
     }
 
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
@@ -176,6 +184,10 @@ impl SideloadPort for TestSideload {
 
     async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
         self.0.edit_synced_app(app_name, to_app(app)).await
+    }
+
+    async fn edit_uninstalled_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
+        self.0.edit_uninstalled_app(app_name, to_app(app)).await
     }
 
     async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()> {

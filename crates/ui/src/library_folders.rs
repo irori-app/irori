@@ -42,7 +42,7 @@ pub fn movable(games: &[Arc<GameInfo>], folder: &LibraryFolder, cx: &App) -> Vec
             let id = g.id();
             let path = g.install_path()?;
             let base =
-                irori_core::paths::expand_home(&app.install_folder_in(&folder.path, id.runner));
+                irori_core::paths::expand_home(&app.install_folder_in(&folder.path, &id.runner));
             let busy = statuses.get(&id).is_some();
             (!busy && path.parent() != Some(base.as_path())).then_some(id)
         })

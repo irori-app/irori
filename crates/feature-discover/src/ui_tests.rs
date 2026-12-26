@@ -108,7 +108,7 @@ impl TestStore {
 #[async_trait]
 impl Store for TestStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())

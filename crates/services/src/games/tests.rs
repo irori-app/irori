@@ -110,15 +110,15 @@ mod launch_tests {
     fn the_default_steam_runtime_leaves_emulators_alone() {
         let sniper = || Some("umu-sniper".to_string());
         for runner in [Runner::Gog, Runner::Sideload, Runner::Legendary] {
-            assert_eq!(launch_steam_runtime(runner, false, sniper()), sniper());
+            assert_eq!(launch_steam_runtime(&runner, false, sniper()), sniper());
         }
         assert_eq!(
-            launch_steam_runtime(Runner::Emulation, false, sniper()),
+            launch_steam_runtime(&Runner::Emulation, false, sniper()),
             None
         );
         // A ROM's own choice is kept as it is.
         assert_eq!(
-            launch_steam_runtime(Runner::Emulation, true, sniper()),
+            launch_steam_runtime(&Runner::Emulation, true, sniper()),
             sniper()
         );
     }
@@ -132,7 +132,7 @@ mod launch_tests {
         let off = SandboxSettings::default();
         let supported = cfg!(any(target_os = "linux", target_os = "windows"));
         let windows_game = launch_sandbox(
-            Runner::Gog,
+            &Runner::Gog,
             InstallPlatform::Windows,
             false,
             off,
@@ -144,13 +144,21 @@ mod launch_tests {
         // ROMs, launchers' games, Steam's and web apps keep starting.
         for runner in [Runner::Emulation, Runner::Launchers, Runner::Steam] {
             assert_eq!(
-                launch_sandbox(runner, InstallPlatform::Windows, false, off, None, on, None),
+                launch_sandbox(
+                    &runner,
+                    InstallPlatform::Windows,
+                    false,
+                    off,
+                    None,
+                    on,
+                    None
+                ),
                 off
             );
         }
         assert_eq!(
             launch_sandbox(
-                Runner::Sideload,
+                &Runner::Sideload,
                 InstallPlatform::Browser,
                 false,
                 off,
@@ -163,7 +171,7 @@ mod launch_tests {
         // A game's own choice is kept as it is.
         assert_eq!(
             launch_sandbox(
-                Runner::Emulation,
+                &Runner::Emulation,
                 InstallPlatform::Windows,
                 true,
                 on,
@@ -206,7 +214,7 @@ mod launch_tests {
             // even with per-game override and store_sandbox enabled.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -218,7 +226,7 @@ mod launch_tests {
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -230,7 +238,7 @@ mod launch_tests {
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -243,7 +251,7 @@ mod launch_tests {
             // 2. Persisted explicit-false per-game override beats store_sandbox = {true, true} and global.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     off,
@@ -256,7 +264,7 @@ mod launch_tests {
             // 2b. Persisted per-game override beats per-store and global defaults.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -269,7 +277,7 @@ mod launch_tests {
             // 3. Per-store default beats global default when un-overridden.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -282,7 +290,7 @@ mod launch_tests {
             // 4. Global default applies when neither per-game nor per-store is set.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -303,12 +311,12 @@ mod launch_tests {
             (Runner::Sideload, InstallPlatform::Browser),
         ] {
             assert_eq!(
-                launch_sandbox(runner, platform, false, off, Some(store), global, None),
+                launch_sandbox(&runner, platform, false, off, Some(store), global, None),
                 off
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     platform,
                     false,
                     off,
@@ -319,12 +327,12 @@ mod launch_tests {
                 off
             );
             assert_eq!(
-                launch_sandbox(runner, platform, true, per_game, Some(store), global, None),
+                launch_sandbox(&runner, platform, true, per_game, Some(store), global, None),
                 per_game
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     platform,
                     true,
                     per_game,
@@ -391,6 +399,90 @@ mod launch_tests {
         assert_eq!(
             detect_external_launcher_on(true, false, &explorer).as_deref(),
             Some(r"shell:AppsFolder\Foo!App")
+        );
+    }
+
+    #[test]
+    fn windows_no_home_override_routes_to_normal_user_app_firewall() {
+        use super::super::sandbox_spawn::windows_launch_route;
+        use crate::windows_sandbox::WindowsSandboxMode;
+        use irori_core::settings::{GameSettings, GameSettingsOverrides};
+
+        let defaults = GameSettings {
+            sandbox: SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            ..GameSettings::default()
+        };
+        let mut overrides = GameSettingsOverrides::default();
+        overrides.set("iroriSandbox", serde_json::json!({"noHome": false}));
+
+        let effective = overrides.apply(&defaults).sandbox;
+        assert_eq!(
+            effective,
+            SandboxSettings {
+                no_network: true,
+                no_home: false,
+            }
+        );
+
+        let resolved = launch_sandbox(
+            &Runner::Gog,
+            InstallPlatform::Windows,
+            true,
+            effective,
+            None,
+            defaults.sandbox,
+            None,
+        );
+        assert_eq!(resolved, effective);
+
+        // On Windows, `{no_network: true, no_home: false}` routes to the normal
+        // user with per-app WFP rather than `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(resolved)),
+            WindowsSandboxMode::NormalUserAppFirewall
+        );
+        assert!(!windows_launch_route(true, Some(resolved)).uses_sandbox_account());
+
+        // With `no_home: true`, Windows still routes through `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(defaults.sandbox)),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: true,
+            }
+        );
+        assert_eq!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            ),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: false,
+            }
+        );
+        assert!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            )
+            .clears_app_firewall_on_launch()
+        );
+        assert!(windows_launch_route(true, None).clears_app_firewall_on_launch());
+        assert!(!windows_launch_route(true, Some(resolved)).clears_app_firewall_on_launch());
+        assert!(
+            !windows_launch_route(true, Some(defaults.sandbox)).clears_app_firewall_on_launch()
+        );
+        assert_eq!(
+            windows_launch_route(false, Some(resolved)),
+            WindowsSandboxMode::Disabled
         );
     }
 
@@ -524,8 +616,7 @@ fn carrying_a_game_over_moves_its_sessions_with_its_playtime() {
         game: id.key(),
         started: started.into(),
         seconds: 600,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     for s in [
         session(&rom, "2026-12-01T10:00:00Z"),
@@ -614,6 +705,7 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
     b.runtime().block_on(b.finish_session(SessionEnd {
         id: id.clone(),
         game: Some(game.clone()),
+        store: None,
         settings: Default::default(),
         started: Instant::now(),
         started_at: irori_core::util::now_rfc3339(),
@@ -637,6 +729,7 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
     b.runtime().block_on(b.finish_session(SessionEnd {
         id: id.clone(),
         game: Some(game),
+        store: None,
         settings: Default::default(),
         started: Instant::now(),
         started_at: irori_core::util::now_rfc3339(),

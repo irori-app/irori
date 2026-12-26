@@ -105,6 +105,7 @@ impl DetectedSource {
                 | Runner::Emulation
                 | Runner::Recomp
                 | Runner::Psn => "Local".to_owned(),
+                Runner::Extension(_) => runner.short_name().to_owned(),
             },
         }
     }
@@ -243,7 +244,7 @@ pub fn match_installed_pc_game(
         let variants = installed_title_variants(game);
         if targets.iter().any(|t| variants.iter().any(|v| v == t)) {
             return Some(DetectedCopy {
-                source: DetectedSource::StoreInstall(game.runner),
+                source: DetectedSource::StoreInstall(game.runner.clone()),
                 path: game.install_path.clone(),
             });
         }
@@ -273,7 +274,7 @@ pub fn find_pc_library_candidates(
     for game in installed {
         let variants = installed_title_variants(game);
         if targets.iter().any(|t| variants.iter().any(|v| v == t)) {
-            let store = DetectedSource::StoreInstall(game.runner).short_label();
+            let store = DetectedSource::StoreInstall(game.runner.clone()).short_label();
             out.push(RomCandidate {
                 path: game.install_path.clone(),
                 label: format!("{store} · {}", game.title),

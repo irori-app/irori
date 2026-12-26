@@ -585,8 +585,7 @@ fn rules_on_dates_numbers_and_flags_read_their_part() {
         game: game.into(),
         started: "2026-10-01T10:00:00Z".into(),
         seconds,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let inputs = Inputs {
         hltb: HltbTimes {
@@ -801,7 +800,7 @@ fn ten_thousand_games_are_indexed_in_one_quick_pass() {
     let games: Vec<GameInfo> = (0..10_000)
         .map(|i| {
             let mut g = game(
-                Runner::ALL[i % Runner::ALL.len()],
+                Runner::ALL[i % Runner::ALL.len()].clone(),
                 &i.to_string(),
                 &format!("Game {i}"),
             );

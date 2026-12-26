@@ -133,23 +133,23 @@ async fn prefix_failures_say_what_went_wrong_past_wine_fixme_lines() {
         format!("{e:#}")
     }
 
-    let msg = attempt(
+    let msg = Box::pin(attempt(
         &bin,
         &wc,
         format!("#!/bin/sh\necho '{fixme}' >&2\nexit 0\n"),
-    )
+    ))
     .await;
     assert!(msg.contains("finished, but the prefix is missing"), "{msg}");
     assert!(msg.contains("system.reg"), "{msg}");
     assert!(!msg.contains("fixme"), "{msg}");
 
-    let msg = attempt(
+    let msg = Box::pin(attempt(
         &bin,
         &wc,
         format!(
         "#!/bin/sh\necho 'wine: could not load kernel32.dll, status c0000135' >&2\necho '{fixme}' >&2\nexit 3\n"
         ),
-    )
+    ))
     .await;
     assert!(msg.contains("exited with code 3"), "{msg}");
     assert!(msg.contains("could not load kernel32.dll"), "{msg}");

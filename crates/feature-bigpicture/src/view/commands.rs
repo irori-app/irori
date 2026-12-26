@@ -65,7 +65,7 @@ impl BigPictureView {
             has_update: lib.has_update(&id),
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
-            external: !irori_ui::backend(cx).store_manages_installs(id.runner),
+            external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
             read_only: id.runner.is_read_only(),
             needs_prepare: false,
             sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
@@ -286,7 +286,7 @@ impl BigPictureView {
                     return;
                 }
                 let (tid, game) = (id.clone(), game.clone());
-                let task = if !b.store_manages_installs(id.runner) {
+                let task = if !b.store_manages_installs(&id.runner) {
                     irori_ui::run(cx, async move {
                         b.client_action(&tid, irori_core::ClientAction::Install)
                             .await
@@ -304,10 +304,10 @@ impl BigPictureView {
                         if let Some(launcher) = &game.third_party_managed_app {
                             bail!("{}", third_party(launcher));
                         }
-                        let store = b.store(tid.runner).with_context(|| {
+                        let store = b.store(&tid.runner).with_context(|| {
                             t_args(
                                 "bigpicture.error.store_unavailable",
-                                &[("store", store_name(tid.runner).as_str())],
+                                &[("store", store_name(tid.runner.clone()).as_str())],
                             )
                         })?;
                         let info = store
@@ -368,7 +368,7 @@ impl BigPictureView {
 
     pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         let (b, args, tid) = (irori_ui::backend(cx), self.uninstall_opts, id.clone());
-        let managed = b.store_manages_installs(id.runner);
+        let managed = b.store_manages_installs(&id.runner);
         let task = irori_ui::run(cx, async move {
             if managed {
                 b.uninstall(&tid, args).await

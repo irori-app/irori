@@ -16,7 +16,7 @@ impl GamePage {
         if !(self.id.runner.manages_installs() || self.id.runner == Runner::Steam) {
             return None;
         }
-        let store = backend(cx).store(self.id.runner)?;
+        let store = backend(cx).store(&self.id.runner)?;
         let acc = store.game_account(&self.id.app_name)?;
         self.build_account_switcher_button(game, &store, &acc, id, compact, cx)
     }
@@ -50,7 +50,7 @@ impl GamePage {
             return None;
         }
         let game_key = self.id.key();
-        let runner = self.id.runner;
+        let runner = self.id.runner.clone();
         let current_override = models(cx)
             .settings
             .read(cx)
@@ -72,18 +72,17 @@ impl GamePage {
             .label(label)
             .tooltip(t("game.info.account"))
             .dropdown_menu(move |menu, _, _| {
-                let key_auto = game_key.clone();
+                let (key_auto, value) = (game_key.clone(), runner.clone());
                 let mut menu = menu
                     .item(
                         PopupMenuItem::new(t("game.info.account_auto"))
                             .checked(current_override.is_none())
                             .on_click(move |_, _, cx| {
-                                let b = backend(cx);
-                                let key = key_auto.clone();
+                                let (b, key) = (backend(cx), key_auto.clone());
                                 b.settings.update_app(move |s| {
                                     s.game_accounts.remove(&key);
                                 });
-                                b.bus.emit(Event::LibraryChanged(runner));
+                                b.bus.emit(Event::LibraryChanged(value.clone()));
                             }),
                     )
                     .separator();
@@ -94,17 +93,15 @@ impl GamePage {
                         choice.display_name.clone()
                     };
                     let checked = current_override.as_deref() == Some(choice.account_id.as_str());
-                    let key_set = game_key.clone();
-                    let account_id = choice.account_id.clone();
+                    let (key_set, account_id, value) =
+                        (game_key.clone(), choice.account_id.clone(), runner.clone());
                     menu = menu.item(PopupMenuItem::new(display).checked(checked).on_click(
                         move |_, _, cx| {
-                            let b = backend(cx);
-                            let key = key_set.clone();
-                            let id = account_id.clone();
+                            let (b, key, id) = (backend(cx), key_set.clone(), account_id.clone());
                             b.settings.update_app(move |s| {
                                 s.game_accounts.insert(key, id);
                             });
-                            b.bus.emit(Event::LibraryChanged(runner));
+                            b.bus.emit(Event::LibraryChanged(value.clone()));
                         },
                     ));
                 }

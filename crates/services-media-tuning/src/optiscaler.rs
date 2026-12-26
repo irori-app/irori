@@ -219,8 +219,8 @@ impl Svc {
                         continue;
                     }
                     if let (Some(runner), Some(stem)) =
-                        (runner, path.file_stem().and_then(|s| s.to_str()))
-                        && running.contains(&GameId::new(runner, stem).key())
+                        (runner.as_ref(), path.file_stem().and_then(|s| s.to_str()))
+                        && running.contains(&GameId::new(runner.clone(), stem).key())
                     {
                         continue;
                     }

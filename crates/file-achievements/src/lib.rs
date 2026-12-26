@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
 //! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies, plus local trophy sets written by PlayStation console
-//! emulators ([`emulators`]: RPCS3 and shadPS4).
+//! offline copies, local trophy sets written by PlayStation console
+//! emulators ([`emulators`]: RPCS3 and shadPS4), and local unlock files
+//! written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
 
 pub mod discover;
 pub mod emulators;
 pub mod formats;
+pub mod rexglue;
 
 use std::path::{Path, PathBuf};
 
@@ -118,10 +120,10 @@ mod tests {
             Runner::Nile,
             Runner::Zoom,
         ] {
-            assert!(applies_to(r), "{r:?}");
+            assert!(applies_to(r.clone()), "{r:?}");
         }
         for r in [Runner::Steam, Runner::Emulation, Runner::Launchers] {
-            assert!(!applies_to(r), "{r:?}");
+            assert!(!applies_to(r.clone()), "{r:?}");
         }
     }
 

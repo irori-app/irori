@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Jeux Blizzard et Activision : World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "Jeux EA, y compris ceux que vous possédez sur Steam ou Epic et qui nécessitent l’EA app.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption et d’autres jeux Rockstar.",
+  "manage.launchers.about.taptap": "Jeux TapTap PC (CN) installés via le client de bureau TapTap.",
   "manage.launchers.about.ubisoft": "Jeux Ubisoft, y compris ceux qui ont besoin d’Ubisoft Connect pour démarrer.",
   "manage.launchers.about.xbox": "Jeux Microsoft Store et PC Game Pass.",
   "manage.launchers.add_shortcut": "Ajouter un raccourci",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Connecté",
   "manage.launchers.state.signed_out": "Non connecté",
   "manage.launchers.state.windows_only": "Windows uniquement",
+  "manage.launchers.taptap.installed_only_tooltip": "Seuls les jeux installés dans TapTap sont affichés, car TapTap ne stocke pas l’intégralité de votre bibliothèque en local.",
   "manage.launchers.title": "Autres lanceurs",
   "manage.launchers.wine": "Proton / Wine par défaut",
   "manage.launchers.wine.build": "Version de Wine",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Même page de mod · {mods}",
   "manage.mod_store.groups.title": "Groupes",
   "manage.mod_store.config.invalid_toml": "TOML invalide à la ligne {line}, colonne {column}. Vos modifications restent dans l’éditeur.",
-  "manage.mod_store.config.write_denied": "Enregistrement impossible. Vérifiez les droits d’écriture du fichier et du dossier."
+  "manage.mod_store.config.write_denied": "Enregistrement impossible. Vérifiez les droits d’écriture du fichier et du dossier.",
+  "manage.accounts.cap.extension": "Extension",
+  "manage.accounts.extension_blurb": "Fourni par une extension de boutique installée. Gérez les autorisations ou désactivez-la dans Modules.",
+  "manage.accounts.manage_addon": "Gérer le module",
+  "manage.accounts.state.extension_active": "Actif"
 }

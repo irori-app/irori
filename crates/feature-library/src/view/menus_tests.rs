@@ -17,6 +17,7 @@ fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command()
         vec![
             GameCommand::ToggleHidden,
             GameCommand::Edit,
+            GameCommand::EditPlaytime,
             GameCommand::DownloadMetadata,
         ]
     );
@@ -25,7 +26,8 @@ fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command()
         vec![GameCommand::AddToSteam, GameCommand::RemoveFromSteam]
     );
     assert!(layout.manage_files.is_empty());
-    assert!(layout.danger.is_empty());
+    // A store game that is not installed can go on the removed list.
+    assert_eq!(layout.danger, vec![GameCommand::RemoveFromLibrary]);
 
     let installed = GameState {
         installed: true,
@@ -95,7 +97,7 @@ fn prepare_prefix_menu_item_is_hidden_on_windows_and_non_wine_builds() {
         Runner::Recomp,
     ] {
         for platform in [Some(InstallPlatform::Windows), None] {
-            let game = make_game(runner, platform);
+            let game = make_game(runner.clone(), platform);
             assert!(
                 !super::super::menu_header::can_prepare_prefix_on(
                     &game,
@@ -162,4 +164,25 @@ fn prepare_prefix_menu_item_is_hidden_on_windows_and_non_wine_builds() {
         },
         HostPlatform::Linux,
     ));
+}
+
+#[test]
+fn kept_uninstalled_recomp_offers_install_and_remove_from_library() {
+    crate::i18n::register();
+    let kept = GameState {
+        installed: false,
+        installable: true,
+        recomp: true,
+        ..Default::default()
+    };
+    assert_eq!(commands::primary(&kept), Some(GameCommand::Install));
+    let layout = layout_commands(&kept);
+    assert_eq!(layout.danger, vec![GameCommand::Uninstall]);
+    assert_eq!(GameCommand::Uninstall.label(&kept), "Remove from library…");
+
+    let installed = GameState {
+        installed: true,
+        ..kept
+    };
+    assert_eq!(GameCommand::Uninstall.label(&installed), "Uninstall…");
 }

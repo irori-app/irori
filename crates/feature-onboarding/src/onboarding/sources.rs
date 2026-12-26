@@ -80,7 +80,7 @@ impl OnboardingView {
         online: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let runner = card.runner;
+        let runner = card.runner.clone();
         let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
         let disc_id = format!("onboarding-disconnect-{}", runner.id());
         let disc_sel = disc_id.clone();
@@ -96,7 +96,7 @@ impl OnboardingView {
             .loading(disconnecting)
             .disabled(disconnecting)
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.disconnect_store(runner, window, cx);
+                this.disconnect_store(runner.clone(), window, cx);
             }))
             .into_any_element();
 
@@ -193,7 +193,7 @@ impl OnboardingView {
             .stores
             .iter()
             .filter(|s| classify_card(s) == AccountSection::Connected)
-            .map(|s| s.runner)
+            .map(|s| s.runner.clone())
             .collect();
 
         let locate_btn = Button::new("onboarding-locate-launcher")

@@ -10,7 +10,13 @@ type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[async_trait]
 impl Store for MultiAccountInner {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
+    }
+
+    fn descriptor(&self) -> irori_core::StoreDescriptor {
+        let mut desc = self.main.store.descriptor();
+        desc.capabilities.multi_account = true;
+        desc
     }
 
     fn manages_installs(&self) -> bool {
@@ -293,7 +299,7 @@ impl Store for MultiAccountInner {
             for game in slot.store.games() {
                 let game_override = app_settings.as_ref().and_then(|s| {
                     s.game_accounts
-                        .get(&GameId::new(self.runner, game.app_name.as_str()).key())
+                        .get(&GameId::new(self.runner.clone(), game.app_name.as_str()).key())
                         .cloned()
                 });
                 let is_override = game_override
@@ -665,6 +671,7 @@ macro_rules! fwd_async {
 impl<S: Store> Store for MultiAccountStore<S> {
     fwd_sync! {
         fn runner(&self) -> Runner;
+        fn descriptor(&self) -> irori_core::StoreDescriptor;
         fn manages_installs(&self) -> bool;
         fn user(&self) -> Option<UserInfo>;
         fn login_flow(&self) -> LoginFlow;

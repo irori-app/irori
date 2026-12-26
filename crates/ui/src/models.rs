@@ -13,8 +13,8 @@ use irori_core::{
     AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
 };
 use irori_services::{
-    AppUpdateStatus, ArtworkFillState, CategoryIndex, ComponentReport, DownloadQueueSnapshot,
-    LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
+    DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -36,11 +36,15 @@ pub struct LibraryModel {
     pending_refresh: Option<bool>,
     /// Per-game counter bumped on `Event::GameChanged` so open pages reload `extra_info`.
     extra_revisions: HashMap<GameId, u64>,
+    achievement_revisions: HashMap<GameId, u64>,
 }
 
 impl LibraryModel {
     pub fn extra_revision(&self, id: &GameId) -> u64 {
         self.extra_revisions.get(id).copied().unwrap_or(0)
+    }
+    pub fn achievement_revision(&self, id: &GameId) -> u64 {
+        self.achievement_revisions.get(id).copied().unwrap_or(0)
     }
 
     pub fn is_favourite(&self, id: &GameId) -> bool {
@@ -364,10 +368,14 @@ type AccountsNow = (
 
 fn accounts_now(cx: &App) -> AccountsNow {
     let b = backend(cx);
-    let users = b.stores().map(|s| (s.runner(), s.user())).collect();
-    let accounts = b
-        .stores()
-        .filter(|s| s.runner().has_account() || s.runner().has_optional_account())
+    let stores = b.stores();
+    let users = stores.iter().map(|s| (s.runner(), s.user())).collect();
+    let accounts = stores
+        .iter()
+        .filter(|s| {
+            let caps = s.descriptor().capabilities;
+            caps.has_account || caps.optional_account
+        })
         .map(|s| (s.runner(), s.accounts()))
         .collect();
     (users, accounts)
@@ -386,6 +394,7 @@ pub(crate) fn install(cx: &mut App) {
         refreshing: false,
         pending_refresh: None,
         extra_revisions: HashMap::new(),
+        achievement_revisions: HashMap::new(),
     });
     let statuses = cx.new(|_| StatusModel {
         statuses: b
@@ -567,6 +576,11 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
             Event::AchievementsUnlocked(id) => {
+                m.library.update(cx, |l, cx| {
+                    let rev = l.achievement_revisions.entry(id.clone()).or_insert(0);
+                    *rev = rev.wrapping_add(1);
+                    cx.notify();
+                });
                 let unlocks = b.take_live_unlocks(&id);
                 if !unlocks.is_empty()
                     && !crate::hooks::show_unlocks(id.clone(), unlocks.clone(), cx)
@@ -731,13 +745,7 @@ pub fn refresh_library(full: bool, cx: &mut App) {
     .detach();
 }
 
-fn apply_status_updates(
-    b: &irori_services::Backend,
-    m: &Models,
-    resync: bool,
-    statuses: Vec<Event>,
-    cx: &mut App,
-) {
+fn apply_status_updates(b: &Backend, m: &Models, resync: bool, statuses: Vec<Event>, cx: &mut App) {
     if resync {
         let all = b.statuses.all();
         m.statuses.update(cx, |s, cx| {
@@ -762,12 +770,7 @@ fn apply_status_updates(
     }
 }
 
-fn apply_library_update(
-    b: &irori_services::Backend,
-    m: &Models,
-    changed_games: Vec<GameId>,
-    cx: &mut App,
-) {
+fn apply_library_update(b: &Backend, m: &Models, changed_games: Vec<GameId>, cx: &mut App) {
     let (snapshot, user, updates) = (b.library(), b.userdata.snapshot(), b.updates());
     let inputs = b.category_inputs();
     m.library.update(cx, |l, cx| {

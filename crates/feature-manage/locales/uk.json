@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Ігри Blizzard і Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "Ігри EA, зокрема придбані в Steam чи Epic, яким потрібен EA app.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption та інші ігри Rockstar.",
+  "manage.launchers.about.taptap": "Ігри TapTap PC (CN), встановлені через настільний клієнт TapTap.",
   "manage.launchers.about.ubisoft": "Ігри Ubisoft, зокрема ті, яким для запуску потрібен Ubisoft Connect.",
   "manage.launchers.about.xbox": "Ігри Microsoft Store та PC Game Pass.",
   "manage.launchers.add_shortcut": "Додати ярлик",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Вхід виконано",
   "manage.launchers.state.signed_out": "Вхід не виконано",
   "manage.launchers.state.windows_only": "Лише Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Показано лише ігри, встановлені в TapTap, оскільки TapTap не зберігає локально всю бібліотеку облікового запису.",
   "manage.launchers.title": "Інші лаунчери",
   "manage.launchers.wine": "Proton / Wine за замовчуванням",
   "manage.launchers.wine.build": "Збірка Wine",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Спільна сторінка мода · {mods}",
   "manage.mod_store.groups.title": "Групи",
   "manage.mod_store.config.invalid_toml": "Помилка TOML у рядку {line}, стовпці {column}. Зміни залишилися в редакторі.",
-  "manage.mod_store.config.write_denied": "Не вдалося зберегти налаштування. Перевірте дозволи на запис у файл і теку."
+  "manage.mod_store.config.write_denied": "Не вдалося зберегти налаштування. Перевірте дозволи на запис у файл і теку.",
+  "manage.accounts.cap.extension": "Розширення",
+  "manage.accounts.extension_blurb": "Надається встановленим розширенням магазину. Керуйте дозволами або вимкніть його в Додатках.",
+  "manage.accounts.manage_addon": "Керувати додатком",
+  "manage.accounts.state.extension_active": "Активно"
 }

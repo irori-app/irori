@@ -178,7 +178,7 @@ struct FakeStore {
 #[async_trait]
 impl Store for FakeStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -348,10 +348,10 @@ fn start_backend_unlocked() -> Backend {
         let games = library();
         let store = |runner: Runner| -> DynStore {
             Arc::new(FakeStore {
-                runner,
+                runner: runner.clone(),
                 games: games
                     .iter()
-                    .filter(|g| g.runner() == runner)
+                    .filter(|g| g.runner_ref() == &runner)
                     .cloned()
                     .collect(),
             })
@@ -2882,15 +2882,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
                         game: alpha.key(),
                         started: "2026-12-12T10:00:00+00:00".into(),
                         seconds: 3600,
-                        crashed: false,
-                        exit_code: None,
+                        ..Default::default()
                     },
                     Session {
                         game: charlie.key(),
                         started: "2026-12-11T10:00:00+00:00".into(),
                         seconds: 1800,
-                        crashed: false,
-                        exit_code: None,
+                        ..Default::default()
                     },
                 ];
                 st.screenshots = ScreenshotIndex {

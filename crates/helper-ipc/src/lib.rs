@@ -9,5 +9,6 @@
 #![forbid(unsafe_code)]
 
 pub mod content_length_rpc;
+pub mod multiplex;
 pub mod ndjson;
 pub mod supervisor;

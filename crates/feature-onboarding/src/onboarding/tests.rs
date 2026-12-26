@@ -45,7 +45,7 @@ fn steam_local_sentinel_is_not_treated_as_signed_in() {
     use irori_core::{MAIN_ACCOUNT, Runner, StoreAccount};
 
     let make_card = |runner: Runner, user: Option<&str>, accounts: Vec<StoreAccount>| StoreCard {
-        runner,
+        runner: runner.clone(),
         user: user.map(str::to_string),
         games: 0,
         installed: 0,

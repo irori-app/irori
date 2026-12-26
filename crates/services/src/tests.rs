@@ -128,7 +128,18 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Emulation,
         Runner::Sideload,
     ] {
-        assert!(crate::refreshes_offline(runner), "{runner}");
+        assert!(
+            irori_core::StoreDescriptor::native(
+                runner.clone(),
+                runner.manages_installs(),
+                false,
+                false,
+                false
+            )
+            .capabilities
+            .refreshes_offline,
+            "{runner}"
+        );
     }
     for runner in [
         Runner::Legendary,
@@ -138,7 +149,18 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Itch,
         Runner::Xbox,
     ] {
-        assert!(!crate::refreshes_offline(runner), "{runner}");
+        assert!(
+            !irori_core::StoreDescriptor::native(
+                runner.clone(),
+                runner.manages_installs(),
+                false,
+                false,
+                false
+            )
+            .capabilities
+            .refreshes_offline,
+            "{runner}"
+        );
     }
 }
 
@@ -204,7 +226,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
     for _ in 0..2 {
         let e = b
             .runtime()
-            .block_on(b.refresh_store(Runner::Gog, false))
+            .block_on(b.refresh_store(&Runner::Gog, false))
             .unwrap_err();
         assert!(SessionExpired::of(&e).is_some());
     }
@@ -220,7 +242,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
 
     store.refused.store(false, Ordering::SeqCst);
     b.runtime()
-        .block_on(b.refresh_store(Runner::Gog, false))
+        .block_on(b.refresh_store(&Runner::Gog, false))
         .unwrap();
     assert!(b.expired_logins().is_empty());
 }
@@ -255,7 +277,7 @@ struct LoggedOutUpdateStore {
 #[async_trait]
 impl Store for LoggedOutUpdateStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -1113,7 +1135,7 @@ impl ListStore {
             .map(|(app, title)| {
                 Arc::new(
                     GameInfo {
-                        runner: Some(runner),
+                        runner: Some(runner.clone()),
                         app_name: (*app).into(),
                         title: (*title).into(),
                         ..Default::default()
@@ -1129,7 +1151,7 @@ impl ListStore {
 #[async_trait]
 impl Store for ListStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -1740,9 +1762,8 @@ fn uninstall_cleans_up_past_a_prefix_it_cannot_delete() {
     let mut rx = b.subscribe();
     let args = RemoveArgs {
         remove_prefix: true,
-        delete_files: false,
         remove_settings: true,
-        remove_user_data: false,
+        ..Default::default()
     };
     let result = b.runtime().block_on(b.uninstall(&id, args));
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2122,7 +2143,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     #[irori_core::async_trait]
     impl irori_core::Store for CountingStore {
         fn runner(&self) -> Runner {
-            self.runner
+            self.runner.clone()
         }
         async fn init(&self) -> anyhow::Result<()> {
             Ok(())
@@ -2251,11 +2272,11 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     let b = Backend::start_headless(|_, _| vec![gog_store, steam_store]).unwrap();
     let rt = b.runtime();
 
-    let cookies = irori_core::Paths::get().store_window_dir(Runner::Gog);
+    let cookies = irori_core::Paths::get().store_window_dir(&Runner::Gog);
     std::fs::create_dir_all(&cookies).unwrap();
     std::fs::write(cookies.join("Cookies"), "secret").unwrap();
 
-    rt.block_on(b.disconnect_store(Runner::Gog)).unwrap();
+    rt.block_on(b.disconnect_store(&Runner::Gog)).unwrap();
     assert_eq!(gog_disc.load(Ordering::Relaxed), 1);
     assert!(!cookies.exists(), "disconnect removes store window cookies");
 
@@ -2639,7 +2660,7 @@ fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
 
     // Write `launchers.json` for a third-party launcher prefix.
     let launchers_path = irori_core::Paths::get()
-        .store_config_dir(Runner::Launchers)
+        .store_config_dir(&Runner::Launchers)
         .join("launchers.json");
     irori_core::json_store::write(
         &launchers_path,
@@ -2861,7 +2882,7 @@ impl FakeStartupStore {
 #[async_trait]
 impl Store for FakeStartupStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         if let Some(started) = &self.init_started {
@@ -2876,7 +2897,7 @@ impl Store for FakeStartupStore {
         *self.user.lock() = self.pending_user.clone();
         *self.games.lock() = self.pending_games.clone();
         if let Some(bus) = &self.bus {
-            bus.emit(Event::LibraryChanged(self.runner));
+            bus.emit(Event::LibraryChanged(self.runner.clone()));
         }
         Ok(())
     }
@@ -3180,11 +3201,11 @@ fn startup_coalesces_mid_init_events_into_single_library_updated() {
         runners
             .iter()
             .enumerate()
-            .map(|(i, &runner)| {
-                let mut store = FakeStartupStore::new(runner);
+            .map(|(i, runner)| {
+                let mut store = FakeStartupStore::new(runner.clone());
                 store.bus = Some(bus.clone());
                 store.pending_games = vec![fake_game(
-                    runner,
+                    runner.clone(),
                     &format!("game-{i}"),
                     &format!("Game {i}"),
                     true,
@@ -3606,6 +3627,194 @@ fn removes_an_emulation_game_that_was_never_downloaded() {
     assert_eq!(
         *catalog.removed.lock(),
         vec![("romm:42".to_string(), false)]
+    );
+}
+
+#[test]
+fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removing_kept_recomp() {
+    isolate_paths();
+    struct KeepStore {
+        runner: Runner,
+        game: parking_lot::Mutex<Option<Arc<GameInfo>>>,
+    }
+    #[irori_core::async_trait]
+    impl irori_core::Store for KeepStore {
+        fn runner(&self) -> Runner {
+            self.runner.clone()
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<irori_core::UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> irori_core::LoginFlow {
+            irori_core::LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.game.lock().iter().cloned().collect()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.game
+                .lock()
+                .as_ref()
+                .filter(|g| g.app_name == app_name)
+                .cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(Default::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &irori_core::InstallInfoQuery,
+        ) -> anyhow::Result<irori_core::InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> anyhow::Result<()> {
+            let mut slot = self.game.lock();
+            if args.keep_in_library {
+                if let Some(g) = slot.as_mut()
+                    && g.app_name == app_name
+                {
+                    let mut next = (**g).clone();
+                    next.is_installed = false;
+                    next.install = None;
+                    *g = Arc::new(next);
+                }
+            } else {
+                *slot = None;
+            }
+            Ok(())
+        }
+        async fn import(
+            &self,
+            _: &str,
+            _: &std::path::Path,
+            _: InstallPlatform,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    let make = |runner: Runner, app: &str, title: &str| {
+        Arc::new(KeepStore {
+            runner: runner.clone(),
+            game: parking_lot::Mutex::new(Some(Arc::new(
+                GameInfo {
+                    runner: Some(runner),
+                    app_name: app.into(),
+                    title: title.into(),
+                    is_installed: true,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            ))),
+        })
+    };
+    let sideload = make(Runner::Sideload, "man1", "Manual Game");
+    let recomp = make(Runner::Recomp, "shipwright", "Ship of Harkinian");
+    let stores: Vec<irori_core::DynStore> = vec![sideload.clone(), recomp.clone()];
+    let b = Backend::start_headless(move |_, _| stores).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let sid = irori_core::GameId::new(Runner::Sideload, "man1");
+    let rid = irori_core::GameId::new(Runner::Recomp, "shipwright");
+    b.userdata.record_launch(&sid, 10);
+    b.userdata.record_launch(&rid, 10);
+    b.userdata.record_session(&sid, 3600);
+    b.userdata.record_session(&rid, 7200);
+    b.userdata.set_favourite(&sid, true);
+    b.userdata.set_favourite(&rid, true);
+
+    let keep_args = RemoveArgs {
+        delete_files: true,
+        keep_in_library: true,
+        ..Default::default()
+    };
+    rt.block_on(b.uninstall(&sid, keep_args)).unwrap();
+    rt.block_on(b.uninstall(&rid, keep_args)).unwrap();
+    b.rebuild_library();
+
+    // Both remain in library as uninstalled, with playtime & favourites intact,
+    // while recent list forgets them.
+    assert!(!b.game(&sid).unwrap().is_installed);
+    assert!(!b.game(&rid).unwrap().is_installed);
+    let snap = b.userdata.snapshot();
+    assert_eq!(
+        snap.playtime.get(&sid.key()).map(|p| p.total_minutes),
+        Some(60)
+    );
+    assert_eq!(
+        snap.playtime.get(&rid.key()).map(|p| p.total_minutes),
+        Some(120)
+    );
+    assert!(snap.favourites.contains(&sid.key()));
+    assert!(snap.favourites.contains(&rid.key()));
+    assert!(!snap.recent.contains(&sid.key()));
+    assert!(!snap.recent.contains(&rid.key()));
+
+    // Removing the already-uninstalled kept Recomp entry succeeds through Backend::uninstall.
+    let drop_args = RemoveArgs {
+        delete_files: false,
+        keep_in_library: false,
+        ..Default::default()
+    };
+    rt.block_on(b.uninstall(&rid, drop_args)).unwrap();
+    b.rebuild_library();
+    assert!(b.game(&rid).is_none());
+    assert_eq!(
+        b.userdata
+            .snapshot()
+            .playtime
+            .get(&rid.key())
+            .map(|p| p.total_minutes),
+        Some(120)
     );
 }
 

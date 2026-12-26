@@ -201,7 +201,7 @@ impl Backend {
         cancel: &CancellationToken,
     ) -> Result<Finished> {
         let store = self
-            .store(item.game.runner)
+            .store(&item.game.runner)
             .context("This store is not available")?;
         let (url, name) = store.extra_url(&item.game.app_name, &item.file).await?;
         {

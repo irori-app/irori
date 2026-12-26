@@ -316,7 +316,8 @@ impl Svc<'_> {
         if is_gamesdb_miss_fresh(&key, now) {
             return None;
         }
-        match irori_extras::wiki::sources::gamesdb_steam_id(game.runner(), &game.app_name).await {
+        match irori_extras::wiki::sources::gamesdb_steam_id(game.runner_ref(), &game.app_name).await
+        {
             Ok(Some(raw)) => {
                 if let Ok(app_id) = raw.trim().parse::<u32>()
                     && app_id > 0

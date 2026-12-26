@@ -226,7 +226,7 @@ fn append_uninstalled_section(mut menu: PopupMenu, ctx: &MenuCtx, cx: &App) -> (
     if f.client || f.ubisoft_launcher {
         if ctx.page.is_none() {
             has_leading = true;
-            let store = helpers::client_store_name(ctx.id.runner, f.ubisoft_launcher);
+            let store = helpers::client_store_name(&ctx.id.runner, f.ubisoft_launcher);
             menu = menu.item(client_action_item(
                 &ctx.id,
                 t_args("game.menu.install_in_client", &[("store", store)]),
@@ -317,12 +317,12 @@ fn append_open_and_edit_submenus(
         ops::open_captures_folder,
     ));
     if let Some(url) = ctx.store_url.as_ref().filter(|u| !u.is_empty()).cloned() {
-        let runner = ctx.id.runner;
+        let runner = ctx.id.runner.clone();
         open.push(
             PopupMenuItem::new(t("game.menu.store_page"))
                 .icon(IconName::Store)
                 .on_click(move |_, window, cx| {
-                    irori_ui::hooks::open_store_page(runner, url.clone(), window, cx)
+                    irori_ui::hooks::open_store_page(runner.clone(), url.clone(), window, cx)
                 }),
         );
     }
@@ -433,13 +433,13 @@ fn append_open_and_edit_submenus(
                 false,
                 crate::links::open_links_dialog,
             ))
-            .item(
-                PopupMenuItem::new(t("game.menu.detail_rows"))
-                    .icon(IconName::Settings2)
-                    .on_click(|_, window, cx| {
-                        crate::detail_rows::open_detail_rows_dialog(window, cx)
-                    }),
-            );
+            .item(id_item_owned(
+                &ctx.id,
+                t("game.menu.detail_rows"),
+                IconName::Settings2,
+                false,
+                crate::detail_rows::open_game_detail_rows_dialog,
+            ));
     }
     let pinned = {
         let lib = irori_ui::models(cx).library.read(cx);

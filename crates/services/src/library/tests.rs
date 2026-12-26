@@ -47,7 +47,7 @@ fn an_entry_of_several_copies_shows_each_by_its_store() {
     );
     assert_eq!(lib.len(), 2);
     assert_eq!(lib.all_games().count(), 3);
-    assert_eq!(lib.count(Runner::Steam), 1);
+    assert_eq!(lib.count(&Runner::Steam), 1);
     // The installed copy leads; both are found, each by its own id.
     assert_eq!(lib.copies_of(&steam), [epic.clone(), steam.clone()]);
     assert_eq!(lib.entry_of(&steam).unwrap().id(), epic);
@@ -87,8 +87,7 @@ fn sorts_by_times_played_and_rating_unknown_last() {
         game: game.into(),
         started: "2026-10-23T10:00:00Z".into(),
         seconds: 60,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let plays =
         SessionStats::from_sessions(&[session("gog:1"), session("gog:1"), session("gog:2")]);
@@ -698,7 +697,7 @@ struct MultiStore(Runner, Vec<Arc<GameInfo>>);
 #[irori_core::async_trait]
 impl irori_core::Store for MultiStore {
     fn runner(&self) -> Runner {
-        self.0
+        self.0.clone()
     }
     async fn init(&self) -> anyhow::Result<()> {
         Ok(())

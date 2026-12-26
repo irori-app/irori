@@ -6,7 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod game_page;
 mod subtypes;
+
+pub use game_page::*;
 pub use subtypes::*;
 
 #[cfg(doc)]
@@ -247,6 +250,70 @@ fn default_true() -> bool {
     true
 }
 
+/// Active declarative pack slots (`iroriUi.packSlots`).
+///
+/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
+/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
+/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PackSlotsPrefs {
+    pub primary_pack: Option<String>,
+    pub desktop_pack: Option<String>,
+    pub bigpicture_pack: Option<String>,
+    pub icon_pack: Option<String>,
+    pub glyph_pack: Option<String>,
+    pub sound_pack: Option<String>,
+}
+
+impl PackSlotsPrefs {
+    fn non_empty(slot: Option<&str>) -> Option<&str> {
+        slot.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        [
+            self.primary_pack.as_deref(),
+            self.desktop_pack.as_deref(),
+            self.bigpicture_pack.as_deref(),
+            self.icon_pack.as_deref(),
+            self.glyph_pack.as_deref(),
+            self.sound_pack.as_deref(),
+        ]
+        .into_iter()
+        .all(|s| Self::non_empty(s).is_none())
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn effective_desktop_pack(&self) -> Option<&str> {
+        Self::non_empty(self.desktop_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_bigpicture_pack(&self) -> Option<&str> {
+        Self::non_empty(self.bigpicture_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_icon_pack(&self) -> Option<&str> {
+        Self::non_empty(self.icon_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_glyph_pack(&self) -> Option<&str> {
+        Self::non_empty(self.glyph_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_sound_pack(&self) -> Option<&str> {
+        Self::non_empty(self.sound_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+}
+
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -441,6 +508,13 @@ pub struct UiPrefs {
     /// ProtonDB tier and Steam Deck badge on covers of not-installed games
     /// (`coverCompatBadges`, on by default on Linux, opt-in elsewhere).
     pub cover_compat_badges: bool,
+    /// ProtonDB tier and Steam Deck ratings on game pages, sticky bar, and
+    /// library drawer (`showGamePageCompatBadges`, on by default on Linux,
+    /// opt-in elsewhere).
+    pub show_game_page_compat_badges: bool,
+    /// Maximum height of the game page's About description before clamping
+    /// behind "Read more" (`aboutSectionSize`).
+    pub about_section_size: AboutSize,
     /// Kinds of rows the game page's Details leave out (`hiddenDetailRows`,
     /// ids such as `publisher`); ids a later Irori adds stay as written.
     pub hidden_detail_rows: Vec<String>,
@@ -462,6 +536,9 @@ pub struct UiPrefs {
     /// Highlight settings that differ from Irori's defaults in `Route::Settings`
     /// (`highlightChangedSettings`, off by default).
     pub highlight_changed_settings: bool,
+    /// Active declarative theme/layout/icon/glyph/sound pack slots (`packSlots`).
+    #[serde(default)]
+    pub pack_slots: PackSlotsPrefs,
 }
 
 /// Shader cache room games get unless the user changes it, in GiB.
@@ -515,15 +592,15 @@ impl UiPrefs {
     /// `primary_store` is migrated to index 0 ahead of any configured entries
     /// and the remaining runners from [`crate::Runner::ALL`].
     pub fn effective_store_priority(&self) -> Vec<crate::Runner> {
-        let mut order = Vec::with_capacity(crate::Runner::ALL.len());
-        if let Some(primary) = self.primary_store
-            && !self.store_priority.contains(&primary)
+        let mut order = Vec::with_capacity(crate::Runner::ALL.len() + self.store_priority.len());
+        if let Some(primary) = &self.primary_store
+            && !self.store_priority.contains(primary)
         {
-            order.push(primary);
+            order.push(primary.clone());
         }
-        for &runner in &self.store_priority {
-            if !order.contains(&runner) {
-                order.push(runner);
+        for runner in &self.store_priority {
+            if !order.contains(runner) {
+                order.push(runner.clone());
             }
         }
         for runner in crate::Runner::ALL {
@@ -544,7 +621,7 @@ impl UiPrefs {
     /// index 0. Passing an empty list or Irori's default order resets back to
     /// default.
     pub fn set_store_priority(&mut self, order: Vec<crate::Runner>) {
-        let mut normalized = Vec::with_capacity(crate::Runner::ALL.len());
+        let mut normalized = Vec::with_capacity(crate::Runner::ALL.len() + order.len());
         for runner in order {
             if !normalized.contains(&runner) {
                 normalized.push(runner);
@@ -563,7 +640,7 @@ impl UiPrefs {
             self.reset_store_priority();
             return;
         }
-        self.primary_store = normalized.first().copied();
+        self.primary_store = normalized.first().cloned();
         self.store_priority = normalized;
     }
 
@@ -651,6 +728,8 @@ impl Default for UiPrefs {
             show_age_ratings: true,
             age_rating_board: String::new(),
             cover_compat_badges: cfg!(target_os = "linux"),
+            show_game_page_compat_badges: cfg!(target_os = "linux"),
+            about_section_size: AboutSize::Default,
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_column_order: Vec::new(),
@@ -659,6 +738,7 @@ impl Default for UiPrefs {
             viewer_mode: false,
             recomps: RecompStorePrefs::default(),
             highlight_changed_settings: false,
+            pack_slots: PackSlotsPrefs::default(),
         }
     }
 }

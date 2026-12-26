@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-ludusavi.workspace = true
+irori-packs.workspace = true
 irori-runtime.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true

@@ -221,7 +221,7 @@ impl Backend {
         let recent = self.userdata.snapshot().recent.clone();
         let requested = prefix.to_path_buf();
         let launchers_state = Paths::get()
-            .store_config_dir(Runner::Launchers)
+            .store_config_dir(&Runner::Launchers)
             .join("launchers.json");
         irori_core::task::spawn_blocking(move || {
             let target = resolve(&requested);
@@ -386,7 +386,7 @@ mod tests {
             Runner::Nile,
             Runner::Sideload,
         ] {
-            assert!(opens(&game(runner, windows)), "{runner:?}");
+            assert!(opens(&game(runner.clone(), windows)), "{runner:?}");
         }
         assert!(opens_windows_files_on(
             HostPlatform::Mac,

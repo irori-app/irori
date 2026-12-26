@@ -21,7 +21,7 @@ pub const LAUNCHBOX_NONE: &str = "none";
 
 fn launchbox_dir() -> PathBuf {
     Paths::get()
-        .store_cache_dir(Runner::Emulation)
+        .store_cache_dir(&Runner::Emulation)
         .join("launchbox")
 }
 

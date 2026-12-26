@@ -140,7 +140,7 @@ impl OptiscalerPanel {
             version.to_string(),
             installed_help(status, manifest, self.global_shortcut.as_deref()),
         ];
-        if let Some(note) = installed_runtime_note(manifest, self.id.runner) {
+        if let Some(note) = installed_runtime_note(manifest, self.id.runner.clone()) {
             info.push(note);
         }
         let folder = manifest.dir.clone();

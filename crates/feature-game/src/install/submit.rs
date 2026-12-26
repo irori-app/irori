@@ -286,7 +286,7 @@ impl InstallSheet {
                 t("game.install.pin_failed"),
                 async move {
                     let store = b
-                        .store(id.runner)
+                        .store(&id.runner)
                         .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
                     store.set_version_pinned(&id.app_name, pinned).await
                 },

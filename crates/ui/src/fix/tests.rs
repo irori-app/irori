@@ -161,17 +161,17 @@ fn best_alternative_wine_prefers_newest_ge_proton_then_proton_then_other() {
 #[test]
 fn steam_proton_games_do_not_offer_irori_wine_picker() {
     assert!(!manages_wine(
-        Runner::Steam,
+        &Runner::Steam,
         Some(InstallPlatform::Windows),
         HostPlatform::Linux,
     ));
     assert!(manages_wine(
-        Runner::Gog,
+        &Runner::Gog,
         Some(InstallPlatform::Windows),
         HostPlatform::Linux,
     ));
     assert!(!manages_wine(
-        Runner::Gog,
+        &Runner::Gog,
         Some(InstallPlatform::Linux),
         HostPlatform::Linux,
     ));

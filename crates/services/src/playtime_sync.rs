@@ -54,7 +54,7 @@ fn grown_play_counts(
         if count == 0 || dlc.contains(app.as_str()) {
             continue;
         }
-        let key = GameId::new(runner, app.as_str()).key();
+        let key = GameId::new(runner.clone(), app.as_str()).key();
         let current = data
             .playtime
             .get(&key)
@@ -179,12 +179,12 @@ impl Backend {
     pub(crate) async fn sync_store_playtime(&self, offline: bool) -> bool {
         let mut changed = false;
         for store in self
-            .stores
-            .values()
+            .stores()
+            .into_iter()
             .filter(|s| s.is_logged_in())
-            .filter(|s| !offline || crate::refreshes_offline(s.runner()))
+            .filter(|s| !offline || s.descriptor().capabilities.refreshes_offline)
         {
-            if self.sync_single_store_playtime(store).await.changed() {
+            if self.sync_single_store_playtime(&store).await.changed() {
                 changed = true;
             }
         }
@@ -196,7 +196,7 @@ impl Backend {
     /// library if any game changed.
     pub async fn sync_store_playtime_for(
         &self,
-        runner: Runner,
+        runner: &Runner,
     ) -> anyhow::Result<PlaytimeSyncReport> {
         let store = self
             .store(runner)
@@ -215,20 +215,19 @@ impl Backend {
     /// timestamps, and play counts into Irori's user data.
     pub async fn sync_store_playtime_now(
         &self,
-        runner: Runner,
+        runner: &Runner,
     ) -> anyhow::Result<PlaytimeSyncReport> {
         let store = self
             .store(runner)
             .ok_or_else(|| anyhow::anyhow!("{runner} is not available"))?;
-        if !crate::refreshes_offline(runner) {
+        let refreshes_offline = store.descriptor().capabilities.refreshes_offline;
+        if !refreshes_offline {
             self.ensure_online()?;
         }
         let result = store.refresh(true).await;
         self.note_login(runner, result.as_ref().err());
         result?;
-        let report = if (!self.working_offline() || crate::refreshes_offline(runner))
-            && store.is_logged_in()
-        {
+        let report = if (!self.working_offline() || refreshes_offline) && store.is_logged_in() {
             self.sync_single_store_playtime(&store).await
         } else {
             PlaytimeSyncReport::default()

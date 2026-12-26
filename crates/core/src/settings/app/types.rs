@@ -204,7 +204,7 @@ pub fn library_folder_of(folders: &[LibraryFolder], install: &std::path::Path) -
 }
 /// Whether a store's games get a folder of the store's own with
 /// `iroriInstallPerStore`: the stores Irori downloads games from.
-pub(super) fn installs_per_store(runner: crate::Runner) -> bool {
+pub(super) fn installs_per_store(runner: &crate::Runner) -> bool {
     matches!(
         runner,
         crate::Runner::Legendary
@@ -215,5 +215,6 @@ pub(super) fn installs_per_store(runner: crate::Runner) -> bool {
             | crate::Runner::GameJolt
             | crate::Runner::Xbox
             | crate::Runner::Recomp
+            | crate::Runner::Extension(_)
     )
 }

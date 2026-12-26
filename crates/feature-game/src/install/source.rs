@@ -46,7 +46,7 @@ fn choices(current: &GameId, cx: &App) -> Vec<Choice> {
             let id = game.id();
             let busy = statuses.kind(&id).is_some_and(StatusKind::is_busy)
                 || downloads.queue.active.iter().any(|item| item.id == id);
-            let client = !stores.store_manages_installs(id.runner);
+            let client = !stores.store_manages_installs(&id.runner);
             if !eligible(game, busy) || (client && !id.runner.has_client()) {
                 return None;
             }
@@ -92,7 +92,7 @@ pub(super) fn selector(sheet: &Entity<InstallSheet>, cx: &App) -> Option<AnyElem
         return None;
     }
     let weak = sheet.downgrade();
-    let runner = id.runner;
+    let runner = id.runner.clone();
     let debug_id = id.key();
     Some(
         Button::new("install-source")
@@ -101,7 +101,7 @@ pub(super) fn selector(sheet: &Entity<InstallSheet>, cx: &App) -> Option<AnyElem
             .outline()
             .rounded_full()
             .disabled(locked(state))
-            .when_some(StoreLogo::of_runner(runner), |b, logo| b.icon(logo.icon()))
+            .when_some(StoreLogo::of_runner(&runner), |b, logo| b.icon(logo.icon()))
             .label(runner.store_name())
             .child(gpui_kit::component::Icon::new(IconName::ChevronDown).xsmall())
             .tooltip(t("game.install.choose_store"))
@@ -135,7 +135,7 @@ pub(super) fn selector(sheet: &Entity<InstallSheet>, cx: &App) -> Option<AnyElem
 
 // External clients have no Irori install form. Offer the alternatives before handing off.
 pub(super) fn choose_before_handoff(id: &GameId, window: &mut Window, cx: &mut App) -> bool {
-    if !id.runner.has_client() || backend(cx).store_manages_installs(id.runner) {
+    if !id.runner.has_client() || backend(cx).store_manages_installs(&id.runner) {
         return false;
     }
     let options = choices(id, cx);
@@ -156,7 +156,7 @@ pub(super) fn choose_before_handoff(id: &GameId, window: &mut Window, cx: &mut A
                         .debug_selector(move || format!("install-client-{key}"))
                         .outline()
                         .w_full()
-                        .when_some(StoreLogo::of_runner(target.runner), |b, logo| {
+                        .when_some(StoreLogo::of_runner(&target.runner), |b, logo| {
                             b.icon(logo.icon())
                         })
                         .label(option.label.clone())

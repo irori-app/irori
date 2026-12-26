@@ -85,6 +85,32 @@ impl SandboxSystem for FakeSystem {
         Ok(())
     }
 
+    fn firewall_app_block(&self, exe: &Path, persistent: bool) -> Result<()> {
+        if self.fail_firewall {
+            bail!("firewall refused");
+        }
+        let mode = if persistent {
+            "persistent"
+        } else {
+            "temporary"
+        };
+        self.log
+            .lock()
+            .push(format!("firewall-app-block {mode} {}", exe.display()));
+        Ok(())
+    }
+
+    fn firewall_app_clear(&self, exes: &[PathBuf]) -> Result<()> {
+        let list: Vec<String> = exes.iter().map(|p| p.display().to_string()).collect();
+        let suffix = if list.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", list.join(","))
+        };
+        self.log.lock().push(format!("firewall-app-clear{suffix}"));
+        Ok(())
+    }
+
     fn teardown(&self, rules: &[String]) -> Result<()> {
         for r in rules {
             self.log.lock().push(format!("teardown-rule {r}"));
@@ -669,7 +695,7 @@ fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
         "persistent exit must not clear WFP filters"
     );
 
-    // Second persistent noNetwork=true launch triggers zero firewall helper calls.
+    // Second persistent noNetwork=true, noHome=true launch triggers zero firewall helper calls.
     fake.log.lock().clear();
     let p2 = prepare_launch(
         &sys,
@@ -680,7 +706,7 @@ fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
         sandbox_home,
         SandboxSettings {
             no_network: true,
-            no_home: false,
+            no_home: true,
         },
         FirewallMode::Persistent,
         None,
@@ -1133,4 +1159,127 @@ fn format_sandbox_spawn_error_explains_elevation_required() {
         other_msg.contains("Could not launch game under Windows sandbox account"),
         "{other_msg}"
     );
+}
+
+#[test]
+fn ext_worker_sandbox_config_defaults_and_job_limits_enforce_zero_uac_caps() {
+    let mut cfg =
+        ExtWorkerSandboxConfig::new(PathBuf::from(r"C:\Program Files\Irori\irori-ext-host.exe"));
+    cfg.args = vec!["--worker".into(), "slot 1".into()];
+    cfg.cwd = Some(PathBuf::from(r"C:\Program Files\Irori"));
+    cfg.env = ext_worker_env(
+        [
+            ("SYSTEMROOT".into(), r"C:\Windows".into()),
+            ("WINDIR".into(), r"C:\Windows".into()),
+            ("GITHUB_TOKEN".into(), "ghp_secret".into()),
+            ("AWS_SECRET_ACCESS_KEY".into(), "secret".into()),
+            ("RANDOM_VAR".into(), "drop".into()),
+        ],
+        &BTreeMap::from([
+            ("IRORI_EXT_SLOT".into(), "default".into()),
+            ("MY_PASSWORD".into(), "should-strip".into()),
+        ]),
+    );
+    cfg.validate().unwrap();
+
+    assert_eq!(LOW_INTEGRITY_SID, "S-1-16-4096");
+    let limits = cfg.job_limits();
+    assert_eq!(
+        limits.limit_flags,
+        JOB_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_LIMIT_ACTIVE_PROCESS
+            | JOB_LIMIT_PROCESS_MEMORY
+            | JOB_LIMIT_JOB_MEMORY
+            | JOB_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
+    );
+    assert_eq!(limits.active_process_limit, 1);
+    assert_eq!(limits.process_memory_limit, 128 * 1024 * 1024);
+    assert_eq!(limits.job_memory_limit, 128 * 1024 * 1024);
+    assert_eq!(limits.ui_restrictions_class, JOB_UILIMIT_ALL);
+
+    assert_eq!(
+        cfg.env.get("SYSTEMROOT").map(String::as_str),
+        Some(r"C:\Windows")
+    );
+    assert_eq!(
+        cfg.env.get("WINDIR").map(String::as_str),
+        Some(r"C:\Windows")
+    );
+    assert_eq!(
+        cfg.env.get("IRORI_EXT_SLOT").map(String::as_str),
+        Some("default")
+    );
+    assert!(!cfg.env.contains_key("GITHUB_TOKEN"));
+    assert!(!cfg.env.contains_key("AWS_SECRET_ACCESS_KEY"));
+    assert!(!cfg.env.contains_key("MY_PASSWORD"));
+    assert!(!cfg.env.contains_key("RANDOM_VAR"));
+
+    let cmd = cfg.command_line();
+    assert_eq!(
+        cmd,
+        r#""C:\Program Files\Irori\irori-ext-host.exe" --worker "slot 1""#
+    );
+    assert!(cfg.environment_block().ends_with(&[0, 0]));
+}
+
+#[test]
+fn ext_worker_sandbox_config_rejects_invalid_paths_secrets_and_caps() {
+    let base = || ExtWorkerSandboxConfig::new(PathBuf::from(r"C:\Irori\irori-ext-host.exe"));
+
+    // Relative and parent-traversal executables fail.
+    for bad in [
+        PathBuf::from("irori-ext-host.exe"),
+        PathBuf::from(r"C:\Irori\..\evil.exe"),
+        PathBuf::from("C:\\Irori\\bad\0.exe"),
+        PathBuf::from(r#"C:\Irori\bad".exe"#),
+    ] {
+        let cfg = ExtWorkerSandboxConfig::new(bad);
+        assert!(cfg.validate().is_err());
+    }
+
+    // Invalid cwd fails.
+    let mut bad_cwd = base();
+    bad_cwd.cwd = Some(PathBuf::from(r"relative\dir"));
+    assert!(bad_cwd.validate().is_err());
+
+    // NUL in args fails.
+    let mut bad_arg = base();
+    bad_arg.args.push("bad\0arg".into());
+    assert!(bad_arg.validate().is_err());
+
+    // Secret env var fails defense-in-depth validation.
+    let mut bad_env = base();
+    bad_env.env.insert("API_TOKEN".into(), "secret".into());
+    assert!(bad_env.validate().is_err());
+
+    // Out-of-range memory caps and zero process limit fail.
+    let mut tiny_mem = base();
+    tiny_mem.memory_limit_bytes = MIN_EXT_WORKER_MEMORY_BYTES - 1;
+    assert!(tiny_mem.validate().is_err());
+
+    let mut huge_mem = base();
+    huge_mem.memory_limit_bytes = MAX_EXT_WORKER_MEMORY_BYTES + 1;
+    assert!(huge_mem.validate().is_err());
+
+    let mut zero_proc = base();
+    zero_proc.active_process_limit = 0;
+    assert!(zero_proc.validate().is_err());
+}
+
+#[test]
+fn ext_worker_handle_list_validation_allows_only_three_valid_stdio_handles() {
+    assert_eq!(
+        validate_inheritable_handle_list(&[0x10, 0x20, 0x30]).unwrap(),
+        vec![0x10, 0x20, 0x30]
+    );
+    // Duplicate handle (e.g. merged stdout/stderr) deduplicates cleanly.
+    assert_eq!(
+        validate_inheritable_handle_list(&[0x10, 0x20, 0x20]).unwrap(),
+        vec![0x10, 0x20]
+    );
+    assert!(validate_inheritable_handle_list(&[]).is_err());
+    assert!(validate_inheritable_handle_list(&[0, 0x20, 0x30]).is_err());
+    assert!(validate_inheritable_handle_list(&[0x10, usize::MAX, 0x30]).is_err());
+    // Refuses leaking a 4th handle (such as `instance.lock` or SQLite FD).
+    assert!(validate_inheritable_handle_list(&[0x10, 0x20, 0x30, 0x40]).is_err());
 }

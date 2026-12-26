@@ -103,6 +103,37 @@ fn settings_changes_emit_firewall_cleanup_actions() {
             new_mode: super::FirewallMode::Temporary,
         }]
     );
+
+    // Overriding `noHome = false` under default `{noNetwork: true, noHome: true}`
+    // preserves `noNetwork = true` and emits `GameDisabled` so stale SID WFP rules
+    // can be reconciled when moving to per-app WFP.
+    svc.update_app(|a| {
+        a.firewall_mode = super::FirewallMode::Persistent;
+        a.game.sandbox = irori_core::SandboxSettings {
+            no_network: true,
+            no_home: true,
+        };
+    });
+    let id2 = irori_core::GameId::new(irori_core::Runner::Gog, "celeste");
+    events.lock().clear();
+    svc.set_game_value(
+        &id2,
+        "iroriSandbox",
+        Some(serde_json::json!({"noHome": false})),
+    );
+    assert_eq!(
+        svc.game(&id2).sandbox,
+        irori_core::SandboxSettings {
+            no_network: true,
+            no_home: false,
+        }
+    );
+    assert_eq!(
+        *events.lock(),
+        vec![super::FirewallCleanupAction::GameDisabled {
+            game_key: id2.key()
+        }]
+    );
 }
 
 #[test]

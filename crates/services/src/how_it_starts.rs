@@ -150,7 +150,7 @@ impl Backend {
     /// How `id`'s next launch starts (see the module notes).
     pub async fn how_it_starts(&self, id: &GameId) -> Result<HowItStarts> {
         let game = self.game(id).context("unknown game")?;
-        if !id.runner.manages_installs() {
+        if !self.store_manages_installs_directly(&id.runner) {
             return Ok(HowItStarts {
                 handed_over: true,
                 ..Default::default()
@@ -159,7 +159,7 @@ impl Backend {
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
         let offline = settings.offline_mode || !self.is_online();
-        if let Some(store) = self.store(id.runner)
+        if let Some(store) = self.store(&id.runner)
             && store
                 .delegates_launch(&id.app_name, &settings, offline)
                 .await

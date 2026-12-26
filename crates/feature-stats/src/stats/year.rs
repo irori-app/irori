@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike as _, Duration, NaiveDate, NaiveDateTime, Timelike as _};
 use irori_core::{GameId, Runner};
-use irori_services::{PlayStatus, Session, UserData};
+use irori_services::{PlayStatus, Session, SessionPrecision, UserData};
 
-use super::model::{PLAYED_DAY_SECONDS, change_percent, game_id, rfc3339_day};
+use super::model::{PLAYED_DAY_SECONDS, change_percent, game_id, parse_calendar_date, rfc3339_day};
 
 pub const COMEBACK_DAYS: i64 = 60;
 const MAX_COMEBACKS: usize = 3;
@@ -17,6 +17,18 @@ pub struct Timed {
     pub game: GameId,
     pub start: NaiveDateTime,
     pub seconds: u64,
+    pub manual: bool,
+    pub precision: SessionPrecision,
+}
+
+impl Timed {
+    pub fn has_exact_time(&self) -> bool {
+        !self.manual && self.precision == SessionPrecision::Exact
+    }
+
+    pub fn has_day(&self) -> bool {
+        self.precision != SessionPrecision::Month
+    }
 }
 
 pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTime>) -> Vec<Timed> {
@@ -24,10 +36,25 @@ pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTim
         .into_iter()
         .filter(|s| !s.crashed)
         .filter_map(|s| {
+            let game = game_id(&s.game)?;
+            let start = if s.manual || s.precision != SessionPrecision::Exact {
+                let raw = parse_calendar_date(&s.started)
+                    .or_else(|| local(&s.started).map(|t| t.date()))?;
+                let day = if s.precision == SessionPrecision::Month {
+                    raw.with_day(1).unwrap_or(raw)
+                } else {
+                    raw
+                };
+                day.and_hms_opt(12, 0, 0)?
+            } else {
+                local(&s.started)?
+            };
             Some(Timed {
-                game: game_id(&s.game)?,
-                start: local(&s.started)?,
+                game,
+                start,
                 seconds: s.seconds,
+                manual: s.manual,
+                precision: s.precision,
             })
         })
         .collect();
@@ -98,6 +125,8 @@ pub enum Daypart {
 pub struct YearReview {
     pub year: i32,
     pub seconds: u64,
+    /// Seconds from tracked (non-manual) sessions, used for average session duration.
+    pub tracked_seconds: u64,
     pub sessions: u32,
     pub days_played: u32,
     pub previous_seconds: Option<u64>,
@@ -240,23 +269,37 @@ pub fn compute(
     .filter(|s| *s > 0);
     let (mut months, mut hours, mut weekdays) = ([0u64; 12], [0u64; 24], [0u64; 7]);
     let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
+    let mut tracked_by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
     let mut by_game: HashMap<GameId, (u64, u32, BTreeSet<NaiveDate>)> = HashMap::new();
     let mut stores_map: HashMap<Runner, u64> = HashMap::new();
     let mut systems_map: HashMap<String, u64> = HashMap::new();
+    let mut tracked_seconds = 0u64;
+    let mut tracked_sessions = 0u32;
     let mut longest_session: Option<&Timed> = None;
     for s in &in_year {
         let day = s.start.date();
         months[s.start.month0() as usize] += s.seconds;
-        spread(s.start, s.seconds, &mut hours, &mut weekdays);
-        *by_day.entry(day).or_default() += s.seconds;
+        if s.has_exact_time() {
+            spread(s.start, s.seconds, &mut hours, &mut weekdays);
+            if s.seconds > 0 && longest_session.is_none_or(|l| s.seconds > l.seconds) {
+                longest_session = Some(s);
+            }
+        }
+        if s.has_day() {
+            *by_day.entry(day).or_default() += s.seconds;
+        }
+        if !s.manual {
+            tracked_seconds += s.seconds;
+            tracked_sessions += 1;
+            *tracked_by_day.entry(day).or_default() += s.seconds;
+        }
         let g = by_game.entry(s.game.clone()).or_default();
         g.0 += s.seconds;
-        g.1 += 1;
-        g.2.insert(day);
-        *stores_map.entry(s.game.runner).or_default() += s.seconds;
-        if longest_session.is_none_or(|l| s.seconds > l.seconds) {
-            longest_session = Some(s);
+        if !s.manual {
+            g.1 += 1;
+            g.2.insert(day);
         }
+        *stores_map.entry(s.game.runner.clone()).or_default() += s.seconds;
     }
     for (id, (seconds, _, _)) in &by_game {
         if let Some(sys) = system_of(id) {
@@ -278,7 +321,7 @@ pub fn compute(
             .then_with(|| a.id.key().cmp(&b.id.key()))
     });
 
-    let played_days: BTreeSet<NaiveDate> = by_day
+    let played_days: BTreeSet<NaiveDate> = tracked_by_day
         .iter()
         .filter(|(_, s)| **s >= PLAYED_DAY_SECONDS)
         .map(|(&d, _)| d)
@@ -297,6 +340,9 @@ pub fn compute(
     for s in sessions {
         let day = s.start.date();
         first_session.entry(&s.game).or_insert(day);
+        if !s.has_day() {
+            continue;
+        }
         if let Some(prev) = last_day.insert(&s.game, day) {
             let rested = (day - prev).num_days() - 1;
             if day.year() == year && rested >= COMEBACK_DAYS {
@@ -354,7 +400,8 @@ pub fn compute(
     YearReview {
         year,
         seconds: in_year.iter().map(|s| s.seconds).sum(),
-        sessions: in_year.len() as u32,
+        tracked_seconds,
+        sessions: tracked_sessions,
         days_played: played_days.len() as u32,
         previous_seconds,
         games,
@@ -400,7 +447,12 @@ pub fn stories(r: &YearReview) -> Vec<Story> {
             Story::Months,
             r.months.iter().filter(|m| **m > 0).count() > 1,
         ),
-        (Story::Records, r.longest_session.is_some()),
+        (
+            Story::Records,
+            r.longest_session.is_some()
+                || r.longest_streak.is_some_and(|run| run.days > 1)
+                || r.busiest_day.is_some(),
+        ),
         (Story::Rhythm, r.daypart().is_some()),
         (Story::Comebacks, !r.comebacks.is_empty()),
         (
@@ -434,6 +486,8 @@ mod tests {
             game: game_id(game).unwrap(),
             start: at(start),
             seconds: minutes * 60,
+            manual: false,
+            precision: SessionPrecision::Exact,
         }
     }
 
@@ -469,8 +523,7 @@ mod tests {
                 game: "gog:1".into(),
                 started: "2026-01-02T10:00:00Z".into(),
                 seconds: 60,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
             Session {
                 game: "gog:2".into(),
@@ -478,13 +531,13 @@ mod tests {
                 seconds: 5,
                 crashed: true,
                 exit_code: Some(1),
+                ..Default::default()
             },
             Session {
                 game: "nonsense".into(),
                 started: "2026-01-01T10:00:00Z".into(),
                 seconds: 60,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
         ];
         // Times read as if the user lived at UTC+2.

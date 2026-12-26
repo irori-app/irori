@@ -19,11 +19,6 @@ fn aspects_path_in(images_dir: &Path) -> PathBuf {
     images_dir.join("aspects.json")
 }
 
-/// Default location of the persisted aspect-ratio index (`<cache>/images/aspects.json`).
-pub fn aspects_path() -> PathBuf {
-    aspects_path_in(&irori_core::Paths::get().images_dir())
-}
-
 fn sanitize(raw: HashMap<String, f32>) -> HashMap<String, f32> {
     raw.into_iter()
         .filter(|(k, v)| {

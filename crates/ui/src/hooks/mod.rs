@@ -21,8 +21,8 @@ pub use dialogs::{
     add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, import_folder,
     install_game, open_add_emulated_game, open_aurelia_login, open_diagnostics,
     open_emulation_setup, open_getting_started, open_nexus_window, open_play_with,
-    open_steam_library_hint, play_game, prepare_game, resolve_launch_error, show_unlocks,
-    steam_library_hint_shown, uninstall,
+    open_playtime_dialog, open_steam_library_hint, play_game, prepare_game, resolve_launch_error,
+    show_unlocks, steam_library_hint_shown, uninstall,
 };
 pub use fomod::{
     FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
@@ -57,10 +57,11 @@ pub use types::{
     SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
 };
 pub use views::{
-    ActiveLibraryLook, active_library_look, downloads_view, emulators_view, found_sources,
-    game_panel, game_settings, game_setup, global_settings_view, open_emulated_library,
-    open_library_look, open_library_with_status, open_mod_store, open_steam_store, open_store_page,
-    set_wine_manager_tab, stats_view, stores_view, wine_manager_view,
+    ActiveLibraryLook, active_library_look, addons_view, downloads_view, emulators_view,
+    found_sources, game_panel, game_settings, game_setup, global_settings_view,
+    open_emulated_library, open_library_look, open_library_with_status, open_mod_store,
+    open_steam_store, open_store_page, set_wine_manager_tab, stats_view, stores_view,
+    wine_manager_view,
 };
 
 use types::{
@@ -117,6 +118,8 @@ pub struct Hooks {
     pub set_wine_manager_tab: Option<ViewTabFn>,
     /// Make the Emulators view shown inside Settings.
     pub emulators_view: Option<ViewFn>,
+    /// Make the unified Addons view shown inside Settings.
+    pub addons_view: Option<ViewFn>,
     /// Embedded desktop parity panels hosted inside Big Picture fullscreen.
     pub downloads_view: Option<ViewFn>,
     pub stores_view: Option<ViewFn>,
@@ -136,6 +139,8 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the unified Diagnostics sheet for one game (the game feature).
     pub open_diagnostics: Option<GameFn>,
+    /// Open "Edit time played…" (total adjustment + dated/monthly manual log, owned by `feature-stats`).
+    pub open_playtime_dialog: Option<GameFn>,
     /// Run first-launch/prefix preparation for an installed Windows game.
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).

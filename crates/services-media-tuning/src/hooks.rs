@@ -162,6 +162,7 @@ impl LaunchHook for MediaTuningLaunchHook {
     }
 
     fn on_shutdown(&self, backend: &Backend) {
+        crate::sound_pack::invalidate_cache();
         let svc = Svc(backend.clone());
         #[cfg(feature = "steam-controller")]
         svc.steam_controller().shutdown();

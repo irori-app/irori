@@ -668,10 +668,10 @@ impl UserDataService {
     ) -> usize {
         let (totals, dlc) = split_store_playtime(games, totals);
         let data = self.snapshot();
-        let grown = grown_totals(&data, runner, &totals);
+        let grown = grown_totals(&data, runner.clone(), &totals);
         let stale: Vec<String> = dlc
             .iter()
-            .map(|app| GameId::new(runner, app.as_str()).key())
+            .map(|app| GameId::new(runner.clone(), app.as_str()).key())
             .filter(|key| data.playtime.contains_key(key))
             .collect();
         if !grown.is_empty() || !stale.is_empty() {

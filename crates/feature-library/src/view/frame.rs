@@ -150,7 +150,7 @@ impl LibraryView {
             let with_games = self
                 .stores_with_games
                 .get(&snapshot, filter::stores_with_games);
-            filter::offered_stores(with_games, &|r| accounts.is_logged_in(r))
+            filter::offered_stores(with_games, &|r| accounts.is_logged_in(&r))
         };
         let filter = self.filters.read(cx).filter().clone();
         self.check_availability(&snapshot, cx);
@@ -527,6 +527,7 @@ impl LibraryView {
             installed: game.is_installed,
             installable: game.installable,
             sideload: id.runner == Runner::Sideload,
+            recomp: id.runner == Runner::Recomp,
             browser: game.browser_url.is_some()
                 || game.installed_platform() == Some(InstallPlatform::Browser),
             external: !id.runner.manages_installs(),
@@ -562,7 +563,7 @@ impl LibraryView {
         let task = irori_ui::state::run_infallible(cx, async move {
             let mut missing = HashSet::new();
             for id in ids {
-                if let Some(store) = b.store(id.runner)
+                if let Some(store) = b.store(&id.runner)
                     && !store.is_available(&id.app_name).await
                 {
                     missing.insert(id);

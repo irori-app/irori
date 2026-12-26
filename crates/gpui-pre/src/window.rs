@@ -1234,6 +1234,7 @@ pub struct Window {
     is_resizable: bool,
     is_minimizable: bool,
     sprite_atlas: Arc<dyn PlatformAtlas>,
+    cached_svg_keys: FxHashSet<RenderSvgParams>,
     text_system: Arc<WindowTextSystem>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
@@ -2142,6 +2143,7 @@ impl Window {
             is_resizable,
             is_minimizable,
             sprite_atlas,
+            cached_svg_keys: FxHashSet::default(),
             text_system,
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
@@ -5024,6 +5026,7 @@ impl Window {
         else {
             return Ok(());
         };
+        self.cached_svg_keys.insert(params);
         let content_mask = self.snapped_content_mask();
         let svg_bounds = Bounds {
             origin: bounds.center()
@@ -5194,6 +5197,36 @@ impl Window {
         }
 
         Ok(())
+    }
+
+    /// Evicts every cached SVG sprite in this window's atlas whose asset path
+    /// starts with `prefix` (for example `"icons/"` when swapping icon packs).
+    pub fn evict_svg_prefix(&mut self, prefix: &str) -> usize {
+        let mut evicted = self.sprite_atlas.evict_prefix(prefix);
+        let tracked: Vec<RenderSvgParams> = self
+            .cached_svg_keys
+            .iter()
+            .filter(|params| params.path.starts_with(prefix))
+            .cloned()
+            .collect();
+        for params in &tracked {
+            self.cached_svg_keys.remove(params);
+            self.sprite_atlas.remove(&params.clone().into());
+        }
+        evicted = evicted.max(tracked.len());
+        evicted
+    }
+
+    /// Returns whether an SVG sprite for `(path, size)` is cached in the sprite atlas.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_svg_atlas_entry(&self, path: &str, size: Size<DevicePixels>) -> bool {
+        self.sprite_atlas.contains(
+            &RenderSvgParams {
+                path: SharedString::from(path.to_owned()),
+                size,
+            }
+            .into(),
+        )
     }
 
     /// Returns whether every frame of an image is present in the sprite atlas.

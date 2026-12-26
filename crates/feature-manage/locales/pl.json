@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Gry Blizzard i Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "Gry EA, także te, które masz na Steam lub Epic, a które wymagają EA app.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption i inne gry Rockstar.",
+  "manage.launchers.about.taptap": "Gry z TapTap PC (CN) zainstalowane przez aplikację desktopową TapTap.",
   "manage.launchers.about.ubisoft": "Gry Ubisoft, także te, które do uruchomienia potrzebują Ubisoft Connect.",
   "manage.launchers.about.xbox": "Gry z Microsoft Store i PC Game Pass.",
   "manage.launchers.add_shortcut": "Dodaj skrót",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Zalogowano",
   "manage.launchers.state.signed_out": "Nie zalogowano",
   "manage.launchers.state.windows_only": "Tylko Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Wyświetlane są tylko gry zainstalowane w TapTap, ponieważ TapTap nie zapisuje lokalnie całej biblioteki konta.",
   "manage.launchers.title": "Inne launchery",
   "manage.launchers.wine": "Domyślny Proton / Wine",
   "manage.launchers.wine.build": "Wersja Wine",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Ta sama strona moda · {mods}",
   "manage.mod_store.groups.title": "Grupy",
   "manage.mod_store.config.invalid_toml": "Nieprawidłowy TOML w wierszu {line}, w kolumnie {column}. Zmiany pozostały w edytorze.",
-  "manage.mod_store.config.write_denied": "Nie można zapisać ustawień. Sprawdź uprawnienia do zapisu pliku i folderu."
+  "manage.mod_store.config.write_denied": "Nie można zapisać ustawień. Sprawdź uprawnienia do zapisu pliku i folderu.",
+  "manage.accounts.cap.extension": "Rozszerzenie",
+  "manage.accounts.extension_blurb": "Dostarczane przez zainstalowane rozszerzenie sklepu. Zarządzaj uprawnieniami lub wyłącz je w Dodatkach.",
+  "manage.accounts.manage_addon": "Zarządzaj dodatkiem",
+  "manage.accounts.state.extension_active": "Aktywny"
 }

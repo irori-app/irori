@@ -49,7 +49,11 @@ impl CardAction {
 
 /// Whether Irori manages the Wine/Proton build for this game (never for Steam
 /// Proton games, which Steam launches itself).
-pub fn manages_wine(runner: Runner, platform: Option<InstallPlatform>, host: HostPlatform) -> bool {
+pub fn manages_wine(
+    runner: &Runner,
+    platform: Option<InstallPlatform>,
+    host: HostPlatform,
+) -> bool {
     runner.manages_installs() && platform.is_some_and(|p| host.needs_wine(p))
 }
 

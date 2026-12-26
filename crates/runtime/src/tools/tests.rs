@@ -29,6 +29,9 @@ fn names() {
     assert!(DxTool::Dxvk.url(Some((1, 2))).ends_with("v1.10.3"));
     assert!(DxTool::Dxvk.url(Some((1, 4))).ends_with("latest"));
     assert!(DxTool::Vkd3d.url(None).ends_with("latest"));
+    assert!(DxTool::Dxvk.needs_vulkan_version());
+    assert!(DxTool::Vkd3d.needs_vulkan_version());
+    assert!(!DxTool::DxvkNvapi.needs_vulkan_version());
 }
 
 #[test]

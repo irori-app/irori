@@ -15,22 +15,22 @@ pub struct AccountsModel {
 }
 
 impl AccountsModel {
-    pub fn user(&self, runner: Runner) -> Option<&UserInfo> {
-        self.users.get(&runner).and_then(Option::as_ref)
+    pub fn user(&self, runner: &Runner) -> Option<&UserInfo> {
+        self.users.get(runner).and_then(Option::as_ref)
     }
 
     /// The store's accounts (signed in, or signed out with games installed).
-    pub fn accounts(&self, runner: Runner) -> &[StoreAccount] {
-        self.accounts.get(&runner).map_or(&[], Vec::as_slice)
+    pub fn accounts(&self, runner: &Runner) -> &[StoreAccount] {
+        self.accounts.get(runner).map_or(&[], Vec::as_slice)
     }
 
-    pub fn is_logged_in(&self, runner: Runner) -> bool {
+    pub fn is_logged_in(&self, runner: &Runner) -> bool {
         self.user(runner).is_some()
     }
 
     /// The store refused the saved login; the user must log in again.
-    pub fn login_expired(&self, runner: Runner) -> Option<&str> {
-        self.expired.get(&runner).map(String::as_str)
+    pub fn login_expired(&self, runner: &Runner) -> Option<&str> {
+        self.expired.get(runner).map(String::as_str)
     }
 
     /// Whether the user is signed in to a store with accounts.

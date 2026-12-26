@@ -46,6 +46,7 @@ impl GamePage {
         let tip_tt = tip.clone();
         pill_shell(self.ink.panel, accent.opacity(0.45))
             .id(id)
+            .debug_selector(move || id.into())
             .gap_1()
             .px_2()
             .py_0p5()
@@ -94,7 +95,7 @@ impl GamePage {
         let store_pill = pill_shell(self.ink.panel, c.hairline)
             .id("drawer-hero-store")
             .text_color(self.ink.text);
-        let store_pill = match StoreLogo::of_runner(game.runner()) {
+        let store_pill = match StoreLogo::of_runner(&game.runner()) {
             Some(logo) => store_pill
                 .size(rems(1.65))
                 .flex_shrink_0()
@@ -111,26 +112,29 @@ impl GamePage {
         };
 
         let hc = self.hero_compat();
-        let proton_pill = hc.protondb_tier.map(|tier| {
-            let accent = super::super::compat::protondb_tier_accent(tier, cx);
-            let fg = legible(accent, &[self.ink.panel], TEXT_CONTRAST, cx);
-            let lbl = super::super::compat::tier_label(tier);
-            let tip = t_args("game.header.protondb", &[("tier", &lbl)]);
-            let lead = Some(
-                protondb_icon()
-                    .size(rems(0.75))
-                    .text_color(fg)
-                    .into_any_element(),
-            );
-            self.drawer_badge_pill(
-                ("drawer-hero-protondb", tip),
-                accent,
-                lbl.into(),
-                lead,
-                hc.protondb_url.and_then(irori_ui::web_url),
-                cx,
-            )
-        });
+        let proton_pill = super::super::compat::show_compat_ratings(cx)
+            .then_some(hc.protondb_tier)
+            .flatten()
+            .map(|tier| {
+                let accent = super::super::compat::protondb_tier_accent(tier, cx);
+                let fg = legible(accent, &[self.ink.panel], TEXT_CONTRAST, cx);
+                let lbl = super::super::compat::tier_label(tier);
+                let tip = t_args("game.header.protondb", &[("tier", &lbl)]);
+                let lead = Some(
+                    protondb_icon()
+                        .size(rems(0.75))
+                        .text_color(fg)
+                        .into_any_element(),
+                );
+                self.drawer_badge_pill(
+                    ("drawer-hero-protondb", tip),
+                    accent,
+                    lbl.into(),
+                    lead,
+                    hc.protondb_url.and_then(irori_ui::web_url),
+                    cx,
+                )
+            });
 
         let extra_score = self
             .extra
@@ -290,8 +294,8 @@ impl GamePage {
 
         let mut buttons: Vec<AnyElement> = Vec::new();
         if let Some(url) = self.details_store_url(game) {
-            let runner = self.id.runner;
-            let icon = match StoreLogo::of_runner(runner) {
+            let runner = self.id.runner.clone();
+            let icon = match StoreLogo::of_runner(&runner) {
                 Some(logo) => logo.icon().small().into_any_element(),
                 None => Icon::new(IconName::Store).small().into_any_element(),
             };
@@ -300,7 +304,7 @@ impl GamePage {
             buttons.push(
                 circle(("drawer-link-store", 0), tip, icon)
                     .on_click(move |_, window, cx| {
-                        irori_ui::hooks::open_store_page(runner, url.clone(), window, cx)
+                        irori_ui::hooks::open_store_page(runner.clone(), url.clone(), window, cx)
                     })
                     .into_any_element(),
             );

@@ -123,6 +123,8 @@ pub enum PanelKind {
     RemovedGames,
     /// Shortcut card opening the live Library -> Look popover.
     LibraryLookShortcut,
+    /// Toggle chips controlling global default Details rows on game pages.
+    DefaultDetailRows,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
     /// Windows sandbox status badge and 1-click setup or removal controls.
@@ -156,6 +158,7 @@ impl PanelKind {
             | Self::Overlay
             | Self::Artwork => PanelLayoutMode::FullBleed,
             Self::LibraryLookShortcut
+            | Self::DefaultDetailRows
             | Self::LibraryFolders
             | Self::RemovedGames
             | Self::QuickLaunch
@@ -768,32 +771,6 @@ impl FieldSpec {
     }
 }
 
-pub(super) const fn app(
-    path: &'static str,
-    label: &'static str,
-    section: FieldSection,
-    group: &'static str,
-    kind: FieldKind,
-) -> FieldSpec {
-    FieldSpec::new(path, label, section, group, kind, Scope::App)
-}
-
-pub(super) const fn game(
-    path: &'static str,
-    label: &'static str,
-    section: FieldSection,
-    group: &'static str,
-    kind: FieldKind,
-) -> FieldSpec {
-    FieldSpec::new(path, label, section, group, kind, Scope::Shared)
-}
-
-pub(super) const fn game_only(
-    path: &'static str,
-    label: &'static str,
-    section: FieldSection,
-    group: &'static str,
-    kind: FieldKind,
-) -> FieldSpec {
-    FieldSpec::new(path, label, section, group, kind, Scope::GameOnly)
-}
+#[path = "types_constructors.rs"]
+mod constructors;
+pub(super) use constructors::{app, game, game_only};

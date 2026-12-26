@@ -108,6 +108,7 @@ fn every_key_used_in_sources_exists() {
         manifest.join("../feature-controller/src"),
         manifest.join("../feature-bp-tuning/src"),
         manifest.join("../feature-emulators/src"),
+        manifest.join("../feature-extensions/src"),
     ];
     while let Some(path) = shared.pop() {
         if path.is_dir() {

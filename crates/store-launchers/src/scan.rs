@@ -411,6 +411,8 @@ fn windows_registry() -> Registry {
             r"HKLM\SOFTWARE\Rockstar Games",
             r"HKLM\SOFTWARE\WOW6432Node\EA Games",
             r"HKLM\SOFTWARE\EA Games",
+            r"HKLM\SOFTWARE\TapTap",
+            r"HKLM\SOFTWARE\WOW6432Node\TapTap",
         ] {
             // A short system tool on the blocking scan thread, not a game or
             // a long-running tool, so `irori_core::process` isn't needed.

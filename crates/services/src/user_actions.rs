@@ -28,7 +28,7 @@ pub enum ActionRun {
 /// How `action` starts on `host`. A program in the prefix reads Windows
 /// quoting, backslashes included; a program of this computer is started
 /// from its own folder.
-pub fn plan(action: &UserAction, host: HostPlatform) -> Result<ActionRun> {
+pub(crate) fn plan(action: &UserAction, host: HostPlatform) -> Result<ActionRun> {
     ensure!(action.is_set(), "The action has nothing to run");
     let target = action.target.trim();
     if action.is_link() {
@@ -205,8 +205,7 @@ impl Backend {
                 game: id.key(),
                 started: started_at,
                 seconds,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             };
             if let Err(e) = crate::sessions::append(&session) {
                 tracing::warn!("recording the action's session of {id}: {e:#}");

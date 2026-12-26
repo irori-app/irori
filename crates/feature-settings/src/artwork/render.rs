@@ -77,7 +77,7 @@ impl ArtworkPanel {
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
         let show_physical = show_physical_media_row(
-            self.id.runner,
+            self.id.runner.clone(),
             models(cx).settings.read(cx).app.physical_media_logos,
         );
         let media_candidates = if show_physical {
@@ -259,7 +259,7 @@ impl ArtworkPanel {
         let custom = matches!(source, Source::File | Source::Web);
         let is_auto = source == Source::Auto;
         let reset_label = t(
-            if slot == ArtSlot::Icon || is_local_runner(self.id.runner) {
+            if slot == ArtSlot::Icon || is_local_runner(self.id.runner.clone()) {
                 "settings.art.use_default"
             } else {
                 "settings.art.use_store"

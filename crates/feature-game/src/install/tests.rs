@@ -231,11 +231,11 @@ mod offline_tests {
             Runner::Recomp,
         ] {
             assert!(can_run_offline_installer_for(
-                runner,
+                runner.clone(),
                 InstallPlatform::Windows
             ));
             assert!(can_run_offline_installer_for(
-                runner,
+                runner.clone(),
                 InstallPlatform::Linux
             ));
             assert!(!can_run_offline_installer_for(
@@ -292,13 +292,22 @@ mod offline_tests {
             fn validate_synced_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
+            fn validate_uninstalled_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
             async fn add_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
+                anyhow::bail!("unused in offline_detect tests")
+            }
+            async fn add_uninstalled_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
                 anyhow::bail!("unused in offline_detect tests")
             }
             async fn edit_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn edit_synced_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn edit_uninstalled_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn remove_app(&self, _: &str, _: bool) -> anyhow::Result<()> {
@@ -599,7 +608,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.zip"),
                 ),
@@ -608,7 +617,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Windows,
                     Path::new("/tmp/game.tar.gz"),
                 ),
@@ -617,7 +626,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Windows,
                     Path::new("/tmp/Game-x86_64.AppImage"),
                 ),
@@ -626,7 +635,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.7z"),
                 ),
@@ -635,7 +644,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.rar"),
                 ),
@@ -644,7 +653,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game_binary"),
                 ),
@@ -673,7 +682,7 @@ mod offline_tests {
                 assert_eq!(
                     native_installer_platform_on(
                         HostPlatform::Linux,
-                        runner,
+                        runner.clone(),
                         InstallPlatform::Linux,
                         Path::new(file),
                     ),

@@ -847,6 +847,7 @@
   "manage.launchers.about.battlenet": "Games van Blizzard en Activision: World of Warcraft, Diablo, Overwatch, Call of Duty.",
   "manage.launchers.about.ea": "EA-games, ook die je op Steam of Epic bezit en die de EA app nodig hebben.",
   "manage.launchers.about.rockstar": "Grand Theft Auto, Red Dead Redemption en andere Rockstar-games.",
+  "manage.launchers.about.taptap": "TapTap PC (CN)-games geïnstalleerd via de TapTap-desktopclient.",
   "manage.launchers.about.ubisoft": "Ubisoft-games, ook die Ubisoft Connect nodig hebben om te starten.",
   "manage.launchers.about.xbox": "Microsoft Store- en PC Game Pass-games.",
   "manage.launchers.add_shortcut": "Snelkoppeling toevoegen",
@@ -893,6 +894,7 @@
   "manage.launchers.state.signed_in": "Ingelogd",
   "manage.launchers.state.signed_out": "Niet ingelogd",
   "manage.launchers.state.windows_only": "Alleen Windows",
+  "manage.launchers.taptap.installed_only_tooltip": "Alleen games die in TapTap zijn geïnstalleerd worden getoond, omdat TapTap je volledige accountbibliotheek niet lokaal opslaat.",
   "manage.launchers.title": "Andere launchers",
   "manage.launchers.wine": "Standaard Proton / Wine",
   "manage.launchers.wine.build": "Wine-versie",
@@ -2280,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Zelfde modpagina · {mods}",
   "manage.mod_store.groups.title": "Groepen",
   "manage.mod_store.config.invalid_toml": "Ongeldige TOML op regel {line}, kolom {column}. Je wijzigingen staan nog in de editor.",
-  "manage.mod_store.config.write_denied": "Opslaan mislukt. Controleer of je het bestand en de map mag wijzigen."
+  "manage.mod_store.config.write_denied": "Opslaan mislukt. Controleer of je het bestand en de map mag wijzigen.",
+  "manage.accounts.cap.extension": "Extensie",
+  "manage.accounts.extension_blurb": "Geleverd door een geïnstalleerde winkelextensie. Beheer rechten of schakel deze uit bij Add-ons.",
+  "manage.accounts.manage_addon": "Add-on beheren",
+  "manage.accounts.state.extension_active": "Actief"
 }

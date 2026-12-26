@@ -718,10 +718,8 @@ fn edit_with_undo(
 fn uninstall_all(games: Vec<Arc<GameInfo>>, window: &mut Window, cx: &mut gpui_kit::App) {
     let b = backend(cx);
     let args = RemoveArgs {
-        remove_prefix: false,
         delete_files: true,
-        remove_settings: false,
-        remove_user_data: false,
+        ..Default::default()
     };
     let task = irori_ui::run(cx, async move {
         let mut failed = Vec::new();

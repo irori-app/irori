@@ -198,8 +198,8 @@ impl SteamStore {
     pub fn new(bus: EventBus, settings: SettingsFn) -> Arc<Self> {
         let paths = Paths::get();
         let (config, cache) = (
-            paths.store_config_dir(Runner::Steam),
-            paths.store_cache_dir(Runner::Steam),
+            paths.store_config_dir(&Runner::Steam),
+            paths.store_cache_dir(&Runner::Steam),
         );
         Self::build(
             bus,

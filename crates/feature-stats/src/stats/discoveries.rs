@@ -186,14 +186,14 @@ fn findings(
     }
     if let Some(longest) = sessions
         .iter()
-        .filter(|p| p.is_start)
+        .filter(|p| p.is_start && !p.manual)
         .max_by_key(|p| p.session_seconds)
         && longest.session_seconds >= 2 * 3600
     {
         let mut all: Vec<u64> = history
             .sessions
             .iter()
-            .filter(|p| p.is_start)
+            .filter(|p| p.is_start && !p.manual)
             .map(|p| p.session_seconds)
             .collect();
         all.sort_unstable();
@@ -221,50 +221,64 @@ fn findings(
         );
     }
     let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
-    for p in &sessions {
+    for p in sessions.iter().filter(|p| p.has_day()) {
         *by_day.entry(p.day).or_default() += p.seconds;
     }
+    let day_total: u64 = by_day.values().sum();
     if by_day.len() >= 3
         && let Some((&day, &seconds)) = by_day
             .iter()
             .max_by_key(|(d, s)| (**s, std::cmp::Reverse(**d)))
     {
-        let average = o.seconds as f32 / by_day.len() as f32;
+        let average = day_total as f32 / by_day.len() as f32;
         push(
             Finding::BusiestDay { day, seconds },
             seconds as f32 / average.max(1.) / 1.5,
         );
     }
-    if o.seconds >= 3 * 3600 {
-        let share = |keep: fn(&super::model::Played) -> bool| {
+    let exact_total: u64 = sessions
+        .iter()
+        .filter(|p| p.has_exact_time())
+        .map(|p| p.seconds)
+        .sum();
+    if exact_total >= 3 * 3600 {
+        let exact_share = |keep: fn(&super::model::Played) -> bool| {
             sessions
                 .iter()
-                .filter(|p| keep(p))
+                .filter(|p| p.has_exact_time() && keep(p))
                 .map(|p| p.seconds)
                 .sum::<u64>() as f32
-                / o.seconds as f32
+                / exact_total as f32
         };
-        let night = share(|p| p.hour >= 22 || p.hour < 5);
+        let night = exact_share(|p| p.hour >= 22 || p.hour < 5);
         push(Finding::NightOwl { share: night }, night * 3.);
-        let early = share(|p| (5..9).contains(&p.hour));
+        let early = exact_share(|p| (5..9).contains(&p.hour));
         push(Finding::EarlyBird { share: early }, early * 4.);
-        let weekend = share(|p| matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun));
+    }
+    if day_total >= 3 * 3600 {
+        let weekend = sessions
+            .iter()
+            .filter(|p| p.has_day() && matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun))
+            .map(|p| p.seconds)
+            .sum::<u64>() as f32
+            / day_total as f32;
         push(
             Finding::Weekends { share: weekend },
             (weekend - 2. / 7.).abs() * 3.5,
         );
-        if o.games.len() >= 2
-            && let Some(top) = o.games.first()
-        {
-            let s = top.seconds as f32 / o.seconds as f32;
-            push(
-                Finding::Devotion {
-                    game: top.id.clone(),
-                    share: s,
-                },
-                s * 1.6,
-            );
-        }
+    }
+    if o.seconds >= 3 * 3600
+        && o.games.len() >= 2
+        && let Some(top) = o.games.first()
+    {
+        let s = top.seconds as f32 / o.seconds as f32;
+        push(
+            Finding::Devotion {
+                game: top.id.clone(),
+                share: s,
+            },
+            s * 1.6,
+        );
     }
     push(
         Finding::Variety {
@@ -409,7 +423,7 @@ pub fn memories(
     for p in history
         .between(from, to + Days::new(1))
         .iter()
-        .filter(|p| is_game(&p.game))
+        .filter(|p| is_game(&p.game) && p.has_day())
     {
         *games_map.entry(p.game.clone()).or_default() += p.seconds;
     }
@@ -462,7 +476,9 @@ pub fn arranged<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::model::tests::{day, history, session, session_at};
+    use crate::stats::model::tests::{
+        day, history, manual_day_session, manual_month_session, session, session_at,
+    };
     use crate::stats::overview;
     use crate::stats::period::{Period, Span};
     use irori_core::Runner;
@@ -610,5 +626,32 @@ mod tests {
             [(id("1"), day("2025-10-24"), "First boss".to_string())]
         );
         assert!(memories(&h, &user, &|_| true, day("2026-06-01")).is_none());
+    }
+
+    #[test]
+    fn manual_sessions_count_for_hour_milestones_without_creating_fake_findings() {
+        let today = day("2026-03-20");
+        let h = history(vec![
+            manual_month_session("gog:1", "2026-03", 50 * 60),
+            manual_day_session("gog:2", "2026-03-10", 8 * 60),
+        ]);
+        let user = UserData::default();
+        let period = Period::containing(Span::Month, today, None);
+        let o = overview::compute(&h, period, &user.playtime, |_| true, today);
+        let d = compute(&h, &o, &user, |_| true, today);
+        let found = kinds(&d);
+        assert!(!found.contains(&"marathon"));
+        assert!(!found.contains(&"night_owl"));
+        assert!(!found.contains(&"early_bird"));
+        assert!(!found.contains(&"busiest_day"));
+        assert!(!found.contains(&"streak"));
+        assert!(
+            d.reached
+                .iter()
+                .any(|m| m.metric == Metric::Hours && m.value == 50)
+        );
+        // Month-only entry from a year ago does not trigger day-based Memories.
+        let h_prev = history(vec![manual_month_session("gog:1", "2025-03", 10 * 60)]);
+        assert!(memories(&h_prev, &user, &|_| true, day("2026-03-01")).is_none());
     }
 }

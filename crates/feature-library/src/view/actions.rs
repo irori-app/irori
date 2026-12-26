@@ -89,6 +89,7 @@ impl LibraryView {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
+            GameCommand::EditPlaytime => irori_ui::hooks::open_playtime_dialog(id, window, cx),
             GameCommand::DownloadMetadata => {
                 irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, window, cx)
             }
@@ -279,7 +280,7 @@ impl LibraryView {
         let b = backend(cx);
         let lookup = id.clone();
         let task = irori_ui::run(cx, async move {
-            let options = match b.store(lookup.runner) {
+            let options = match b.store(&lookup.runner) {
                 Some(store) => store
                     .launch_options(&lookup.app_name)
                     .await

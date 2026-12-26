@@ -107,7 +107,7 @@ impl RemovedGamesServiceExt for Backend {
         let mut report = RemovalReport::default();
         let mut picked = Vec::new();
         for id in ids {
-            let Some(game) = self.store(id.runner).and_then(|s| s.game(&id.app_name)) else {
+            let Some(game) = self.store(&id.runner).and_then(|s| s.game(&id.app_name)) else {
                 report.not_removable += 1;
                 continue;
             };

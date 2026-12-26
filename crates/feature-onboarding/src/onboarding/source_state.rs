@@ -140,7 +140,7 @@ mod tests {
 
     fn card(runner: Runner, disabled: bool, signed_in: bool) -> StoreCard {
         StoreCard {
-            runner,
+            runner: runner.clone(),
             user: signed_in.then(|| "Alex".into()),
             games: 0,
             installed: 0,

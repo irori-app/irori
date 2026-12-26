@@ -139,7 +139,7 @@ pub struct RetroView {
 
 fn current_account(cx: &App) -> Option<String> {
     backend(cx)
-        .store(Runner::Emulation)?
+        .store(&Runner::Emulation)?
         .accounts()
         .into_iter()
         .find(|a| a.slot == RETRO_SLOT)
@@ -273,7 +273,7 @@ impl RetroView {
         let task = irori_ui::run(cx, async move {
             let emu = emu.ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
             let store = b
-                .store(Runner::Emulation)
+                .store(&Runner::Emulation)
                 .ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
             store.login(&emu.retro_login_input(&username, &key)).await
         });
@@ -308,7 +308,7 @@ impl RetroView {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(Runner::Emulation)
+                .store(&Runner::Emulation)
                 .ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
             store.logout().await
         });

@@ -16,6 +16,7 @@ pub(crate) mod compat;
 mod copies;
 mod details;
 mod drawer;
+mod ext_slots;
 mod extras;
 mod focus_body;
 mod focus_screenshots;
@@ -229,6 +230,7 @@ pub struct GamePage {
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
+    ext_slots: ext_slots::ExtSlotsState,
     /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
     compat_generation: u64,
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
@@ -238,6 +240,7 @@ pub struct GamePage {
     pc_check: Option<irori_extras::pc_check::PcCheck>,
     steam_link: irori_services::SteamLink,
     extra_rev: u64,
+    achievement_rev: u64,
     launchbox_ready: bool,
     ra_game_id: Option<u64>,
     overlay: Option<Entity<EosOverlayPanel>>,
@@ -246,8 +249,7 @@ pub struct GamePage {
     files_available: bool,
     shortcuts_exist: Option<bool>,
     measured_size: Option<u64>,
-    /// Games that may be other copies of this one, as of the last library
-    /// change.
+    /// Games that may be other copies of this one, as of the last library change.
     possible_copies: Vec<Arc<GameInfo>>,
     tab: InfoTab,
     pending_tab: Option<InfoTab>,
@@ -265,14 +267,11 @@ pub struct GamePage {
     /// User dismissed the inline bundled-redistributables strip this session.
     bundled_dismissed: bool,
     scroll: ScrollHandle,
-    /// Where the primary action ends in the scrolled content, measured each
-    /// frame; past it the sticky bar shows.
+    /// Where the primary action ends in the scrolled content; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
-    /// Width of the page, measured each frame; layouts that adapt to the
-    /// window (header, screenshot grid) read it.
+    /// Width of the page, measured each frame for responsive layouts.
     page_width: Rc<Cell<Pixels>>,
-    /// Bottom edge of the "More actions" trigger button in window coordinates,
-    /// updated during trigger prepaint so the dropdown sizes to the room below.
+    /// Bottom edge of "More actions" in window coordinates for dropdown sizing.
     more_anchor_bottom: Rc<Cell<Option<Pixels>>>,
     /// The About card's full description height, as last laid out.
     about_height: Rc<Cell<Option<Pixels>>>,
@@ -318,15 +317,12 @@ impl Focusable for GamePage {
 mod lookup;
 use lookup::{lookup_game, steam_link_of};
 impl GamePage {
-    /// Create the page for `id` and start loading store details,
-    /// achievements, launch options and compatibility data.
+    /// Create the page for `id` and start loading its data.
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(id, None, window, cx)
     }
 
-    /// The page for `id` inside the library, shaped as `panel`. It leaves
-    /// keyboard focus where it is, and in [`GamePanel::Focus`] draws no
-    /// backdrop: the library draws one behind its covers and the page.
+    /// The page for `id` inside the library (`GamePanel::Focus` draws no backdrop).
     pub fn embedded(
         id: GameId,
         panel: GamePanel,
@@ -377,6 +373,7 @@ impl GamePage {
                 this.possible_copies = backend(cx).possible_copies(&this.id);
                 this.load_install_state(window, cx);
                 this.load_ra_game_id(true, window, cx);
+                this.sync_ext_slots(window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -401,6 +398,7 @@ impl GamePage {
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
         let extra_rev = m.library.read(cx).extra_revision(&id);
+        let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
@@ -434,6 +432,7 @@ impl GamePage {
             launch_select,
             selected_option: None,
             compat: Load::Idle,
+            ext_slots: ext_slots::ExtSlotsState::default(),
             quick_compat: None,
             compat_generation: 0,
             reception: Load::Idle,
@@ -441,6 +440,7 @@ impl GamePage {
             pc_check: None,
             steam_link,
             extra_rev,
+            achievement_rev,
             launchbox_ready,
             ra_game_id: None,
             overlay: None,
@@ -530,6 +530,7 @@ impl GamePage {
         self.load_extra(window, cx);
         self.load_achievements(window, cx);
         self.load_compat(window, cx);
+        self.load_ext_slots(window, cx);
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);
@@ -601,7 +602,7 @@ impl GamePage {
         self.extra = Load::Loading;
         let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move {
-            if b.store(id.runner).is_none() {
+            if b.store(&id.runner).is_none() {
                 return Err(crate::i18n::store_unavailable(id.runner));
             }
             b.extra_info(&id).await
@@ -619,40 +620,6 @@ impl GamePage {
         );
     }
 
-    fn load_achievements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        // Added games have achievements only in their files.
-        if self.id.runner == irori_core::Runner::Sideload && !b.settings.app().file_achievements {
-            return;
-        }
-        if !matches!(self.achievements, Load::Ready(_)) {
-            self.achievements = Load::Loading;
-        }
-        let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
-        let task = irori_ui::run(cx, async move {
-            if b.store(id.runner).is_none() {
-                return Err(crate::i18n::store_unavailable(id.runner));
-            }
-            b.achievements(&id, &language).await
-        });
-        self.spawn_task(
-            task,
-            |this, result, _, _| {
-                this.achievements = Load::from_result(result);
-                if !this.has_achievements() {
-                    if this.tab == InfoTab::Achievements {
-                        this.tab = InfoTab::About;
-                    }
-                    if this.pending_tab == Some(InfoTab::Achievements) {
-                        this.pending_tab = None;
-                    }
-                }
-            },
-            window,
-            cx,
-        );
-    }
-
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
@@ -664,8 +631,11 @@ impl GamePage {
         let previous = std::mem::replace(&mut self.game, next);
         let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
-        let rev = models(cx).library.read(cx).extra_revision(&self.id);
+        let lib = models(cx).library.read(cx);
+        let rev = lib.extra_revision(&self.id);
+        let ach_rev = lib.achievement_revision(&self.id);
         let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
+        let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
         let lb_ready =
             self.id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
@@ -678,6 +648,9 @@ impl GamePage {
             }
             if relinked || extra_bumped || lb_became_ready {
                 self.load_extra(window, cx);
+            }
+            if ach_bumped {
+                self.load_achievements(window, cx);
             }
             if relinked {
                 self.reload_compat(window, cx);

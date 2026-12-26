@@ -45,7 +45,7 @@ impl Backend {
                 &self
                     .settings
                     .app()
-                    .install_folder_in(&folder.path, id.runner),
+                    .install_folder_in(&folder.path, &id.runner),
             );
             let moved = if self.is_running(id) || self.statuses.is_busy(id) {
                 Err(anyhow::anyhow!("{title} is running or busy"))
@@ -66,7 +66,7 @@ impl Backend {
     async fn move_install_quietly(&self, id: &GameId, new_base: &Path) -> Result<bool> {
         self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         let src = game.install_path().context("unknown install location")?;
         let folder = src.file_name().context("invalid install path")?.to_owned();
         let dst = new_base.join(folder);
@@ -114,7 +114,7 @@ impl Backend {
                 );
             }
         }
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         Ok(true)
     }
 }

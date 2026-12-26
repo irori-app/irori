@@ -1,4 +1,5 @@
 use gpui_kit::Rgba;
+use irori_packs::manifest::WallpaperSpec;
 use irori_ui::art::AmbientBlur;
 use irori_ui::style::{TEXT_CONTRAST, contrast};
 
@@ -69,6 +70,18 @@ fn blur_parsing_and_pack_mapping_handle_all_modes_and_edges() {
     assert_eq!(pack_dim_to_opacity_pct(0.95), Some(5));
     assert_eq!(pack_dim_to_opacity_pct(1.5), Some(5));
     assert_eq!(pack_dim_to_opacity_pct(f32::INFINITY), None);
+
+    assert_eq!(
+        pack_game_art_params(Some(&WallpaperSpec::GameArt {
+            blur_px: Some(20.0),
+            dim: Some(0.3)
+        })),
+        Some((Some(20.0), Some(0.3)))
+    );
+    assert_eq!(
+        pack_game_art_params(Some(&WallpaperSpec::Solid { color: None })),
+        None
+    );
 }
 
 #[test]

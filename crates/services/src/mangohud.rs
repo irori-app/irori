@@ -210,7 +210,7 @@ impl Backend {
     }
 
     /// Effective MangoHud preset currently active for `id`.
-    pub fn live_hud_preset(&self, id: &GameId) -> irori_core::HudPreset {
+    pub(crate) fn live_hud_preset(&self, id: &GameId) -> irori_core::HudPreset {
         let app = self.settings.app();
         let game = self.settings.game(id);
         match game.game_hud.mode {
