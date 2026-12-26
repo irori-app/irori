@@ -1,17 +1,7 @@
-//! Single global controller arbitrating Big Picture video previews, per-game
-//! theme music, per-collection music, library background music, and inline
-//! editor auditions.
-//!
-//! Priority order (highest to lowest):
-//! 1. Running/launching game, startup intro, inactive window, disallowed
-//!    Desktop route, or `suspend_all`.
-//! 2. `TrailerPlayer` on a game page.
-//! 3. Editor audition (`Play` / `Stop` inside `EditGameDialog` or collection editors).
-//! 4. External media player (`models(cx).now_playing` with `playing == true`)
-//!    silences ambient audio while allowing muted Big Picture video to continue.
-//! 5. Active Big Picture game preview with audio (or game-page / preview theme music).
-//! 6. Collection music (`CategoryLook::music`), after a 450 ms settle delay.
-//! 7. Library background music (`AmbientMediaPrefs::global_music`).
+//! Global controller arbitrating Big Picture video previews, per-game theme
+//! music, collection music, library BGM, pack ambient BGM, and auditions.
+//! Priority (highest to lowest): scene block > trailer > audition > external
+//! player > game preview/theme > collection > global > pack ambient.
 
 mod bgm;
 mod preview;
@@ -30,6 +20,7 @@ use crate::models::models;
 use crate::state::{backend, run, run_infallible};
 
 use bgm::ActiveBgm;
+pub use bgm::stop_bgm_immediate_global;
 use preview::ActivePreview;
 pub use preview::PreviewTarget;
 pub(crate) use preview::play_local_trailer;
@@ -38,11 +29,7 @@ use queue::{FolderQueue, SavedPos};
 
 const BGM_SETTLE_MS: u64 = 450;
 const FADE_IN_MS: u32 = 600;
-/// Settle time before downloading the focused game's HLS init + lead chunk in
-/// Rust (no ffmpeg process yet, so fast scrolling spawns zero subprocesses).
 const REMOTE_WARM_SETTLE_MS: u64 = 200;
-/// How far ahead of `reveal_at` to spawn `ffmpeg` so frame 1 is decoded right
-/// when the configured dwell finishes (progressive proxy streams lead chunk).
 const FFMPEG_PREWARM_LEAD_MS: u64 = 180;
 const STORE_TRAILER_SKIP: Duration = Duration::from_secs(6);
 const IDLE_PREVIEW_STOP: Duration = Duration::from_secs(180);
@@ -61,6 +48,7 @@ pub enum MusicSourceKind {
     Theme(GameId),
     Collection,
     Global,
+    PackAmbient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,17 +80,8 @@ pub(super) fn launch_over(hold: &mut LaunchHold, status: Option<StatusKind>) -> 
 }
 
 enum AuditionHandle {
-    Pcm(MusicStream),
-    Local(LocalMediaStop),
-}
-
-impl Drop for AuditionHandle {
-    fn drop(&mut self) {
-        match self {
-            Self::Pcm(_s) => {}
-            Self::Local(_s) => {}
-        }
-    }
+    Pcm { _s: MusicStream },
+    Local { _s: LocalMediaStop },
 }
 
 struct GlobalController(Entity<AmbientMediaController>);
@@ -122,65 +101,56 @@ pub fn try_controller(cx: &App) -> Option<Entity<AmbientMediaController>> {
     cx.try_global::<GlobalController>().map(|g| g.0.clone())
 }
 
-pub fn set_intro_active(active: bool, cx: &mut App) {
+fn update_ctrl(
+    cx: &mut App,
+    f: impl FnOnce(&mut AmbientMediaController, &mut Context<AmbientMediaController>),
+) {
     if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.set_intro_active(active, cx));
+        c.update(cx, f);
     }
 }
 
-/// Immediately silence ambient audio when launching `id`, before the game
-/// appears in `running_games`. Automatically expires after 60 s if the game
-/// never enters a busy state.
+pub fn set_intro_active(active: bool, cx: &mut App) {
+    update_ctrl(cx, |this, cx| this.set_intro_active(active, cx));
+}
+
+/// Silence ambient audio immediately when launching `id` (60 s fallback timeout).
 pub fn hold_for_launch(id: GameId, cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.hold_for_launch(id, cx));
-    }
+    update_ctrl(cx, |this, cx| this.hold_for_launch(id, cx));
 }
 
 pub fn pause_for_trailer(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| {
-            if !this.trailer_playing {
-                this.trailer_playing = true;
-                this.reconcile(cx);
-            }
-        });
-    }
+    update_ctrl(cx, |this, cx| {
+        if !this.trailer_playing {
+            this.trailer_playing = true;
+            this.reconcile(cx);
+        }
+    });
 }
 
 pub fn resume_after_trailer(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| {
-            if this.trailer_playing {
-                this.trailer_playing = false;
-                this.reconcile(cx);
-            }
-        });
-    }
+    update_ctrl(cx, |this, cx| {
+        if this.trailer_playing {
+            this.trailer_playing = false;
+            this.reconcile(cx);
+        }
+    });
 }
 
 pub fn stop_audition(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.stop_audition(cx));
-    }
+    update_ctrl(cx, AmbientMediaController::stop_audition);
 }
 
 pub fn toggle_mute(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.toggle_mute(cx));
-    }
+    update_ctrl(cx, AmbientMediaController::toggle_mute);
 }
 
 pub fn next_track(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.next_track(cx));
-    }
+    update_ctrl(cx, AmbientMediaController::next_track);
 }
 
 pub fn prev_track(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.prev_track(cx));
-    }
+    update_ctrl(cx, AmbientMediaController::prev_track);
 }
 
 pub fn prefers_external(cx: &App) -> bool {
@@ -188,14 +158,12 @@ pub fn prefers_external(cx: &App) -> bool {
 }
 
 pub fn set_prefers_external(prefer: bool, cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| {
-            if this.prefer_external_when_paused != prefer {
-                this.prefer_external_when_paused = prefer;
-                cx.notify();
-            }
-        });
-    }
+    update_ctrl(cx, |this, cx| {
+        if this.prefer_external_when_paused != prefer {
+            this.prefer_external_when_paused = prefer;
+            cx.notify();
+        }
+    });
 }
 
 pub fn step_music_volume(delta: i32, cx: &mut App) -> u32 {
@@ -213,35 +181,40 @@ pub fn step_music_volume(delta: i32, cx: &mut App) -> u32 {
     next
 }
 
-/// Resolve `(video_path, audio_path)` for `id`, preferring manual overrides
-/// over ScreenScraper-downloaded videos.
+/// Resolve `(video_path, audio_path)` for `id`, preferring manual overrides.
 pub fn resolve_preview_media(id: &GameId, cx: &App) -> (Option<PathBuf>, Option<PathBuf>) {
-    let (manual_v, manual_a) = {
-        let lib = models(cx).library.read(cx);
-        let (v, a) = lib.preview_media(id);
-        (v.map(PathBuf::from), a.map(PathBuf::from))
-    };
-    let video = manual_v.or_else(|| backend(cx).screenscraper_video_for(id));
-    (video, manual_a)
+    let (v, a) = models(cx).library.read(cx).preview_media(id);
+    let video = v
+        .map(PathBuf::from)
+        .or_else(|| backend(cx).screenscraper_video_for(id));
+    (video, a.map(PathBuf::from))
 }
 
 pub fn note_activity(cx: &mut App) {
-    if let Some(c) = try_controller(cx) {
-        c.update(cx, |this, cx| this.note_preview_activity(cx));
-    }
+    update_ctrl(cx, AmbientMediaController::note_preview_activity);
 }
 
 pub fn suspend_all(cx: &mut App) {
+    update_ctrl(cx, |this, cx| {
+        this.disarm_game_preview(cx);
+        this.stop_bgm(true);
+        this.stop_audition(cx);
+        cx.notify();
+    });
+}
+
+pub fn stop_bgm_immediate(cx: &mut App) {
     if let Some(c) = try_controller(cx) {
         c.update(cx, |this, cx| {
-            this.disarm_game_preview(cx);
-            this.stop_bgm(true);
-            this.stop_audition(cx);
+            this.stop_bgm_immediate();
             cx.notify();
         });
+    } else {
+        stop_bgm_immediate_global();
     }
 }
 
+#[derive(Default)]
 pub struct AmbientMediaController {
     pub(super) active_surface: Option<Surface>,
     pub(super) window_active: bool,
@@ -260,8 +233,9 @@ pub struct AmbientMediaController {
     pub(super) collection_target: Option<(CategoryRef, PathBuf, SharedString)>,
     pub(super) game_page_audio: Option<(GameId, PathBuf, SharedString)>,
     pub(super) preview_theme_audio: Option<(GameId, PathBuf, SharedString)>,
-    /// True while dwelling between two games that both have theme music,
-    /// preventing collection/library BGM from flickering on between themes.
+    pub(super) pack_ambient: Option<(String, PathBuf, SharedString)>,
+    pub(super) pack_ambient_enabled: bool,
+    pub(super) duck_factor: f32,
     pub(super) theme_handoff_hold: bool,
     pub(in crate::ambient_media) bgm: Option<ActiveBgm>,
     pub(super) paused_pill: Option<MusicPillInfo>,
@@ -297,6 +271,8 @@ impl AmbientMediaController {
             .players
             .iter()
             .any(|p| p.playing);
+        let pack_ambient_enabled = m.settings.read(cx).app.big_picture.pack_ambient_enabled;
+        bgm::register_media_tuning_stop_hook();
         let subs = vec![
             cx.observe(&m.statuses, |this, statuses, cx| {
                 let busy = statuses
@@ -330,41 +306,14 @@ impl AmbientMediaController {
         })
         .detach();
         Self {
-            active_surface: None,
             window_active: true,
             route_allows_desktop: true,
-            intro_active: false,
-            launch_hold: None,
-            launch_hold_timer: None,
             game_running,
             external_playing,
-            trailer_playing: false,
-            session_muted: false,
-            prefer_external_when_paused: false,
-            audition_handle: None,
-            audition_label: None,
-            audition_gen: 0,
-            collection_target: None,
-            game_page_audio: None,
-            preview_theme_audio: None,
-            theme_handoff_hold: false,
-            bgm: None,
-            paused_pill: None,
-            bgm_settle: None,
-            bgm_task: None,
-            bgm_pending_key: None,
-            bgm_gen: 0,
-            bgm_failures: 0,
-            saved_positions: HashMap::new(),
-            folder_queues: HashMap::new(),
-            preview_target: None,
-            preview_window: None,
-            focused_game_since: None,
-            preview_dwell: None,
-            preview_idle_timer: None,
-            preview: None,
-            preview_gen: 0,
+            pack_ambient_enabled,
+            duck_factor: 1.0,
             _subs: subs,
+            ..Default::default()
         }
     }
 
@@ -506,13 +455,8 @@ impl AmbientMediaController {
             });
             cx.spawn(async move |this, cx| {
                 let Some(Some(mut stream)) = resolve.await else {
-                    this.update(cx, |this, cx| {
-                        if this.audition_gen == generation {
-                            this.audition_label = None;
-                            this.reconcile(cx);
-                        }
-                    })
-                    .ok();
+                    this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                        .ok();
                     return;
                 };
                 let (_dummy_tx, dummy_rx) = tokio::sync::mpsc::channel(1);
@@ -520,7 +464,7 @@ impl AmbientMediaController {
                 let ok = this
                     .update(cx, |this, cx| {
                         if this.audition_gen == generation {
-                            this.audition_handle = Some(AuditionHandle::Pcm(stream));
+                            this.audition_handle = Some(AuditionHandle::Pcm { _s: stream });
                             cx.notify();
                             return true;
                         }
@@ -532,14 +476,8 @@ impl AmbientMediaController {
                 }
                 while let Some(ev) = ev_rx.recv().await {
                     if matches!(ev, MusicEvent::Ended | MusicEvent::Failed(_)) {
-                        this.update(cx, |this, cx| {
-                            if this.audition_gen == generation {
-                                this.audition_handle = None;
-                                this.audition_label = None;
-                                this.reconcile(cx);
-                            }
-                        })
-                        .ok();
+                        this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                            .ok();
                         break;
                     }
                 }
@@ -551,18 +489,13 @@ impl AmbientMediaController {
         let task = run(cx, async move { b.play_local_media(req).await });
         cx.spawn(async move |this, cx| {
             let Ok(media) = task.await else {
-                this.update(cx, |this, cx| {
-                    if this.audition_gen == generation {
-                        this.audition_label = None;
-                        this.reconcile(cx);
-                    }
-                })
-                .ok();
+                this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                    .ok();
                 return;
             };
             this.update(cx, |this, cx| {
                 if this.audition_gen == generation {
-                    this.audition_handle = Some(AuditionHandle::Local(media.stop));
+                    this.audition_handle = Some(AuditionHandle::Local { _s: media.stop });
                     cx.notify();
                 }
             })
@@ -570,6 +503,14 @@ impl AmbientMediaController {
         })
         .detach();
         cx.notify();
+    }
+
+    fn finish_audition(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if self.audition_gen == generation {
+            self.audition_handle = None;
+            self.audition_label = None;
+            self.reconcile(cx);
+        }
     }
 
     pub fn stop_audition(&mut self, cx: &mut Context<Self>) {
@@ -591,12 +532,34 @@ impl AmbientMediaController {
         self.session_muted
     }
 
+    pub fn set_pack_ambient(
+        &mut self,
+        track: Option<(String, PathBuf, SharedString)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pack_ambient != track {
+            self.pack_ambient = track;
+            self.reconcile(cx);
+        }
+    }
+
+    pub fn set_duck_factor(&mut self, factor: f32, cx: &mut Context<Self>) {
+        let clamped = if factor.is_finite() {
+            factor.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if (self.duck_factor - clamped).abs() > f32::EPSILON {
+            self.duck_factor = clamped;
+            self.set_live_music_volume(Self::prefs(cx).music_gain());
+        }
+    }
+
     pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         self.session_muted = !self.session_muted;
         if let Some(bgm) = &self.bgm
-            && let Some(stream) = &bgm.stream
+            && bgm.set_control(None, Some(self.session_muted))
         {
-            stream.set_paused(self.session_muted);
             self.sync_preview_audio(cx);
             cx.notify();
             return;
@@ -605,13 +568,10 @@ impl AmbientMediaController {
         self.reconcile(cx);
     }
 
-    /// Glide the active music stream's volume smoothly on all platforms without
-    /// restarting `ffmpeg`.
+    /// Glide the active music stream's volume smoothly without restarting `ffmpeg`.
     pub fn set_live_music_volume(&self, gain: f32) {
-        if let Some(bgm) = &self.bgm
-            && let Some(stream) = &bgm.stream
-        {
-            stream.set_volume(gain);
+        if let Some(bgm) = &self.bgm {
+            bgm.set_control(Some((gain * self.duck_factor).clamp(0.0, 1.0)), None);
         }
     }
 
@@ -648,6 +608,12 @@ impl AmbientMediaController {
             return;
         }
         let prefs = Self::prefs(cx);
+        self.pack_ambient_enabled = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .big_picture
+            .pack_ambient_enabled;
         let preview_disallowed = self.preview.as_ref().is_some_and(|p| {
             !prefs.game_previews
                 || (p.is_remote && (!prefs.store_trailer_fallback || b.working_offline()))
@@ -656,6 +622,7 @@ impl AmbientMediaController {
             self.disarm_game_preview(cx);
         }
         self.sync_preview_audio(cx);
+        let gain = self.effective_music_gain(&prefs);
         let desired_unmuted = self.desired_bgm_ignoring_mute(&prefs);
         if self.session_muted {
             if let Some((src, path, lbl)) = desired_unmuted {
@@ -664,18 +631,10 @@ impl AmbientMediaController {
                     && bgm.source_key == key
                     && bgm.source_path == path
                 {
-                    if let Some(stream) = &bgm.stream {
-                        stream.set_volume(prefs.music_gain());
-                        stream.set_paused(true);
-                    }
+                    bgm.set_control(Some(gain), Some(true));
                     cx.notify();
                     return;
                 }
-                let kind = match &src {
-                    queue::BgmSource::Theme(id) => MusicSourceKind::Theme(id.clone()),
-                    queue::BgmSource::Collection(_) => MusicSourceKind::Collection,
-                    queue::BgmSource::Global => MusicSourceKind::Global,
-                };
                 self.paused_pill = Some(MusicPillInfo {
                     label: lbl,
                     muted: true,
@@ -683,7 +642,7 @@ impl AmbientMediaController {
                         .folder_queues
                         .get(&path)
                         .is_some_and(|q| q.tracks.len() >= 2),
-                    kind,
+                    kind: src.kind(),
                 });
             } else {
                 self.paused_pill = None;
@@ -700,20 +659,13 @@ impl AmbientMediaController {
             return;
         };
         let key = source.key();
-        let kind = match &source {
-            queue::BgmSource::Theme(id) => MusicSourceKind::Theme(id.clone()),
-            queue::BgmSource::Collection(_) => MusicSourceKind::Collection,
-            queue::BgmSource::Global => MusicSourceKind::Global,
-        };
+        let kind = source.kind();
         let is_theme = matches!(kind, MusicSourceKind::Theme(_));
         if let Some(bgm) = &self.bgm
             && bgm.source_key == key
             && bgm.source_path == path
         {
-            if let Some(stream) = &bgm.stream {
-                stream.set_volume(prefs.music_gain());
-                stream.set_paused(false);
-            }
+            bgm.set_control(Some(gain), Some(false));
             return;
         }
         if self.bgm_pending_key.as_deref() == Some(key.as_str()) {

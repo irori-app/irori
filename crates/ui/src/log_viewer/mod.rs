@@ -326,12 +326,12 @@ impl LogViewer {
         let app = b.settings.app();
         let current_bin = b.settings.game(&game_id).wine_version.bin;
         let platform = b.game(&game_id).and_then(|g| g.installed_platform());
-        let needs_wine = fix::manages_wine(game_id.runner, platform, HostPlatform::current());
-        let (runner, app_name) = (game_id.runner, game_id.app_name.clone());
+        let needs_wine = fix::manages_wine(&game_id.runner, platform, HostPlatform::current());
+        let (runner, app_name) = (game_id.runner.clone(), game_id.app_name.clone());
         let id_diag = game_id.clone();
 
         let task = crate::run(cx, async move {
-            let known = known_fixes::lookup(runner, &app_name).await;
+            let known = known_fixes::lookup(&runner, &app_name).await;
             let bundled: Vec<PathBuf> = b
                 .bundled_redists(&id_diag)
                 .await

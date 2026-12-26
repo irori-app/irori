@@ -1,17 +1,45 @@
 //! Background music (collection, library global, and game-page/preview theme)
 //! lifecycle powered by the PCM [`MusicStream`] envelope engine.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Once, Weak};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, SharedString};
 use irori_core::settings::AmbientMediaPrefs;
 use irori_services::media::{MusicEvent, MusicStream};
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
 
 use crate::state::{backend, run_infallible};
 
 use super::queue::{BgmSource, FolderQueue, SavedPos};
 use super::{AmbientMediaController, MAX_FOLDER_QUEUES, MAX_SAVED_POSITIONS, MusicSourceKind};
+
+type StreamSlot = Arc<Mutex<Option<MusicStream>>>;
+
+static ACTIVE_BGM_SLOT: Lazy<Mutex<Weak<Mutex<Option<MusicStream>>>>> =
+    Lazy::new(|| Mutex::new(Weak::new()));
+static STOP_HOOK_ONCE: Once = Once::new();
+
+pub(super) fn register_media_tuning_stop_hook() {
+    STOP_HOOK_ONCE.call_once(|| {
+        irori_services_media_tuning::register_sound_pack_invalidate_hook(Arc::new(
+            stop_bgm_immediate_global,
+        ));
+    });
+}
+
+/// Immediately stop the active BGM stream (zero fade-out) from any thread so
+/// OS file handles close synchronously before trial discard or pack uninstall.
+pub fn stop_bgm_immediate_global() {
+    let slot = ACTIVE_BGM_SLOT.lock().upgrade();
+    if let Some(slot) = slot
+        && let Some(stream) = slot.lock().take()
+    {
+        stream.stop_immediate();
+    }
+}
 
 pub(super) struct ActiveBgm {
     pub(super) source_key: String,
@@ -24,8 +52,18 @@ pub(super) struct ActiveBgm {
     pub(super) started_at: Instant,
     pub(super) offset: Duration,
     pub(super) duration: Option<Duration>,
-    pub(super) stream: Option<MusicStream>,
+    pub(super) stream: StreamSlot,
     pub(super) generation: u64,
+}
+
+impl ActiveBgm {
+    pub(super) fn set_control(&self, volume: Option<f32>, paused: Option<bool>) -> bool {
+        if let Some(stream) = self.stream.lock().as_ref() {
+            stream.set_control(volume, paused);
+            return true;
+        }
+        false
+    }
 }
 
 impl AmbientMediaController {
@@ -124,14 +162,43 @@ impl AmbientMediaController {
                 .unwrap_or_else(|| SharedString::from("Library music"));
             return Some((BgmSource::Global, path, label));
         }
+        if self.pack_ambient_enabled
+            && let Some((id, path, label)) = &self.pack_ambient
+        {
+            return Some((
+                BgmSource::PackAmbient(id.clone()),
+                path.clone(),
+                label.clone(),
+            ));
+        }
         None
     }
 
-    pub(super) fn stop_bgm(&mut self, save_pos: bool) {
+    pub(super) fn effective_music_gain(&self, prefs: &AmbientMediaPrefs) -> f32 {
+        (prefs.music_gain() * self.duck_factor).clamp(0.0, 1.0)
+    }
+
+    fn clear_bgm_tasks(&mut self) {
         self.bgm_settle = None;
         self.bgm_task = None;
         self.bgm_pending_key = None;
         self.bgm_gen += 1;
+    }
+
+    /// Immediately stop any active BGM stream with zero fade-out so OS file
+    /// handles release synchronously on Windows.
+    pub fn stop_bgm_immediate(&mut self) {
+        self.clear_bgm_tasks();
+        if let Some(bgm) = self.bgm.take()
+            && let Some(stream) = bgm.stream.lock().take()
+        {
+            stream.stop_immediate();
+        }
+        stop_bgm_immediate_global();
+    }
+
+    pub(super) fn stop_bgm(&mut self, save_pos: bool) {
+        self.clear_bgm_tasks();
         // Dropping `ActiveBgm` drops `MusicStream`, triggering a 0.6 s fade-out.
         if let Some(bgm) = self.bgm.take()
             && save_pos
@@ -244,7 +311,8 @@ impl AmbientMediaController {
                     if let Some(b) = &mut this.bgm
                         && b.generation == generation
                     {
-                        b.stream = Some(stream);
+                        *b.stream.lock() = Some(stream);
+                        *ACTIVE_BGM_SLOT.lock() = Arc::downgrade(&b.stream);
                         b.started_at = Instant::now();
                         return true;
                     }
@@ -287,16 +355,7 @@ impl AmbientMediaController {
                                 .as_ref()
                                 .is_some_and(|b| b.generation == generation)
                             {
-                                this.saved_positions.remove(&source_key);
-                                this.bgm = None;
-                                this.spawn_bgm(
-                                    source_key.clone(),
-                                    source_path.clone(),
-                                    label.clone(),
-                                    kind.clone(),
-                                    false,
-                                    cx,
-                                );
+                                this.restart_bgm(&source_key, &source_path, &label, &kind, cx);
                             }
                         })
                         .ok();
@@ -309,16 +368,7 @@ impl AmbientMediaController {
                             }
                             this.bgm_failures += 1;
                             if is_dir && this.bgm_failures < track_count {
-                                this.saved_positions.remove(&source_key);
-                                this.bgm = None;
-                                this.spawn_bgm(
-                                    source_key.clone(),
-                                    source_path.clone(),
-                                    label.clone(),
-                                    kind.clone(),
-                                    false,
-                                    cx,
-                                );
+                                this.restart_bgm(&source_key, &source_path, &label, &kind, cx);
                             } else {
                                 this.clear_bgm_gen(generation, cx);
                             }
@@ -383,6 +433,7 @@ impl AmbientMediaController {
         };
         let loop_single = !is_dir && start.is_zero();
         let prefs = Self::prefs(cx);
+        let gain = self.effective_music_gain(&prefs);
         self.paused_pill = None;
         self.bgm = Some(ActiveBgm {
             source_key: source_key.to_string(),
@@ -395,7 +446,7 @@ impl AmbientMediaController {
             started_at: Instant::now(),
             offset: start,
             duration,
-            stream: None,
+            stream: Arc::new(Mutex::new(None)),
             generation,
         });
         cx.notify();
@@ -403,11 +454,31 @@ impl AmbientMediaController {
             track,
             start,
             loop_single,
-            prefs.music_gain(),
+            gain,
             self.session_muted,
             is_dir,
             track_count,
         ))
+    }
+
+    fn restart_bgm(
+        &mut self,
+        key: &str,
+        path: &Path,
+        label: &SharedString,
+        kind: &MusicSourceKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.saved_positions.remove(key);
+        self.bgm = None;
+        self.spawn_bgm(
+            key.to_string(),
+            path.to_path_buf(),
+            label.clone(),
+            kind.clone(),
+            false,
+            cx,
+        );
     }
 
     fn clear_bgm_gen(&mut self, generation: u64, cx: &mut Context<Self>) {

@@ -78,7 +78,7 @@ pub(super) fn game_row(game: Arc<GameInfo>, label: SharedString, cx: &App) -> An
     let tone = game_state_tone(&game, kind, cx);
     let state = state_label(&game, kind);
     let border = irori_ui::surface::hairline_color(cx);
-    let logo = StoreLogo::of_runner(game.runner()).map(|l| l.icon().xsmall().opacity(0.72));
+    let logo = StoreLogo::of_runner(game.runner_ref()).map(|l| l.icon().xsmall().opacity(0.72));
 
     h_flex()
         .flex_1()

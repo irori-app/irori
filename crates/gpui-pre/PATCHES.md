@@ -118,6 +118,24 @@ Now:
 - `Arena::allocate_next_chunk` sizes spilled chunks to
   `max(chunk_size, layout.size() + layout.align())` so oversized allocations
   never panic, and `Arena::force_clear()` drops spilled chunks beyond chunk 0
+
+### Sprite atlas SVG prefix eviction (`src/platform.rs`, `src/window.rs`, `src/app.rs`)
+
+Swapping declarative icon packs during `--pack-dev` or pack trials changes SVG
+bytes behind existing `AssetSource` paths (`icons/*`). Without targeted
+eviction, old rasterized SVG tiles stay pinned in the sprite atlas.
+
+Now:
+
+- `PlatformAtlas::evict_prefix(&self, prefix: &str) -> usize` defaults to a
+  no-op so unpatched platform backends continue to compile, while
+  `AtlasState::evict_prefix` and `HeadlessAtlas::evict_prefix` evict all
+  matching `AtlasKey::Svg` tiles through `AtlasBackend::remove`.
+- `Window` tracks painted `RenderSvgParams` keys and exposes
+  `Window::evict_svg_prefix(&mut self, prefix: &str)` (plus `App::evict_svg_prefix`),
+  removing matching keys via both `PlatformAtlas::evict_prefix` and
+  `PlatformAtlas::remove` so every backend (`WgpuAtlas`, `DirectXAtlas`,
+  `MetalAtlas`, `HeadlessAtlas`) frees VRAM tiles cleanly.
   (and oversized chunk 0).
 - `Arena::shrink()` releases backing chunks when `scope_depth == 0` and no
   allocations are live, while `Arena::alloc` checks `chunks.get_mut(...)` so

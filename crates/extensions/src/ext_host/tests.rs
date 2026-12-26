@@ -1,11 +1,599 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use irori_core::process::CancellationToken;
+use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
+use parking_lot::Mutex;
+use serde_json::json;
+use tokio::sync::{Barrier, Notify};
+
+use super::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
 use super::*;
 
+fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
+    ExtensionManifest {
+        manifest_version: 1,
+        id: id.into(),
+        name: format!("Ext {id}"),
+        version: "1.0.0".into(),
+        api_version: "1".into(),
+        entry: "index.js".into(),
+        permissions: if ui_only {
+            ExtensionPermissions {
+                library_read: true,
+                ui_slots: vec!["game_card_badge".into()],
+                ..Default::default()
+            }
+        } else {
+            ExtensionPermissions {
+                store_adapter: true,
+                library_read: true,
+                ..Default::default()
+            }
+        },
+    }
+}
+
+struct MockWorkerBehavior {
+    spawn_delay: Duration,
+    current_spawns: AtomicUsize,
+    peak_spawns: AtomicUsize,
+    total_spawns: AtomicUsize,
+    shutdown_count: AtomicUsize,
+    hold_hook: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    fail_invocations: std::sync::atomic::AtomicBool,
+}
+
+impl Default for MockWorkerBehavior {
+    fn default() -> Self {
+        Self {
+            spawn_delay: Duration::ZERO,
+            current_spawns: AtomicUsize::new(0),
+            peak_spawns: AtomicUsize::new(0),
+            total_spawns: AtomicUsize::new(0),
+            shutdown_count: AtomicUsize::new(0),
+            hold_hook: Mutex::new(None),
+            fail_invocations: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+struct MockFactory {
+    behavior: Arc<MockWorkerBehavior>,
+}
+
+impl WorkerFactory for MockFactory {
+    fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture {
+        let behavior = self.behavior.clone();
+        let key = key.clone();
+        Box::pin(async move {
+            let cur = behavior.current_spawns.fetch_add(1, Ordering::AcqRel) + 1;
+            behavior.peak_spawns.fetch_max(cur, Ordering::AcqRel);
+            let worker_instance_id = behavior.total_spawns.fetch_add(1, Ordering::AcqRel) + 1;
+            if !behavior.spawn_delay.is_zero() {
+                tokio::time::sleep(behavior.spawn_delay).await;
+            }
+            behavior.current_spawns.fetch_sub(1, Ordering::AcqRel);
+
+            let (host_tx, worker_rx) = tokio::io::duplex(32 * 1024);
+            let (worker_tx, host_rx) = tokio::io::duplex(32 * 1024);
+            let (host_client, host_in) =
+                RpcEndpoint::spawn(host_rx, host_tx, RpcTransportConfig::host());
+            let (worker_client, mut worker_in) =
+                RpcEndpoint::spawn(worker_rx, worker_tx, RpcTransportConfig::worker());
+
+            let worker_behavior = behavior.clone();
+            tokio::spawn(async move {
+                let mut local_state: HashMap<String, String> = HashMap::new();
+                while let Some(inc) = worker_in.recv().await {
+                    match inc.request.method.as_str() {
+                        "load_extension" => {
+                            let _ = inc.responder.ok(json!({ "loaded": true })).await;
+                        }
+                        "hook.invoke" => {
+                            let hold_pair = worker_behavior.hold_hook.lock().clone();
+                            let should_hold = inc.request.params["payload"]["hold"]
+                                .as_bool()
+                                .unwrap_or(false);
+                            if should_hold && let Some((started, release)) = hold_pair {
+                                started.notify_waiters();
+                                release.notified().await;
+                            }
+                            if let Some(rev_method) =
+                                inc.request.params["payload"]["call_host"].as_str()
+                            {
+                                let rev = worker_client
+                                    .call(
+                                        rev_method,
+                                        json!({
+                                            "_invocation_id": inc.request.params["invocation_id"],
+                                            "probe": inc.request.params["payload"]["probe"]
+                                        }),
+                                        Duration::from_secs(2),
+                                    )
+                                    .await;
+                                match rev {
+                                    Ok(v) => {
+                                        let _ = inc.responder.ok(json!({ "host": v })).await;
+                                    }
+                                    Err(e) => {
+                                        let _ = inc.responder.err(-32000, e.to_string()).await;
+                                    }
+                                }
+                                continue;
+                            }
+                            if worker_behavior.fail_invocations.load(Ordering::Acquire) {
+                                let _ = inc.responder.err(-32000, "simulated worker error").await;
+                                continue;
+                            }
+                            if let Some(set_val) = inc.request.params["payload"]["set"].as_str() {
+                                local_state.insert("v".into(), set_val.to_owned());
+                            }
+                            let stored = local_state.get("v").cloned();
+                            let _ = inc
+                                .responder
+                                .ok(json!({
+                                    "ext_id": key.ext_id,
+                                    "slot_id": key.slot_id,
+                                    "instance": worker_instance_id,
+                                    "stored": stored,
+                                }))
+                                .await;
+                        }
+                        "shutdown" => {
+                            worker_behavior
+                                .shutdown_count
+                                .fetch_add(1, Ordering::AcqRel);
+                            let _ = inc.responder.ok(json!({ "stopped": true })).await;
+                            worker_client.flush().await;
+                            break;
+                        }
+                        _ => {
+                            let _ = inc.responder.err(-32601, "unknown method").await;
+                        }
+                    }
+                }
+            });
+
+            Ok(SpawnedWorker {
+                client: host_client,
+                incoming: host_in,
+                child: None,
+            })
+        })
+    }
+}
+
+fn mock_manager(config: ExtHostConfig) -> (ExtHostManager, Arc<MockWorkerBehavior>) {
+    let behavior = Arc::new(MockWorkerBehavior::default());
+    let factory = Arc::new(MockFactory {
+        behavior: behavior.clone(),
+    });
+    (ExtHostManager::from_parts(None, config, factory), behavior)
+}
+
 #[tokio::test]
-async fn lazy_manager_spawns_nothing_when_idle_and_shuts_down_cleanly() {
-    let mgr = ExtHostManager::new();
+async fn lazy_manager_spawns_nothing_until_explicit_invocation() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
     assert!(!mgr.is_running().await);
+    mgr.register_extension("slot-a", sample_manifest("ext.lazy", false), String::new());
+    assert_eq!(mgr.active_worker_count(), 0);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 0);
+
+    let out = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.lazy", "slot-a"),
+            "metadata.resolve",
+            json!({}),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out["slot_id"], "slot-a");
+    assert_eq!(mgr.active_worker_count(), 1);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 1);
+
     mgr.shutdown().await;
     assert!(!mgr.is_running().await);
+}
+
+#[tokio::test]
+async fn isolates_workers_per_ext_id_and_slot_id() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
+    let manifest = sample_manifest("ext.multi", false);
+    mgr.register_extension("acct-1", manifest.clone(), String::new());
+    mgr.register_extension("acct-2", manifest, String::new());
+
+    let r1 = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.multi", "acct-1"),
+            "metadata.resolve",
+            json!({ "set": "token-1" }),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let r2 = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.multi", "acct-2"),
+            "metadata.resolve",
+            json!({ "set": "token-2" }),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_ne!(r1["instance"], r2["instance"]);
+    assert_eq!(mgr.active_worker_count(), 2);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 2);
+
+    // State in acct-1 never leaks to acct-2.
+    let check1 = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.multi", "acct-1"),
+            "metadata.resolve",
+            json!({}),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let check2 = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.multi", "acct-2"),
+            "metadata.resolve",
+            json!({}),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(check1["stored"], "token-1");
+    assert_eq!(check2["stored"], "token-2");
+
+    // Unloading one slot keeps the other isolated slot alive.
+    mgr.unload_extension_slot("acct-1", "ext.multi")
+        .await
+        .unwrap();
+    assert_eq!(
+        mgr.active_worker_keys(),
+        vec![WorkerKey::new("ext.multi", "acct-2")]
+    );
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn enforces_max_active_workers_4_with_lru_eviction() {
+    let (mgr, _behavior) = mock_manager(ExtHostConfig::default());
+    for i in 1..=5 {
+        let id = format!("ext.w{i}");
+        mgr.register_extension(DEFAULT_SLOT_ID, sample_manifest(&id, false), String::new());
+    }
+
+    // Activate w1, w2, w3, w4 in order -> pool full at 4.
+    for i in 1..=4 {
+        mgr.invoke_hook(&format!("ext.w{i}"), "metadata.resolve", json!({}))
+            .await
+            .unwrap();
+    }
+    assert_eq!(mgr.active_worker_count(), MAX_ACTIVE_WORKERS);
+
+    // Touch w1 so w2 becomes the least-recently-used idle worker.
+    mgr.invoke_hook("ext.w1", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+
+    // Invoking w5 must evict w2 (LRU) while keeping w1, w3, w4 alive.
+    mgr.invoke_hook("ext.w5", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(mgr.active_worker_count(), MAX_ACTIVE_WORKERS);
+    let keys = mgr.active_worker_keys();
+    assert!(keys.contains(&WorkerKey::default_slot("ext.w1")));
+    assert!(!keys.contains(&WorkerKey::default_slot("ext.w2")));
+    assert!(keys.contains(&WorkerKey::default_slot("ext.w3")));
+    assert!(keys.contains(&WorkerKey::default_slot("ext.w4")));
+    assert!(keys.contains(&WorkerKey::default_slot("ext.w5")));
+
+    // Re-invoking w2 transparently respawns it and evicts w3 (new LRU).
+    mgr.invoke_hook("ext.w2", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(mgr.active_worker_count(), MAX_ACTIVE_WORKERS);
+    let keys2 = mgr.active_worker_keys();
+    assert!(keys2.contains(&WorkerKey::default_slot("ext.w2")));
+    assert!(!keys2.contains(&WorkerKey::default_slot("ext.w3")));
+
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn enforces_max_concurrent_spawns_2() {
+    let behavior = Arc::new(MockWorkerBehavior {
+        spawn_delay: Duration::from_millis(45),
+        ..Default::default()
+    });
+    let factory = Arc::new(MockFactory {
+        behavior: behavior.clone(),
+    });
+    let mgr = Arc::new(ExtHostManager::from_parts(
+        None,
+        ExtHostConfig::default(),
+        factory,
+    ));
+
+    for i in 1..=4 {
+        mgr.register_extension(
+            DEFAULT_SLOT_ID,
+            sample_manifest(&format!("ext.conc{i}"), false),
+            String::new(),
+        );
+    }
+
+    let start_barrier = Arc::new(Barrier::new(4));
+    let mut tasks = Vec::new();
+    for i in 1..=4 {
+        let mgr_c = mgr.clone();
+        let bar = start_barrier.clone();
+        tasks.push(tokio::spawn(async move {
+            bar.wait().await;
+            mgr_c
+                .invoke_hook(&format!("ext.conc{i}"), "metadata.resolve", json!({}))
+                .await
+                .unwrap()
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+
+    assert_eq!(mgr.active_worker_count(), 4);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 4);
+    assert!(
+        behavior.peak_spawns.load(Ordering::Acquire) <= MAX_CONCURRENT_SPAWNS,
+        "peak concurrent spawns {} exceeded {}",
+        behavior.peak_spawns.load(Ordering::Acquire),
+        MAX_CONCURRENT_SPAWNS
+    );
+    assert_eq!(
+        behavior.peak_spawns.load(Ordering::Acquire),
+        MAX_CONCURRENT_SPAWNS
+    );
+
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn hibernate_idle_skips_in_flight_workers_and_shuts_down_idle_ones() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
+    let mgr = Arc::new(mgr);
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    *behavior.hold_hook.lock() = Some((started.clone(), release.clone()));
+
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest("ext.idle", false),
+        String::new(),
+    );
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest("ext.busy", false),
+        String::new(),
+    );
+
+    // Spawn both workers.
+    mgr.invoke_hook("ext.idle", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    mgr.invoke_hook("ext.busy", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(mgr.active_worker_count(), 2);
+
+    // Start an in-flight call on ext.busy and wait until it is executing.
+    let mgr_call = mgr.clone();
+    let busy_task = tokio::spawn(async move {
+        mgr_call
+            .invoke_hook("ext.busy", "metadata.resolve", json!({ "hold": true }))
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), started.notified())
+        .await
+        .expect("busy call should be in flight");
+
+    // hibernate_idle() MUST shut down ext.idle (in_flight == 0) and keep ext.busy (in_flight == 1).
+    let hibernated = mgr.hibernate_idle().await;
+    assert_eq!(hibernated, 1);
+    assert_eq!(
+        mgr.active_worker_keys(),
+        vec![WorkerKey::default_slot("ext.busy")]
+    );
+
+    // Release ext.busy; call completes cleanly and worker can now be hibernated.
+    release.notify_waiters();
+    let res = busy_task.await.unwrap().unwrap();
+    assert_eq!(res["ext_id"], "ext.busy");
+
+    let hibernated_after = mgr.hibernate_idle().await;
+    assert_eq!(hibernated_after, 1);
+    assert_eq!(mgr.active_worker_count(), 0);
+}
+
+#[tokio::test]
+async fn event_driven_idle_ttl_hibernates_ui_only_before_store_workers() {
+    let cfg = ExtHostConfig {
+        max_concurrent_spawns: 2,
+        max_active_workers: 4,
+        ui_only_idle_ttl: Duration::from_millis(60),
+        general_idle_ttl: Duration::from_millis(220),
+    };
+    let (mgr, _behavior) = mock_manager(cfg);
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest("ext.ui", true),
+        String::new(),
+    );
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest("ext.store", false),
+        String::new(),
+    );
+
+    mgr.invoke_hook("ext.ui", "ui.slot", json!({}))
+        .await
+        .unwrap();
+    mgr.invoke_hook("ext.store", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(mgr.active_worker_count(), 2);
+
+    // After ~120ms, UI-only worker (60ms TTL) should be hibernated while store worker (220ms) remains.
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        mgr.active_worker_keys(),
+        vec![WorkerKey::default_slot("ext.store")]
+    );
+
+    // After another ~180ms, store worker should also be hibernated (0 active workers).
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    assert_eq!(mgr.active_worker_count(), 0);
+}
+
+#[tokio::test]
+async fn kill_switch_excludes_cancellation_token_aborts_but_trips_on_real_failures() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
+    let mgr = Arc::new(mgr);
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    *behavior.hold_hook.lock() = Some((started.clone(), release.clone()));
+
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest("ext.cancel_safe", false),
+        String::new(),
+    );
+
+    // Pre-cancelled token never trips kill-switch.
+    let cancel_key = WorkerKey::default_slot("ext.cancel_safe");
+    for _ in 0..3 {
+        let token = CancellationToken::new();
+        token.cancel();
+        let err = mgr
+            .invoke_hook_for_slot(
+                &cancel_key,
+                "metadata.resolve",
+                json!({}),
+                None,
+                None,
+                token,
+            )
+            .await
+            .unwrap_err();
+        assert!(CallCancelledError::is_in(&err));
+    }
+    assert!(mgr.auto_disabled_extensions().is_empty());
+
+    // Mid-flight CancellationToken aborts (5 times) must NOT trip the 3-failure kill-switch.
+    for _ in 0..5 {
+        let token = CancellationToken::new();
+        let mgr_c = mgr.clone();
+        let tok_c = token.clone();
+        let key_c = cancel_key.clone();
+        let started_wait = started.notified();
+        tokio::pin!(started_wait);
+        started_wait.as_mut().enable();
+        let call = tokio::spawn(async move {
+            mgr_c
+                .invoke_hook_for_slot(
+                    &key_c,
+                    "metadata.resolve",
+                    json!({ "hold": true }),
+                    None,
+                    None,
+                    tok_c,
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), started_wait)
+            .await
+            .expect("call started");
+        token.cancel();
+        let err = call.await.unwrap().unwrap_err();
+        assert!(CallCancelledError::is_in(&err));
+        release.notify_waiters();
+    }
+    assert!(mgr.auto_disabled_extensions().is_empty());
+
+    // Next normal call still succeeds.
+    let ok = mgr
+        .invoke_hook("ext.cancel_safe", "metadata.resolve", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(ok["ext_id"], "ext.cancel_safe");
+
+    // 3 real worker failures DO trip the per-ext_id kill-switch.
+    behavior.fail_invocations.store(true, Ordering::Release);
+    for _ in 0..3 {
+        let err = mgr
+            .invoke_hook("ext.cancel_safe", "metadata.resolve", json!({}))
+            .await
+            .unwrap_err();
+        assert!(!CallCancelledError::is_in(&err));
+    }
+    assert_eq!(
+        mgr.auto_disabled_extensions(),
+        vec!["ext.cancel_safe".to_string()]
+    );
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn reverse_rpc_handler_receives_worker_context_and_slot_id() {
+    let (mgr, _behavior) = mock_manager(ExtHostConfig::default());
+    mgr.set_reverse_rpc_handler(Arc::new(|ctx, req| {
+        Box::pin(async move {
+            Ok(json!({
+                "method": req.method,
+                "ext_id": ctx.key.ext_id,
+                "slot_id": ctx.key.slot_id,
+                "probe": req.params["probe"],
+            }))
+        })
+    }));
+    mgr.register_extension("acct-42", sample_manifest("ext.rev", false), String::new());
+
+    let out = mgr
+        .invoke_hook_for_slot(
+            &WorkerKey::new("ext.rev", "acct-42"),
+            "store.sync",
+            json!({ "call_host": "host.kv.get", "probe": "secret-key" }),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        out["host"],
+        json!({
+            "method": "host.kv.get",
+            "ext_id": "ext.rev",
+            "slot_id": "acct-42",
+            "probe": "secret-key",
+        })
+    );
+    mgr.shutdown().await;
 }
 
 #[test]
@@ -41,19 +629,7 @@ fn mediated_url_enforces_https_allowlist_and_offline_mode() {
 
 #[test]
 fn rpc_wire_params_match_ext_host_schema() {
-    let manifest = ExtensionManifest {
-        manifest_version: 1,
-        id: "community.demo".into(),
-        name: "Demo".into(),
-        version: "1.0.0".into(),
-        api_version: "1".into(),
-        entry: "index.js".into(),
-        permissions: ExtensionPermissions {
-            library_read: true,
-            ui_slots: vec!["game_card_badge".into()],
-            ..Default::default()
-        },
-    };
+    let manifest = sample_manifest("community.demo", true);
     let load = build_load_params(&manifest, "irori.registerHook('ui.slot', () => null);");
     assert!(load.get("bundle").is_some(), "must send `bundle` key");
     assert!(load.get("source").is_none());
@@ -64,39 +640,11 @@ fn rpc_wire_params_match_ext_host_schema() {
         json!({ "game_id": "steam:440" }),
         Some("game_card_badge"),
         Some(120),
+        "inv:1",
     );
     assert_eq!(invoke["slot"], "game_card_badge");
     assert_eq!(invoke["timeout_ms"], 120);
-}
-
-#[tokio::test]
-async fn rpc_call_rejects_mismatched_response_id_as_transport_error() {
-    let (mut client_tx, mut server_rx) = tokio::io::duplex(4096);
-    let (mut server_tx, client_rx) = tokio::io::duplex(4096);
-    let mut client_reader = BufReader::new(client_rx);
-    let server = tokio::spawn(async move {
-        let mut reader = BufReader::new(&mut server_rx);
-        let _req = read_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-            .await
-            .unwrap()
-            .unwrap();
-        let wrong = RpcResponse::ok(Value::from(999u64), json!({ "ok": true }));
-        let bytes = serde_json::to_vec(&wrong).unwrap();
-        write_frame(&mut server_tx, &bytes).await.unwrap();
-    });
-    let err = rpc_call_streams(
-        &mut client_tx,
-        &mut client_reader,
-        1,
-        "ping",
-        json!({}),
-        RPC_TIMEOUT,
-    )
-    .await
-    .unwrap_err();
-    assert!(err.is_transport());
-    assert!(err.into_error().to_string().contains("mismatch"));
-    server.await.unwrap();
+    assert_eq!(invoke["invocation_id"], "inv:1");
 }
 
 #[test]
@@ -130,86 +678,4 @@ fn rpc_timeout_for_honors_custom_timeout_and_clamps_to_sandbox_cap() {
     assert_eq!(rpc_timeout_for(Some(150)), Duration::from_millis(1_150));
     assert_eq!(rpc_timeout_for(Some(15_000)), Duration::from_secs(16));
     assert_eq!(rpc_timeout_for(Some(99_000)), Duration::from_secs(31));
-}
-
-#[tokio::test]
-async fn rpc_call_streams_honors_custom_timeout_duration() {
-    let (mut client_tx, mut server_rx) = tokio::io::duplex(4096);
-    let (_server_tx, client_rx) = tokio::io::duplex(4096);
-    let mut client_reader = BufReader::new(client_rx);
-    let server = tokio::spawn(async move {
-        let mut reader = BufReader::new(&mut server_rx);
-        let _req = read_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-            .await
-            .unwrap();
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    });
-    let start = Instant::now();
-    let err = rpc_call_streams(
-        &mut client_tx,
-        &mut client_reader,
-        1,
-        "hook.invoke",
-        json!({}),
-        Duration::from_millis(40),
-    )
-    .await
-    .unwrap_err();
-    assert!(err.is_transport());
-    assert!(err.into_error().to_string().contains("timed out"));
-    assert!(
-        start.elapsed() < Duration::from_secs(1),
-        "custom timeout should fire well before default 6s RPC_TIMEOUT"
-    );
-    server.abort();
-}
-
-#[tokio::test]
-async fn rpc_call_streams_rejects_oversized_request_locally_without_breaking_transport() {
-    let (mut client_tx, mut server_rx) = tokio::io::duplex(4096);
-    let (mut server_tx, client_rx) = tokio::io::duplex(4096);
-    let mut client_reader = BufReader::new(client_rx);
-    let oversized = json!({ "blob": "x".repeat(DEFAULT_MAX_FRAME_BYTES + 128) });
-    let err = rpc_call_streams(
-        &mut client_tx,
-        &mut client_reader,
-        1,
-        "hook.invoke",
-        oversized,
-        RPC_TIMEOUT,
-    )
-    .await
-    .unwrap_err();
-    assert!(
-        !err.is_transport(),
-        "oversized outgoing request must fail locally as Remote so the worker stays alive"
-    );
-    assert!(err.into_error().to_string().contains("exceeded"));
-
-    // Stream must remain completely clean for the next normal RPC frame.
-    let server = tokio::spawn(async move {
-        let mut reader = BufReader::new(&mut server_rx);
-        let frame = read_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-            .await
-            .unwrap()
-            .unwrap();
-        let req: RpcRequest = serde_json::from_slice(&frame).unwrap();
-        assert_eq!(req.id, Some(json!(2)));
-        let resp = RpcResponse::ok(json!(2), json!({ "ok": true }));
-        let bytes = serde_json::to_vec(&resp).unwrap();
-        write_frame(&mut server_tx, &bytes).await.unwrap();
-    });
-    let ok = rpc_call_streams(
-        &mut client_tx,
-        &mut client_reader,
-        2,
-        "ping",
-        json!({}),
-        RPC_TIMEOUT,
-    )
-    .await
-    .map_err(RpcFailure::into_error)
-    .expect("subsequent request must succeed on intact pipe");
-    assert_eq!(ok, json!({ "ok": true }));
-    server.await.unwrap();
 }

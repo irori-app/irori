@@ -220,7 +220,7 @@ impl FoundSourcesView {
                     irori_ui::store_ports::launchers::XBOX_APP.into(),
                 )
                 .debug_selector(|| "found-launcher-xbox".into())
-                .icon(irori_ui::store_cards::store_icon(Runner::Xbox))
+                .icon(irori_ui::store_cards::store_icon(&Runner::Xbox))
                 .on_click(|_, _, cx| {
                     irori_ui::hooks::request_store_xbox_app(cx);
                     navigate(Route::Stores, cx);

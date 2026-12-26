@@ -570,7 +570,7 @@ impl Store for RecompStore {
         };
         let base = irori_core::store_helpers::resolve_install_base(
             request,
-            Runner::Recomp,
+            &Runner::Recomp,
             &(self.settings)(),
         );
         let install_dir = base.join(folder);

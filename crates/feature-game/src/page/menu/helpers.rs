@@ -30,7 +30,7 @@ pub(in crate::page) struct MenuFlags {
 
 impl MenuFlags {
     pub(super) fn of(id: &GameId, game: &GameInfo, cx: &App) -> Self {
-        let manages_installs = backend(cx).store_manages_installs(id.runner);
+        let manages_installs = backend(cx).store_manages_installs(&id.runner);
         let m = models(cx);
         let action = PrimaryAction::from_inputs(&ActionInputs::from_game(
             game,
@@ -51,7 +51,7 @@ impl MenuFlags {
     }
 }
 
-pub(super) fn client_store_name(runner: Runner, ubisoft_launcher: bool) -> &'static str {
+pub(super) fn client_store_name(runner: &Runner, ubisoft_launcher: bool) -> &str {
     if ubisoft_launcher {
         "Ubisoft Connect"
     } else {
@@ -77,7 +77,8 @@ pub(super) fn can_prepare_prefix(
     game: &GameInfo,
     host: irori_core::HostPlatform,
 ) -> bool {
-    game.browser_url.is_none() && offers_wine_submenu(id.runner, game.installed_platform(), host)
+    game.browser_url.is_none()
+        && offers_wine_submenu(id.runner.clone(), game.installed_platform(), host)
 }
 
 /// Whether `game` supports running first-launch preparation (`ops::prepare_game`):
@@ -380,7 +381,7 @@ pub(super) fn sandbox_launch_item(
     playable: bool,
     cx: &App,
 ) -> Option<PopupMenuItem> {
-    if !irori_runtime::sandbox::applies_to(id.runner) || game.browser_url.is_some() {
+    if !irori_runtime::sandbox::applies_to(&id.runner) || game.browser_url.is_some() {
         return None;
     }
     let cfg = configured.unwrap_or_else(|| backend(cx).sandbox_of(id));
@@ -406,7 +407,7 @@ pub(super) fn uninstall_danger_item(
     }
     if game.is_installed && (flags.client || flags.ubisoft_launcher) {
         let i = Arc::clone(id);
-        let store = client_store_name(id.runner, flags.ubisoft_launcher);
+        let store = client_store_name(&id.runner, flags.ubisoft_launcher);
         return Some(
             danger_menu_item(
                 t_args("game.menu.uninstall_in_client", &[("store", store)]),

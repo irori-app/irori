@@ -166,7 +166,7 @@ impl PreviewPane {
         let (time_ink, last_ink, fav_ink) = (ink(chart_5), ink(c.info), ink(c.warning));
         let hero_art = game.hero_art().map(str::to_owned);
         let logo =
-            StoreLogo::of_runner(game.runner()).map(|l| l.icon().xsmall().text_color(c.muted));
+            StoreLogo::of_runner(game.runner_ref()).map(|l| l.icon().xsmall().text_color(c.muted));
 
         let primary_target = if viewer_mode {
             PaletteTarget::Open(id.clone())
@@ -245,7 +245,7 @@ impl PreviewPane {
                                             .py(px(2.))
                                             .text_color(c.muted)
                                             .when_some(logo, |r, icon| r.child(icon))
-                                            .child(game.runner().store_name()),
+                                            .child(game.runner_ref().store_name().to_string()),
                                     )
                                     .child(
                                         h_flex()

@@ -177,7 +177,7 @@ impl Palette {
                 P::Feedback(way),
             );
         }
-        for &runner in stores {
+        for runner in stores {
             b.push(
                 arg_cmd(
                     "shell.palette.open_store",
@@ -185,7 +185,7 @@ impl Palette {
                     "shell.nav.stores",
                     I::Store,
                 ),
-                P::OpenStore(runner),
+                P::OpenStore(runner.clone()),
             );
         }
         #[cfg(feature = "feature-discover")]

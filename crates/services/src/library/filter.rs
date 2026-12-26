@@ -9,7 +9,7 @@ use super::{LibrarySnapshot, ScoreProvider};
 use crate::search::Query;
 use crate::userdata::UserData;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum StoreFilter {
     #[default]
     All,
@@ -122,8 +122,8 @@ impl LibraryFilter {
         let index = query.as_ref().map(|_| library.search());
         for (ix, g) in library.games.iter().enumerate() {
             // Shown by store, an entry is that store's copy.
-            let g = match self.store {
-                StoreFilter::Store(r) if g.runner() != r => {
+            let g = match &self.store {
+                StoreFilter::Store(r) if g.runner_ref() != r => {
                     if !library.has_copy_groups() {
                         continue;
                     }
@@ -146,8 +146,8 @@ impl LibraryFilter {
             } else if hidden && !self.show_hidden {
                 continue;
             }
-            if let StoreFilter::Store(r) = self.store
-                && g.runner() != r
+            if let StoreFilter::Store(r) = &self.store
+                && g.runner_ref() != r
             {
                 continue;
             }

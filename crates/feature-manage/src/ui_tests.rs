@@ -207,7 +207,7 @@ impl TestStore {
 #[async_trait]
 impl Store for TestStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -605,7 +605,7 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
     wait_for_settings_model(
         &mut vcx,
         "dropping a connected store saves ui.store_priority and updates SettingsModel",
-        |app| app.ui.store_priority.first().copied() == Some(Runner::Nile),
+        |app| app.ui.store_priority.first().cloned() == Some(Runner::Nile),
     );
     settle(&mut vcx);
 

@@ -423,9 +423,12 @@ impl BpStoreView {
                                 .items_center()
                                 .text_xs()
                                 .text_color(c.muted_foreground)
-                                .when_some(StoreLogo::of_runner(row.game.runner()), |h, logo| {
-                                    h.child(logo.icon().xsmall().text_color(c.muted_foreground))
-                                })
+                                .when_some(
+                                    StoreLogo::of_runner(row.game.runner_ref()),
+                                    |h, logo| {
+                                        h.child(logo.icon().xsmall().text_color(c.muted_foreground))
+                                    },
+                                )
                                 .child(store_name(row.game.runner()))
                                 .when(row.sessions > 0, |h| {
                                     h.child(format!(

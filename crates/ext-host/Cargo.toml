@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 irori-helper-ipc.workspace = true
 anyhow.workspace = true
-rquickjs.workspace = true
+rquickjs = { workspace = true, features = ["futures"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sync", "time"] }

@@ -33,7 +33,10 @@ pub use backdrop::{
 pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
 };
-pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
+pub use brand::{
+    BrandMark, BrandWordmark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG, clear_wordmark_cache,
+    protondb_icon,
+};
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
 };

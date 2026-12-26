@@ -21,7 +21,10 @@ use self::journal::Journal;
 pub use self::segmented::partial_bytes;
 use self::segmented::{SEGMENT_MIN_SIZE, SEGMENT_TARGET_SIZE};
 pub use self::support::SharedRateLimiter;
-use self::support::{ChunkCache, Signing, Waiting, check_free_space, disk_sizes, is_disk_full};
+use self::support::{
+    ChunkCache, Signing, Waiting, check_free_space, disk_sizes, ensure_file_write_safe,
+    is_disk_full,
+};
 use crate::adapt::{self, Gate, Hosts, Signals, Slump, Tuner, Window, classify};
 use crate::path;
 use crate::plan::FileEntry;
@@ -72,6 +75,9 @@ pub struct Options {
     /// Allow whole-file streams whose size is unknown (`0`) because the server
     /// did not announce `Content-Length`.
     pub allow_unknown_size: bool,
+    /// Disable automatic size adoption on `OverBudget` and fail closed instead
+    /// of re-probing a larger server-reported size.
+    pub strict_budget: bool,
 }
 
 impl Default for Options {
@@ -85,6 +91,7 @@ impl Default for Options {
             signer: None,
             rate_limiter: None,
             allow_unknown_size: false,
+            strict_budget: false,
         }
     }
 }
@@ -222,6 +229,9 @@ pub async fn download(
         if path::normalize(&f.path)? != f.path {
             bail!("file path {:?} is not normalised", f.path);
         }
+        let root = job.root.to_path_buf();
+        let rel = f.path.clone();
+        irori_core::task::spawn_blocking(move || ensure_file_write_safe(&root, &rel)).await??;
     }
     let checkpoints = match &opts.journal {
         Some(p) => Some(Journal::peek_checkpoints(p).await?),
@@ -286,6 +296,7 @@ pub async fn download(
         prefetch: (max / 4).clamp(4, 8),
         recycle: Recycle::default(),
         allow_unknown_size: opts.allow_unknown_size,
+        strict_budget: opts.strict_budget,
         segment_min_size: SEGMENT_MIN_SIZE,
         segment_target_size: SEGMENT_TARGET_SIZE,
         sparse_fn: irori_core::fs_part::set_sparse_if_supported,
@@ -366,6 +377,12 @@ pub async fn download(
 
     for rel in job.remove {
         let rel = path::normalize(rel)?;
+        let root = job.root.to_path_buf();
+        let check_rel = PathBuf::from(&rel);
+        irori_core::task::spawn_blocking(move || {
+            irori_core::archive_guard::ensure_no_symlinks(&root, &check_rel)
+        })
+        .await??;
         let p = path::join(job.root, &rel);
         match tokio::fs::remove_file(&p).await {
             Ok(()) => path::prune_empty_parents(job.root, &rel),
@@ -496,6 +513,7 @@ struct Ctx {
     prefetch: usize,
     recycle: Recycle,
     allow_unknown_size: bool,
+    strict_budget: bool,
     segment_min_size: u64,
     segment_target_size: u64,
     sparse_fn: fn(&std::fs::File) -> bool,
@@ -663,6 +681,7 @@ pub(crate) async fn download_with_test_config(
         prefetch: (max / 4).clamp(4, 8),
         recycle: Recycle::default(),
         allow_unknown_size: opts.allow_unknown_size,
+        strict_budget: opts.strict_budget,
         segment_min_size: seg.min_size,
         segment_target_size: seg.target_size,
         sparse_fn: seg.sparse_fn,

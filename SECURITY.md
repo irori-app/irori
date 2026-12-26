@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 84 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-extensions`, `irori-ext-host`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 86 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -163,6 +163,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
+- `crates/packs` (`crates/packs/src/lib.rs`)
 - `crates/psn` (`crates/psn/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
@@ -183,6 +184,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
 - `crates/store-emulation` (`crates/store-emulation/src/lib.rs`)
 - `crates/store-epic` (`crates/store-epic/src/lib.rs`)
+- `crates/store-extension` (`crates/store-extension/src/lib.rs`)
 - `crates/store-gamejolt` (`crates/store-gamejolt/src/lib.rs`)
 - `crates/store-gog` (`crates/store-gog/src/lib.rs`)
 - `crates/store-itch` (`crates/store-itch/src/lib.rs`)
@@ -259,6 +261,17 @@ Opt-in Windows game sandboxing ([`crates/windows-sandbox/src/`](crates/windows-s
 
 </details>
 
+### Extension Worker Sandbox (`irori-ext-host`)
+
+QuickJS extensions run out of process inside [`crates/ext-host/src/main.rs`](crates/ext-host/src/main.rs), isolated per OS without requiring elevation, while read-only host filesystem access is mediated through TOCTOU-free root-confined opening ([`crates/platform/src/confined_fs.rs`](crates/platform/src/confined_fs.rs): Unix `openat` + `O_NOFOLLOW` traversal, Windows reparse-point checks + `GetFinalPathNameByHandleW`):
+
+| Platform | Primary worker sandbox | Fallback / additional guardrails |
+| --- | --- | --- |
+| 🐧 Linux (native) | `bubblewrap` (`bwrap --unshare-all --die-with-parent --new-session --clearenv --disable-userns --tmpfs /tmp`), mounting `irori-ext-host` at a fixed path outside `/tmp` (AppImage compatible) with read-only `/.host-etc` and `/nix` when present. | `PR_SET_NO_NEW_PRIVS` + `RLIMIT` (`RLIMIT_CORE = 0`, `RLIMIT_NOFILE`, `RLIMIT_AS`, `RLIMIT_DATA`) applied async-signal-safely in `pre_exec` ([`crates/platform/src/process_hardening.rs`](crates/platform/src/process_hardening.rs)). |
+| 🐧 Linux (Flatpak) | `flatpak-spawn --sandbox --no-network --clear-env --watch-bus` (reaps the worker on parent D-Bus disconnect, plus immediate exit on stdin EOF). | `PR_SET_NO_NEW_PRIVS` + `RLIMIT` via [`crates/platform/src/process_hardening.rs`](crates/platform/src/process_hardening.rs) if the Flatpak portal is unavailable. |
+| 🪟 Windows (zero UAC) | `CreateRestrictedToken` (`DISABLE_MAX_PRIVILEGE \| LUA_TOKEN`, Low Integrity `S-1-16-4096`), Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, `ActiveProcessLimit = 1`, 128 MiB committed memory cap, `JOB_OBJECT_UILIMIT_ALL`), and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` inheriting strictly `stdin`/`stdout`/`stderr` ([`crates/windows-sandbox/src/ext_worker.rs`](crates/windows-sandbox/src/ext_worker.rs), [`crates/windows-sandbox/src/windows_ext_worker.rs`](crates/windows-sandbox/src/windows_ext_worker.rs)). | Zero UAC prompts; `instance.lock` and SQLite database handles cannot leak to the worker. |
+| 🍎 macOS | Cleared environment + `RLIMIT` (`RLIMIT_CORE = 0`, `RLIMIT_NOFILE`, `RLIMIT_DATA`) via [`crates/platform/src/process_hardening.rs`](crates/platform/src/process_hardening.rs). | Signed with hardened runtime and minimal entitlements in [`packaging/macos-ext-host.entitlements`](packaging/macos-ext-host.entitlements) without `com.apple.security.cs.allow-jit` (QuickJS uses no JIT). |
+
 ### OS Package Updates and macOS Runtime Verification
 
 - One-click Linux package-manager updates ([`crates/app-update/src/app_update/terminal.rs`](crates/app-update/src/app_update/terminal.rs)) only launch static commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside your visible system terminal (via `flatpak-spawn --host` inside Flatpak) so authentication prompts and package conflicts stay transparent and interactive.
@@ -319,6 +332,7 @@ These stay completely idle until you enable them or click the feature:
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
 | RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
 | Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `apexcompute.com` (Apex Neural Rendering docs link), `builds.lsfg-vk.dev` and `lsfg-vk.dev` (official `lsfg-vk` prebuilt Linux Vulkan layer releases and automatic daily updates for Irori-managed installs), `github.com`, `githubusercontent.com`, `raw.githubusercontent.com` (LOOT masterlists for sorting Bethesda mod plugins, cached for a day), `gitlab.com`, `codeberg.org`, `rpcs3.net` (user-triggered official RPCS3 patch database refresh), `archive.org` (user-triggered HD texture pack discovery and SHA-1 verified downloads for emulated games), `irori-app.github.io` (pre-resolved emulator catalog and release index), `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org`, plus any user-subscribed HTTPS JSON emulator catalogs and self-hosted GitLab/Forgejo origins (strict `https://`, validated manifests/paths, official IDs protected from override, and `fs_guard`-checked in-place updates) |
+| Community themes and extensions catalog (opt-in / user-triggered) | `addons.irori.app` (signed catalog index, theme/pack downloads, anonymous metrics, and user-initiated submissions; zero startup traffic unless enabled or browsed) |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
 | Cloud debrid for `.torrent` and `magnet:` downloads (opt-in, user API key in `<config>/debrid.json`) | `api.real-debrid.com`, `real-debrid.com`, `api.torbox.app`, `torbox.app`, `api.alldebrid.com`, `alldebrid.com` (zero startup traffic; Bearer/API key sent only to the selected provider; URLs stripped from transport errors) |
 | Linux SC Controller profile switching (opt-in per game, local only) | Local UNIX domain socket `$XDG_CONFIG_HOME/scc/daemon.socket` only when the user runs an external `scc-daemon` and assigns a per-game profile (`iroriScControllerProfile`); zero network traffic, zero subprocesses, and completely idle when absent |
@@ -368,7 +382,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 | Policy item | Details |
 | --- | --- |
-| Signed artifacts | Windows release binaries (`irori.exe`, `irori-sign-in.exe`) and Inno Setup installers (`Irori-*-windows-setup.exe`, `Irori-*-windows-arm64-setup.exe`) published at `github.com/irori-app/irori`. |
+| Signed artifacts | Windows release binaries (`irori.exe`, `irori-sign-in.exe`, `irori-ext-host.exe`) and Inno Setup installers (`Irori-*-windows-setup.exe`, `Irori-*-windows-arm64-setup.exe`) published at `github.com/irori-app/irori`. |
 | Build provenance | Every signed Windows artifact is compiled directly from public source in `irori-app/irori` by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) from a version tag (`v*`) on `main`. No binaries built on personal workstations are submitted for signing, and every Windows signing request requires manual approval. |
 | Current status | Irori has been accepted into SignPath Foundation's open-source code signing program with release artifact configurations in [`.signpath/artifact-configurations/executables.xml`](.signpath/artifact-configurations/executables.xml) and [`.signpath/artifact-configurations/installer.xml`](.signpath/artifact-configurations/installer.xml); Windows builds remain unsigned until the production certificate is enabled. |
 | Privacy | Irori collects no telemetry, analytics, or crash reports. All automatic and user-triggered network connections are documented in [Network and Privacy Policy](#network-and-privacy-policy) above. |

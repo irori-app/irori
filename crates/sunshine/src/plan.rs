@@ -70,7 +70,7 @@ pub fn wanted(
             let title = g.title.trim();
             // Two games of one title, from two stores, are told apart.
             let name = if seen[&title.to_lowercase()] > 1 {
-                format!("{title} ({})", store_label(id.runner))
+                format!("{title} ({})", store_label(&id.runner))
             } else {
                 title.to_string()
             };
@@ -94,7 +94,7 @@ pub fn wanted(
     out
 }
 
-fn store_label(runner: Runner) -> &'static str {
+fn store_label(runner: &Runner) -> &str {
     match runner {
         Runner::Sideload => "Irori",
         Runner::Emulation => "ROM",
@@ -156,9 +156,48 @@ pub fn mark_of(app: &Value, program: &str) -> Option<String> {
     Some(GameId::new(Runner::from_id(runner)?, app).key())
 }
 
+/// Whether `mark` belongs to a [`Runner::Extension`] that must not be pruned
+/// because extensions are temporarily suppressed (`--safe-mode`) or the
+/// extension is awaiting consent (`PendingConsent`).
+pub fn is_protected_extension_mark(
+    mark: &str,
+    suppressed: bool,
+    pending_consent: &std::collections::HashSet<String>,
+) -> bool {
+    let Some((runner_id, _)) = mark.split_once(':') else {
+        return false;
+    };
+    let Some(runner) = Runner::from_id(runner_id) else {
+        return false;
+    };
+    let Some(ext_id) = runner.extension_id() else {
+        return false;
+    };
+    suppressed || pending_consent.contains(ext_id)
+}
+
 /// What to change so Sunshine lists `wanted` among Irori's applications.
 /// Other applications are never touched.
 pub fn steps(current: &[Value], wanted: &[Wanted], program: &str) -> Vec<Step> {
+    steps_preserving(
+        current,
+        wanted,
+        program,
+        false,
+        &std::collections::HashSet::new(),
+    )
+}
+
+/// Like [`steps`], without pruning entries belonging to [`Runner::Extension`]
+/// while extensions are temporarily suppressed (`--safe-mode`) or listed in
+/// `pending_consent`.
+pub fn steps_preserving(
+    current: &[Value],
+    wanted: &[Wanted],
+    program: &str,
+    suppressed: bool,
+    pending_consent: &std::collections::HashSet<String>,
+) -> Vec<Step> {
     let mut ours: BTreeMap<String, &Value> = BTreeMap::new();
     let mut extra = Vec::new();
     for app in current {
@@ -177,7 +216,11 @@ pub fn steps(current: &[Value], wanted: &[Wanted], program: &str) -> Vec<Step> {
             Some(_) => {}
         }
     }
-    out.extend(ours.into_keys().map(Step::Remove));
+    out.extend(
+        ours.into_keys()
+            .filter(|mark| !is_protected_extension_mark(mark, suppressed, pending_consent))
+            .map(Step::Remove),
+    );
     out
 }
 
@@ -567,5 +610,45 @@ mod tests {
         let updated = merged(Some(&old_unmarked), &w, None);
         assert_eq!(updated["prep-cmd"], old_unmarked["prep-cmd"]);
         assert_eq!(updated["detached"], old_unmarked["detached"]);
+    }
+
+    #[test]
+    fn preserves_extension_entries_under_suppression_or_pending_consent() {
+        let ext_a = Runner::extension("community.alpha").unwrap();
+        let ext_b = Runner::extension("community.beta").unwrap();
+        let wanted_a = Wanted {
+            id: "ext.community.alpha:game1".into(),
+            name: "Alpha Game".into(),
+            cmd: cmd(&GameId::new(ext_a, "game1")).unwrap(),
+            cover: None,
+        };
+        let wanted_b = Wanted {
+            id: "ext.community.beta:game2".into(),
+            name: "Beta Game".into(),
+            cmd: cmd(&GameId::new(ext_b, "game2")).unwrap(),
+            cover: None,
+        };
+        let current = vec![
+            merged(None, &wanted_a, None),
+            merged(None, &wanted_b, None),
+            json!({"name": "Old GOG", "cmd": "x", MARK: "gog:gone"}),
+        ];
+
+        // Under --safe-mode suppression: neither extension entry is pruned, native gone entry is.
+        let empty = std::collections::HashSet::new();
+        assert_eq!(
+            steps_preserving(&current, &[], PROGRAM, true, &empty),
+            [Step::Remove("gog:gone".into())]
+        );
+
+        // Under PendingConsent for community.alpha only: alpha stays, beta and gog are pruned.
+        let pending = std::collections::HashSet::from(["community.alpha".to_string()]);
+        assert_eq!(
+            steps_preserving(&current, &[], PROGRAM, false, &pending),
+            [
+                Step::Remove("ext.community.beta:game2".into()),
+                Step::Remove("gog:gone".into()),
+            ]
+        );
     }
 }

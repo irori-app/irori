@@ -287,7 +287,7 @@ impl UserActionsPanel {
         self.actions = b.settings.game(&self.id).actions;
         let platform = b.game(&self.id).and_then(|g| g.installed_platform());
         self.prefix_possible =
-            prefix_possible_for(self.id.runner, platform, HostPlatform::current());
+            prefix_possible_for(self.id.runner.clone(), platform, HostPlatform::current());
     }
 
     fn save(&mut self, actions: Vec<UserAction>, cx: &mut Context<Self>) {

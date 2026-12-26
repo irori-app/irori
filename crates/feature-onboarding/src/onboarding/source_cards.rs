@@ -344,7 +344,7 @@ pub(super) fn render_xbox_local_card(
                 .gap_2p5()
                 .items_center()
                 .child(icon_badge(
-                    store_icon(Runner::Xbox).small(),
+                    store_icon(&Runner::Xbox).small(),
                     rems(2.5),
                     tone,
                     c.secondary,
@@ -454,7 +454,7 @@ pub(super) fn render_steam_local_card(
                 .gap_2p5()
                 .items_center()
                 .child(icon_badge(
-                    store_icon(Runner::Steam).small(),
+                    store_icon(&Runner::Steam).small(),
                     rems(2.5),
                     tone,
                     c.secondary,
@@ -613,7 +613,7 @@ pub(super) fn render_store_chip(
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let runner = card.runner;
+    let runner = card.runner.clone();
     let signed_in = store_is_signed_in(card);
     let success_fg = legible(c.success, &[c.secondary], TEXT_CONTRAST, cx);
 
@@ -675,14 +675,18 @@ pub(super) fn render_store_chip(
         )
         .debug_selector(move || btn_sel.clone())
         .disabled(!online)
-        .on_click(move |_, window, cx| {
-            if enable_first {
-                backend_op(cx, move |b| {
-                    b.settings
-                        .update_app(|app| set_store_enabled(app, runner, true));
-                });
+        .on_click({
+            let runner = runner.clone();
+            move |_, window, cx| {
+                if enable_first {
+                    let runner = runner.clone();
+                    backend_op(cx, move |b| {
+                        b.settings
+                            .update_app(|app| set_store_enabled(app, &runner, true));
+                    });
+                }
+                open_login_dialog(runner.clone(), window, cx);
             }
-            open_login_dialog(runner, window, cx);
         })
         .into_any_element()
     };
@@ -695,7 +699,7 @@ pub(super) fn render_store_chip(
                 .gap_2()
                 .items_center()
                 .child(icon_badge(
-                    store_icon(runner).small(),
+                    store_icon(&runner).small(),
                     rems(2.0),
                     signed_in.then_some(c.success),
                     c.secondary,
@@ -708,7 +712,7 @@ pub(super) fn render_store_chip(
                         .text_sm()
                         .font_semibold()
                         .truncate()
-                        .child(runner.store_name()),
+                        .child(runner.store_name().to_string()),
                 ),
         )
         .child(div().flex_shrink_0().child(right))

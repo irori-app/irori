@@ -158,7 +158,7 @@ pub struct Entry {
 
 impl Entry {
     fn game(&self) -> GameId {
-        GameId::new(self.runner, self.app_name.as_str())
+        GameId::new(self.runner.clone(), self.app_name.as_str())
     }
 
     fn is(&self, program: &str) -> bool {
@@ -192,11 +192,11 @@ impl Journal {
             // The pair from before Irori stays what clearing puts back.
             Some(entry) => {
                 entry.written = number.to_string();
-                entry.runner = game.runner;
+                entry.runner = game.runner.clone();
                 entry.app_name = game.app_name.to_string();
             }
             None => self.entries.push(Entry {
-                runner: game.runner,
+                runner: game.runner.clone(),
                 app_name: game.app_name.to_string(),
                 program: program.to_string(),
                 previous: current

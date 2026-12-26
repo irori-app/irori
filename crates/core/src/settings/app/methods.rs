@@ -14,7 +14,7 @@ impl AppSettings {
     /// `iroriInstallPerStore` the store's own folder inside it, named as the
     /// store is (`Epic Games`, `GOG`). Stores whose games Irori doesn't
     /// install, and added games, keep `defaultInstallPath`.
-    pub fn install_folder(&self, runner: Runner) -> String {
+    pub fn install_folder(&self, runner: &Runner) -> String {
         if let Some(custom) = self
             .store_install_folders
             .get(runner.id())
@@ -27,7 +27,7 @@ impl AppSettings {
     }
 
     /// Whether `runner` has an explicit per-store install folder override.
-    pub fn has_custom_install_folder(&self, runner: Runner) -> bool {
+    pub fn has_custom_install_folder(&self, runner: &Runner) -> bool {
         self.store_install_folders
             .get(runner.id())
             .is_some_and(|s| !s.trim().is_empty())
@@ -37,7 +37,7 @@ impl AppSettings {
     /// folder `base`: `base` itself, or with `iroriInstallPerStore` the
     /// store's own folder inside it, as [`Self::install_folder`] does for the
     /// default one.
-    pub fn install_folder_in(&self, base: &str, runner: Runner) -> String {
+    pub fn install_folder_in(&self, base: &str, runner: &Runner) -> String {
         if !self.install_per_store || base.trim().is_empty() || !installs_per_store(runner) {
             return base.to_string();
         }
@@ -99,7 +99,7 @@ impl AppSettings {
 
     /// Effective sandbox defaults for `runner`: per-store override when set,
     /// otherwise the global game default (`self.game.sandbox`).
-    pub fn store_sandbox_for(&self, runner: Runner) -> SandboxSettings {
+    pub fn store_sandbox_for(&self, runner: &Runner) -> SandboxSettings {
         self.store_sandbox
             .get(runner.id())
             .copied()

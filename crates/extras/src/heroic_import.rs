@@ -435,16 +435,16 @@ fn collect_app_names(v: &Value, default: Runner, out: &mut HashMap<String, Runne
                     .get("runner")
                     .and_then(Value::as_str)
                     .and_then(Runner::from_id)
-                    .unwrap_or(default);
+                    .unwrap_or_else(|| default.clone());
                 out.entry(name.to_string()).or_insert(runner);
             }
             for child in map.values() {
-                collect_app_names(child, default, out, depth + 1);
+                collect_app_names(child, default.clone(), out, depth + 1);
             }
         }
         Value::Array(items) => {
             for child in items {
-                collect_app_names(child, default, out, depth + 1);
+                collect_app_names(child, default.clone(), out, depth + 1);
             }
         }
         _ => {}

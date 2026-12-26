@@ -119,8 +119,8 @@ impl EmulationStore {
         Self::with_parts(
             bus,
             settings,
-            paths.store_config_dir(Runner::Emulation),
-            paths.store_cache_dir(Runner::Emulation),
+            paths.store_config_dir(&Runner::Emulation),
+            paths.store_cache_dir(&Runner::Emulation),
             Some(irori_extras::launchbox::METADATA_URL.into()),
         )
     }

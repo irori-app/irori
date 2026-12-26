@@ -209,7 +209,7 @@ struct StubStore {
 #[irori_core::async_trait]
 impl irori_core::Store for StubStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     fn user(&self) -> Option<irori_core::UserInfo> {
         Some(irori_core::UserInfo::default())

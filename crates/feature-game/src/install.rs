@@ -127,7 +127,7 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
     if id.runner.is_read_only() {
         return;
     }
-    if !backend(cx).store_manages_installs(id.runner) {
+    if !backend(cx).store_manages_installs(&id.runner) {
         if mode == InstallMode::Install {
             crate::ops::client_action(&id, irori_core::ClientAction::Install, window, cx);
         }
@@ -315,7 +315,7 @@ fn build_install_targets(
             },
         );
     }
-    let path = app.install_folder(id.runner);
+    let path = app.install_folder(&id.runner);
     if mode != InstallMode::Install {
         return (path, Vec::new());
     }
@@ -370,7 +370,7 @@ impl InstallSheet {
         let install = game.install.as_ref();
         let owners: Vec<(String, String)> = if mode == InstallMode::Install && !game.is_installed {
             let accounts = irori_ui::models(cx).accounts.read(cx);
-            let accounts = accounts.accounts(id.runner);
+            let accounts = accounts.accounts(&id.runner);
             let list: Vec<_> = b
                 .library()
                 .owners(&id)
@@ -550,7 +550,7 @@ impl InstallSheet {
             .settings
             .read(cx)
             .app
-            .install_folder_in(&target.base_path, self.id.runner);
+            .install_folder_in(&target.base_path, &self.id.runner);
         self.path.update(cx, |s, cx| s.set_value(dir, window, cx));
         self.refresh_disk(window, cx);
     }

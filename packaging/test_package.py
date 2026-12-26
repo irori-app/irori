@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import struct
 import subprocess
@@ -338,6 +339,42 @@ class LinuxPackagingTests(unittest.TestCase):
             self.build_appimage()
         self.assertFalse((self.root / "output").exists())
 
+    def test_ext_host_must_start_without_webkitgtk(self):
+        write_elf(self.binaries / "irori-ext-host", ["libwebkit2gtk-4.1.so.0", "libc.so.6"])
+        with self.assertRaisesRegex(RuntimeError, "irori-ext-host links libwebkit2gtk"):
+            self.build_appimage()
+        self.assertFalse((self.root / "output").exists())
+
+    @needs_posix_links
+    def test_appimage_refuses_missing_library_linked_by_ext_host(self):
+        write_elf(self.binaries / "irori-ext-host", ["libsomething.so.3", "libc.so.6"])
+        with self.assertRaisesRegex(FileNotFoundError, r"libsomething\.so\.3"):
+            self.build_appimage()
+
+    @needs_posix_links
+    def test_appimage_bundles_ext_host_libraries_for_sharun(self):
+        lib = self.system / "usr/lib/x86_64-linux-gnu"
+        write_elf(lib / "libcap.so.2", ["libc.so.6"])
+        write_elf(self.binaries / "irori-ext-host", ["libcap.so.2", "libc.so.6"])
+        _, seen = self.build_appimage()
+        self.assertIn("usr/shared/lib/libcap.so.2", seen["files"])
+        self.assertIn("usr/shared/bin/irori-ext-host", seen["files"])
+        self.assertEqual(seen["inodes"]["usr/bin/irori-ext-host"], seen["inodes"]["usr/sharun"])
+
+    @needs_posix_links
+    def test_make_appimage_requires_ext_host_binary(self):
+        root = Path(package.__file__).resolve().parent.parent
+        output = self.root / "output-missing-ext"
+        output.mkdir()
+        with self.assertRaisesRegex(FileNotFoundError, "irori-ext-host"):
+            package.make_appimage(
+                root,
+                [self.binaries / "irori", self.binaries / "irori-sign-in"],
+                output,
+                self.version(),
+                "x86_64",
+            )
+
     def test_mixed_and_other_architectures_are_rejected(self):
         write_elf(self.binaries / "irori-sign-in", ["libc.so.6"], machine=package.ELF_AARCH64)
         with self.assertRaisesRegex(ValueError, "different architectures: aarch64, x86_64"):
@@ -457,6 +494,78 @@ class MacPackagingTests(unittest.TestCase):
         source = (Path(package.__file__).resolve().parent.parent / "crates/runtime/src/windows_file.rs").read_text()
         line = next(l for l in source.splitlines() if l.startswith("pub const EXTENSIONS"))
         self.assertEqual(re.findall(r'"([a-z]+)"', line), package.WINDOWS_FILE_EXTENSIONS)
+
+    def test_macos_ext_host_entitlements_omit_allow_jit(self):
+        root = Path(package.__file__).resolve().parent.parent
+        app_ent = plistlib.loads((root / "packaging/macos.entitlements").read_bytes())
+        ext_ent = plistlib.loads((root / "packaging/macos-ext-host.entitlements").read_bytes())
+        self.assertTrue(app_ent.get("com.apple.security.cs.allow-jit"))
+        self.assertNotIn("com.apple.security.cs.allow-jit", ext_ent)
+        self.assertEqual(ext_ent, {})
+
+        identity = "Developer ID Application: Irori Test (ABCDE12345)"
+        ext_cmd = package.macos_codesign_command(root, Path("Irori.app/Contents/MacOS/irori-ext-host"), identity)
+        sign_in_cmd = package.macos_codesign_command(root, Path("Irori.app/Contents/MacOS/irori-sign-in"), identity)
+        app_cmd = package.macos_codesign_command(root, Path("Irori.app"), identity)
+        self.assertEqual(
+            ext_cmd[ext_cmd.index("--entitlements") + 1],
+            str(root / "packaging/macos-ext-host.entitlements"),
+        )
+        self.assertEqual(
+            sign_in_cmd[sign_in_cmd.index("--entitlements") + 1],
+            str(root / "packaging/macos.entitlements"),
+        )
+        self.assertEqual(
+            app_cmd[app_cmd.index("--entitlements") + 1],
+            str(root / "packaging/macos.entitlements"),
+        )
+
+        # Ad-hoc signing keeps omitting runtime/entitlements flags.
+        adhoc_cmd = package.macos_codesign_command(root, Path("Irori.app/Contents/MacOS/irori-ext-host"), "-")
+        self.assertNotIn("--entitlements", adhoc_cmd)
+
+    def test_macos_package_signs_ext_host_with_no_jit_entitlements(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name)
+        binaries = tmp / "bin"
+        binaries.mkdir()
+        for name in ("irori", "irori-sign-in", "irori-ext-host"):
+            (binaries / name).write_bytes(b"macho")
+        output = tmp / "out"
+        codesign_calls = []
+
+        def fake_run(command, check=False, capture_output=False, text=False):
+            if command[0] == "otool":
+                return subprocess.CompletedProcess(command, 0, stdout="\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n")
+            if command[0] == "lipo":
+                return subprocess.CompletedProcess(command, 0, stdout="arm64\n")
+            if command[0] == "codesign":
+                codesign_calls.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            if command[0] == "ditto":
+                Path(command[-1]).write_bytes(b"zip")
+                return subprocess.CompletedProcess(command, 0)
+            raise AssertionError(f"unexpected subprocess call: {command}")
+
+        identity = "Developer ID Application: Irori Test (ABCDE12345)"
+        with patch.dict(os.environ, {"IRORI_SIGN_IDENTITY": identity}), \
+             patch.object(package.subprocess, "run", side_effect=fake_run):
+            package.package("macos", binaries, output)
+
+        root = Path(package.__file__).resolve().parent.parent
+        ext_calls = [c for c in codesign_calls if Path(c[-1]).name == "irori-ext-host"]
+        self.assertEqual(len(ext_calls), 1)
+        self.assertEqual(
+            ext_calls[0][ext_calls[0].index("--entitlements") + 1],
+            str(root / "packaging/macos-ext-host.entitlements"),
+        )
+        sign_in_calls = [c for c in codesign_calls if Path(c[-1]).name == "irori-sign-in"]
+        self.assertEqual(len(sign_in_calls), 1)
+        self.assertEqual(
+            sign_in_calls[0][sign_in_calls[0].index("--entitlements") + 1],
+            str(root / "packaging/macos.entitlements"),
+        )
 
 
 class WindowsPackagingTests(unittest.TestCase):

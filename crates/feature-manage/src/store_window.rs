@@ -38,7 +38,7 @@ pub fn store_window_stores(cx: &App) -> Vec<Runner> {
         .into_iter()
         .filter(|c| ACCOUNT_STORES.contains(&c.runner))
         .map(|c| c.runner)
-        .filter(|&runner| website_url_and_blurb(runner).is_some())
+        .filter(|runner| website_url_and_blurb(runner.clone()).is_some())
         .collect()
 }
 
@@ -47,7 +47,7 @@ pub fn store_window_stores(cx: &App) -> Vec<Runner> {
 /// a store window shows `url` in the browser.
 pub fn open_store_window(runner: Runner, url: Option<String>, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
-    let Some(site) = store_site(runner) else {
+    let Some(site) = store_site(runner.clone()) else {
         // Steam, added games and the launchers have no store window.
         if let Some(url) = url.as_deref().and_then(irori_ui::web_url) {
             cx.open_url(&url);
@@ -71,15 +71,18 @@ pub fn open_store_window(runner: Runner, url: Option<String>, window: &mut Windo
     };
 
     let (pages, commands) = mpsc::unbounded();
-    cx.global_mut::<StoreWindows>().0.insert(runner, pages);
+    cx.global_mut::<StoreWindows>()
+        .0
+        .insert(runner.clone(), pages);
     let (external_tx, mut external) = mpsc::unbounded();
-    let args = window_args(runner, url);
+    let args = window_args(runner.clone(), url);
     let b = irori_ui::backend(cx);
+    let task_runner = runner.clone();
     let task = irori_ui::run(cx, async move {
         let shown = show(helper, args, commands, external_tx).await;
         // Whatever happened in the window, a purchase may have.
-        if b.store(runner).is_some_and(|s| s.user().is_some()) {
-            let _ = b.refresh_store(runner, false).await;
+        if b.store(&task_runner).is_some_and(|s| s.user().is_some()) {
+            let _ = b.refresh_store(&task_runner, false).await;
         }
         shown
     });
@@ -133,7 +136,7 @@ fn labels() -> Map<String, Value> {
 
 /// The helper's arguments after [`STORE_FLAG`].
 fn window_args(runner: Runner, url: String) -> Vec<String> {
-    let profile = Paths::get().store_window_dir(runner);
+    let profile = Paths::get().store_window_dir(&runner);
     vec![
         "--url".into(),
         url,

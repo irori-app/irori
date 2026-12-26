@@ -5194,6 +5194,7 @@ dependencies = [
  "irori-library",
  "irori-manage",
  "irori-onboarding",
+ "irori-packs",
  "irori-psn",
  "irori-recomp",
  "irori-runtime",
@@ -5208,6 +5209,7 @@ dependencies = [
  "irori-sign-in",
  "irori-stats",
  "irori-steam",
+ "irori-store-extension",
  "irori-ui",
  "irori-wine",
  "irori-xbox",
@@ -5695,15 +5697,26 @@ name = "irori-extensions"
 version = "1.6.8"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "hex",
  "irori-core",
  "irori-helper-ipc",
+ "irori-platform",
+ "irori-secrets",
+ "irori-windows-sandbox",
  "parking_lot",
+ "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
  "url",
+ "uuid 1.29.3",
+ "which 8.0.7",
  "zip",
 ]
 
@@ -6302,6 +6315,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-packs"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "hex",
+ "image",
+ "irori-core",
+ "read-fonts 0.41.0",
+ "ring",
+ "roxmltree 0.21.3",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tracing",
+ "uuid 1.29.3",
+ "zip",
+]
+
+[[package]]
 name = "irori-platform"
 version = "1.6.8"
 dependencies = [
@@ -6634,6 +6668,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-ludusavi",
+ "irori-packs",
  "irori-runtime",
  "irori-secrets",
  "irori-services",
@@ -6873,6 +6908,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-store-extension"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "flate2",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-extensions",
+ "irori-runtime",
+ "irori-secrets",
+ "parking_lot",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "irori-sunshine"
 version = "1.6.8"
 dependencies = [
@@ -6934,6 +6994,7 @@ dependencies = [
  "irori-engines",
  "irori-extras",
  "irori-gamepad",
+ "irori-packs",
  "irori-platform",
  "irori-rich-text",
  "irori-runtime",
@@ -6978,6 +7039,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-engines",
+ "irori-packs",
  "irori-reshade",
  "irori-services",
  "irori-services-emulation",
@@ -10793,6 +10855,7 @@ version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e1d41096cc0f517c0549e590c4aeca7ddde905b5e8db4a30b184210378f5bc5"
 dependencies = [
+ "async-lock",
  "hashbrown 0.17.1",
  "relative-path",
  "rquickjs-sys",

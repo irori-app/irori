@@ -86,7 +86,7 @@ fn window_status_card(
                 .bg(tone.opacity(0.14))
                 .border_1()
                 .border_color(tone.opacity(0.34))
-                .child(store_icon(runner).small().text_color(icon_fg)),
+                .child(store_icon(&runner).small().text_color(icon_fg)),
         )
         .child(
             v_flex()
@@ -147,21 +147,7 @@ impl Render for LoginDialog {
                 None,
                 cx,
             ),
-            FlowState::Microsoft { .. } => {
-                let status = if self.submitting {
-                    t("manage.login.window.finishing")
-                } else if open && self.approval.is_some() {
-                    t("manage.login.microsoft.approving")
-                } else if open {
-                    t_args(
-                        "manage.login.window.waiting",
-                        &[("store", login_name(self.runner))],
-                    )
-                } else {
-                    t("manage.login.window.closed")
-                };
-                window_status_card(self.runner, open || self.submitting, status, None, cx)
-            }
+            FlowState::Microsoft { .. } => self.microsoft_window_status(open, cx),
             FlowState::Ready { .. } if !matches!(self.window, SignInWindow::None) => {
                 let hint = (open && !self.submitting)
                     .then(|| self.window_hint())
@@ -171,12 +157,18 @@ impl Render for LoginDialog {
                 } else if open {
                     t_args(
                         "manage.login.window.waiting",
-                        &[("store", login_name(self.runner))],
+                        &[("store", login_name(&self.runner))],
                     )
                 } else {
                     t("manage.login.window.closed")
                 };
-                window_status_card(self.runner, open || self.submitting, status, hint, cx)
+                window_status_card(
+                    self.runner.clone(),
+                    open || self.submitting,
+                    status,
+                    hint,
+                    cx,
+                )
             }
             FlowState::Ready {
                 instructions,
@@ -205,7 +197,7 @@ impl Render for LoginDialog {
                         None,
                         t_args(
                             "manage.login.another_in_browser",
-                            &[("store", login_name(self.runner))],
+                            &[("store", login_name(&self.runner))],
                         ),
                         None,
                         cx,
@@ -301,6 +293,28 @@ impl Render for LoginDialog {
 }
 
 impl LoginDialog {
+    fn microsoft_window_status(&self, open: bool, cx: &Context<Self>) -> AnyElement {
+        let status = if self.submitting {
+            t("manage.login.window.finishing")
+        } else if open && self.approval.is_some() {
+            t("manage.login.microsoft.approving")
+        } else if open {
+            t_args(
+                "manage.login.window.waiting",
+                &[("store", login_name(&self.runner))],
+            )
+        } else {
+            t("manage.login.window.closed")
+        };
+        window_status_card(
+            self.runner.clone(),
+            open || self.submitting,
+            status,
+            None,
+            cx,
+        )
+    }
+
     fn browser_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         h_flex()
             .flex_wrap()

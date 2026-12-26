@@ -240,7 +240,7 @@ pub(super) fn tag(n: &Notice) -> Option<String> {
                 | "shell.notice.update_available"
         )
     );
-    match (&n.game, n.account) {
+    match (&n.game, &n.account) {
         (Some(id), _) if lifecycle => Some(format!("irori-game-{id}")),
         (None, Some(runner)) => Some(format!("irori-account-{}", runner.id())),
         _ => None,

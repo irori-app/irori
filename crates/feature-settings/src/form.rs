@@ -279,7 +279,7 @@ impl SettingsForm {
                         && ((!f.path.starts_with("iroriSandbox.")
                             && f.path != "panel.windows-sandbox")
                             || (!is_packaged_sideload
-                                && irori_runtime::sandbox::applies_to(id.runner)))
+                                && irori_runtime::sandbox::applies_to(&id.runner)))
                         && (!is_packaged_sideload || f.path != "targetExe")
                         && (!is_ms_store_game || f.path != "launcherArgs")
                         && (f.path != "iroriWorkingDir" || is_flatpak_game)
@@ -290,7 +290,7 @@ impl SettingsForm {
                                 | "iroriSessionTrackFolder"
                         ) || is_trackable_sideload)
                         && (f.path != irori_services::file_achievements::APP_ID_KEY
-                            || irori_services::file_achievements::applies_to(id.runner))
+                            || irori_services::file_achievements::applies_to(id.runner.clone()))
                         && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
                 }
             })

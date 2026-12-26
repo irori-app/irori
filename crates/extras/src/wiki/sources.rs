@@ -212,7 +212,7 @@ pub async fn steam_deck_batch(
 }
 
 /// GamesDB platform name of a runner.
-pub fn gamesdb_store(runner: Runner) -> Option<&'static str> {
+pub fn gamesdb_store(runner: &Runner) -> Option<&'static str> {
     match runner {
         Runner::Legendary => Some("epic"),
         Runner::Gog => Some("gog"),
@@ -226,7 +226,8 @@ pub fn gamesdb_store(runner: Runner) -> Option<&'static str> {
         | Runner::Emulation
         | Runner::Launchers
         | Runner::Recomp
-        | Runner::Psn => None,
+        | Runner::Psn
+        | Runner::Extension(_) => None,
     }
 }
 
@@ -247,8 +248,8 @@ pub fn parse_gamesdb(json: &serde_json::Value) -> Option<String> {
 
 /// Steam app ID of a store game according to GOG's GamesDB. A Steam game's
 /// app name is its Steam app ID.
-pub async fn gamesdb_steam_id(runner: Runner, app_name: &str) -> Result<Option<String>> {
-    if runner == Runner::Steam {
+pub async fn gamesdb_steam_id(runner: &Runner, app_name: &str) -> Result<Option<String>> {
+    if *runner == Runner::Steam {
         return Ok(Some(app_name.to_string()));
     }
     let Some(store) = gamesdb_store(runner) else {
@@ -271,7 +272,7 @@ pub async fn gamesdb_steam_id(runner: Runner, app_name: &str) -> Result<Option<S
 }
 
 /// umu database store name of a runner.
-pub fn umu_store(runner: Runner) -> Option<&'static str> {
+pub fn umu_store(runner: &Runner) -> Option<&'static str> {
     match runner {
         Runner::Gog => Some("gog"),
         Runner::Legendary => Some("egs"),
@@ -285,7 +286,8 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         | Runner::Emulation
         | Runner::Launchers
         | Runner::Recomp
-        | Runner::Psn => None,
+        | Runner::Psn
+        | Runner::Extension(_) => None,
     }
 }
 
@@ -300,7 +302,7 @@ pub fn parse_umu(json: &serde_json::Value) -> Option<String> {
 }
 
 /// Query the umu database.
-pub async fn umu_lookup(runner: Runner, app_name: &str) -> Result<Option<String>> {
+pub async fn umu_lookup(runner: &Runner, app_name: &str) -> Result<Option<String>> {
     let Some(store) = umu_store(runner) else {
         return Ok(None);
     };
@@ -351,7 +353,7 @@ mod tests {
             Some("umu-1091500")
         );
         assert_eq!(parse_umu(&json!([])), None);
-        assert_eq!(gamesdb_store(Runner::Sideload), None);
-        assert_eq!(umu_store(Runner::Legendary), Some("egs"));
+        assert_eq!(gamesdb_store(&Runner::Sideload), None);
+        assert_eq!(umu_store(&Runner::Legendary), Some("egs"));
     }
 }

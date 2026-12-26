@@ -42,7 +42,7 @@ impl Backend {
         id: &GameId,
         language: &str,
     ) -> Option<Result<Vec<Achievement>>> {
-        if !self.settings.app().file_achievements || !applies_to(id.runner) {
+        if !self.settings.app().file_achievements || !applies_to(id.runner.clone()) {
             return None;
         }
         let game = self.game(id)?;

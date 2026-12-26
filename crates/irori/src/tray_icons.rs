@@ -155,7 +155,7 @@ fn render_lucide(
         fill_rounded_rect(pixmap, [r, g, b, a]);
     }
     let path = icon.path();
-    let Ok(Some(raw)) = IroriAssets.load(path.as_ref()) else {
+    let Ok(Some(raw)) = IroriAssets::bundled().load(path.as_ref()) else {
         return bitmap_from_pixmap(pixmap);
     };
     let Ok(svg) = std::str::from_utf8(raw.as_ref()) else {

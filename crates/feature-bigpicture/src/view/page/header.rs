@@ -520,7 +520,7 @@ impl BigPictureView {
         let store_el = h_flex()
             .items_center()
             .gap_1p5()
-            .when_some(StoreLogo::of_runner(game.runner()), |d, logo| {
+            .when_some(StoreLogo::of_runner(game.runner_ref()), |d, logo| {
                 d.child(logo.icon().small().text_color(c.foreground.opacity(0.9)))
             })
             .child(store_name(game.runner()))

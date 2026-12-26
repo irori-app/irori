@@ -14,7 +14,7 @@ use crate::windows_sandbox::FirewallCleanupAction;
 type FirewallHook = Arc<dyn Fn(FirewallCleanupAction) + Send + Sync>;
 pub type WineVersionHook = Arc<dyn Fn(GameId) + Send + Sync>;
 
-fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
+fn defaults_for_game(app: &AppSettings, runner: &Runner) -> GameSettings {
     let mut defaults = app.game.clone();
     defaults.sandbox = app.store_sandbox_for(runner);
     defaults
@@ -22,7 +22,7 @@ fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
 
 fn effective_no_network(
     app: &AppSettings,
-    runner: Runner,
+    runner: &Runner,
     overrides: &GameSettingsOverrides,
 ) -> bool {
     if overrides.is_overridden("iroriSandbox") {
@@ -243,7 +243,7 @@ impl SettingsService {
     /// Effective settings of a game: global defaults (with per-store sandbox
     /// defaults overlaid) plus its per-game overrides.
     pub fn game(&self, id: &GameId) -> GameSettings {
-        let defaults = defaults_for_game(&self.app(), id.runner);
+        let defaults = defaults_for_game(&self.app(), &id.runner);
         self.overrides(id).apply(&defaults)
     }
 
@@ -268,7 +268,7 @@ impl SettingsService {
     /// Store effective settings for a game, keeping only what differs from
     /// defaults (including per-store sandbox defaults).
     pub fn set_game(&self, id: &GameId, effective: &GameSettings) {
-        let defaults = defaults_for_game(&self.app(), id.runner);
+        let defaults = defaults_for_game(&self.app(), &id.runner);
         let o = GameSettingsOverrides::diff(&defaults, effective);
         self.store_overrides(id, o);
     }
@@ -319,7 +319,7 @@ impl SettingsService {
                     };
                     let loaded: GameSettingsOverrides = json_store::read_or_default(&path);
                     if !loaded.0.is_empty() {
-                        out.insert(GameId::new(runner, stem), loaded);
+                        out.insert(GameId::new(runner.clone(), stem), loaded);
                     }
                 }
             }
@@ -429,7 +429,7 @@ impl SettingsService {
 
     fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
-        let defaults = defaults_for_game(&app, id.runner);
+        let defaults = defaults_for_game(&app, &id.runner);
         let (prev_no_network, wine_changed) = {
             let prev = self.overrides(id);
             let prev_eff = prev.apply(&defaults);
@@ -438,9 +438,9 @@ impl SettingsService {
                 && (prev_eff.wine_version.bin != next_eff.wine_version.bin
                     || prev_eff.wine_version.name != next_eff.wine_version.name
                     || prev_eff.wine_version.kind != next_eff.wine_version.kind);
-            (effective_no_network(&app, id.runner, &prev), changed)
+            (effective_no_network(&app, &id.runner, &prev), changed)
         };
-        let next_no_network = effective_no_network(&app, id.runner, &o);
+        let next_no_network = effective_no_network(&app, &id.runner, &o);
         let path = Paths::get().game_settings_file(id);
         let res = if o.0.is_empty() {
             match std::fs::remove_file(&path) {

@@ -505,6 +505,13 @@ serde_flat::define_app_settings! {
     /// Per-store default sandbox settings (`iroriStoreSandbox`, keyed by `runner.id()`).
     #[serde(default, rename = "iroriStoreSandbox")]
     pub store_sandbox: BTreeMap<String, SandboxSettings>,
+    /// Enabled out-of-process extension IDs (`iroriEnabledExtensions`). Irori-only.
+    #[serde(
+        default,
+        rename = "iroriEnabledExtensions",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub enabled_extensions: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -578,6 +585,7 @@ impl Default for AppSettings {
             mac_steam_bottle: None,
             firewall_mode: FirewallMode::default(),
             store_sandbox: BTreeMap::new(),
+            enabled_extensions: Vec::new(),
             game: GameSettings::default(),
             add_desktop_shortcuts: false,
             add_start_menu_shortcuts: false,

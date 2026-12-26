@@ -255,6 +255,8 @@ struct Applied {
     font_family: SharedString,
     /// The user's appearance file, by revision. Zero while there is none.
     appearance: u64,
+    /// Active desktop pack revision (0 when suppressed or inactive).
+    pack: u64,
 }
 
 impl Global for Applied {}
@@ -1048,31 +1050,39 @@ fn registered(name: &str, cx: &App) -> Option<Rc<ThemeConfig>> {
 }
 
 /// The light and dark themes `prefs` call for.
-fn pair(prefs: &UiPrefs, cx: &App) -> (Option<Rc<ThemeConfig>>, Option<Rc<ThemeConfig>>) {
+fn pair(
+    prefs: &UiPrefs,
+    pack_pair: Option<&crate::pack_theme::ActivePackPair>,
+    cx: &App,
+) -> (Option<Rc<ThemeConfig>>, Option<Rc<ThemeConfig>>) {
     if let Some(theme) = high_contrast_theme(cx) {
         return (Some(theme.clone()), Some(theme));
     }
-    let find = |name: &str| registered(name, cx);
-    let desktop = shown_desktop(cx).filter(|_| prefs.theme_name.is_empty());
-    let accent = showing_accent(prefs, cx);
-    let chosen = find(&prefs.theme_name);
-    let for_mode = |dark: bool| {
-        let fallback = if dark { DEFAULT_DARK } else { DEFAULT_LIGHT };
-        if let Some(desktop) = desktop {
-            let theme = if dark { &desktop.dark } else { &desktop.light };
-            return theme.clone().or_else(|| find(fallback));
-        }
-        match &chosen {
-            Some(t) if t.mode.is_dark() == dark => Some(t.clone()),
-            Some(t) => sibling(&t.name, dark, cx)
-                .and_then(|n| find(&n))
-                .or_else(|| find(fallback)),
-            None => accent
-                .and_then(|a| if dark { &a.dark } else { &a.light }.clone())
-                .or_else(|| find(fallback)),
-        }
+    let (light, dark) = if let Some(p) = pack_pair {
+        (Some(p.light.clone()), Some(p.dark.clone()))
+    } else {
+        let find = |name: &str| registered(name, cx);
+        let desktop = shown_desktop(cx).filter(|_| prefs.theme_name.is_empty());
+        let accent = showing_accent(prefs, cx);
+        let chosen = find(&prefs.theme_name);
+        let for_mode = |dark: bool| {
+            let fallback = if dark { DEFAULT_DARK } else { DEFAULT_LIGHT };
+            if let Some(desktop) = desktop {
+                let theme = if dark { &desktop.dark } else { &desktop.light };
+                return theme.clone().or_else(|| find(fallback));
+            }
+            match &chosen {
+                Some(t) if t.mode.is_dark() == dark => Some(t.clone()),
+                Some(t) => sibling(&t.name, dark, cx)
+                    .and_then(|n| find(&n))
+                    .or_else(|| find(fallback)),
+                None => accent
+                    .and_then(|a| if dark { &a.dark } else { &a.light }.clone())
+                    .or_else(|| find(fallback)),
+            }
+        };
+        (for_mode(false), for_mode(true))
     };
-    let (light, dark) = (for_mode(false), for_mode(true));
     let (light, dark) = match prefs.accent_rgb() {
         Some(picked) => {
             let picked = gpui_kit::rgb(picked);
@@ -1117,40 +1127,60 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     let suppressed = crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed());
     let safe_prefs;
     let prefs = if suppressed {
+        crate::pack_theme::clear_backdrop(cx);
         safe_prefs = UiPrefs {
             theme_name: String::new(),
             theme: ThemePreference::System,
+            pack_slots: irori_core::settings::PackSlotsPrefs::default(),
             ..prefs.clone()
         };
         &safe_prefs
     } else {
         prefs
     };
+    let system_dark = {
+        let appearance = window
+            .as_deref()
+            .map(Window::appearance)
+            .unwrap_or_else(|| cx.window_appearance());
+        matches!(
+            appearance,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        )
+    };
     let high_contrast = high_contrast_theme(cx);
+    let pack_pair = if !suppressed && high_contrast.is_none() {
+        crate::pack_theme::pair_for(
+            prefs,
+            registered(DEFAULT_LIGHT, cx),
+            registered(DEFAULT_DARK, cx),
+            system_dark,
+            reduce_transparency(cx),
+            cx,
+        )
+    } else {
+        None
+    };
     let is_dark = match prefs.theme {
         // The system's high-contrast theme comes in one mode.
         _ if high_contrast.is_some() => high_contrast.as_ref().is_some_and(|t| t.mode.is_dark()),
         ThemePreference::Dark => true,
         ThemePreference::Light => false,
+        ThemePreference::System
+            if let Some(d) = pack_pair.as_ref().and_then(|p| p.preferred_dark) =>
+        {
+            d
+        }
         // The desktop's theme is what decides, and it can be set more quickly
         // than the portal reports the change.
         ThemePreference::System if prefs.theme_name.is_empty() && shown_desktop(cx).is_some() => {
             shown_desktop(cx).is_some_and(|d| d.is_dark)
         }
-        ThemePreference::System => {
-            let appearance = window
-                .as_deref()
-                .map(Window::appearance)
-                .unwrap_or_else(|| cx.window_appearance());
-            matches!(
-                appearance,
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            )
-        }
+        ThemePreference::System => system_dark,
     };
     let font_size = prefs.font_size.clamp(12.0, 24.0);
     let font_family = font_family(prefs, cx);
-    let (light, dark) = pair(prefs, cx);
+    let (light, dark) = pair(prefs, pack_pair.as_ref(), cx);
     let name = |t: &Option<Rc<ThemeConfig>>| t.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let next = Applied {
         light: name(&light),
@@ -1174,6 +1204,11 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
             cx.try_global::<appearance::Override>()
                 .filter(|_| high_contrast_theme(cx).is_none())
                 .map_or(0, |o| o.revision)
+        },
+        pack: if suppressed || pack_pair.is_none() {
+            0
+        } else {
+            crate::pack_theme::active_pack_revision(cx)
         },
     };
     let previous = cx.try_global::<Applied>().cloned();

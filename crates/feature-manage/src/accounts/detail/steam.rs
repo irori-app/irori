@@ -261,10 +261,9 @@ impl AccountsView {
         }
         self.syncing_steam_playtime = true;
         cx.notify();
-        let task = irori_ui::run(
-            cx,
-            async move { b.sync_store_playtime_now(Runner::Steam).await },
-        );
+        let task = irori_ui::run(cx, async move {
+            b.sync_store_playtime_now(&Runner::Steam).await
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -313,8 +312,10 @@ impl AccountsView {
         let c = UiColors::of(cx);
         let runner = Runner::Steam;
         let found = card_data.local_library_available();
-        let refreshing =
-            self.refreshing.contains(&(runner, STORE_WIDE.to_string())) || self.syncing_all;
+        let refreshing = self
+            .refreshing
+            .contains(&(runner.clone(), STORE_WIDE.to_string()))
+            || self.syncing_all;
         let steam_store = crate::steam_library::steam_store(cx);
         let steam_dir: PathBuf = steam_store
             .as_ref()
@@ -344,7 +345,14 @@ impl AccountsView {
                 .map(|account| {
                     let is_default = effective_default == Some(account.account_id.as_str());
                     let auto_switch = several.then(|| remembered.contains(&account.account_id));
-                    self.render_account(runner, account, several, is_default, auto_switch, cx)
+                    self.render_account(
+                        runner.clone(),
+                        account,
+                        several,
+                        is_default,
+                        auto_switch,
+                        cx,
+                    )
                 })
                 .collect();
             divided_stack(rows, cx)
@@ -492,21 +500,7 @@ impl AccountsView {
                 .into_any_element()
         });
 
-        let rescan_btn = tip_wrap(
-            format!("rescan-tip-{}", runner.id()).into(),
-            t("manage.accounts.rescan_tooltip"),
-            CapsuleBtn {
-                size: Size::Small,
-                icon: Some(IconName::RefreshCw),
-                loading: refreshing,
-                disabled: refreshing,
-                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                    this.refresh(runner, STORE_WIDE.to_string(), window, cx)
-                }))),
-                ..CapsuleBtn::outline("rescan", t("manage.accounts.rescan"))
-            }
-            .into_any_element(),
-        );
+        let rescan_btn = self.steam_rescan_button(runner, refreshing, cx);
 
         let local_row = local_message.map(|message| {
             steam_info_box(
@@ -669,5 +663,28 @@ impl AccountsView {
                     .child(self.render_aurelia_card(app, cx)),
             )
             .into_any_element()
+    }
+
+    fn steam_rescan_button(
+        &self,
+        runner: Runner,
+        refreshing: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        tip_wrap(
+            format!("rescan-tip-{}", runner.id()).into(),
+            t("manage.accounts.rescan_tooltip"),
+            CapsuleBtn {
+                size: Size::Small,
+                icon: Some(IconName::RefreshCw),
+                loading: refreshing,
+                disabled: refreshing,
+                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                    this.refresh(runner.clone(), STORE_WIDE.to_string(), window, cx)
+                }))),
+                ..CapsuleBtn::outline("rescan", t("manage.accounts.rescan"))
+            }
+            .into_any_element(),
+        )
     }
 }

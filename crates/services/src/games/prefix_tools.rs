@@ -364,7 +364,7 @@ impl Backend {
             .filter(|f| f.to_ascii_lowercase().ends_with(".exe"))
             .unwrap_or_else(|| "launcher-setup.exe".to_string());
         let installer = Paths::get()
-            .store_cache_dir(irori_core::Runner::Launchers)
+            .store_cache_dir(&irori_core::Runner::Launchers)
             .join("installers")
             .join(file);
         ctx.step.as_ref()("Downloading");

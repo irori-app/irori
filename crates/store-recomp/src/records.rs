@@ -25,8 +25,8 @@ impl Layout {
     pub fn default_paths() -> Self {
         let paths = Paths::get();
         Self {
-            config: paths.store_config_dir(Runner::Recomp),
-            cache: paths.store_cache_dir(Runner::Recomp),
+            config: paths.store_config_dir(&Runner::Recomp),
+            cache: paths.store_cache_dir(&Runner::Recomp),
             data: paths.data.join("recomp-data"),
             catalog_url: None,
             github_api_base: None,

@@ -270,7 +270,7 @@ impl BigPictureView {
             game.clone(),
         );
         let extra_task = irori_ui::run(cx, async move {
-            Ok(match b_e.store(id_e.runner) {
+            Ok(match b_e.store(&id_e.runner) {
                 Some(_) => b_e.extra_info(&id_e).await.ok(),
                 None => None,
             })

@@ -83,6 +83,31 @@ def macos_info(version: str) -> dict:
     }
 
 
+def macos_entitlements_for(root: Path, target: Path) -> Path:
+    """Entitlements plist for a macOS codesign target.
+
+    `irori-ext-host` embeds QuickJS (interpreter only, zero JIT), so it is
+    signed with minimal entitlements that omit `com.apple.security.cs.allow-jit`.
+    """
+    if target.name == "irori-ext-host":
+        return root / "packaging/macos-ext-host.entitlements"
+    return root / "packaging/macos.entitlements"
+
+
+def macos_codesign_command(root: Path, target: Path, identity: str) -> list[str]:
+    """Build the `codesign` argv for a macOS helper binary or `.app` bundle."""
+    command = ["codesign", "--force", "--sign", identity]
+    if identity != "-":
+        command += [
+            "--options",
+            "runtime",
+            "--timestamp",
+            "--entitlements",
+            str(macos_entitlements_for(root, target)),
+        ]
+    return [*command, str(target)]
+
+
 def make_dmg(app: Path, dmg: Path, identity: str) -> None:
     """A compressed disk image showing the app beside a link to /Applications."""
     with tempfile.TemporaryDirectory() as temporary:
@@ -472,6 +497,8 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
         sharun_dst = appdir / "usr/sharun"
         shutil.copyfile(sharun.resolve(), sharun_dst)
         sharun_dst.chmod(0o755)
+        if not any(binary.name == "irori-ext-host" for binary in binaries):
+            raise FileNotFoundError("The AppImage requires irori-ext-host alongside irori.")
         wrapped_binaries: list[Path] = []
         for binary in binaries:
             if binary.name == "irori-sign-in":
@@ -706,10 +733,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         # Ad-hoc signatures are for local/CI validation, not distribution.
         identity = os.environ.get("IRORI_SIGN_IDENTITY", "-")
         for path in sign_targets:
-            command = ["codesign", "--force", "--sign", identity]
-            if identity != "-":
-                command += ["--options", "runtime", "--timestamp", "--entitlements", str(root / "packaging/macos.entitlements")]
-            subprocess.run([*command, str(path)], check=True)
+            subprocess.run(macos_codesign_command(root, path, identity), check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staging)], check=True)
         arch = macos_arch(destination / "irori")
         archive = output / f"Irori-{version}-macos-{arch}.zip"

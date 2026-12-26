@@ -133,7 +133,7 @@ pub async fn attach_umu_identity(
     let game_id = umu::resolve(target.id, &target.game.title, effective)
         .await
         .map(|found| found.id);
-    let store = env::umu_store(target.id.runner).map(str::to_string);
+    let store = env::umu_store(&target.id.runner).map(str::to_string);
     wc.with_umu_identity(game_id, store)
 }
 

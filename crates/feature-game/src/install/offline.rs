@@ -133,7 +133,7 @@ impl InstallSheet {
         cx.notify();
     }
     pub(super) fn can_run_offline_installer(&self) -> bool {
-        !self.is_modify() && can_run_offline_installer_for(self.id.runner, self.platform)
+        !self.is_modify() && can_run_offline_installer_for(self.id.runner.clone(), self.platform)
     }
 
     pub(super) fn cancel_offline_installer(&mut self) {
@@ -167,7 +167,8 @@ impl InstallSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(platform) = native_installer_platform(self.id.runner, self.platform, &installer)
+        if let Some(platform) =
+            native_installer_platform(self.id.runner.clone(), self.platform, &installer)
         {
             self.enqueue_native_installer(installer, platform, window, cx);
             return;
@@ -384,7 +385,7 @@ impl InstallSheet {
             }
             b.import(&id, &detected.folder, InstallPlatform::Windows)
                 .await?;
-            if uses_target_exe_fallback(id.runner)
+            if uses_target_exe_fallback(id.runner.clone())
                 && let Some(exe) = detected.executable.as_deref()
                 && exe.is_file()
             {

@@ -402,7 +402,7 @@ pub fn compute(
         g.0 += s.seconds;
         g.1 += 1;
         g.2.insert(day);
-        *stores_map.entry(s.game.runner).or_default() += s.seconds;
+        *stores_map.entry(s.game.runner.clone()).or_default() += s.seconds;
     }
     for (id, (seconds, _, _)) in &by_game {
         if let Some(sys) = system_of(id) {

@@ -368,7 +368,7 @@ impl Backend {
             Some(answer) => answer,
             None => {
                 let store = self
-                    .store(id.runner)
+                    .store(&id.runner)
                     .with_context(|| format!("{} is not available", id.runner.store_name()))?;
                 store.achievements(&id.app_name, language).await
             }
@@ -402,7 +402,7 @@ impl Backend {
         self.spawn_blocking(move || settings.set_game_value(&save_id, RA_GAME_ID_KEY, value))
             .await
             .context("saving manual RetroAchievements game id")?;
-        if let Some(store) = self.store(id.runner) {
+        if let Some(store) = self.store(&id.runner) {
             store.forget_achievements(&id.app_name).await;
         }
         Ok(())
@@ -472,12 +472,12 @@ impl Backend {
             }
             tokio::select! {
                 _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(live_poll_interval(id.runner, Source::Store, false)) => {}
+                _ = tokio::time::sleep(live_poll_interval(id.runner.clone(), Source::Store, false)) => {}
             }
         };
         let signal = match source {
             Source::Files => AchievementSignal::None,
-            Source::Store => match self.store(id.runner) {
+            Source::Store => match self.store(&id.runner) {
                 Some(store) => store.achievement_signal(&id.app_name).await,
                 None => return,
             },
@@ -509,7 +509,7 @@ impl Backend {
             }
         );
         loop {
-            let wait = live_poll_interval(id.runner, source, last_failed);
+            let wait = live_poll_interval(id.runner.clone(), source, last_failed);
             tokio::select! {
                 _ = stop.cancelled() => return,
                 _ = tokio::time::sleep(wait), if poll_enabled => {}
@@ -580,7 +580,7 @@ impl Backend {
         let (answer, source) = match self.file_achievements(id, &language).await {
             Some(answer) => (answer, Source::Files),
             None => {
-                let Some(store) = self.store(id.runner) else {
+                let Some(store) = self.store(&id.runner) else {
                     return CheckOutcome::NoAchievements;
                 };
                 store.forget_achievements(&id.app_name).await;

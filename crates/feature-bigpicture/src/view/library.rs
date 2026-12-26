@@ -27,7 +27,7 @@ impl BigPictureView {
     fn chip_value(&self, chip: Chip) -> SharedString {
         let filter = &self.library.filter;
         match chip {
-            Chip::Show => filter.show.label(),
+            Chip::Show => filter.show.clone().label(),
             Chip::Sort => filter.sort.label(),
             Chip::Status => filter.status.label(),
             Chip::Search if filter.query.is_empty() => SharedString::default(),

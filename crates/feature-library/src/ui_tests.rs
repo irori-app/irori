@@ -738,7 +738,7 @@ impl RemovableStore {
             .map(|app| {
                 Arc::new(
                     GameInfo {
-                        runner: Some(runner),
+                        runner: Some(runner.clone()),
                         app_name: (*app).into(),
                         title: (*app).into(),
                         is_installed: true,
@@ -760,7 +760,7 @@ impl RemovableStore {
 #[async_trait]
 impl Store for RemovableStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())

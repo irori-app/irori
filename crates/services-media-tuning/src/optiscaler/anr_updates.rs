@@ -58,7 +58,10 @@ impl Svc {
                             && let Some(cfg) = manifest.optiscaler.as_ref()
                             && cfg.enable_anr_fg
                         {
-                            found.push((GameId::new(runner, stem), cfg.anr_fg_version.clone()));
+                            found.push((
+                                GameId::new(runner.clone(), stem),
+                                cfg.anr_fg_version.clone(),
+                            ));
                         }
                     }
                 }

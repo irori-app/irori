@@ -351,17 +351,18 @@ impl Svc {
     /// Bring Sunshine's applications in line with the library now
     /// ("Sync now"), or take Irori's out of it while the setting is off.
     pub async fn sync_sunshine(&self) -> Result<SunshineReport> {
-        let wanted = if self.settings.app().sunshine.enabled {
+        let enabled = self.settings.app().sunshine.enabled;
+        let wanted = if enabled {
             self.sunshine_wanted_now().await
         } else {
             Vec::new()
         };
-        self.apply_to_sunshine(wanted).await
+        self.apply_to_sunshine(wanted, enabled).await
     }
 
     /// Take every application Irori added out of Sunshine.
     pub async fn remove_from_sunshine(&self) -> Result<SunshineReport> {
-        self.apply_to_sunshine(Vec::new()).await
+        self.apply_to_sunshine(Vec::new(), false).await
     }
 
     /// Trust the certificate Sunshine on the other computer shows now, in
@@ -455,7 +456,7 @@ impl Svc {
         if self.sunshine_login().await.ok().flatten().is_none() {
             return;
         }
-        match self.apply_to_sunshine(wanted.clone()).await {
+        match self.apply_to_sunshine(wanted.clone(), enabled).await {
             Ok(_) => *self.sunshine().failed.lock() = None,
             Err(e) => {
                 *self.sunshine().failed.lock() = Some((wanted, std::time::Instant::now()));
@@ -513,7 +514,11 @@ impl Svc {
         }
     }
 
-    async fn apply_to_sunshine(&self, wanted: Vec<Wanted>) -> Result<SunshineReport> {
+    async fn apply_to_sunshine(
+        &self,
+        wanted: Vec<Wanted>,
+        preserve_extensions: bool,
+    ) -> Result<SunshineReport> {
         let sunshine = self.sunshine();
         let _guard = sunshine.lock.lock().await;
         let set = |on: bool| {
@@ -563,8 +568,26 @@ impl Svc {
             let program =
                 program(remote.is_some()).context("Irori couldn't find its own program")?;
             let host_key = target_key(remote.as_ref());
-            let (report, applied_wanted) =
-                sync_for_target(&client, &wanted, &program, &host_key, &mut state).await?;
+            let (suppressed, pending_consent) = if preserve_extensions {
+                (
+                    self.boot_guard.is_suppressed() || self.ext_host.is_suppressed(),
+                    self.stores_registry().pending_consent_extensions(),
+                )
+            } else {
+                (false, std::collections::HashSet::new())
+            };
+            let (report, applied_wanted) = sync_for_target(
+                &client,
+                &wanted,
+                &program,
+                &host_key,
+                sync::ExtensionPreserve {
+                    suppressed,
+                    pending_consent: &pending_consent,
+                },
+                &mut state,
+            )
+            .await?;
             anyhow::Ok((
                 SunshineReport {
                     host: Some(client.host()),

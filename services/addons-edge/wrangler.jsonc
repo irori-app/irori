@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "irori-addons-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "addons.irori.app/v1/*",
+      "zone_name": "irori.app"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "irori-addons-edge",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STAGING_BUCKET",
+      "bucket_name": "irori-addons-staging"
+    }
+  ],
+  // Non-secret runtime configuration.
+  // Required secrets (provision with `wrangler secret put <NAME>`, never commit):
+  //   - JWT_SIGNING_KEY
+  //   - UPVOTE_PEPPER
+  //   - UPLOAD_TOKEN_SECRET
+  //   - GITHUB_OAUTH_CLIENT_ID
+  //   - GITHUB_OAUTH_CLIENT_SECRET
+  //   - DISCORD_OAUTH_CLIENT_ID
+  //   - DISCORD_OAUTH_CLIENT_SECRET
+  //   - GITHUB_APP_TOKEN
+  "vars": {
+    "GITHUB_REPO": "irori-app/irori-addons",
+    "GITHUB_BASE_BRANCH": "main",
+    "MIN_ACCOUNT_AGE_DAYS": "7",
+    "JWT_TTL_SECONDS": "3600",
+    "REFRESH_TTL_SECONDS": "2592000",
+    "DOWNLOAD_FLUSH_THRESHOLD": "25",
+    "DOWNLOAD_FLUSH_INTERVAL_MS": "15000",
+    "MAX_SUBMISSION_BYTES": "20971520",
+    "UPLOAD_TOKEN_TTL_SECONDS": "900"
+  }
+}

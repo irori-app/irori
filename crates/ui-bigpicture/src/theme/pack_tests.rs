@@ -1,0 +1,339 @@
+use std::collections::BTreeMap;
+
+use gpui_kit::px;
+use irori_core::big_picture_prefs::{BigPicturePrefs, LaunchSplashLayout, StartupIntroMode};
+use irori_packs::manifest::{
+    BigPicturePackConfig, BpAutoAccent, BpCoverStyle, BpFocusStyle, DerivationControls,
+    PackManifest, ThemeModePref, ThemeSeed,
+};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast};
+
+use super::*;
+use crate::colors::Colors;
+use crate::layout::HomeLayout;
+use crate::shelves::BpShelfSlot;
+use crate::theme::{Corners, CoverShape, CoverSize, Rgb, ShelfKind};
+
+fn base_dark_colors() -> Colors {
+    let gray = |l: f32| Hsla {
+        h: 0.0,
+        s: 0.0,
+        l,
+        a: 1.0,
+    };
+    Colors {
+        background: gray(0.08),
+        foreground: gray(0.95),
+        muted: gray(0.15),
+        muted_foreground: gray(0.7),
+        ring: gray(0.8),
+        border: gray(0.2),
+        popover: gray(0.12),
+        primary: gray(0.9),
+        primary_foreground: gray(0.1),
+        danger: gray(0.6),
+        red: gray(0.6),
+        green: gray(0.6),
+        blue: gray(0.6),
+        info: gray(0.6),
+        yellow: gray(0.6),
+        magenta: gray(0.6),
+        radius: px(6.),
+        radius_lg: px(10.),
+    }
+}
+
+fn ember_seed() -> ThemeSeed {
+    ThemeSeed {
+        mode: ThemeModePref::Dark,
+        background: "#121016".into(),
+        surface: "#1c1824".into(),
+        foreground: "#f3effa".into(),
+        accent: "#ff6b2c".into(),
+        highlight: Some("#ff8e53".into()),
+    }
+}
+
+#[test]
+fn derives_bp_surfaces_from_theme_seed_and_enforces_wcag_clamping() {
+    let seed = ThemeSeed {
+        mode: ThemeModePref::Dark,
+        background: "#101014".into(),
+        surface: "#181820".into(),
+        // Deliberately unreadable dark-on-dark foreground & accent.
+        foreground: "#1e1e26".into(),
+        accent: "#161622".into(),
+        highlight: None,
+    };
+    let bp = BigPicturePackConfig {
+        glass_opacity: Some(0.82),
+        accent: Some("#1c1c28".into()),
+        surface: Some("#20202a".into()),
+        osk_key: Some("#282834".into()),
+        ..Default::default()
+    };
+    let resolved = ResolvedBpPack::resolve(
+        base_dark_colors(),
+        BpPackResolveInput {
+            pack_id: "community.low-contrast",
+            seed: &seed,
+            bp_config: Some(&bp),
+            controls: &DerivationControls::default(),
+            prefs: &BigPicturePrefs::default(),
+            overrides: &BpUserOverrides::default(),
+            system_dark: Some(true),
+            game_art_accent: None,
+        },
+    )
+    .unwrap();
+
+    assert!(resolved.is_dark);
+    assert!((resolved.glass_opacity - 0.82).abs() < 1e-4);
+    for surface in [
+        resolved.colors.background,
+        resolved.colors.popover,
+        resolved.colors.muted,
+    ] {
+        assert!(
+            contrast(resolved.colors.foreground, surface) >= TEXT_CONTRAST - 0.01,
+            "foreground failed WCAG on surface"
+        );
+        assert!(
+            contrast(resolved.colors.muted_foreground, surface) >= TEXT_CONTRAST - 0.01,
+            "muted_foreground failed WCAG on surface"
+        );
+    }
+    assert!(contrast(resolved.colors.ring, resolved.colors.background) >= ICON_CONTRAST - 0.01);
+    assert!(contrast(resolved.colors.primary, resolved.colors.background) >= ICON_CONTRAST - 0.01);
+    assert!(
+        contrast(resolved.colors.primary_foreground, resolved.colors.primary)
+            >= TEXT_CONTRAST - 0.01
+    );
+    assert!(contrast(resolved.osk_key_foreground, resolved.osk_key) >= TEXT_CONTRAST - 0.01);
+}
+
+#[test]
+fn all_four_auto_accent_modes_behave_distinctly_with_wcag_compliance() {
+    let seed = ember_seed();
+    let game_art = Rgb([0x22, 0xc5, 0x5e]); // bright emerald game art
+    let mut results = Vec::new();
+
+    for mode in [
+        BpAutoAccent::Off,
+        BpAutoAccent::AccentOnly,
+        BpAutoAccent::AccentAndTint,
+        BpAutoAccent::FullVivaldi,
+    ] {
+        let bp = BigPicturePackConfig {
+            auto_accent: Some(mode),
+            ..Default::default()
+        };
+        let r = ResolvedBpPack::resolve(
+            base_dark_colors(),
+            BpPackResolveInput {
+                pack_id: "community.ember",
+                seed: &seed,
+                bp_config: Some(&bp),
+                controls: &DerivationControls::default(),
+                prefs: &BigPicturePrefs::default(),
+                overrides: &BpUserOverrides::default(),
+                system_dark: Some(true),
+                game_art_accent: Some(game_art),
+            },
+        )
+        .unwrap();
+        assert_eq!(r.auto_accent, mode);
+        assert!(contrast(r.colors.ring, r.colors.background) >= ICON_CONTRAST - 0.01);
+        assert!(contrast(r.colors.foreground, r.colors.popover) >= TEXT_CONTRAST - 0.01);
+        assert!(contrast(r.osk_key_foreground, r.osk_key) >= TEXT_CONTRAST - 0.01);
+        results.push(r);
+    }
+
+    let [off, accent_only, accent_and_tint, full_vivaldi] = results.try_into().expect("four modes");
+
+    // Off ignores game art; AccentOnly changes primary/ring while keeping background/surface identical.
+    assert_ne!(off.colors.primary, accent_only.colors.primary);
+    assert_eq!(off.colors.background, accent_only.colors.background);
+    assert_eq!(off.colors.popover, accent_only.colors.popover);
+
+    // AccentAndTint tints popover/osk while keeping background identical to Off.
+    assert_eq!(off.colors.background, accent_and_tint.colors.background);
+    assert_ne!(accent_only.colors.popover, accent_and_tint.colors.popover);
+    assert_ne!(accent_only.osk_key, accent_and_tint.osk_key);
+
+    // FullVivaldi tints even the background and surfaces further than AccentAndTint.
+    assert_ne!(
+        accent_and_tint.colors.background,
+        full_vivaldi.colors.background
+    );
+    assert_ne!(accent_and_tint.colors.popover, full_vivaldi.colors.popover);
+}
+
+#[test]
+fn preserves_deprecation_of_spotlight_and_carousel_in_home_layout_visible() {
+    assert!(!HomeLayout::VISIBLE.contains(&HomeLayout::Spotlight));
+    assert!(!HomeLayout::VISIBLE.contains(&HomeLayout::Carousel));
+
+    for active in CORE_PACK_LAYOUTS {
+        assert!(HomeLayout::VISIBLE.contains(&active));
+        assert_eq!(
+            ResolvedBpPack::resolve_layout_preset(Some(active.id())),
+            active
+        );
+    }
+
+    // Deprecated layouts and unknown presets normalize to Cinema.
+    assert_eq!(
+        ResolvedBpPack::resolve_layout_preset(Some("spotlight")),
+        HomeLayout::Cinema
+    );
+    assert_eq!(
+        ResolvedBpPack::resolve_layout_preset(Some("carousel")),
+        HomeLayout::Cinema
+    );
+    assert_eq!(
+        ResolvedBpPack::resolve_layout_preset(Some("nonexistent")),
+        HomeLayout::Cinema
+    );
+}
+
+#[test]
+fn cover_style_focus_knobs_and_big_picture_prefs_override_precedence() {
+    let mut extra = BTreeMap::new();
+    extra.insert("launch_splash".into(), serde_json::json!("cinema"));
+    extra.insert("startup_intro".into(), serde_json::json!("chime_only"));
+
+    let bp = BigPicturePackConfig {
+        layout_preset: Some("wall".into()),
+        auto_accent: Some(BpAutoAccent::Off),
+        covers: Some(BpCoverStyle {
+            shape: Some("landscape".into()),
+            size: Some("large".into()),
+            corners: Some("round".into()),
+            expand_focused_cover: Some(true),
+        }),
+        focus: Some(BpFocusStyle {
+            style: Some("both".into()),
+            scale: Some(1.24),
+            border_width_px: Some(4.5),
+        }),
+        shelves: Some(vec![
+            "continue_playing".into(),
+            "installed".into(),
+            "all_collections".into(),
+        ]),
+        extra,
+        ..Default::default()
+    };
+    let manifest = PackManifest {
+        schema: None,
+        manifest_version: 2,
+        id: "community.console".into(),
+        name: "Console".into(),
+        description: String::new(),
+        version: "1.0.0".into(),
+        author: String::new(),
+        license: String::new(),
+        targets: vec![irori_packs::PackTarget::Bigpicture],
+        seed: Some(ember_seed()),
+        controls: None,
+        desktop: None,
+        bigpicture: Some(bp),
+        assets: Default::default(),
+        l10n: BTreeMap::new(),
+        extra: BTreeMap::new(),
+    };
+
+    // With default prefs, pack defaults take effect cleanly.
+    let from_pack = ResolvedBpPack::from_manifest(
+        &manifest,
+        base_dark_colors(),
+        &BigPicturePrefs::default(),
+        &BpUserOverrides::default(),
+        Some(true),
+        None,
+    )
+    .unwrap();
+    assert_eq!(from_pack.layout, HomeLayout::Wall);
+    assert_eq!(from_pack.covers.shape, CoverShape::Landscape);
+    assert_eq!(from_pack.covers.size, CoverSize::Large);
+    assert_eq!(from_pack.covers.corners, Corners::Round);
+    assert!(from_pack.covers.expand_focused_cover);
+    assert_eq!(from_pack.focus.style, FocusIndicatorStyle::Both);
+    assert!((from_pack.focus.scale - 1.24).abs() < 1e-4);
+    assert!((from_pack.focus.border_width_px - 4.5).abs() < 1e-4);
+    assert_eq!(from_pack.launch_splash, LaunchSplashLayout::Cinema);
+    assert_eq!(from_pack.startup_intro, StartupIntroMode::ChimeOnly);
+    assert_eq!(
+        from_pack.shelves,
+        vec![
+            BpShelfSlot::Native(ShelfKind::ContinuePlaying),
+            BpShelfSlot::Native(ShelfKind::Installed),
+            BpShelfSlot::AllCollections,
+        ]
+    );
+
+    // Explicit BigPicturePrefs overrides win over pack defaults.
+    let user_prefs = BigPicturePrefs {
+        cover_shape: Some("square".into()),
+        auto_accent: true,
+        launch_splash: LaunchSplashLayout::Off,
+        startup_intro: StartupIntroMode::VisualOnly,
+        ..BigPicturePrefs::default()
+    };
+    let with_prefs = ResolvedBpPack::from_manifest(
+        &manifest,
+        base_dark_colors(),
+        &user_prefs,
+        &BpUserOverrides::default(),
+        Some(true),
+        None,
+    )
+    .unwrap();
+    assert_eq!(with_prefs.covers.shape, CoverShape::Square);
+    assert_eq!(with_prefs.auto_accent, BpAutoAccent::AccentOnly);
+    assert_eq!(with_prefs.launch_splash, LaunchSplashLayout::Off);
+    assert_eq!(with_prefs.startup_intro, StartupIntroMode::VisualOnly);
+
+    // Explicit BpUserOverrides can even disable expand_focused_cover or pin Centred splash.
+    let overrides = BpUserOverrides {
+        expand_focused_cover: Some(false),
+        launch_splash: Some(LaunchSplashLayout::Centred),
+        startup_intro: Some(StartupIntroMode::VoiceAndChime),
+        ..Default::default()
+    };
+    let with_overrides = ResolvedBpPack::from_manifest(
+        &manifest,
+        base_dark_colors(),
+        &user_prefs,
+        &overrides,
+        Some(true),
+        None,
+    )
+    .unwrap();
+    assert!(!with_overrides.covers.expand_focused_cover);
+    assert_eq!(with_overrides.launch_splash, LaunchSplashLayout::Centred);
+    assert_eq!(
+        with_overrides.startup_intro,
+        StartupIntroMode::VoiceAndChime
+    );
+}
+
+#[test]
+fn focus_knobs_clamp_extreme_or_nan_values() {
+    let clamped = ResolvedFocusStyle::from_pack(Some(&BpFocusStyle {
+        style: Some("glow".into()),
+        scale: Some(9.0),
+        border_width_px: Some(0.1),
+    }));
+    assert_eq!(clamped.style, FocusIndicatorStyle::Glow);
+    assert!((clamped.scale - 1.35).abs() < 1e-4);
+    assert!((clamped.border_width_px - 1.0).abs() < 1e-4);
+
+    let nan_fallback = ResolvedFocusStyle::from_pack(Some(&BpFocusStyle {
+        style: Some("unknown".into()),
+        scale: Some(f32::NAN),
+        border_width_px: Some(f32::INFINITY),
+    }));
+    assert_eq!(nan_fallback, ResolvedFocusStyle::default());
+}

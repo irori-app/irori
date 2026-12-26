@@ -75,7 +75,7 @@ impl Cue {
         Self::Launch,
     ];
 
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Cue::Move => "move",
             Cue::Bump => "bump",
@@ -213,6 +213,14 @@ pub fn play(cue: Cue, cx: &App) {
     play_with(&prefs, cue, cx);
 }
 
+/// Immediately stop any active Big Picture navigation or intro sound playback
+/// so Windows file handles are released before trial discard or pack uninstall.
+pub fn stop_active_playback_immediate() {
+    PLAYER.sounding.store(false, Ordering::Relaxed);
+    #[cfg(windows)]
+    stop_windows_sound();
+}
+
 fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
     if crate::is_test_mode() || prefs.sounds == NavSounds::Off {
         return;
@@ -234,7 +242,8 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(PathBuf::from),
+            .map(|p| crate::nav_sound_pack::PackSoundSource::CustomFolder(PathBuf::from(p)))
+            .or_else(crate::nav_sound_pack::active_sound_pack),
     );
     let backend = irori_ui::backend(cx);
     let blocking = backend.clone();
@@ -242,10 +251,17 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
     backend.spawn(async move {
         let resolved = blocking
             .spawn_blocking(move || -> anyhow::Result<PathBuf> {
-                if let Some(dir) = custom_pack.as_deref()
-                    && let Some(custom) = crate::nav_sound_pack::resolve_custom_cue(dir, cue)
-                {
-                    return Ok(custom);
+                if let Some(source) = custom_pack.as_ref() {
+                    match crate::nav_sound_pack::resolve_scaled_pack_cue(
+                        &Paths::get().cache,
+                        source,
+                        cue,
+                        volume,
+                    ) {
+                        Ok(Some(scaled)) => return Ok(scaled),
+                        Ok(None) => {}
+                        Err(e) => tracing::warn!("ignoring invalid pack cue {cue:?}: {e:#}"),
+                    }
                 }
                 let path = file(style, cue, volume);
                 ensure(&path, style, cue, gain)?;
@@ -287,7 +303,11 @@ async fn sound(path: &Path) {
         .file_name()
         .is_some_and(|name| name == "aplay")
         .then_some("-q");
-    let spec = CommandSpec::new(program).args(quiet).arg(path);
+    let end_opts = cfg!(all(unix, not(target_os = "macos"))).then_some("--");
+    let spec = CommandSpec::new(program)
+        .args(quiet)
+        .args(end_opts)
+        .arg(path);
     if let Err(e) = process::run(&spec, RunOptions::default()).await {
         tracing::debug!("navigation sound: {e:#}");
     }
@@ -406,6 +426,21 @@ pub async fn prepare_intro_path(
         return Some(custom);
     }
     let volume = volume.clamp(1, 100);
+    if let Some(pack_source) = crate::nav_sound_pack::active_sound_pack() {
+        let pack_backend = backend.clone();
+        if let Ok(Ok(Some(pack_intro))) = pack_backend
+            .spawn_blocking(move || {
+                crate::nav_sound_pack::resolve_scaled_pack_intro(
+                    &Paths::get().cache,
+                    &pack_source,
+                    volume,
+                )
+            })
+            .await
+        {
+            return Some(pack_intro);
+        }
+    }
     let cached = intro_cache_path(mode, volume);
     if cached.is_file() {
         return Some(cached);

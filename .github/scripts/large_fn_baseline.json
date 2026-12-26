@@ -71,7 +71,6 @@
   "crates/feature-library/src/view/sort.rs::render_organize_section": 212,
   "crates/feature-library/src/view/toolbar.rs::build_narrowing_parts": 384,
   "crates/feature-manage/src/accounts.rs::render": 253,
-  "crates/feature-manage/src/accounts/detail.rs::render_store_detail": 235,
   "crates/feature-manage/src/accounts/detail/aurelia.rs::render_aurelia_card": 337,
   "crates/feature-manage/src/accounts/detail/steam.rs::render_steam_detail_body": 367,
   "crates/feature-manage/src/xbox.rs::render": 207,
