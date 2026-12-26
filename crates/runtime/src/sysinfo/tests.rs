@@ -66,6 +66,78 @@ fn gpus_from_sysfs_and_pci_ids() {
     assert_eq!(gpus[1].device_name.as_deref(), Some("Raphael"));
 }
 
+#[cfg(unix)]
+#[test]
+fn amdgpu_ids_resolves_shared_pci_id_by_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mk = |slot: &str, vendor: &str, device: &str, rev: Option<&str>, boot: &str| {
+        let d = dir.path().join(slot);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("class"), "0x030000\n").unwrap();
+        std::fs::write(d.join("vendor"), vendor).unwrap();
+        std::fs::write(d.join("device"), device).unwrap();
+        if let Some(rev) = rev {
+            std::fs::write(d.join("revision"), rev).unwrap();
+        }
+        std::fs::write(d.join("boot_vga"), boot).unwrap();
+    };
+    mk(
+        "0000:03:00.0",
+        "0x1002\n",
+        "0x747e\n",
+        Some("0xc8\n"),
+        "1\n",
+    );
+    mk(
+        "0000:04:00.0",
+        "0x1002\n",
+        "0x747e\n",
+        Some("0xff\n"),
+        "0\n",
+    );
+    mk("0000:05:00.0", "0x1002\n", "0x747e\n", None, "0\n");
+    mk(
+        "0000:06:00.0",
+        "0x10de\n",
+        "0x747e\n",
+        Some("0xc8\n"),
+        "0\n",
+    );
+
+    let mut gpus = read_gpus(dir.path());
+    assert_eq!(gpus.len(), 4);
+    assert_eq!(gpus[0].revision_id.as_deref(), Some("c8"));
+    assert_eq!(gpus[1].revision_id.as_deref(), Some("ff"));
+    assert_eq!(gpus[2].revision_id, None);
+    assert_eq!(gpus[3].revision_id.as_deref(), Some("c8"));
+
+    let pci_ids = "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t747e  Navi 32 [Radeon RX 7700 XT / 7800 XT]\n10de  NVIDIA Corporation\n\t747e  Mock NVIDIA Card\n";
+    name_gpus(pci_ids, &mut gpus);
+    assert_eq!(
+        gpus[0].device_name.as_deref(),
+        Some("Navi 32 [Radeon RX 7700 XT / 7800 XT]")
+    );
+
+    let amdgpu_ids = "# List of AMDGPU IDs\n\n1.0.0\n747E,\tC8,\tAMD Radeon RX 7800 XT\n747E,\tFF,\tAMD Radeon RX 7700 XT\n";
+    name_amd_gpus(amdgpu_ids, &mut gpus);
+
+    assert_eq!(
+        gpus[0].device_name.as_deref(),
+        Some("AMD Radeon RX 7800 XT")
+    );
+    assert_eq!(
+        gpus[1].device_name.as_deref(),
+        Some("AMD Radeon RX 7700 XT")
+    );
+    // Missing revision falls back to pci.ids.
+    assert_eq!(
+        gpus[2].device_name.as_deref(),
+        Some("Navi 32 [Radeon RX 7700 XT / 7800 XT]")
+    );
+    // Non-AMD vendor is never overwritten by amdgpu.ids.
+    assert_eq!(gpus[3].device_name.as_deref(), Some("Mock NVIDIA Card"));
+}
+
 #[test]
 fn vulkan_summary_parsing() {
     let text = "Vulkan Instance Version: 1.4.341\n\nDevices:\nGPU0:\n\tapiVersion         = 1.4.354\n\tdriverVersion      = 25.2.0\n\tdeviceName         = AMD Radeon RX 7900 XTX (RADV NAVI31)\nGPU1:\n\tapiVersion         = 1.3.255\n\tdeviceName         = llvmpipe (LLVM 22.1.8, 256 bits)\n";
