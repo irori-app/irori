@@ -18,6 +18,7 @@ pub enum SettingsSection {
     GameDefaults,
     PerformanceHud,
     Appearance,
+    Addons,
     Storage,
     Advanced,
     Backup,
@@ -26,7 +27,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 12] = [
+    pub const ALL: [SettingsSection; 13] = [
         SettingsSection::WineManager,
         SettingsSection::Emulators,
         SettingsSection::General,
@@ -34,6 +35,7 @@ impl SettingsSection {
         SettingsSection::GameDefaults,
         SettingsSection::PerformanceHud,
         SettingsSection::Appearance,
+        SettingsSection::Addons,
         SettingsSection::Storage,
         SettingsSection::Advanced,
         SettingsSection::Backup,
@@ -55,7 +57,7 @@ impl SettingsSection {
     pub(super) fn is_embedded(self) -> bool {
         matches!(
             self,
-            SettingsSection::WineManager | SettingsSection::Emulators
+            SettingsSection::WineManager | SettingsSection::Emulators | SettingsSection::Addons
         )
     }
 
@@ -69,6 +71,7 @@ impl SettingsSection {
             SettingsSection::GameDefaults => "game-defaults",
             SettingsSection::PerformanceHud => "hud",
             SettingsSection::Appearance => "appearance",
+            SettingsSection::Addons => "addons",
             SettingsSection::Storage => "storage",
             SettingsSection::Advanced => "advanced",
             SettingsSection::Backup => "backup",
@@ -94,6 +97,9 @@ impl SettingsSection {
             | "appearance/accessibility"
             | "accessibility"
             | "theme" => SettingsSection::Appearance,
+            "addons" | "addon" | "extensions" | "extension" | "packs" | "pack" => {
+                SettingsSection::Addons
+            }
             "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
             "advanced" => SettingsSection::Advanced,
             "backup" | "restore" | "export" | "sync" | "saves" | "ludusavi" | "save-backups" => {
@@ -125,6 +131,7 @@ impl SettingsSection {
             SettingsSection::GameDefaults => "settings.page.game_defaults",
             SettingsSection::PerformanceHud => "settings.page.performance_hud",
             SettingsSection::Appearance => "settings.page.appearance",
+            SettingsSection::Addons => "settings.page.addons",
             SettingsSection::Storage => "settings.page.storage",
             SettingsSection::Advanced => "settings.page.advanced",
             SettingsSection::Backup => "settings.page.backup",
@@ -197,6 +204,7 @@ impl SettingsSection {
             SettingsSection::GameDefaults => IconName::SlidersHorizontal,
             SettingsSection::PerformanceHud => IconName::Activity,
             SettingsSection::Appearance => IconName::Palette,
+            SettingsSection::Addons => IconName::Puzzle,
             SettingsSection::Storage => IconName::HardDrive,
             SettingsSection::Advanced => IconName::Wrench,
             SettingsSection::Backup => IconName::DatabaseBackup,
@@ -229,6 +237,9 @@ impl SettingsSection {
             }
             SettingsSection::Appearance => {
                 "appearance theme colors accent translucency font size layout covers library accessibility reduce motion"
+            }
+            SettingsSection::Addons => {
+                "addons addon extensions extension packs theme pack layout pack custom store adapter permissions consent safe mode kill switch"
             }
             SettingsSection::Storage => {
                 "storage disk drive space size free clean cleanup delete prefix cache clear artwork stores stale metadata"

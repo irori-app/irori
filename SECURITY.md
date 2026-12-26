@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 87 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its five `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 88 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its five `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-extensions-ui`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -139,6 +139,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)
 - `crates/feature-downloads` (`crates/feature-downloads/src/lib.rs`)
 - `crates/feature-emulators` (`crates/feature-emulators/src/lib.rs`)
+- `crates/feature-extensions` (`crates/feature-extensions/src/lib.rs`)
 - `crates/feature-game` (`crates/feature-game/src/lib.rs`)
 - `crates/feature-graphics-tuning` (`crates/feature-graphics-tuning/src/lib.rs`)
 - `crates/feature-hud` (`crates/feature-hud/src/lib.rs`)

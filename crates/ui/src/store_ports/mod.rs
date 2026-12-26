@@ -21,6 +21,7 @@ use gpui_kit::{App, Global};
 struct StorePorts {
     emulation: Option<Arc<dyn emulation::EmulationPort>>,
     epic: Option<Arc<dyn epic::EpicToolsPort>>,
+    extensions: Option<ExtensionStoreBuilder>,
     gog: Option<Arc<dyn gog::GogToolsPort>>,
     launchers: Option<Arc<dyn launchers::LaunchersPort>>,
     recomp: Option<Arc<dyn recomp::RecompPort>>,
@@ -108,4 +109,24 @@ pub fn install_sideload_port(port: Option<Arc<dyn sideload::SideloadPort>>, cx: 
 pub fn sideload_port(cx: &App) -> Option<Arc<dyn sideload::SideloadPort>> {
     cx.try_global::<StorePorts>()
         .and_then(|p| p.sideload.clone())
+}
+
+pub enum ExtStoreSource {
+    Installed(String),
+    DevDir(std::path::PathBuf),
+}
+
+pub type ExtensionStoreBuilder = Arc<
+    dyn Fn(ExtStoreSource, &irori_services::Backend) -> anyhow::Result<irori_core::DynStore>
+        + Send
+        + Sync,
+>;
+
+pub fn install_extensions_port(port: Option<ExtensionStoreBuilder>, cx: &mut App) {
+    ensure_ports(cx).extensions = port;
+}
+
+pub fn extensions_port(cx: &App) -> Option<ExtensionStoreBuilder> {
+    cx.try_global::<StorePorts>()
+        .and_then(|p| p.extensions.clone())
 }

@@ -263,3 +263,99 @@ async fn ext_host_manager_rejects_spawn_when_bundle_sha256_fails_consent_store()
     );
     assert_eq!(mgr.active_worker_count(), 0);
 }
+
+#[test]
+fn revoking_host_blocks_extension_sign_in_and_restoring_reallows_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = ExtensionStorageLayout::under(tmp.path());
+    let store = Arc::new(ConsentStore::new(layout));
+
+    let src = tmp.path().join("src-auth");
+    let perms = ExtensionPermissions {
+        store_adapter: true,
+        hosts: vec![
+            "https://auth.example.org".into(),
+            "https://api.example.org".into(),
+        ],
+        ..Default::default()
+    };
+    let manifest = write_ext_dir(&src, "community.auth-ext", "1.0.0", &perms, "/* auth */");
+    store.install_with_consent(&src).unwrap();
+
+    let mgr = ExtHostManager::with_config(ExtHostConfig::default());
+    mgr.set_consent_store(Arc::clone(&store));
+    mgr.register_extension("default", manifest, "/* auth */".into());
+
+    assert!(
+        mgr.validate_extension_sign_in_url("community.auth-ext", "https://auth.example.org/login")
+            .is_ok()
+    );
+
+    store
+        .revoke_host("community.auth-ext", "https://auth.example.org")
+        .unwrap();
+    assert!(
+        mgr.validate_extension_sign_in_url("community.auth-ext", "https://auth.example.org/login")
+            .is_err()
+    );
+
+    store
+        .restore_host("community.auth-ext", "https://auth.example.org")
+        .unwrap();
+    assert!(
+        mgr.validate_extension_sign_in_url("community.auth-ext", "https://auth.example.org/login")
+            .is_ok()
+    );
+}
+
+#[test]
+fn sign_in_validation_fails_closed_when_consent_grant_missing_or_corrupt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = ExtensionStorageLayout::under(tmp.path());
+    let store = Arc::new(ConsentStore::new(layout));
+
+    let src = tmp.path().join("src-unapproved");
+    let perms = ExtensionPermissions {
+        store_adapter: true,
+        hosts: vec!["https://auth.example.org".into()],
+        ..Default::default()
+    };
+    let manifest = write_ext_dir(
+        &src,
+        "community.unapproved-auth",
+        "1.0.0",
+        &perms,
+        "/* auth */",
+    );
+
+    let mgr = ExtHostManager::with_config(ExtHostConfig::default());
+    mgr.set_consent_store(Arc::clone(&store));
+    mgr.register_extension("default", manifest, "/* auth */".into());
+
+    // Missing grants.json must fail closed rather than falling back to manifest hosts.
+    let err = mgr
+        .validate_extension_sign_in_url(
+            "community.unapproved-auth",
+            "https://auth.example.org/login",
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("no approved consent grant"),
+        "expected missing-grant error, got: {err:#}"
+    );
+
+    // Corrupt grants.json must also fail closed.
+    let grants_path = store.layout().grants_path("community.unapproved-auth");
+    std::fs::create_dir_all(grants_path.parent().unwrap()).unwrap();
+    std::fs::write(&grants_path, "{ not valid json").unwrap();
+    let err = mgr
+        .validate_extension_sign_in_url(
+            "community.unapproved-auth",
+            "https://auth.example.org/login",
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("read consent grant"),
+        "expected read-grant error, got: {err:#}"
+    );
+}

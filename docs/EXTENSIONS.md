@@ -200,7 +200,9 @@ Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over 
 - Lazy process supervision, per-extension memory/timeout limits, mediated `https`-only host-allowlist fetch, and the 3-failures-in-60s crash kill-switch live in `crates/extensions/src/ext_host.rs` (wired onto `Backend::ext_host` in `crates/services`).
 - Declarative slot validation (`game_card_badge`, `game_page_section`, `bigpicture_shelf`) lives in `crates/extensions/src/ui_slot.rs` and native `irori-ui-kit` rendering in `crates/ui-kit/src/components/ext_slot.rs`.
 
-### Step C: Curated Index, Capability-Gated Writes, and Extension `DynStore` Bridges
+### Step C: Curated Index, Capability-Gated Writes, Extension `DynStore` Bridges, and Unified Addons UI (Implemented)
 
-- Publish a signed, curated community pack/extension index repository (`irori-addons`) with automated manifest and contrast checks in CI.
-- Enable consent-gated `metadata_write`, `pre_launch_hook`, `sidebar_page`, and `store.adapter` (`DynStore` bridge) hooks with per-permission revocation in Settings.
+- Signed, curated community pack/extension catalog and trust store live in `crates/packs/src/catalog/` paired with `services/addons-edge` (`addons.irori.app`).
+- Sandboxed custom store adapters (`crates/store-extension`, `Runner::Extension`) expose `store.*` hooks (`store.descriptor`, `store.login_flow`, `store.login`, `store.logout`, `store.games`, `store.extra_info`, `store.install_info`, `store.updatable_games`, `store.download_plan`, `store.launch_plan`, `store.after_exit`), Mode 1 `irori-depot` downloads with redirect/SSRF/fs_guard enforcement, Mode 2 confined launches, and `--extension-auth` ephemeral WebView sign-in via `crates/sign-in`.
+- Mediated host APIs (`host.http.fetch`, `host.kv.*`, `host.secrets.*`, `host.fs.*`), `ConsentStore` SHA-256 verification and per-host revocation, DX CLI (`irori ext new/check/build` + `irori.d.ts`), and `--ext-dev <dir>` ephemeral session consent live in `crates/extensions`.
+- The unified Addons Settings screen (`crates/feature-extensions`, `irori-extensions-ui`, `#![forbid(unsafe_code)]`) combines declarative Theme/Layout Packs and Functional Extensions with local `.irori-pack.zip`/`.irori-ext.zip`/folder install, typed consent review, per-host revocation, kill-switch recovery, `--safe-mode` banner, and `irori://addon/<id>` preview.
