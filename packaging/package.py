@@ -446,7 +446,11 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
         for binary in binaries:
             shutil.copy2(binary, appdir / "usr/bin" / binary.name)
         irori = next(binary for binary in binaries if binary.name == "irori")
-        bundle_libraries(appdir, appimage_libraries(irori, arch))
+        ext_host = next(binary for binary in binaries if binary.name == "irori-ext-host")
+        bundle_libraries(
+            appdir,
+            {**appimage_libraries(irori, arch), **appimage_libraries(ext_host, arch)},
+        )
         if aria2 is not None:
             bundle_aria2_appimage(appdir, aria2, arch)
         if bnet_gamelogin is not None:

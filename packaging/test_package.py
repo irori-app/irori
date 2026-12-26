@@ -261,20 +261,19 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertFalse((self.root / "output").exists())
 
     @needs_posix_links
-    def test_appimage_refuses_missing_library_linked_by_ext_host(self):
+    def test_appimage_refuses_unknown_library_linked_by_ext_host(self):
         write_elf(self.binaries / "irori-ext-host", ["libsomething.so.3", "libc.so.6"])
-        with self.assertRaisesRegex(FileNotFoundError, r"libsomething\.so\.3"):
+        with self.assertRaisesRegex(RuntimeError, r"libsomething\.so\.3"):
             self.build_appimage()
 
     @needs_posix_links
-    def test_appimage_bundles_ext_host_libraries_for_sharun(self):
+    def test_appimage_bundles_ext_host_libraries(self):
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(lib / "libcap.so.2", ["libc.so.6"])
         write_elf(self.binaries / "irori-ext-host", ["libcap.so.2", "libc.so.6"])
         _, seen = self.build_appimage()
-        self.assertIn("usr/shared/lib/libcap.so.2", seen["files"])
-        self.assertIn("usr/shared/bin/irori-ext-host", seen["files"])
-        self.assertEqual(seen["inodes"]["usr/bin/irori-ext-host"], seen["inodes"]["usr/sharun"])
+        self.assertIn("usr/lib/libcap.so.2", seen["files"])
+        self.assertIn("usr/bin/irori-ext-host", seen["files"])
 
     @needs_posix_links
     def test_make_appimage_requires_ext_host_binary(self):
