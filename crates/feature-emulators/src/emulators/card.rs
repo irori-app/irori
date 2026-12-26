@@ -115,27 +115,15 @@ impl EmulatorsView {
             None
         };
 
-        let subtitle = if let Some(pct) = dl_pct {
-            t_args(
+        let subtitle: Option<SharedString> = if let Some(pct) = dl_pct {
+            Some(t_args(
                 "manage.emulators.platform.downloading",
                 &[("percent", &format!("{pct:.0}"))],
-            )
-            .to_string()
+            ))
+        } else if games > 0 {
+            Some(games_label(games))
         } else {
-            let lead = lead_choice.map(choice_name).unwrap_or_default();
-            let extra = choices.len().saturating_sub(1);
-            let base = if extra > 0 && !lead.is_empty() {
-                format!("{lead} +{extra}")
-            } else {
-                lead
-            };
-            if games > 0 && !base.is_empty() {
-                format!("{base} · {}", games_label(games))
-            } else if games > 0 {
-                games_label(games).to_string()
-            } else {
-                base
-            }
+            None
         };
 
         let quick_install: Option<(EngineRef, bool)> = (!ready && dl_pct.is_none())
@@ -237,8 +225,8 @@ impl EmulatorsView {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py_2p5()
-                    .min_h(rems(4.6))
+                    .py_2()
+                    .min_h(rems(3.1))
                     .gap_2()
                     .items_center()
                     .justify_between()
@@ -255,14 +243,20 @@ impl EmulatorsView {
                                     .whitespace_normal()
                                     .child(platform_display_name(sys)),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if dl_pct.is_some() { c.primary } else { c.muted })
-                                    .when(dl_pct.is_some(), |d| d.font_medium())
-                                    .whitespace_normal()
-                                    .child(subtitle),
-                            ),
+                            .when_some(subtitle, |col, text| {
+                                col.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if dl_pct.is_some() {
+                                            c.primary
+                                        } else {
+                                            c.muted
+                                        })
+                                        .when(dl_pct.is_some(), |d| d.font_medium())
+                                        .whitespace_normal()
+                                        .child(text),
+                                )
+                            }),
                     )
                     .child(div().flex_shrink_0().child(trailing_action)),
             )

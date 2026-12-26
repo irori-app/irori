@@ -44,11 +44,12 @@ pub enum StoreLogo {
     Fanatical,
     HumbleBundle,
     IndieGala,
+    TapTap,
 }
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 28] = [
+    pub const ALL: [StoreLogo; 29] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
@@ -77,6 +78,7 @@ impl StoreLogo {
         StoreLogo::Fanatical,
         StoreLogo::HumbleBundle,
         StoreLogo::IndieGala,
+        StoreLogo::TapTap,
     ];
 
     /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
@@ -108,6 +110,7 @@ impl StoreLogo {
             "ea" => StoreLogo::Ea,
             "ubisoft" => StoreLogo::Ubisoft,
             "rockstar" => StoreLogo::Rockstar,
+            "taptap" => StoreLogo::TapTap,
             _ => return None,
         })
     }
@@ -167,12 +170,13 @@ impl StoreLogo {
             StoreLogo::Fanatical => 25,
             StoreLogo::HumbleBundle => 26,
             StoreLogo::IndieGala => 27,
+            StoreLogo::TapTap => 28,
         }
     }
 
     /// Canonical pack-override slug (`icons/stores/<id>.svg`).
     pub fn asset_id(self) -> &'static str {
-        const IDS: [&str; 28] = [
+        const IDS: [&str; 29] = [
             "steam",
             "epicgames",
             "gog",
@@ -201,6 +205,7 @@ impl StoreLogo {
             "fanatical",
             "humblebundle",
             "indiegala",
+            "taptap",
         ];
         IDS.get(self.index()).copied().unwrap_or("steam")
     }

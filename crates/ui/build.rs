@@ -82,6 +82,7 @@ const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/fanatical.svg",
     "../../assets/brand/stores/humblebundle.svg",
     "../../assets/brand/stores/indiegala.svg",
+    "../../assets/brand/stores/taptap.svg",
 ];
 
 const SYSTEM_LOGO_IDS: &[&str] = &[

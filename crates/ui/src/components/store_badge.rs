@@ -235,7 +235,10 @@ mod tests {
         let xbox = StoreBadge::mark(BadgeMark::Launcher("xbox".into()));
         assert_eq!((xbox.icon, xbox.label), (None, Some("Xbox".into())));
         let taptap = StoreBadge::mark(BadgeMark::Launcher("taptap".into()));
-        assert_eq!((taptap.icon, taptap.label), (None, Some("TapTap".into())));
+        assert_eq!(
+            (taptap.icon, taptap.label),
+            (Some(BadgeIcon::Logo(StoreLogo::TapTap)), None)
+        );
         let retroarch = StoreBadge::mark(BadgeMark::Emulator {
             name: "RetroArch · Snes9x".into(),
             engine: Some("retroarch".into()),

@@ -32,6 +32,7 @@ fn stores_without_a_mark_keep_their_text() {
         StoreLogo::of_launcher("rockstar"),
         Some(StoreLogo::Rockstar)
     );
+    assert_eq!(StoreLogo::of_launcher("taptap"), Some(StoreLogo::TapTap));
     assert_eq!(StoreLogo::of_launcher("xbox"), None);
     assert_eq!(
         StoreLogo::of_engine("retroarch"),

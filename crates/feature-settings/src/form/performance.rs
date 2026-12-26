@@ -499,7 +499,8 @@ impl SettingsForm {
                 "settings.group.graphics_card" => Some(IconName::Cpu),
                 "settings.group.system" => Some(IconName::Gauge),
                 "settings.group.display" => Some(IconName::Monitor),
-                "settings.group.upscalers" if game => Some(IconName::Scaling),
+                "settings.group.frame_generation" => Some(IconName::FastForward),
+                "settings.group.upscalers" => Some(IconName::Scaling),
                 _ => None,
             };
             let card = if let Some(icon) = icon {
@@ -530,17 +531,19 @@ impl SettingsForm {
                     rows.push(self.render_field(spec, true, window, cx));
                 }
                 let title = match first.group {
-                    "settings.group.upscalers" if game => {
-                        rows.insert(
-                            0,
-                            div()
-                                .px_4()
-                                .py_3()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(t("settings.graphics.upgrade_help"))
-                                .into_any_element(),
-                        );
+                    "settings.group.upscalers" => {
+                        if game {
+                            rows.insert(
+                                0,
+                                div()
+                                    .px_4()
+                                    .py_3()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t("settings.graphics.upgrade_help"))
+                                    .into_any_element(),
+                            );
+                        }
                         t("settings.graphics.upgrade_title")
                     }
                     _ => first.group_text(),
@@ -560,7 +563,9 @@ impl SettingsForm {
             };
             if matches!(
                 first.group,
-                "settings.group.graphics_card" | "settings.group.system"
+                "settings.group.graphics_card"
+                    | "settings.group.system"
+                    | "settings.group.frame_generation"
             ) {
                 left = left.child(card);
                 has_left = true;

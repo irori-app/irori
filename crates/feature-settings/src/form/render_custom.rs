@@ -265,13 +265,15 @@ impl SettingsForm {
                     }
                 }
                 let select = capsule_input_shell(cx)
+                    .flex()
+                    .items_center()
                     .flex_1()
                     .min_w_0()
-                    .h(rems(2.85))
                     .child(
                         Select::new(&wine.select)
                             .id("field-wineVersion")
                             .appearance(false)
+                            .w_full()
                             .accessibility_label(spec.label_text())
                             .placeholder(t(if wine.loading {
                                 "settings.common.loading"
