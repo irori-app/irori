@@ -51,6 +51,7 @@ use irori_core::settings::{
 };
 use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
 use irori_ui::components::EmptyState;
+use irori_ui::focus_zones as fz;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -1158,9 +1159,8 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &NextLibraryView, w, cx| {
                 this.on_show_layout(layouts::next_layout(this.layout), w, cx)
             }))
-            .on_action(
-                cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &FocusSearch, w, cx| this.focus_search(w, cx)))
+            .on_action(cx.listener(|this, _: &fz::FocusSearch, w, cx| this.focus_search(w, cx)))
             .on_action(
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
@@ -1173,13 +1173,9 @@ impl Render for LibraryView {
             }))
             .when(self.ui_prefs.library_quick_controls, |el| {
                 el.on_action(
-                    cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
-                        this.step_view_tab(-1, w, cx)
-                    }),
+                    cx.listener(|this, _: &fz::PrevTab, w, cx| this.step_view_tab(-1, w, cx)),
                 )
-                .on_action(cx.listener(
-                    |this, _: &irori_ui::focus_zones::NextTab, w, cx| this.step_view_tab(1, w, cx),
-                ))
+                .on_action(cx.listener(|this, _: &fz::NextTab, w, cx| this.step_view_tab(1, w, cx)))
             })
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()

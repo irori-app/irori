@@ -7,16 +7,14 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, Window, div, rems,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement, SharedString, Stateful, Styled, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
-use irori_ui::components::{CapsuleTab, CapsuleTabs};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, ControllerHintItem, controller_hint_bar};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -561,33 +559,70 @@ impl GamePage {
             .into_any_element()
     }
 
+    pub(super) fn bind_gamepad_actions(
+        &self,
+        el: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let standalone = self.panel.is_none();
+        el.when(standalone, |d| {
+            d.on_action(cx.listener(|this, _: &irori_ui::gamepad::Alt, _, cx| {
+                if let Some(section) = crate::ops::settings_section(&this.id) {
+                    crate::ops::open_settings(&this.id, section, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &irori_ui::gamepad::Search, _, cx| {
+                this.toggle_favourite(cx);
+            }))
+        })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+            irori_ui::controller_hint::clear(cx)
+        })
+    }
+
     pub(super) fn render_controller_hint_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let st = irori_ui::controller_hint::current(cx);
         if !st.active || self.panel.is_some() {
             return None;
         }
-        let ([ok, back, x, y, lb, rb], c, th) = (st.family.glyphs(), UiColors::of(cx), cx.theme());
+        let ([ok, back, x, y, lb, rb], c) = (st.family.glyphs(), UiColors::of(cx));
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let (a, b) = ("game.hero.favourite", "game.hero.add_favourite");
-        let tabs: SharedString = format!("{lb} / {rb}").into();
-        let items: [(SharedString, SharedString, Hsla); 5] = [
-            (ok.into(), t("game.controller.activate"), c.success),
-            (back.into(), t("game.page.back"), c.danger),
-            (x.into(), t("game.hero.settings"), c.info),
-            (y.into(), t(if fav { a } else { b }), c.warning),
-            (tabs, t("game.controller.switch_tabs"), c.muted),
+        let items = vec![
+            ControllerHintItem {
+                key: ok.into(),
+                label: t("game.controller.activate"),
+                accent: c.success,
+            },
+            ControllerHintItem {
+                key: back.into(),
+                label: t("game.page.back"),
+                accent: c.danger,
+            },
+            ControllerHintItem {
+                key: x.into(),
+                label: t("game.hero.settings"),
+                accent: c.info,
+            },
+            ControllerHintItem {
+                key: y.into(),
+                label: t(if fav { a } else { b }),
+                accent: c.warning,
+            },
+            ControllerHintItem {
+                key: format!("{lb} / {rb}").into(),
+                label: t("game.controller.switch_tabs"),
+                accent: c.muted,
+            },
         ];
-        let mut bar = h_flex().id("game-controller-hints").absolute().bottom_0();
-        bar = bar.debug_selector(|| "game-controller-hints".into());
-        bar = bar.left_0().right_0().px_8().py_2().gap_4().flex_wrap();
-        bar = bar.bg(th.sidebar).border_t_1().border_color(c.hairline);
-        for (key, lbl, acc) in items {
-            let mut k = xs(key, acc).px_1p5().py_0p5().rounded(th.radius);
-            k = k.bg(c.secondary).border_1().border_color(acc).font_bold();
-            let row = h_flex().items_center().gap_1p5();
-            bar = bar.child(row.child(k).child(xs(lbl, c.fg).font_medium()));
-        }
-        Some(bar.into_any_element())
+        Some(controller_hint_bar(
+            "game-controller-hints",
+            "game-controller-hints",
+            items,
+            cx,
+        ))
     }
 }
 
