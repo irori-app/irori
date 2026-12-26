@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "이 컬렉션에 모드를 지원하는 PC 게임이 없습니다.",
   "manage.mod_store.no_installed_mods": "이 게임에 설치된 모드가 아직 없습니다. 탐색 탭에서 원클릭으로 모드를 다운로드하세요.",
   "manage.mod_store.not_installed": "설치되지 않음",
-  "manage.mod_store.pick_archive": "모드 압축 파일 선택 (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "모드 파일 선택 ({formats})",
   "manage.mod_store.picker.all": "모든 출처",
   "manage.mod_store.picker.autosave": "자동 저장",
   "manage.mod_store.picker.az": "불러온 모드 A–Z",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "취소",
   "manage.recomps.import.done_one": "리컴프 1개를 가져왔습니다.",
   "manage.recomps.import.done_other": "리컴프 {count}개를 가져왔습니다.",
-  "manage.recomps.import.failed": "가져오기 실패"
+  "manage.recomps.import.failed": "가져오기 실패",
+  "manage.mod_store.recomp.loader_mod_folder": "모드 폴더 (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "portable.txt가 없습니다. N64Recomp가 {mods_dir} 대신 시스템 설정 폴더에서 모드를 불러올 수 있습니다.",
+  "manage.mod_store.recomp.portable_missing_tip": "{mods_dir}에서 모드를 불러오려면 게임 폴더에 빈 portable.txt 파일을 추가하세요."
 }

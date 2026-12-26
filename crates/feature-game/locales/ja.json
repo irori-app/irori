@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Mod フォルダーを開く",
   "game.mods.open_page": "Mod のページを開く",
   "game.mods.overridden": "上書き済み",
-  "game.mods.pick_archive": "Modアーカイブを選択 (zip、7z、rar)",
+  "game.mods.pick_archive": "Mod ファイルを選択 ({formats})",
   "game.mods.plugin_one": "プラグイン #{n}",
   "game.mods.plugin_range": "プラグイン #{first}-{last}",
   "game.mods.plugins_note": "プレイ中、Irori は Mod のプラグインを Plugins.txt に記載し、ゲームがルーズファイルを読み込めるようにします。終了後はご自身のリストと設定に戻ります。",

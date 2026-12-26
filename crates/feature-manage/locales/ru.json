@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "В этой коллекции нет ПК-игр с поддержкой модов.",
   "manage.mod_store.no_installed_mods": "Для этой игры ещё не установлены моды. Откройте вкладку «Обзор», чтобы скачать моды в 1 клик.",
   "manage.mod_store.not_installed": "Не установлено",
-  "manage.mod_store.pick_archive": "Выберите архивы модов (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "Выберите файлы модов ({formats})",
   "manage.mod_store.picker.all": "Все источники",
   "manage.mod_store.picker.autosave": "Автосохранение",
   "manage.mod_store.picker.az": "А–Я · загруженные моды",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "Отмена",
   "manage.recomps.import.done_one": "Импортирован 1 рекомп.",
   "manage.recomps.import.done_other": "Импортировано рекомпов: {count}.",
-  "manage.recomps.import.failed": "Ошибка импорта"
+  "manage.recomps.import.failed": "Ошибка импорта",
+  "manage.mod_store.recomp.loader_mod_folder": "Папка модов (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "Файл portable.txt отсутствует; N64Recomp может загружать моды из системной папки настроек вместо {mods_dir}.",
+  "manage.mod_store.recomp.portable_missing_tip": "Создайте пустой файл portable.txt в папке игры, чтобы загружать моды из {mods_dir}."
 }

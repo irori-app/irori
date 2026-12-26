@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "Nenhum jogo de PC compatível com mods nesta coleção.",
   "manage.mod_store.no_installed_mods": "Explore o catálogo ou instale um ficheiro do computador.",
   "manage.mod_store.not_installed": "Não instalado",
-  "manage.mod_store.pick_archive": "Escolha ficheiros compactados de mod (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "Escolha ficheiros de mod ({formats})",
   "manage.mod_store.picker.all": "Todas as fontes",
   "manage.mod_store.picker.autosave": "Salvamento automático",
   "manage.mod_store.picker.az": "A–Z · mods carregados",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "Cancelar",
   "manage.recomps.import.done_one": "1 recomp importado.",
   "manage.recomps.import.done_other": "{count} recomps importados.",
-  "manage.recomps.import.failed": "Falha ao importar"
+  "manage.recomps.import.failed": "Falha ao importar",
+  "manage.mod_store.recomp.loader_mod_folder": "Pasta de mods (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "Falta o ficheiro portable.txt; o N64Recomp pode carregar mods da pasta de configuração do sistema em vez de {mods_dir}.",
+  "manage.mod_store.recomp.portable_missing_tip": "Adicione um ficheiro portable.txt vazio na pasta do jogo para carregar mods a partir de {mods_dir}."
 }

@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "У цій колекції немає ПК-ігор із підтримкою модів.",
   "manage.mod_store.no_installed_mods": "Для цієї гри ще не встановлено модів. Перейдіть на вкладку «Огляд», щоб завантажити моди в 1 клік.",
   "manage.mod_store.not_installed": "Не встановлено",
-  "manage.mod_store.pick_archive": "Виберіть архіви модів (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "Виберіть файли модів ({formats})",
   "manage.mod_store.picker.all": "Усі джерела",
   "manage.mod_store.picker.autosave": "Автозбереження",
   "manage.mod_store.picker.az": "А–Я · завантажені моди",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "Скасувати",
   "manage.recomps.import.done_one": "Імпортовано 1 рекомп.",
   "manage.recomps.import.done_other": "Імпортовано рекомпів: {count}.",
-  "manage.recomps.import.failed": "Помилка імпорту"
+  "manage.recomps.import.failed": "Помилка імпорту",
+  "manage.mod_store.recomp.loader_mod_folder": "Тека модів (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "Файл portable.txt відсутній; N64Recomp може завантажувати моди із системної теки налаштувань замість {mods_dir}.",
+  "manage.mod_store.recomp.portable_missing_tip": "Створіть порожній файл portable.txt у теці гри, щоб завантажувати моди з {mods_dir}."
 }

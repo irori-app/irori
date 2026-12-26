@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "このコレクションにはMOD対応のPCゲームがありません。",
   "manage.mod_store.no_installed_mods": "このゲームにはまだMODがインストールされていません。「探す」タブからワンクリックでダウンロードできます。",
   "manage.mod_store.not_installed": "未インストール",
-  "manage.mod_store.pick_archive": "Mod アーカイブを選択 (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "Mod ファイルを選択 ({formats})",
   "manage.mod_store.picker.all": "すべての提供元",
   "manage.mod_store.picker.autosave": "自動保存",
   "manage.mod_store.picker.az": "読み込み済みのMOD順（A–Z）",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "キャンセル",
   "manage.recomps.import.done_one": "1 件のリコンプをインポートしました。",
   "manage.recomps.import.done_other": "{count} 件のリコンプをインポートしました。",
-  "manage.recomps.import.failed": "インポートに失敗しました"
+  "manage.recomps.import.failed": "インポートに失敗しました",
+  "manage.mod_store.recomp.loader_mod_folder": "Mod フォルダ (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "portable.txt がありません。N64Recomp は {mods_dir} ではなくシステムの設定フォルダから Mod を読み込む場合があります。",
+  "manage.mod_store.recomp.portable_missing_tip": "{mods_dir} から Mod を読み込むには、ゲームフォルダに空の portable.txt ファイルを追加してください。"
 }

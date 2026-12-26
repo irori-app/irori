@@ -1224,7 +1224,7 @@
   "manage.mod_store.no_games_in_collection": "V této kolekci nejsou žádné PC hry podporující módy.",
   "manage.mod_store.no_installed_mods": "Pro tuto hru zatím nejsou nainstalované žádné módy. Otevřete kartu Procházet a stáhněte módy na 1 kliknutí.",
   "manage.mod_store.not_installed": "Nenainstalováno",
-  "manage.mod_store.pick_archive": "Vyberte archivy modů (.zip, .7z, .rar)",
+  "manage.mod_store.pick_archive": "Vyberte soubory modů ({formats})",
   "manage.mod_store.picker.all": "Všechny zdroje",
   "manage.mod_store.picker.autosave": "Automatické ukládání",
   "manage.mod_store.picker.az": "A–Z · načtené mody",
@@ -2480,5 +2480,8 @@
   "manage.recomps.import.cancel": "Zrušit",
   "manage.recomps.import.done_one": "Importován 1 recomp.",
   "manage.recomps.import.done_other": "Importováno {count} recompů.",
-  "manage.recomps.import.failed": "Import selhal"
+  "manage.recomps.import.failed": "Import selhal",
+  "manage.mod_store.recomp.loader_mod_folder": "Složka modů (mod.ini)",
+  "manage.mod_store.recomp.portable_missing": "Chybí portable.txt; N64Recomp může načítat mody ze systémové složky nastavení místo z {mods_dir}.",
+  "manage.mod_store.recomp.portable_missing_tip": "Přidejte prázdný soubor portable.txt do složky hry, aby se mody načítaly z {mods_dir}."
 }

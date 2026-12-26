@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Otevřít složku módů",
   "game.mods.open_page": "Otevřít stránku módu",
   "game.mods.overridden": "Přepsán",
-  "game.mods.pick_archive": "Vyberte archivy modů (zip, 7z nebo rar)",
+  "game.mods.pick_archive": "Vyberte soubory modů ({formats})",
   "game.mods.plugin_one": "Plugin č. {n}",
   "game.mods.plugin_range": "Pluginy č. {first}-{last}",
   "game.mods.plugins_note": "Během hraní Irori zapíše pluginy módů do Plugins.txt a nechá hru načítat volné soubory. Váš vlastní seznam a nastavení se potom vrátí.",

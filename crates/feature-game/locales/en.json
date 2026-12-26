@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Open the mods folder",
   "game.mods.open_page": "Open the mod’s page",
   "game.mods.overridden": "Overridden",
-  "game.mods.pick_archive": "Choose mod archives (zip, 7z or rar)",
+  "game.mods.pick_archive": "Choose mod files ({formats})",
   "game.mods.plugin_one": "Plugin #{n}",
   "game.mods.plugin_range": "Plugins #{first}-{last}",
   "game.mods.plugins_note": "While you play, Irori lists the mods’ plugins in Plugins.txt and lets the game load loose files. Your own list and settings come back afterwards.",
