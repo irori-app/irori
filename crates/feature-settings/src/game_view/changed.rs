@@ -22,7 +22,7 @@ use crate::widgets::{CAPSULE_RADIUS, RowState, disclosure_row, field_row, group_
 struct PanelOverrideInfo {
     label: SharedString,
     summary: SharedString,
-    target: Option<(GameSection, Option<&'static str>)>,
+    target: Option<GameSection>,
 }
 
 fn on_off(on: bool) -> SharedString {
@@ -49,25 +49,48 @@ fn info(
     PanelOverrideInfo {
         label,
         summary,
-        target: target.map(|s| (s, None)),
+        target,
     }
 }
 
-fn hud_summary(settings: &GameSettings) -> PanelOverrideInfo {
-    let summary = match settings.game_hud.mode {
-        GameHudMode::InheritGlobal => t("settings.hud.mode.inherit_global"),
-        GameHudMode::Disabled => t("settings.hud.mode.disabled"),
-        GameHudMode::Custom => t("settings.hud.mode.custom"),
-    };
-    info(
-        t("settings.page.performance_hud"),
-        summary,
-        Some(GameSection::PerformanceHud),
-    )
+fn optiscaler_summary(o: &irori_core::OptiscalerDefaults) -> SharedString {
+    let mut parts: Vec<String> = Vec::new();
+    match o.low_latency_output.trim().to_ascii_lowercase().as_str() {
+        "antilagvk" | "anti_lag_vk" | "5" => parts.push("Anti-Lag Vk".into()),
+        "antilag2" | "anti_lag_2" | "3" => parts.push("Anti-Lag 2".into()),
+        "latencyflex" | "lfx" | "2" => parts.push("LatencyFlex".into()),
+        "xell" | "4" => parts.push("XeLL".into()),
+        _ if o.force_latency_flex => parts.push("LatencyFlex".into()),
+        _ => {}
+    }
+    if o.force_reflex == 1 {
+        parts.push(format!("Reflex: {}", t("settings.gamescope.off")));
+    } else if o.force_reflex == 2 {
+        parts.push(format!("Reflex: {}", t("settings.common.on")));
+    }
+    match o.fsr4_gpu_mode {
+        1 => parts.push("FSR 4 FP8".into()),
+        2 | 3 => parts.push("FSR 4 INT8".into()),
+        4 => parts.push("FSR 4 Lite".into()),
+        _ if o.force_fsr4_i8 => parts.push("FSR 4 INT8".into()),
+        _ => {}
+    }
+    if o.force_mlfg_rdna3 {
+        parts.push("MLFG RDNA 3".into());
+    }
+    if parts.is_empty() {
+        t("settings.game.changed.custom_panel")
+    } else {
+        parts.join(", ").into()
+    }
 }
 
-fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
-    match key {
+fn describe_override(
+    key: &str,
+    settings: &GameSettings,
+    defaults: Option<&GameSettings>,
+) -> PanelOverrideInfo {
+    let mut out = match key {
         "iroriLsfg" => {
             let lsfg = &settings.lsfg;
             let summary: SharedString = match lsfg.active_layer() {
@@ -144,19 +167,13 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 .filter(|(_, pct)| *pct > 0)
                 .map(|(name, pct)| format!("{name} {pct}%"))
                 .collect();
-                match v.effects.len() {
-                    0 => {}
-                    1 => parts.push(
-                        t_args("settings.game.changed.vkbasalt_fx_one", &[("count", "1")])
-                            .to_string(),
-                    ),
-                    n => parts.push(
-                        t_args(
-                            "settings.game.changed.vkbasalt_fx_other",
-                            &[("count", &n.to_string())],
-                        )
-                        .to_string(),
-                    ),
+                if !v.effects.is_empty() {
+                    let k = if v.effects.len() == 1 {
+                        "settings.game.changed.vkbasalt_fx_one"
+                    } else {
+                        "settings.game.changed.vkbasalt_fx_other"
+                    };
+                    parts.push(t_args(k, &[("count", &v.effects.len().to_string())]).to_string());
                 }
                 if parts.is_empty() {
                     t("settings.common.on")
@@ -175,44 +192,20 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             on_off(settings.show_fps),
             Some(GameSection::PerformanceHud),
         ),
-        "iroriGameHud" => hud_summary(settings),
-        "iroriOptiscaler" => {
-            let o = &settings.optiscaler;
-            let mut parts: Vec<String> = Vec::new();
-            match o.low_latency_output.trim().to_ascii_lowercase().as_str() {
-                "antilagvk" | "anti_lag_vk" | "5" => parts.push("Anti-Lag Vk".into()),
-                "antilag2" | "anti_lag_2" | "3" => parts.push("Anti-Lag 2".into()),
-                "latencyflex" | "lfx" | "2" => parts.push("LatencyFlex".into()),
-                "xell" | "4" => parts.push("XeLL".into()),
-                _ if o.force_latency_flex => parts.push("LatencyFlex".into()),
-                _ => {}
-            }
-            if o.force_reflex == 1 {
-                parts.push(format!("Reflex: {}", t("settings.gamescope.off")));
-            } else if o.force_reflex == 2 {
-                parts.push(format!("Reflex: {}", t("settings.common.on")));
-            }
-            match o.fsr4_gpu_mode {
-                1 => parts.push("FSR 4 FP8".into()),
-                2 | 3 => parts.push("FSR 4 INT8".into()),
-                4 => parts.push("FSR 4 Lite".into()),
-                _ if o.force_fsr4_i8 => parts.push("FSR 4 INT8".into()),
-                _ => {}
-            }
-            if o.force_mlfg_rdna3 {
-                parts.push("MLFG RDNA 3".into());
-            }
-            let summary = if parts.is_empty() {
-                t("settings.game.changed.custom_panel")
-            } else {
-                parts.join(", ").into()
-            };
-            info(
-                SharedString::new_static("OptiScaler"),
-                summary,
-                Some(GameSection::OptiScaler),
-            )
-        }
+        "iroriGameHud" => info(
+            t("settings.page.performance_hud"),
+            match settings.game_hud.mode {
+                GameHudMode::InheritGlobal => t("settings.hud.mode.inherit_global"),
+                GameHudMode::Disabled => t("settings.hud.mode.disabled"),
+                GameHudMode::Custom => t("settings.hud.mode.custom"),
+            },
+            Some(GameSection::PerformanceHud),
+        ),
+        "iroriOptiscaler" => info(
+            SharedString::new_static("OptiScaler"),
+            optiscaler_summary(&settings.optiscaler),
+            Some(GameSection::OptiScaler),
+        ),
         "iroriReplay" => info(
             t("settings.game.section.clips"),
             on_off(settings.replay.enabled),
@@ -258,7 +251,21 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 .unwrap_or_else(|| SharedString::from(other.to_string()));
             info(label, t("settings.game.changed.custom_panel"), None)
         }
+    };
+    if let Some(defaults) = defaults
+        && (out.summary == t("settings.framegen.method.none")
+            || out.summary == t("settings.hud.mode.disabled"))
+    {
+        let def = describe_override(key, defaults, None).summary;
+        if def != out.summary {
+            let hint = t_args(
+                "settings.game.changed.default_val",
+                &[("value", def.as_ref())],
+            );
+            out.summary = format!("{} · {hint}", out.summary).into();
+        }
     }
+    out
 }
 
 impl GameSettingsView {
@@ -266,11 +273,13 @@ impl GameSettingsView {
         let form = self.form.read(cx);
         let has_form_rows = form.visible_count() > 0 || form.has_undo(cx);
         let wide = has_form_rows && form.changed_wide(window);
-        let unmatched = form.unmatched_overridden_keys();
+        let unmatched = form.unmatched_overridden_keys(cx);
         if unmatched.is_empty() {
             return self.form.clone().into_any_element();
         }
         let settings = backend(cx).settings.game(&self.id);
+        let app = backend(cx).settings.app();
+        let defaults = crate::store_sandbox::game_defaults_for(&app, self.id.runner.clone());
         let valid_sections = self.sections(cx);
         let hairline = irori_ui::surface::hairline_color(cx);
 
@@ -292,23 +301,23 @@ impl GameSettingsView {
             .into_iter()
             .take(if expanded { panel_count } else { 0 })
             .fold(group_panel(cx).child(panel_header), |card, key| {
-                let info = describe_override(&key, &settings);
+                let info = describe_override(&key, &settings, Some(&defaults));
                 let row = RowState {
                     label: info.label,
                     help: info.summary,
                     hide_overridden_pill: true,
                     ..Default::default()
                 };
-                let open_target = info.target.filter(|(sec, _)| valid_sections.contains(sec));
+                let open_target = info.target.filter(|sec| valid_sections.contains(sec));
                 let key_reset = key.clone();
-                let open_btn = open_target.map(|(sec, subtab)| {
+                let open_btn = open_target.map(|sec| {
                     Button::new(ElementId::Name(format!("changed-open-{key}").into()))
                         .outline()
                         .xsmall()
                         .rounded(CAPSULE_RADIUS)
                         .label(t("settings.game.changed.open_panel"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_with_subtab(sec, subtab, window, cx);
+                            this.open(sec, window, cx);
                         }))
                 });
                 let reset_btn = Button::new(ElementId::Name(format!("changed-reset-{key}").into()))

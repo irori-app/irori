@@ -62,7 +62,7 @@ impl GameSettingsView {
     }
 
     fn step_section(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let overridden = self.form.read(cx).overridden_count();
+        let overridden = self.form.read(cx).visible_overridden_count(cx);
         let sections: Vec<GameSection> = self
             .sections(cx)
             .into_iter()
@@ -333,7 +333,7 @@ impl GameSettingsView {
             label: section.label(),
         };
 
-        if self.form.read(cx).overridden_count() > 0 {
+        if self.form.read(cx).visible_overridden_count(cx) > 0 {
             push_if(
                 sec_match("changed", GameSection::Changed),
                 GameSection::Changed.label_key(),

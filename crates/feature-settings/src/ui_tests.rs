@@ -4822,3 +4822,87 @@ fn game_settings_sidebar_renders_crisp_banner_photo_when_art_arrives(cx: &mut Te
         "GameSettings sidebar card must render crisp banner image once art finishes loading"
     );
 }
+
+#[gpui_kit::test]
+fn dormant_optiscaler_override_is_hidden_from_customizations(cx: &mut TestAppContext) {
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct StubOptiView;
+    impl gpui_kit::Render for StubOptiView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            gpui_kit::div()
+        }
+    }
+
+    let installed = Arc::new(AtomicBool::new(false));
+    let installed_hook = Arc::clone(&installed);
+
+    let id = GameId::new(Runner::Sideload, "optiscaler-dormant-test");
+    let target = FormTarget::Game(id.clone());
+    let (_handle, form) = open(cx, move |window, cx| {
+        let mut hooks = irori_ui::hooks::Hooks::default();
+        let flag = Arc::clone(&installed_hook);
+        hooks.optiscaler_panel = Some(Arc::new(
+            move |_id, _window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                let view = cx.new(|_| StubOptiView);
+                let view_any: gpui_kit::AnyView = view.clone().into();
+                let flag_is_on = Arc::clone(&flag);
+                irori_ui::hooks::OptiscalerHandle {
+                    has_unsaved_changes: Rc::new(|_| false),
+                    discard_pending_changes: Rc::new(|_, _| {}),
+                    view: view_any,
+                    activate: Rc::new(|_, _| {}),
+                    refresh: Rc::new(|_, _| {}),
+                    probe_local_manifest: Rc::new(|_, _| {}),
+                    select_lane: Rc::new(|_, _| {}),
+                    is_installed_and_enabled: Rc::new(move |_| flag_is_on.load(Ordering::Relaxed)),
+                    active_fg_display: Rc::new(|_| None),
+                    has_frame_gen_conflict: Rc::new(|_| None),
+                    render_save_bar: Rc::new(|_| None),
+                    set_on_changed: Rc::new(|_, _| {}),
+                    set_on_open_frame_gen: Rc::new(|_, _| {}),
+                    observe: Rc::new(|_, _| gpui_kit::Subscription::new(|| {})),
+                }
+            },
+        ));
+        irori_ui::hooks::install(hooks, cx);
+        irori_ui::backend(cx).settings.set_game_value(
+            &id,
+            "iroriOptiscaler",
+            Some(serde_json::json!({ "forceReflex": 1 })),
+        );
+        SettingsForm::new(target, window, cx)
+    });
+
+    // When OptiScaler is not installed/enabled, stale iroriOptiscaler overrides
+    // stay out of Customizations and the visible override count.
+    cx.update(|cx| {
+        let f = form.read(cx);
+        assert!(f.optiscaler_dormant(cx));
+        assert_eq!(f.visible_overridden_count(cx), 0);
+        assert!(
+            !f.unmatched_overridden_keys(cx)
+                .iter()
+                .any(|k| k == "iroriOptiscaler")
+        );
+    });
+
+    // Once OptiScaler is installed and enabled, the override shows up again.
+    installed.store(true, Ordering::Relaxed);
+    cx.update(|cx| {
+        let f = form.read(cx);
+        assert!(!f.optiscaler_dormant(cx));
+        assert_eq!(f.visible_overridden_count(cx), 1);
+        assert!(
+            f.unmatched_overridden_keys(cx)
+                .iter()
+                .any(|k| k == "iroriOptiscaler")
+        );
+    });
+}

@@ -411,7 +411,12 @@ impl GameSettingsView {
             .flatten();
         let mut subs = Vec::new();
         let notify_weak = |w: gpui_kit::WeakEntity<Self>| -> Rc<dyn Fn(&mut gpui_kit::App)> {
-            Rc::new(move |cx| drop(w.update(cx, |_, cx| cx.notify())))
+            Rc::new(move |cx| {
+                drop(w.update(cx, |this, cx| {
+                    this.refresh_changed_index(cx);
+                    cx.notify();
+                }))
+            })
         };
         if let Some(fg) = &frame_gen {
             subs.push((fg.observe)(notify_weak(weak.clone()), cx));
@@ -514,7 +519,7 @@ impl Render for GameSettingsView {
             });
         }
         let searching = !self.query.trim().is_empty();
-        let overridden = self.form.read(cx).overridden_count();
+        let overridden = self.form.read(cx).visible_overridden_count(cx);
         let known = backend(cx).game(&self.id).is_some();
         let wide_header = self.wide_header(window);
         let nav = self.render_sidebar(searching, overridden, wide_header, window, cx);

@@ -140,10 +140,15 @@ impl GameSettingsView {
     pub(super) fn refresh_changed_index(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let app = models(cx).settings.read(cx).app.clone();
+        let hide_opti = self.form.read(cx).optiscaler_dormant(cx);
         self.changed_index = app.ui.highlight_changed_settings.then(|| {
             let defaults = crate::store_sandbox::game_defaults_for(&app, self.id.runner.clone());
             let overrides = b.settings.overrides(&self.id);
-            GameChangedIndex::compute(&defaults, &overrides)
+            let keys: Vec<String> = crate::value::effective_overrides(&defaults, &overrides)
+                .into_iter()
+                .filter(|k| !(hide_opti && k == "iroriOptiscaler"))
+                .collect();
+            GameChangedIndex::from_override_keys(&keys)
         });
     }
 

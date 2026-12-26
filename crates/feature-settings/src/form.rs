@@ -581,20 +581,36 @@ impl SettingsForm {
         self.visible_fields().count()
     }
 
+    pub(crate) fn optiscaler_dormant(&self, cx: &gpui_kit::App) -> bool {
+        self.optiscaler_panel
+            .as_ref()
+            .is_some_and(|o| !(o.is_installed_and_enabled)(cx))
+    }
+
     /// Number of fields that differ from the global defaults (game target).
     pub fn overridden_count(&self) -> usize {
         preference_count(self.overridden.iter().map(String::as_str))
     }
 
-    /// Root override keys that differ from defaults but have no visible row in
-    /// the current form (for example panel-managed settings such as FPS
-    /// overlay, Frame Generation on Steam, vkBasalt, or OptiScaler).
-    pub(crate) fn unmatched_overridden_keys(&self) -> Vec<String> {
+    pub(crate) fn visible_overridden_count(&self, cx: &gpui_kit::App) -> usize {
+        let hide_opti = self.optiscaler_dormant(cx);
+        preference_count(
+            self.overridden
+                .iter()
+                .map(String::as_str)
+                .filter(|&k| !(hide_opti && k == "iroriOptiscaler")),
+        )
+    }
+
+    pub(crate) fn unmatched_overridden_keys(&self, cx: &gpui_kit::App) -> Vec<String> {
         let shown: HashSet<&str> = self.visible_fields().map(|f| f.override_key()).collect();
+        let hide_opti = self.optiscaler_dormant(cx);
         let mut rest: Vec<String> = self
             .overridden
             .iter()
-            .filter(|k| !shown.contains(k.as_str()))
+            .filter(|k| {
+                !(shown.contains(k.as_str()) || hide_opti && k.as_str() == "iroriOptiscaler")
+            })
             .cloned()
             .collect();
         rest.sort();
