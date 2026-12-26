@@ -6,10 +6,10 @@ use gpui_kit::SharedString;
 use irori_core::settings::AnimatedArtworkMode;
 use irori_ui::i18n::{t, t_args};
 
-use crate::animated_art::animated_artwork_label;
-use crate::backdrop_style::{BackdropBlur, backdrop_opacity_label};
+use crate::animated_art::{animated_artwork_label, mode_at_index};
+use crate::backdrop_style::{BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label};
 use crate::layout::HomeLayout;
-pub use crate::theme::looks::{accent_from_hue, accent_options, cover_shape_label};
+pub use crate::theme::looks::{LookPreset, accent_from_hue, accent_options, cover_shape_label};
 use crate::theme::store::ThemeRef;
 use crate::theme::{Background, CoverShape, Rgb, ShelfKind, Theme, gallery};
 pub use crate::types::EditorRow;
@@ -80,8 +80,18 @@ pub struct EditorSnapshot {
 /// Changes the editor can undo.
 const UNDO_STEPS: usize = 100;
 
+/// Active pane inside Big Picture's Appearance sheet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EditorPane {
+    #[default]
+    Settings,
+    Packs,
+}
+
 /// The Appearance editor's live state while open over Home.
 pub struct Editor {
+    pub pane: EditorPane,
+    pub packs_ix: usize,
     pub base: Theme,
     pub draft: Theme,
     pub layout: HomeLayout,
@@ -247,6 +257,119 @@ impl Editor {
         }
         self.apply_snapshot(target);
         true
+    }
+
+    /// Apply a discrete picker choice to the draft. Returns `Some(nav_sounds)`
+    /// when a `Looks` preset was applied so the caller can persist sound prefs.
+    pub fn apply_choice(
+        &mut self,
+        row: EditorRow,
+        ix: usize,
+        theme_choice: Option<(ThemeRef, Theme)>,
+    ) -> Option<irori_core::big_picture_prefs::NavSounds> {
+        let mut preset_sounds = None;
+        match row {
+            EditorRow::Looks => {
+                if let Some(&preset) = LookPreset::ALL.get(ix) {
+                    let base = gallery::get(preset.theme_id)
+                        .map(|b| b.theme.clone())
+                        .unwrap_or_else(|| gallery::all()[0].theme.clone());
+                    let src = ThemeRef::BuiltIn(preset.theme_id.into());
+                    self.record(true, |s| {
+                        s.layout = preset.layout;
+                        s.cover_shape_override = Some(preset.cover_shape);
+                        s.source = src;
+                        s.base = base;
+                        s.accent_override = None;
+                        s.auto_accent = preset.auto_accent;
+                        s.expand_focused_cover = preset.expand_focused_cover;
+                    });
+                    preset_sounds = Some(preset.nav_sounds);
+                }
+            }
+            EditorRow::Layout => {
+                if let Some(&l) = HomeLayout::VISIBLE.get(ix)
+                    && self.layout != l
+                {
+                    self.record(false, |s| s.layout = l);
+                }
+            }
+            EditorRow::CoverShape => {
+                if let Some(&shape) = CoverShape::ALL.get(ix)
+                    && self.cover_shape_override != Some(shape)
+                {
+                    self.record(true, |s| s.cover_shape_override = Some(shape));
+                }
+            }
+            EditorRow::Theme => {
+                if let Some((src, theme)) = theme_choice {
+                    self.set_scheme(src, theme);
+                }
+            }
+            EditorRow::Accent => {
+                if ix == 0 {
+                    if !self.auto_accent || self.accent_override.is_some() {
+                        self.record(true, |s| {
+                            s.auto_accent = true;
+                            s.accent_override = None;
+                        });
+                    }
+                } else if let Some(&a) = accent_options().get(ix - 1)
+                    && (self.auto_accent || self.accent_override != a)
+                {
+                    self.record(true, |s| {
+                        s.auto_accent = false;
+                        s.accent_override = a;
+                    });
+                }
+            }
+            EditorRow::Backdrop => {
+                if let Some(&k) = BACKDROP_KINDS.get(ix) {
+                    let next = Some(k.to_owned());
+                    if self.backdrop_override != next || self.draft.background.kind() != k {
+                        self.record(true, |s| s.backdrop_override = next);
+                    }
+                }
+            }
+            EditorRow::BackdropBlur => {
+                if let Some(&blur) = BackdropBlur::ALL.get(ix)
+                    && self.backdrop_blur != blur
+                {
+                    self.record(false, |s| s.backdrop_blur = blur);
+                }
+            }
+            EditorRow::BackdropOpacity => {
+                if let Some(&pct) = BACKDROP_OPACITY_PRESETS.get(ix)
+                    && self.backdrop_opacity != pct
+                {
+                    self.record(false, |s| s.backdrop_opacity = pct);
+                }
+            }
+            EditorRow::AnimatedArtwork => {
+                if let Some(mode) = mode_at_index(ix)
+                    && self.animated_artwork != mode
+                {
+                    self.record(false, |s| s.animated_artwork = mode);
+                }
+            }
+            EditorRow::HomeShelves => {
+                if let Some(&k) = ShelfKind::PRIMARY.get(ix) {
+                    self.record(true, |s| {
+                        let mut shelves = s
+                            .shelves_override
+                            .clone()
+                            .unwrap_or_else(|| s.draft.shelves.clone());
+                        toggle_shelf_in_list(&mut shelves, k);
+                        s.shelves_override = Some(shelves);
+                    });
+                }
+            }
+            EditorRow::ExpandCover
+            | EditorRow::SoundPack
+            | EditorRow::Reset
+            | EditorRow::Delete => {}
+        }
+        preset_sounds
     }
 
     /// The text of `row`'s value.

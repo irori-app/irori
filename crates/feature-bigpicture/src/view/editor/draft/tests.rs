@@ -60,6 +60,8 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
 
     let base = gallery::all()[0].theme.clone();
     let mut ed = Editor {
+        pane: EditorPane::Settings,
+        packs_ix: 0,
         draft: base.clone(),
         base,
         layout: HomeLayout::default(),

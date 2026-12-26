@@ -2487,3 +2487,127 @@ fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_vi
         draw_window(cx, handle); // Game Details
     }
 }
+
+struct StubAddonView;
+
+impl gpui_kit::Render for StubAddonView {
+    fn render(
+        &mut self,
+        _window: &mut gpui_kit::Window,
+        _cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        gpui_kit::InteractiveElement::id(div(), "stub-bp-addon-view")
+    }
+}
+
+#[gpui_kit::test]
+fn extension_shelves_and_packs_pane_navigate_and_respect_safe_mode(cx: &mut TestAppContext) {
+    use irori_ui::hooks::{AddonBpShelf, AddonBpShelfEntry, AddonsHooks, Hooks};
+
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Baseline without hooks: only Installed shelf, zero extension shelves.
+    cx.read(|cx| {
+        assert!(!irori_ui_bigpicture::pack_runtime::has_bigpicture_shelf_extension(cx));
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(kinds, vec![crate::model::RowKind::Installed]);
+    });
+
+    // Install AddonsHooks supplying a bigpicture_shelf, bp_packs_panel, and trial_bar_view.
+    cx.update(|cx| {
+        let mut hooks = cx.try_global::<Hooks>().cloned().unwrap_or_default();
+        hooks.addons = AddonsHooks {
+            packs_settings_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            bp_extension_shelves: Some(Arc::new(|_| {
+                vec![AddonBpShelf {
+                    extension_id: "community.hltb".into(),
+                    title: "Short Games".into(),
+                    entries: vec![AddonBpShelfEntry {
+                        runner: "gog".into(),
+                        app_name: "b".into(),
+                        subtitle: Some("3h".into()),
+                    }],
+                }]
+            })),
+            bp_packs_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            trial_bar_view: Some(Arc::new(|_, cx| Some(cx.new(|_| StubAddonView).into()))),
+            ..Default::default()
+        };
+        cx.set_global(hooks);
+    });
+
+    // Render updates extension shelves reactively without blocking.
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                crate::model::RowKind::Installed,
+                crate::model::RowKind::ExtensionShelf {
+                    extension_id: "community.hltb".into(),
+                    title: "Short Games".into(),
+                },
+            ]
+        );
+    });
+
+    // Controller trigger steps cleanly onto the extension shelf and focuses Bravo; LB/RB tabs still work.
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    assert_eq!(focused_title(&view, cx), "Bravo");
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Library));
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Home));
+
+    // Compact 1280x800 (< COMPACT_BELOW = 40.0) renders extension shelves and Appearance Packs pane cleanly.
+    set_bp_scale(cx, handle, 175);
+    view.update(cx, |v, cx| v.open_editor(cx));
+    draw_window(cx, handle);
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(
+            v.look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Packs)
+        );
+        assert!(v.packs.bp_packs_panel.is_some());
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).look.editor.as_ref().map(|e| e.packs_ix),
+            Some(1)
+        );
+    });
+    cx.dispatch_action(handle, gamepad::PrevTrigger);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Settings)
+        );
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.look.editor.is_none());
+        assert!(v.packs.bp_packs_panel.is_none());
+    });
+
+    // Safe-mode suppression immediately clears extension shelves and suppresses new ones.
+    cx.update(|cx| {
+        irori_ui::backend(cx).ext_host.set_suppressed(true);
+    });
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(kinds, vec![crate::model::RowKind::Installed]);
+    });
+    cx.update(|cx| {
+        irori_ui::backend(cx).ext_host.set_suppressed(false);
+    });
+}
