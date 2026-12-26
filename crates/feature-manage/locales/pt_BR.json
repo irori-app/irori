@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} linhas",
   "manage.mod_store.config.no_match": "Nenhuma chave de configuração corresponde ao filtro.",
   "manage.mod_store.config.open_folder": "Abrir pasta",
+  "manage.mod_store.config.invalid_json": "JSON inválido na linha {line}, coluna {column}. Suas alterações continuam no editor.",
   "manage.mod_store.config.raw": "Código",
   "manage.mod_store.config.reset_all": "Restaurar cópia original",
   "manage.mod_store.config.reset_done": "Configuração original restaurada",

@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} Zeilen",
   "manage.mod_store.config.no_match": "Keine Konfigurationsschlüssel passen zu deinem Filter.",
   "manage.mod_store.config.open_folder": "Ordner öffnen",
+  "manage.mod_store.config.invalid_json": "Ungültiges JSON in Zeile {line}, Spalte {column}. Deine Änderungen bleiben im Editor.",
   "manage.mod_store.config.raw": "Roh",
   "manage.mod_store.config.reset_all": "Datei zurücksetzen",
   "manage.mod_store.config.reset_done": "Konfiguration auf Standard zurückgesetzt",

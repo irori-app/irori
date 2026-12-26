@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} regels",
   "manage.mod_store.config.no_match": "Geen configuratiesleutels komen overeen met je filter.",
   "manage.mod_store.config.open_folder": "Map openen",
+  "manage.mod_store.config.invalid_json": "Ongeldige JSON op regel {line}, kolom {column}. Je wijzigingen staan nog in de editor.",
   "manage.mod_store.config.raw": "Onbewerkt",
   "manage.mod_store.config.reset_all": "Bestand resetten",
   "manage.mod_store.config.reset_done": "Configuratie hersteld naar standaard",

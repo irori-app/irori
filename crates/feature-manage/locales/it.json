@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} righe",
   "manage.mod_store.config.no_match": "Nessuna chiave di configurazione corrisponde al filtro.",
   "manage.mod_store.config.open_folder": "Apri cartella",
+  "manage.mod_store.config.invalid_json": "JSON non valido alla riga {line}, colonna {column}. Le modifiche restano nell’editor.",
   "manage.mod_store.config.raw": "Grezzo",
   "manage.mod_store.config.reset_all": "Ripristina file",
   "manage.mod_store.config.reset_done": "Configurazione ripristinata ai valori predefiniti",

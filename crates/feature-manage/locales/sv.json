@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} rader",
   "manage.mod_store.config.no_match": "Inga konfigurationsnycklar matchar ditt filter.",
   "manage.mod_store.config.open_folder": "Öppna mapp",
+  "manage.mod_store.config.invalid_json": "Ogiltig JSON på rad {line}, kolumn {column}. Dina ändringar finns kvar i redigeraren.",
   "manage.mod_store.config.raw": "Råtext",
   "manage.mod_store.config.reset_all": "Återställ fil",
   "manage.mod_store.config.reset_done": "Konfiguration återställd till standard",

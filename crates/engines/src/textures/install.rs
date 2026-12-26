@@ -134,17 +134,16 @@ pub async fn install_remote_pack(
             source: &pack.source,
         },
         cancel,
+        || {
+            on_progress(TextureInstallProgress {
+                stage: TextureStage::EnablingIni,
+                downloaded: downloaded_bytes,
+                total: Some(downloaded_bytes),
+            })
+        },
     );
     std::fs::remove_file(&dl_path).ok();
-    let installed = installed?;
-
-    on_progress(TextureInstallProgress {
-        stage: TextureStage::EnablingIni,
-        downloaded: downloaded_bytes,
-        total: Some(downloaded_bytes),
-    });
-    enable_emulator_ini(&target)?;
-    Ok(installed)
+    installed
 }
 
 /// Install a local `.zip`, `.7z`, or uncompressed folder texture pack in 1 click.
@@ -174,8 +173,8 @@ pub fn install_local_pack(
         .to_owned();
     let id = format!("local:{name}");
 
-    let installed = if source.is_dir() {
-        install_from_folder(source, &serial, &target, &id, &name, cancel)?
+    if source.is_dir() {
+        install_from_folder(source, &serial, &target, &id, &name, cancel)
     } else {
         let fname = source
             .file_name()
@@ -192,10 +191,9 @@ pub fn install_local_pack(
                 source: "local",
             },
             cancel,
-        )?
-    };
-    enable_emulator_ini(&target)?;
-    Ok(installed)
+            || {},
+        )
+    }
 }
 
 /// Remove an Irori-installed texture pack in 1 click after verifying its marker
@@ -206,8 +204,7 @@ pub fn remove_installed_pack(
     roots: &Roots,
 ) -> Result<()> {
     let (_, target) = resolve_target(ctx, emu_install, roots)?;
-    let marker = target.game_dir.join(MARKER_FILE);
-    if !marker.is_file() {
+    if !managed_pack(&target.game_dir) {
         bail!(
             "no Irori-managed texture pack marker found in {}",
             target.game_dir.display()
@@ -269,6 +266,7 @@ fn extract_into_target(
     target: &EmulatorTextureTarget,
     meta: PackMeta<'_>,
     cancel: &CancellationToken,
+    on_activation: impl FnOnce(),
 ) -> Result<InstalledTexturePack> {
     let fmt = match archive::classify_name(archive_name) {
         Some(ArchiveFormat::Zip) => ArchiveFormat::Zip,
@@ -302,7 +300,7 @@ fn extract_into_target(
     }
 
     let payload_root = unwrap_single_serial_dir(&stage_dir, serial);
-    let install_res = finalize_staged_dir(&payload_root, target, meta);
+    let install_res = finalize_staged_dir(&payload_root, target, meta, cancel, on_activation);
     irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
     install_res
 }
@@ -320,6 +318,13 @@ fn install_from_folder(
         .textures_root
         .join(format!(".irori-stage-{}", uuid::Uuid::new_v4()));
     let payload_src = unwrap_single_serial_dir(src, serial);
+    if target
+        .textures_root
+        .canonicalize()?
+        .starts_with(payload_src.canonicalize()?)
+    {
+        bail!("select the texture pack folder, not a parent of the emulator texture directory");
+    }
     if let Err(e) = copy_dir_safe(&payload_src, &stage_dir, cancel) {
         irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
         return Err(e);
@@ -333,25 +338,26 @@ fn install_from_folder(
             sha1: None,
             source: "local",
         },
+        cancel,
+        || {},
     );
     irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
     res
 }
 
+// Staging and backup folders are siblings on the same volume. A failure to
+// rename must never fall back to copying files over a live installation.
 fn finalize_staged_dir(
     staged: &Path,
     target: &EmulatorTextureTarget,
     meta: PackMeta<'_>,
+    cancel: &CancellationToken,
+    on_activation: impl FnOnce(),
 ) -> Result<InstalledTexturePack> {
-    if target.game_dir.exists() {
-        irori_core::fs_guard::remove_dir_all(&target.game_dir)
-            .with_context(|| format!("replacing {}", target.game_dir.display()))?;
+    let size_bytes = dir_size(staged);
+    if size_bytes == 0 {
+        bail!("empty texture pack");
     }
-    if std::fs::rename(staged, &target.game_dir).is_err() {
-        let never = CancellationToken::new();
-        copy_dir_safe(staged, &target.game_dir, &never)?;
-    }
-    let size_bytes = dir_size(&target.game_dir);
     let info = InstalledTexturePack {
         id: meta.id.to_owned(),
         name: meta.name.to_owned(),
@@ -361,8 +367,63 @@ fn finalize_staged_dir(
         installed_dir: target.game_dir.clone(),
     };
     let json = serde_json::to_string_pretty(&info)?;
-    atomic_write_text(&target.game_dir.join(MARKER_FILE), &json)?;
+    atomic_write_text(&staged.join(MARKER_FILE), &json)?;
+    let live = &target.game_dir;
+    if cancel.is_cancelled() {
+        bail!("texture pack installation cancelled");
+    }
+    let backup = if live.try_exists()? {
+        if live.is_symlink()
+            || !live.is_dir()
+            || (std::fs::read_dir(live)?.next().transpose()?.is_some() && !managed_pack(live))
+        {
+            bail!(
+                "refusing to replace unmanaged textures in {}",
+                live.display()
+            );
+        }
+        let prev = target
+            .textures_root
+            .join(format!(".irori-previous-{}", uuid::Uuid::new_v4()));
+        std::fs::rename(live, &prev)?;
+        Some(prev)
+    } else {
+        None
+    };
+    let install = (|| -> Result<()> {
+        std::fs::rename(staged, live)?;
+        on_activation();
+        let activation = if cancel.is_cancelled() {
+            Err(anyhow::anyhow!("texture pack installation cancelled"))
+        } else {
+            enable_emulator_ini(target)
+        };
+        if activation.is_err() {
+            std::fs::rename(live, staged)
+                .with_context(|| format!("rolling back failed install in {}", live.display()))?;
+        }
+        activation
+    })();
+    if let Some(prev) = backup {
+        if let Err(error) = &install {
+            std::fs::rename(&prev, live).with_context(|| {
+                format!(
+                    "install failed ({error:#}), previous textures retained at {}",
+                    prev.display()
+                )
+            })?;
+        } else if let Err(error) = irori_core::fs_guard::remove_dir_all(&prev) {
+            tracing::warn!(?error, ?prev, "could not clean up previous texture pack");
+        }
+    }
+    install?;
     Ok(info)
+}
+
+fn managed_pack(dir: &Path) -> bool {
+    !dir.is_symlink()
+        && !dir.join(MARKER_FILE).is_symlink()
+        && super::read_installed_marker(dir).is_some_and(|pack| pack.installed_dir == dir)
 }
 
 fn unwrap_single_serial_dir(dir: &Path, serial: &str) -> PathBuf {

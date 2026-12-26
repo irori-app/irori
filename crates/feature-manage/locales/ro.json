@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} linii",
   "manage.mod_store.config.no_match": "Nicio cheie de configurare nu corespunde filtrului.",
   "manage.mod_store.config.open_folder": "Deschide folderul",
+  "manage.mod_store.config.invalid_json": "JSON nevalid la linia {line}, coloana {column}. Modificările rămân în editor.",
   "manage.mod_store.config.raw": "Text brut",
   "manage.mod_store.config.reset_all": "Resetează fișierul",
   "manage.mod_store.config.reset_done": "Configurare restaurată la valorile implicite",

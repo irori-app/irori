@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "Řádky: {count}",
   "manage.mod_store.config.no_match": "Filtru neodpovídají žádné klíče konfigurace.",
   "manage.mod_store.config.open_folder": "Otevřít složku",
+  "manage.mod_store.config.invalid_json": "Neplatný JSON na řádku {line} ve sloupci {column}. Změny zůstaly v editoru.",
   "manage.mod_store.config.raw": "Čistý text",
   "manage.mod_store.config.reset_all": "Obnovit soubor",
   "manage.mod_store.config.reset_done": "Konfigurace obnovena na výchozí hodnoty",

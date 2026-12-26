@@ -3,6 +3,7 @@
 //! and tonal pills.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
@@ -10,21 +11,21 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Task, Window, div, px,
+    Context, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Task, Window, div,
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_services_emulation::{
-    EmulationServiceExt as _, InstalledTexturePack, RemoteTexturePack, TextureInstallProgress,
-    TexturePackStatus, TextureStage,
+    EmulationServiceExt as _, RemoteTexturePack, TextureInstallProgress, TexturePackStatus,
+    TextureStage,
 };
 use irori_ui::backend;
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, EmptyState, Pill, PillTone, SectionCard,
+    CapsuleBtn, CapsuleBtnExt as _, EmptyState, ModalShellSpec, PillTone, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
 
@@ -75,6 +76,7 @@ pub struct EmuTexturesPanel {
     id: GameId,
     load: LoadState,
     fetching_remote: bool,
+    searched: bool,
     busy_cancel: Option<CancellationToken>,
     progress: Option<TextureInstallProgress>,
     _progress_task: Option<Task<()>>,
@@ -88,6 +90,7 @@ impl EmuTexturesPanel {
             id,
             load: LoadState::Idle,
             fetching_remote: false,
+            searched: false,
             busy_cancel: None,
             progress: None,
             _progress_task: None,
@@ -98,7 +101,7 @@ impl EmuTexturesPanel {
 
     pub fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.load, LoadState::Idle) {
-            self.reload(true, window, cx);
+            self.reload(false, window, cx);
         }
     }
 
@@ -120,6 +123,7 @@ impl EmuTexturesPanel {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, _, cx| {
                 this.fetching_remote = false;
+                this.searched = fetch_remote;
                 this.load = match res {
                     Ok(st) => LoadState::Ready(Box::new(st)),
                     Err(e) => LoadState::Failed(format!("{e:#}").into()),
@@ -241,7 +245,7 @@ impl EmuTexturesPanel {
                 return;
             };
             if let Err(err) = this.update_in(cx, |this, window, cx| {
-                this.run_local_install(path, window, cx);
+                this.review_install(path, window, cx);
             }) {
                 tracing::debug!(
                     ?err,
@@ -252,7 +256,67 @@ impl EmuTexturesPanel {
         .detach();
     }
 
+    fn review_install(&self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let name = path.display().to_string();
+        let mut spec = ModalShellSpec::new(t("settings.textures.install_local"), 32.);
+        spec.icon = Some((IconName::Layers, PillTone::Primary));
+        let current = match &self.load {
+            LoadState::Ready(st) => st.installed.as_ref().map(|pack| pack.name.clone()),
+            _ => None,
+        };
+        open_modal_shell(
+            spec,
+            Rc::new(move |_, cx| {
+                v_flex()
+                    .w_full()
+                    .gap_2()
+                    .text_sm()
+                    .child(name.clone())
+                    .when_some(current.as_ref(), |d, n| {
+                        d.child(
+                            div().text_color(cx.theme().danger).child(t_args(
+                                "settings.textures.replace",
+                                &[("name", n.as_str())],
+                            )),
+                        )
+                    })
+                    .into_any_element()
+            }),
+            Some(Rc::new(move |_, _| {
+                let action = view.clone();
+                let source = path.clone();
+                h_flex()
+                    .w_full()
+                    .justify_end()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        CapsuleBtn::outline("tex-cancel-local", t("settings.textures.cancel"))
+                            .debug("tex-cancel-local")
+                            .on_press(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        CapsuleBtn::primary("tex-confirm-local", t("settings.common.install"))
+                            .debug("tex-confirm-local")
+                            .on_press(move |_, window, cx| {
+                                window.close_dialog(cx);
+                                action.update(cx, |this, cx| {
+                                    this.run_local_install(source.clone(), window, cx)
+                                })
+                            }),
+                    )
+                    .into_any_element()
+            })),
+            window,
+            cx,
+        );
+    }
+
     fn run_local_install(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_cancel.is_some() || self.removing || self.fetching_remote {
+            return;
+        }
         let cancel = CancellationToken::new();
         self.busy_cancel = Some(cancel.clone());
         cx.notify();
@@ -331,333 +395,15 @@ impl EmuTexturesPanel {
         })
         .detach();
     }
-
-    fn render_installed_card(
-        &self,
-        inst: &InstalledTexturePack,
-        busy: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let th = cx.theme();
-        let (fg, muted_fg, sec, primary) =
-            (th.foreground, th.muted_foreground, th.secondary, th.primary);
-        h_flex()
-            .w_full()
-            .px_3p5()
-            .py_3()
-            .gap_3()
-            .items_center()
-            .justify_between()
-            .rounded(px(10.))
-            .bg(sec.opacity(0.65))
-            .border_1()
-            .border_color(primary.opacity(0.4))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .flex_wrap()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(fg)
-                                    .child(SharedString::from(inst.name.clone())),
-                            )
-                            .child(Pill::tonal(
-                                t("settings.textures.installed_badge"),
-                                PillTone::Success,
-                            ))
-                            .child(Pill::tonal(
-                                format_bytes(inst.size_bytes),
-                                PillTone::Neutral,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(SharedString::from(
-                                inst.installed_dir.to_string_lossy().into_owned(),
-                            )),
-                    ),
-            )
-            .child(if self.confirm_remove && !self.removing {
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        CapsuleBtn::outline("tex-remove-cancel", t("settings.textures.cancel"))
-                            .off(busy)
-                            .on_press(cx.listener(|this, _, _, cx| {
-                                this.confirm_remove = false;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        CapsuleBtn::danger(
-                            "tex-remove-confirm",
-                            t("settings.textures.confirm_remove"),
-                        )
-                        .btn_icon(IconName::Trash)
-                        .off(busy)
-                        .on_press(cx.listener(|this, _, window, cx| {
-                            this.remove_installed(window, cx);
-                        })),
-                    )
-                    .into_any_element()
-            } else {
-                CapsuleBtn::danger("tex-remove", t("settings.textures.remove"))
-                    .btn_icon(IconName::Trash)
-                    .busy(self.removing)
-                    .off(busy)
-                    .on_press(cx.listener(|this, _, _, cx| {
-                        this.confirm_remove = true;
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .into_any_element()
-    }
-
-    fn render_available_row(
-        &self,
-        ix: usize,
-        pack: &RemoteTexturePack,
-        busy: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let th = cx.theme();
-        let (fg, muted_fg, sec, border) =
-            (th.foreground, th.muted_foreground, th.secondary, th.border);
-        let pack_click = pack.clone();
-        let size_lbl = if pack.size_bytes > 0 {
-            Some(Pill::tonal(format_bytes(pack.size_bytes), PillTone::Info))
-        } else {
-            None
-        };
-        let mut btn = CapsuleBtn::primary("tex-dl", t("settings.textures.download_install"));
-        btn.id = ("tex-dl", ix).into();
-        h_flex()
-            .id(("tex-avail-row", ix))
-            .w_full()
-            .px_3p5()
-            .py_2p5()
-            .gap_3()
-            .items_center()
-            .justify_between()
-            .rounded(px(10.))
-            .bg(sec.opacity(0.42))
-            .border_1()
-            .border_color(border.opacity(0.6))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .flex_wrap()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(fg)
-                                    .child(SharedString::from(pack.name.clone())),
-                            )
-                            .children(size_lbl),
-                    )
-                    .child(div().text_xs().text_color(muted_fg).child(t_args(
-                        "settings.textures.source_label",
-                        &[("source", pack.source.as_str())],
-                    ))),
-            )
-            .child(
-                btn.btn_icon(IconName::Download)
-                    .off(busy)
-                    .on_press(cx.listener(move |this, _, window, cx| {
-                        this.install_remote(pack_click.clone(), window, cx);
-                    })),
-            )
-            .into_any_element()
-    }
-
-    fn render_ready(&self, status: &TexturePackStatus, cx: &mut Context<Self>) -> AnyElement {
-        let th = cx.theme();
-        let (fg, primary) = (th.foreground, th.primary);
-        let busy = self.busy_cancel.is_some();
-
-        let header = h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .flex_wrap()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_wrap()
-                    .child(Pill::tonal(
-                        SharedString::from(status.engine_id.to_uppercase()),
-                        PillTone::Neutral,
-                    ))
-                    .when_some(status.serial.as_ref(), |d, s| {
-                        d.child(Pill::tonal(SharedString::from(s.clone()), PillTone::Info))
-                    })
-                    .when(status.ini_enabled, |d| {
-                        d.child(Pill::tonal(
-                            t("settings.textures.ini_active"),
-                            PillTone::Success,
-                        ))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_wrap()
-                    .child(
-                        CapsuleBtn::outline(
-                            "tex-install-archive",
-                            t("settings.textures.install_archive"),
-                        )
-                        .btn_icon(IconName::FolderOpen)
-                        .off(busy)
-                        .on_press(cx.listener(|this, _, window, cx| {
-                            this.install_local(true, window, cx);
-                        })),
-                    )
-                    .child(
-                        CapsuleBtn::outline(
-                            "tex-install-folder",
-                            t("settings.textures.install_folder"),
-                        )
-                        .btn_icon(IconName::FolderOpen)
-                        .off(busy)
-                        .on_press(cx.listener(|this, _, window, cx| {
-                            this.install_local(false, window, cx);
-                        })),
-                    )
-                    .child(
-                        CapsuleBtn::outline("tex-search", t("settings.textures.refresh"))
-                            .btn_icon(IconName::RefreshCw)
-                            .busy(self.fetching_remote)
-                            .off(busy)
-                            .on_press(cx.listener(|this, _, window, cx| {
-                                this.reload(true, window, cx);
-                            })),
-                    ),
-            );
-
-        let progress_banner = self.busy_cancel.as_ref().map(|cancel| {
-            let cancel_click = cancel.clone();
-            let prog = self.progress;
-            let msg: SharedString = match prog {
-                Some(p) => {
-                    let st = stage_label(p.stage);
-                    if let Some(total) = p.total.filter(|t| *t > 0) {
-                        format!(
-                            "{st} · {} / {}",
-                            format_bytes(p.downloaded),
-                            format_bytes(total)
-                        )
-                        .into()
-                    } else {
-                        st
-                    }
-                }
-                None => t("settings.textures.stage.extracting"),
-            };
-            h_flex()
-                .w_full()
-                .px_3p5()
-                .py_2p5()
-                .gap_3()
-                .items_center()
-                .justify_between()
-                .rounded(px(10.))
-                .bg(primary.opacity(0.12))
-                .border_1()
-                .border_color(primary.opacity(0.35))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(Spinner::new())
-                        .child(div().text_sm().font_semibold().text_color(fg).child(msg)),
-                )
-                .child(
-                    CapsuleBtn::danger("tex-cancel", t("settings.textures.cancel"))
-                        .btn_icon(IconName::X)
-                        .on_press(cx.listener(move |_, _, _, cx| {
-                            cancel_click.cancel();
-                            cx.notify();
-                        })),
-                )
-                .into_any_element()
-        });
-
-        let installed_card = status
-            .installed
-            .as_ref()
-            .map(|inst| self.render_installed_card(inst, busy, cx));
-
-        let available_list: Option<AnyElement> = if status.available.is_empty() {
-            status.installed.is_none().then(|| {
-                EmptyState::new(IconName::Images, t("settings.textures.empty_title"))
-                    .description(t("settings.textures.empty_desc"))
-                    .into_any_element()
-            })
-        } else {
-            Some(
-                v_flex()
-                    .w_full()
-                    .gap_2()
-                    .children(
-                        status
-                            .available
-                            .iter()
-                            .enumerate()
-                            .map(|(ix, pack)| self.render_available_row(ix, pack, busy, cx)),
-                    )
-                    .into_any_element(),
-            )
-        };
-
-        v_flex()
-            .w_full()
-            .gap_4()
-            .child(
-                SectionCard::new()
-                    .first(true)
-                    .padded(true)
-                    .title(t("settings.textures.title"))
-                    .description(t("settings.textures.desc"))
-                    .row(
-                        v_flex()
-                            .w_full()
-                            .gap_3()
-                            .child(header)
-                            .children(progress_banner)
-                            .children(installed_card)
-                            .children(available_list)
-                            .into_any_element(),
-                    ),
-            )
-            .into_any_element()
-    }
 }
 
+mod cards;
+
+#[cfg(test)]
+mod tests;
+
 impl Render for EmuTexturesPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy_cancel.is_some();
         match &self.load {
             LoadState::Idle | LoadState::Loading => h_flex()
@@ -680,6 +426,7 @@ impl Render for EmuTexturesPanel {
                             .justify_center()
                             .child(
                                 CapsuleBtn::primary("tex-retry", t("settings.textures.retry"))
+                                    .debug("tex-retry")
                                     .btn_icon(IconName::RefreshCw)
                                     .off(busy)
                                     .on_press(cx.listener(|this, _, window, cx| {
@@ -715,7 +462,7 @@ impl Render for EmuTexturesPanel {
                     )
                     .into_any_element()
             }
-            LoadState::Ready(status) => self.render_ready(status, cx),
+            LoadState::Ready(status) => self.render_ready(status, window, cx),
         }
     }
 }

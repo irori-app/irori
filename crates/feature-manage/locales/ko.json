@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count}줄",
   "manage.mod_store.config.no_match": "필터와 일치하는 설정 키가 없습니다.",
   "manage.mod_store.config.open_folder": "폴더 열기",
+  "manage.mod_store.config.invalid_json": "JSON의 {line}행 {column}열에 오류가 있습니다. 변경 사항은 편집기에 남아 있습니다.",
   "manage.mod_store.config.raw": "원본",
   "manage.mod_store.config.reset_all": "파일 초기화",
   "manage.mod_store.config.reset_done": "설정이 기본값으로 복원되었습니다",

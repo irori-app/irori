@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} 行",
   "manage.mod_store.config.no_match": "没有匹配筛选条件的配置项。",
   "manage.mod_store.config.open_folder": "打开文件夹",
+  "manage.mod_store.config.invalid_json": "JSON 第 {line} 行、第 {column} 列有误。所做的更改仍保留在编辑器中。",
   "manage.mod_store.config.raw": "纯文本",
   "manage.mod_store.config.reset_all": "重置文件",
   "manage.mod_store.config.reset_done": "配置已恢复默认",

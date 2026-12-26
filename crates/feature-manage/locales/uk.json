@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "Рядків: {count}",
   "manage.mod_store.config.no_match": "Немає параметрів, що відповідають фільтру.",
   "manage.mod_store.config.open_folder": "Відкрити теку",
+  "manage.mod_store.config.invalid_json": "Помилка JSON у рядку {line}, стовпці {column}. Зміни залишилися в редакторі.",
   "manage.mod_store.config.raw": "Текст",
   "manage.mod_store.config.reset_all": "Скинути файл",
   "manage.mod_store.config.reset_done": "Конфіг скинуто за замовчуванням",

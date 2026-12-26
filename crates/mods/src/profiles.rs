@@ -124,16 +124,23 @@ pub fn delete_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
     if list.profiles.len() <= 1 {
         bail!("Cannot delete the only mod profile");
     }
-    let was_active = list.active_profile.as_deref() == Some(profile_id);
-    let before = list.profiles.len();
-    list.profiles.retain(|p| p.id != profile_id);
-    if list.profiles.len() == before {
+    let Some(index) = list.profiles.iter().position(|p| p.id == profile_id) else {
         bail!("Unknown mod profile '{profile_id}'");
-    }
-    if was_active && let Some(next) = list.profiles.first().map(|p| p.id.clone()) {
-        list.active_profile = None;
+    };
+    if list.active_profile.as_deref() == Some(profile_id) {
+        // Switch while the outgoing profile is still active. Clearing the id
+        // would make ensure_default_profile silently select the survivor
+        // without loading its order, exclusions or plugin state.
+        let next = list
+            .profiles
+            .iter()
+            .find(|p| p.id != profile_id)
+            .context("Cannot delete the only mod profile")?
+            .id
+            .clone();
         switch_profile(list, &next)?;
     }
+    list.profiles.remove(index);
     Ok(())
 }
 
@@ -359,6 +366,32 @@ mod tests {
             deploy_to_root: false,
             root_strip_prefix: None,
         }
+    }
+
+    #[test]
+    fn deleting_active_profile_restores_saved_order_plugins_and_exclusions() {
+        let mut list = ModList {
+            mods: vec![entry("a-1", "Alpha", true), entry("b-2", "Beta", true)],
+            plugin_order: vec!["Alpha.esm".into(), "Beta.esp".into()],
+            ..Default::default()
+        };
+        set_file_excluded(&mut list, "b-2", "ui/a.ini", true);
+        let other = create_profile(&mut list, "Other").unwrap();
+        let saved = list.profiles[0].clone();
+        list.mods.reverse();
+        list.mods[1].enabled = false;
+        list.plugin_order.reverse();
+        list.disabled_files.clear();
+        set_file_excluded(&mut list, "a-1", "effects.ini", true);
+        delete_profile(&mut list, &other.id).unwrap();
+        assert_eq!(list.active_profile.as_deref(), Some(DEFAULT_PROFILE_ID));
+        assert_eq!(list.mods[0].id, "a-1");
+        assert!(list.mods.iter().all(|m| m.enabled));
+        assert_eq!(list.disabled_files, saved.disabled_files);
+        assert_eq!(list.plugin_order, saved.plugin_order);
+        sync_active_profile(&mut list);
+        assert_eq!(list.profiles, vec![saved]);
+        assert!(delete_profile(&mut list, DEFAULT_PROFILE_ID).is_err());
     }
 
     #[test]

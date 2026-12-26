@@ -303,8 +303,8 @@ impl Render for ModsQuickPanel {
                     .children(self.render_conflict_review(&view, cx))
                     .children(self.collections.clone())
                     .children(deployment);
-                let wide =
-                    !self.embedded && window.viewport_size().width >= window.rem_size() * 74.0;
+                let wide = !self.embedded
+                    && irori_ui::style::visible_size(window).width >= window.rem_size() * 74.0;
                 let body = if let Some(list) = mods_card {
                     if wide {
                         h_flex()

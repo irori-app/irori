@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} lignes",
   "manage.mod_store.config.no_match": "Aucune clé de configuration ne correspond à votre filtre.",
   "manage.mod_store.config.open_folder": "Ouvrir le dossier",
+  "manage.mod_store.config.invalid_json": "JSON invalide à la ligne {line}, colonne {column}. Vos modifications restent dans l’éditeur.",
   "manage.mod_store.config.raw": "Brut",
   "manage.mod_store.config.reset_all": "Réinitialiser le fichier",
   "manage.mod_store.config.reset_done": "Configuration réinitialisée par défaut",

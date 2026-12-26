@@ -122,6 +122,9 @@ pub fn resolve_target(
         .context("could not detect game serial or title ID for texture pack folder")?;
     let folder_id = normalize_folder_serial(&engine, &serial);
 
+    if folder_id.is_empty() || Path::new(&folder_id).file_name() != Some(folder_id.as_ref()) {
+        bail!("invalid texture pack game folder");
+    }
     let target = match engine.as_str() {
         "pcsx2" => {
             let root = pcsx2_root(install, roots);
@@ -198,7 +201,11 @@ fn normalize_folder_serial(engine: &str, serial: &str) -> String {
 
 /// Enable custom texture loading in the emulator's native INI file atomically.
 pub fn enable_emulator_ini(target: &EmulatorTextureTarget) -> Result<()> {
-    let existing = std::fs::read_to_string(&target.ini_path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(&target.ini_path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", target.ini_path.display())),
+    };
     let updated = set_ini(
         &existing,
         target.ini_section,
@@ -372,5 +379,91 @@ mod tests {
 
         install::remove_installed_pack(&ctx, &inst, &roots).unwrap();
         assert!(!installed.installed_dir.exists());
+    }
+
+    fn texture_fixture(
+        tmp: &Path,
+    ) -> (
+        Roots,
+        Installation,
+        GameTextureContext,
+        EmulatorTextureTarget,
+        PathBuf,
+    ) {
+        let roots = test_roots(tmp);
+        let inst = ext_install(&tmp.join("pcsx2"), "pcsx2");
+        let ctx = GameTextureContext {
+            engine_id: "pcsx2".into(),
+            rom_path: None,
+            serial: Some("SLUS-20062".into()),
+            system: Some("ps2".into()),
+        };
+        let (_, target) = resolve_target(&ctx, &inst, &roots).unwrap();
+        let src = tmp.join("fixture");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("texture.png"), b"first").unwrap();
+        (roots, inst, ctx, target, src)
+    }
+
+    #[test]
+    fn replacement_restores_previous_textures_if_ini_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (roots, inst, ctx, target, src) = texture_fixture(tmp.path());
+        let cancel = CancellationToken::new();
+        install::install_local_pack(&ctx, &inst, &roots, &src, &cancel).unwrap();
+        let marker = std::fs::read(target.game_dir.join(MARKER_FILE)).unwrap();
+        std::fs::write(src.join("texture.png"), b"second").unwrap();
+        std::fs::remove_file(&target.ini_path).unwrap();
+        std::fs::create_dir(&target.ini_path).unwrap();
+        assert!(install::install_local_pack(&ctx, &inst, &roots, &src, &cancel).is_err());
+        assert_eq!(
+            std::fs::read(target.game_dir.join("texture.png")).unwrap(),
+            b"first"
+        );
+        assert_eq!(
+            std::fs::read(target.game_dir.join(MARKER_FILE)).unwrap(),
+            marker
+        );
+        std::fs::remove_dir(&target.ini_path).unwrap();
+        install::install_local_pack(&ctx, &inst, &roots, &src, &cancel).unwrap();
+        assert_eq!(
+            std::fs::read(target.game_dir.join("texture.png")).unwrap(),
+            b"second"
+        );
+        assert!(is_ini_enabled(&target));
+    }
+
+    #[test]
+    fn replacement_preserves_unmanaged_textures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (roots, inst, ctx, target, src) = texture_fixture(tmp.path());
+        std::fs::create_dir_all(&target.game_dir).unwrap();
+        std::fs::write(target.game_dir.join("manual.png"), b"mine").unwrap();
+        let result =
+            install::install_local_pack(&ctx, &inst, &roots, &src, &CancellationToken::new());
+        assert!(result.is_err());
+        assert_eq!(
+            std::fs::read(target.game_dir.join("manual.png")).unwrap(),
+            b"mine"
+        );
+        assert!(!target.game_dir.join(MARKER_FILE).exists());
+    }
+
+    #[test]
+    fn cancelled_and_empty_packages_cannot_erase_textures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (roots, inst, ctx, target, src) = texture_fixture(tmp.path());
+        let cancel = CancellationToken::new();
+        install::install_local_pack(&ctx, &inst, &roots, &src, &cancel).unwrap();
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        assert!(install::install_local_pack(&ctx, &inst, &roots, &src, &stopped).is_err());
+        std::fs::remove_file(src.join("texture.png")).unwrap();
+        assert!(install::install_local_pack(&ctx, &inst, &roots, &src, &cancel).is_err());
+        assert_eq!(
+            std::fs::read(target.game_dir.join("texture.png")).unwrap(),
+            b"first"
+        );
+        assert!(is_ini_enabled(&target));
     }
 }

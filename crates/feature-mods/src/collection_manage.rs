@@ -322,7 +322,11 @@ impl RemovalDialog {
             async move { b.remove_reviewed(&game, slug, remove, review).await },
             move |token, window, cx| {
                 window.close_dialog(cx);
-                let text = t_args("game.mods.coll_uninstalled", &[("count", &count)]);
+                let text = if count == "1" {
+                    t("manage.mod_store.bulk_remove.done_one")
+                } else {
+                    t_args("game.mods.coll_uninstalled", &[("count", &count)])
+                };
                 irori_ui::toast::Toast::info(text)
                     .action(move |_, _, _| {
                         let game = target.clone();
@@ -411,6 +415,7 @@ impl RemovalDialog {
         );
         let label = match picked {
             0 => t("game.mods.coll_forget"),
+            1 => t("manage.mod_store.bulk_remove.confirm_cta_one"),
             n if n == count => all_label.clone(),
             n => t_args(
                 "game.mods.coll_uninstall_count",

@@ -149,7 +149,7 @@ fn open_at<V: Render>(
     open_at_with_backend(width, height, test_backend(), cx, build)
 }
 
-fn open_at_with_win_game<V: Render>(
+pub(crate) fn open_at_with_win_game<V: Render>(
     width: f32,
     height: f32,
     app_name: &str,

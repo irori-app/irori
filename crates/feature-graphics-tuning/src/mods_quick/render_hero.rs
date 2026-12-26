@@ -120,6 +120,11 @@ impl ModsQuickPanel {
                 )
                 .to_string(),
             ];
+            if let Some(active) = view.list.active_profile.as_ref()
+                && let Some(profile) = view.list.profiles.iter().find(|p| &p.id == active)
+            {
+                parts.insert(0, profile.name.clone());
+            }
             if let Some(se) = &view.script_extender
                 && se.in_use
             {

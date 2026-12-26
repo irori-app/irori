@@ -26,7 +26,7 @@ impl ModStoreSection {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let hover = hover_wash(cx);
-        let query = self.file_search.read(cx).value().trim().to_lowercase();
+        let query = config_term(self.file_search.read(cx).value().trim());
         let search = crate::common::capsule_input(
             &self.file_search,
             Some(ui::search_icon(cx)),
@@ -41,8 +41,8 @@ impl ModStoreSection {
             let name = config_file_name(&file.path, &file.label);
             let pretty = title(&name);
             if !query.is_empty()
-                && !file.label.to_lowercase().contains(&query)
-                && !pretty.to_lowercase().contains(&query)
+                && !config_term(&file.label).contains(&query)
+                && !config_term(&pretty).contains(&query)
             {
                 continue;
             }

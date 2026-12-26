@@ -34,6 +34,15 @@ use crate::common::{cap_icon_btn, muted_xs, notify_success, segmented_pill, segm
 use super::detail_page::ModDetailTab;
 use super::{ModStoreSection, ModStoreSubView, ui};
 
+/// Preserve punctuation in filenames and keys while matching diacritics.
+fn config_term(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        irori_core::text::fold_char(c, |ch| out.push(ch));
+    }
+    out
+}
+
 fn config_file_name(path: &Path, fallback: &str) -> String {
     path.file_name()
         .and_then(|n| n.to_str())
@@ -82,6 +91,7 @@ impl ModStoreSection {
         cx: &mut Context<Self>,
     ) {
         self.compact_picker = false;
+        self.editor.show_files = false;
         self.editor.pending = Some(Box::new(next));
         cx.notify();
     }
@@ -384,7 +394,20 @@ impl ModStoreSection {
                         }
                         this.open_config_file(path, label, w, cx);
                     }
-                    Err(e) => ui::push_error_toast(&e, w, cx),
+                    Err(e) => {
+                        if raw && let Some(err) = e.downcast_ref::<serde_json::Error>() {
+                            irori_ui::toast::Toast::error(t_args(
+                                "manage.mod_store.config.invalid_json",
+                                &[
+                                    ("line", &err.line().to_string()),
+                                    ("column", &err.column().to_string()),
+                                ],
+                            ))
+                            .push(w, cx);
+                        } else {
+                            ui::push_error_toast(&e, w, cx);
+                        }
+                    }
                 }
             });
         })
@@ -722,5 +745,37 @@ impl ModStoreSection {
             }));
 
         mode_switch.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod narrow_tests {
+    #[test]
+    fn config_search_keeps_symbols_and_folds_diacritics() {
+        assert_eq!(super::config_term("ILUMINAÇÃO_v2.cfg"), "iluminacao_v2.cfg");
+        assert_ne!(super::config_term("a.b"), super::config_term("a_b"));
+    }
+
+    #[gpui_kit::test]
+    fn pending_file_change_exposes_guard_in_compact_layout(cx: &mut gpui_kit::TestAppContext) {
+        crate::ui_tests::setup(cx);
+        let (mut vcx, section) = crate::ui_tests::open_root_window(cx, 960., 600., |w, c| {
+            super::ModStoreSection::new(None, w, c)
+        });
+        vcx.update(|w, cx| {
+            section.update(cx, |s, cx| {
+                s.editor.show_files = true;
+                s.selected_config = Some("one.json".into());
+                s.config_raw_dirty = true;
+                s.open_config_file("two.json".into(), "two".into(), w, cx);
+                assert!(s.editor.pending.is_some());
+                assert!(s.config_raw_dirty);
+                assert_eq!(
+                    s.selected_config.as_deref(),
+                    Some(std::path::Path::new("one.json"))
+                );
+                assert!(!s.editor.show_files);
+            });
+        });
     }
 }

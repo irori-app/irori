@@ -5,14 +5,16 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::select::Select;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    Styled as _, Window, div, rems,
 };
 use irori_services_media_tuning::hex_patch::{HexBackupState, HexGameStatus};
 use irori_ui::UiColors;
-use irori_ui::components::{Pill, PillTone, pill_div};
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, capsule_input_shell, group_panel};
@@ -81,47 +83,60 @@ impl HexPatchesPanel {
     ) -> AnyElement {
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let has_backups = !status.entries.is_empty();
-        let max_w = if has_backups { rems(72.) } else { rems(52.) };
-
         let top_bar = self.render_target_bar(status, cx);
-        let custom_card = self.render_custom_card(has_backups, cx);
-
-        let body = if has_backups {
-            let backup_card = self.render_backups_card(status, cx);
-            if viewport_rem >= 72.0 {
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .items_start()
-                    .child(v_flex().flex_1().min_w_0().gap_4().child(custom_card))
-                    .child(
-                        v_flex()
-                            .w(rems(28.))
-                            .flex_shrink_0()
-                            .min_w_0()
-                            .gap_4()
-                            .child(backup_card),
-                    )
-                    .into_any_element()
-            } else {
-                v_flex()
-                    .w_full()
-                    .gap_4()
-                    .child(custom_card)
-                    .child(backup_card)
-                    .into_any_element()
-            }
+        let editor = self.render_custom_card(cx);
+        let mut tools = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_4()
+            .child(self.render_aspect_helper(cx));
+        if !status.entries.is_empty() {
+            tools = tools.child(self.render_backups_card(status, cx));
+        }
+        let body = if viewport_rem >= 76. {
+            h_flex()
+                .w_full()
+                .gap_4()
+                .items_start()
+                .child(v_flex().flex_1().min_w_0().child(editor))
+                .child(v_flex().flex_1().min_w_0().child(tools))
+                .into_any_element()
         } else {
-            custom_card
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(editor)
+                .child(tools)
+                .into_any_element()
         };
+        let warning = (!status.anticheat.is_empty()).then(|| {
+            let c = UiColors::of(cx);
+            h_flex()
+                .w_full()
+                .px_4()
+                .py_3()
+                .gap_2()
+                .items_center()
+                .bg(c.warning.opacity(0.08))
+                .rounded_lg()
+                .border_1()
+                .border_color(c.warning.opacity(0.35))
+                .text_sm()
+                .text_color(c.warn_fg)
+                .child(Icon::new(IconName::TriangleAlert).small().flex_shrink_0())
+                .child(div().flex_1().min_w_0().child(t_args(
+                    "settings.hex.anticheat.warning",
+                    &[("anticheat", &status.anticheat.join(", "))],
+                )))
+        });
 
         v_flex()
             .id("hex-patches-panel")
             .w_full()
-            .max_w(max_w)
+            .max_w(rems(74.))
             .gap_4()
             .child(top_bar)
+            .children(warning)
             .child(body)
             .into_any_element()
     }
@@ -142,20 +157,6 @@ impl HexPatchesPanel {
             _ => None,
         };
 
-        let anticheat_pill = (!status.anticheat.is_empty()).then(|| {
-            let ac_names = status.anticheat.join(", ");
-            let tip = t_args("settings.hex.anticheat.body", &[("anticheat", &ac_names)]);
-            pill_div(
-                ac_names.into(),
-                PillTone::Warning,
-                Some(IconName::TriangleAlert),
-                false,
-                cx,
-            )
-            .id("hex-anticheat-pill")
-            .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
-        });
-
         group_panel(cx)
             .p_4()
             .child(
@@ -168,9 +169,24 @@ impl HexPatchesPanel {
                             .flex_wrap()
                             .items_center()
                             .gap_2()
-                            .child(irori_ui::style::caption(t("settings.hex.target.label"), cx))
+                            .child(
+                                Icon::new(IconName::FileBraces)
+                                    .small()
+                                    .text_color(c.primary),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t("settings.hex.target.label")),
+                            )
                             .children(status_tag)
-                            .children(anticheat_pill),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .child(t("settings.hex.backup.footer")),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -186,15 +202,10 @@ impl HexPatchesPanel {
                                         .items_center()
                                         .gap_1p5()
                                         .child(
-                                            Icon::new(IconName::FileBraces)
-                                                .xsmall()
-                                                .flex_shrink_0()
-                                                .text_color(c.muted),
-                                        )
-                                        .child(
                                             div().flex_1().min_w_0().font_family(mono_font).child(
                                                 Select::new(&self.binary_select)
                                                     .appearance(false)
+                                                    .disabled(self.busy.is_some())
                                                     .small()
                                                     .placeholder(t("settings.hex.target.empty")),
                                             ),

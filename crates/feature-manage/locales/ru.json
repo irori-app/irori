@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "Строк: {count}",
   "manage.mod_store.config.no_match": "Нет параметров, соответствующих фильтру.",
   "manage.mod_store.config.open_folder": "Открыть папку",
+  "manage.mod_store.config.invalid_json": "Ошибка JSON в строке {line}, столбце {column}. Изменения остались в редакторе.",
   "manage.mod_store.config.raw": "Текст",
   "manage.mod_store.config.reset_all": "Сбросить файл",
   "manage.mod_store.config.reset_done": "Конфиг сброшен по умолчанию",

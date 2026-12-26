@@ -33,6 +33,7 @@ mod nexus_download_watch;
 pub mod workshop;
 
 pub use irori_mods::fomod as mod_fomod;
+pub use irori_mods::profiles::preview_profile_json;
 pub use launch_hook::register;
 pub use mod_store::*;
 pub use mods::{

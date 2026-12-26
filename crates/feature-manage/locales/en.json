@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} lines",
   "manage.mod_store.config.no_match": "No config keys match your filter.",
   "manage.mod_store.config.open_folder": "Open folder",
+  "manage.mod_store.config.invalid_json": "Invalid JSON at line {line}, column {column}. Your changes are still in the editor.",
   "manage.mod_store.config.raw": "Code",
   "manage.mod_store.config.reset_all": "Restore original copy",
   "manage.mod_store.config.reset_done": "Original settings restored",

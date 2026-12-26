@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "Wiersze: {count}",
   "manage.mod_store.config.no_match": "Żaden klucz konfiguracji nie pasuje do filtra.",
   "manage.mod_store.config.open_folder": "Otwórz folder",
+  "manage.mod_store.config.invalid_json": "Nieprawidłowy JSON w wierszu {line}, w kolumnie {column}. Zmiany pozostały w edytorze.",
   "manage.mod_store.config.raw": "Surowy tekst",
   "manage.mod_store.config.reset_all": "Resetuj plik",
   "manage.mod_store.config.reset_done": "Przywrócono domyślną konfigurację",

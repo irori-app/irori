@@ -25,6 +25,7 @@ use crate::common::{
 };
 
 use super::super::{ModStoreSection, ui};
+use super::config_term;
 
 fn config_capsule_input(
     state: &Entity<InputState>,
@@ -408,12 +409,7 @@ impl ModStoreSection {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let needle = self
-            .config_search
-            .read(cx)
-            .value()
-            .trim()
-            .to_ascii_lowercase();
+        let needle = config_term(self.config_search.read(cx).value().trim());
         let changed = doc
             .sections
             .iter()
@@ -432,12 +428,12 @@ impl ModStoreSection {
                     .filter(|e| !self.editor.only_modified || e.modified())
                     .filter(|e| {
                         needle.is_empty()
-                            || e.key.to_ascii_lowercase().contains(&needle)
-                            || e.label.to_ascii_lowercase().contains(&needle)
-                            || section.name.to_ascii_lowercase().contains(&needle)
+                            || config_term(&e.key).contains(&needle)
+                            || config_term(&e.label).contains(&needle)
+                            || config_term(&section.name).contains(&needle)
                             || e.comment
                                 .as_deref()
-                                .is_some_and(|cm| cm.to_ascii_lowercase().contains(&needle))
+                                .is_some_and(|cm| config_term(cm).contains(&needle))
                     })
                     .collect();
                 (!matching.is_empty()).then_some((six, section, matching))

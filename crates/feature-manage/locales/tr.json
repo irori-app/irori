@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count} satır",
   "manage.mod_store.config.no_match": "Filtrenizle eşleşen yapılandırma anahtarı yok.",
   "manage.mod_store.config.open_folder": "Klasörü aç",
+  "manage.mod_store.config.invalid_json": "JSON geçersiz ({line}. satır, {column}. sütun). Değişiklikleriniz düzenleyicide duruyor.",
   "manage.mod_store.config.raw": "Ham metin",
   "manage.mod_store.config.reset_all": "Dosyayı sıfırla",
   "manage.mod_store.config.reset_done": "Yapılandırma varsayılana sıfırlandı",

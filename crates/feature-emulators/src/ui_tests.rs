@@ -95,7 +95,7 @@ impl Render for RootShell {
     }
 }
 
-fn open_root_window<V: Render + 'static>(
+pub(crate) fn open_root_window<V: Render + 'static>(
     cx: &mut TestAppContext,
     w: f32,
     h: f32,

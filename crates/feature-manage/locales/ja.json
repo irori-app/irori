@@ -1032,6 +1032,7 @@
   "manage.mod_store.config.lines_count": "{count}行",
   "manage.mod_store.config.no_match": "フィルターに一致する設定キーがありません。",
   "manage.mod_store.config.open_folder": "フォルダを開く",
+  "manage.mod_store.config.invalid_json": "JSON の {line} 行 {column} 列に誤りがあります。変更内容はエディターに残っています。",
   "manage.mod_store.config.raw": "テキスト",
   "manage.mod_store.config.reset_all": "ファイルをリセット",
   "manage.mod_store.config.reset_done": "設定を初期値に戻しました",
