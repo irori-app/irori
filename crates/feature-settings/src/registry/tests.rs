@@ -751,6 +751,33 @@ fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
 }
 
 #[test]
+fn game_page_appearance_controls_are_registered_cross_platform_and_searchable() {
+    crate::i18n::register();
+
+    let about = find("iroriUi.aboutSectionSize").expect("iroriUi.aboutSectionSize");
+    assert_eq!(about.section, FieldSection::Appearance);
+    assert_eq!(about.scope, Scope::App);
+    assert!(about.supported_on_host());
+    assert!(crate::layout::is_segmented_choice(about.path));
+
+    let compat =
+        find("iroriUi.showGamePageCompatBadges").expect("iroriUi.showGamePageCompatBadges");
+    assert_eq!(compat.section, FieldSection::Appearance);
+    assert_eq!(compat.scope, Scope::App);
+    assert!(compat.supported_on_host());
+
+    let details = find("panel.default-detail-rows").expect("panel.default-detail-rows");
+    assert_eq!(details.section, FieldSection::Appearance);
+    assert_eq!(details.scope, Scope::App);
+    assert!(details.supported_on_host());
+    assert_eq!(details.kind, FieldKind::Panel(PanelKind::DefaultDetailRows));
+
+    assert!(search("about height").any(|f| f.path == "iroriUi.aboutSectionSize"));
+    assert!(search("protondb").any(|f| f.path == "iroriUi.showGamePageCompatBadges"));
+    assert!(search("default details rows").any(|f| f.path == "panel.default-detail-rows"));
+}
+
+#[test]
 fn disable_umu_is_inverted_and_gamescope_hdr_is_registered() {
     let umu = find("disableUMU").expect("disableUMU");
     assert!(

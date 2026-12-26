@@ -141,6 +141,13 @@ pub(super) const DENSITY: &[ChoiceOption] = &[
     str_opt("spacious", "settings.option.density.spacious"),
 ];
 
+pub(super) const ABOUT_SECTION_SIZE: &[ChoiceOption] = &[
+    str_opt("compact", "settings.option.about_size.compact"),
+    str_opt("default", "settings.option.about_size.default"),
+    str_opt("tall", "settings.option.about_size.tall"),
+    str_opt("full", "settings.option.about_size.full"),
+];
+
 pub(super) const LIBRARY_BACKGROUND: &[ChoiceOption] = &[
     str_opt("none", "settings.option.library_background.none"),
     str_opt("game_art", "settings.option.library_background.game_art"),
