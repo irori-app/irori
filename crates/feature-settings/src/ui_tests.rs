@@ -3105,7 +3105,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             ),
             (
                 "upscalers",
-                GameSection::Upscaling,
+                GameSection::DisplayPerformance,
                 "enableFSR",
                 "panel.optiscaler",
             ),
@@ -3123,12 +3123,6 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
                 assert!(paths.contains(&required), "{route}: {paths:?}");
                 assert!(!paths.contains(&excluded));
             });
-            if expected == GameSection::Upscaling {
-                assert!(
-                    vcx.debug_bounds("upscaling-guide").is_some(),
-                    "method comparison"
-                );
-            }
         }
         vcx.update(|w, cx| {
             view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));
@@ -3142,6 +3136,10 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             assert_eq!(v.active_subtab(), None);
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
+        assert!(
+            vcx.debug_bounds("overview-fg").is_none(),
+            "OptiScaler page must not render a redundant top Frame generation pill"
+        );
 
         // A game with overrides has an extra row above the groups.
         vcx.update(|window, cx| {
@@ -4588,9 +4586,9 @@ fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut T
     let (handle, _) = cx.update(|cx| {
         gpui_kit::open_window(options, cx, move |window, cx| {
             window.set_rem_size(px(18.));
-            cx.new(|cx| crate::GameSettingsView::new(game_id, "upscaling".into(), window, cx))
+            cx.new(|cx| crate::GameSettingsView::new(game_id, "display-gpu".into(), window, cx))
         })
-        .expect("open game settings upscaling window")
+        .expect("open game settings display-gpu window")
     });
     cx.run_until_parked();
 
@@ -4605,10 +4603,10 @@ fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut T
     let title = vcx
         .debug_bounds("game-settings-header-title")
         .expect("game-settings-header-title rendered");
-    // "Redimensionar imagem" must stay wide and untruncated at 1440x900 after
+    // "Tela e desempenho" must stay wide and untruncated at 1440x900 after
     // tightening the inline search box from 19 rem to 13.5 rem.
     assert!(
-        title.size.width >= px(280.),
+        title.size.width >= px(220.),
         "GameSettings H1 title starved at 1440x900: {title:?}"
     );
 }

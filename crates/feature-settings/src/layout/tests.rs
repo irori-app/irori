@@ -373,7 +373,7 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
 }
 
 #[test]
-fn graphics_defaults_move_to_performance_and_games_keep_upscalers() {
+fn graphics_defaults_move_to_performance_and_games_group_upscalers_under_display_gpu() {
     for path in [
         "iroriDlssUpgrade",
         "iroriDlssIndicator",
@@ -382,7 +382,7 @@ fn graphics_defaults_move_to_performance_and_games_keep_upscalers() {
     ] {
         let spec = find(path).unwrap();
         assert_eq!(subtab_of(spec), Some("performance"));
-        assert_eq!(game_subtab_of(spec), Some("upscalers"));
+        assert_eq!(game_subtab_of(spec), Some("display-perf"));
         assert!(legacy_graphics_parent(spec).is_none());
     }
     for (path, parent) in [

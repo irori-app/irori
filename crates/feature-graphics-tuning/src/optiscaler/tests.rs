@@ -490,3 +490,43 @@ fn pipeline_lane_upscaling_value_wraps_instead_of_truncating_on_narrow_tile(
         "upscaling lane value {value:?} should have non-zero height"
     );
 }
+
+#[gpui_kit::test]
+fn preinstall_shows_advanced_and_adjust_expanded_without_guide(cx: &mut gpui_kit::TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, _panel, _, _tmp) =
+        crate::ui_tests::open_at_with_win_game(1200., 900., "preinstall-open", cx, |id, w, cx| {
+            let mut p = OptiscalerPanel::new(id, w, cx);
+            p.set_status_for_test(OptiscalerStatus::default(), w, cx);
+            p
+        });
+    let mut w = gpui_kit::VisualTestContext::from_window(handle, cx);
+    w.run_until_parked();
+    for _ in 0..2 {
+        w.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(
+        w.debug_bounds("optiscaler-guide").is_none(),
+        "How to use in game guide must not be rendered"
+    );
+    assert!(
+        w.debug_bounds("optiscaler-setup-disclosure").is_some(),
+        "Advanced integration header should render"
+    );
+    assert!(
+        w.debug_bounds("optiscaler-adjust").is_some(),
+        "Adjust before installing header should render"
+    );
+    assert!(
+        w.debug_bounds("optiscaler-lane-upscaling").is_some(),
+        "Adjust before installing pipeline lanes must be visible without expanding"
+    );
+    assert!(
+        w.debug_bounds("optiscaler-choose").is_some(),
+        "Target and version executable picker should remain visible"
+    );
+}

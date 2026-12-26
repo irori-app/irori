@@ -93,7 +93,6 @@ pub struct OptiscalerPanel {
     active_lane: Option<OptiLane>,
     setup_open: bool,
     files_open: bool,
-    preinstall_open: bool,
     // Temporary manual choices and the last applied snapshot for Discard.
     manual_fg: Option<(FgInput, FgOutput)>,
     saved_manual_fg: Option<(FgInput, FgOutput)>,
@@ -212,7 +211,6 @@ impl OptiscalerPanel {
             active_lane: Some(OptiLane::Upscaling),
             setup_open: false,
             files_open: false,
-            preinstall_open: false,
             manual_fg: None,
             saved_manual_fg: None,
             chosen_exe: None,
@@ -261,7 +259,6 @@ impl OptiscalerPanel {
 
     pub(crate) fn select_lane(&mut self, lane: OptiLane, cx: &mut Context<Self>) {
         self.active_lane = Some(lane);
-        self.preinstall_open = true;
         cx.notify();
     }
 

@@ -80,15 +80,19 @@ impl GameSettingsView {
             other => other,
         };
         let valid = self.sections(cx);
-        let section = if valid.contains(&section) {
-            section
+        let (section, subtab) = if valid.contains(&section) {
+            (section, subtab)
+        } else if section == GameSection::Upscaling
+            && valid.contains(&GameSection::DisplayPerformance)
+        {
+            (GameSection::DisplayPerformance, Some("display-gpu"))
         } else if section == GameSection::DisplayPerformance
             && legacy_perf
             && valid.contains(&GameSection::PerformanceHud)
         {
-            GameSection::PerformanceHud
+            (GameSection::PerformanceHud, subtab)
         } else {
-            self.default_section(cx)
+            (self.default_section(cx), subtab)
         };
         if self.section == GameSection::Log && section != GameSection::Log {
             self.log.update(cx, |l, _| l.stop());

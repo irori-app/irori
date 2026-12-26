@@ -390,80 +390,6 @@ impl OptiscalerPanel {
             .into_any_element()
     }
 
-    fn guide(&self, status: &OptiscalerStatus, cx: &App) -> AnyElement {
-        let c = UiColors::of(cx);
-        let shortcut = self
-            .config
-            .shortcut_key
-            .as_deref()
-            .or(self.global_shortcut.as_deref())
-            .unwrap_or("");
-        let steps = [
-            t("settings.optiscaler.guide.target"),
-            t("settings.optiscaler.guide.upscaler"),
-            t_args(
-                "settings.optiscaler.guide.menu",
-                &[("key", vk_display_name(shortcut).as_ref())],
-            ),
-        ];
-        let rows = steps
-            .into_iter()
-            .enumerate()
-            .map(|(i, text)| {
-                h_flex()
-                    .w_full()
-                    .gap_3()
-                    .py_2p5()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .justify_center()
-                            .items_center()
-                            .rounded_full()
-                            .size(rems(1.4))
-                            .bg(c.info.opacity(0.13))
-                            .text_size(rems(0.75))
-                            .font_semibold()
-                            .child((i + 1).to_string()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(rems(0.75))
-                            .text_color(c.muted)
-                            .child(text),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        SectionCard::new()
-            .row(
-                header(
-                    IconName::CirclePlay,
-                    t("settings.optiscaler.card.guide"),
-                    c.success,
-                    cx,
-                )
-                .id("optiscaler-guide")
-                .tooltip({
-                    let tip =
-                        not_installed_help(status, &self.config, self.global_shortcut.as_deref());
-                    move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx)
-                })
-                .into_any_element(),
-            )
-            .row(
-                div()
-                    .px_4()
-                    .py_3()
-                    .child(divided_stack(rows, cx))
-                    .into_any_element(),
-            )
-            .into_any_element()
-    }
-
     fn fold(
         &self,
         id: &'static str,
@@ -522,51 +448,67 @@ impl OptiscalerPanel {
                 .w_full()
                 .gap(rems(if narrow { 0.66 } else { 0.9 }))
         };
-        let advanced = self.setup_open.then(|| self.integration(busy, cx));
-        let integration = self.fold(
-            "optiscaler-setup-disclosure",
-            IconName::Settings2,
-            if installed {
-                t("settings.optiscaler.card.shortcut")
-            } else {
-                t("settings.optiscaler.card.advanced")
-            },
-            advanced,
-            |p| p.setup_open = !p.setup_open,
-            cx,
-        );
-        let editor = (installed || self.preinstall_open).then(|| {
-            stack()
-                .child(self.render_pipeline_lanes(busy, narrow || (!installed && width < 73.), cx))
-                .children(self.render_lane_editor(busy, cx))
-                .into_any_element()
-        });
-        let setup = stack().child(self.setup(status, cx)).child(integration);
+        let editor = stack()
+            .child(self.render_pipeline_lanes(busy, narrow || (!installed && width < 73.), cx))
+            .children(self.render_lane_editor(busy, cx))
+            .into_any_element();
         let (left, right) = if installed {
-            let files = self.files_open.then(|| self.files(status, cx));
-            (
-                stack().children(editor),
-                setup.child(self.fold(
-                    "optiscaler-files",
-                    IconName::FolderOpen,
-                    t("settings.optiscaler.card.files"),
-                    files,
-                    |p| p.files_open = !p.files_open,
-                    cx,
-                )),
-            )
-        } else {
-            let preinstall = self.fold(
-                "optiscaler-adjust",
-                IconName::SlidersHorizontal,
-                t("settings.optiscaler.card.setup_editor"),
-                editor.map(|body| div().p_3().child(body).into_any_element()),
-                |p| p.preinstall_open = !p.preinstall_open,
+            let integration = self.fold(
+                "optiscaler-setup-disclosure",
+                IconName::Settings2,
+                t("settings.optiscaler.card.shortcut"),
+                self.setup_open.then(|| self.integration(busy, cx)),
+                |p| p.setup_open = !p.setup_open,
                 cx,
             );
+            let files = self.files_open.then(|| self.files(status, cx));
             (
-                setup,
-                stack().child(self.guide(status, cx)).child(preinstall),
+                stack().child(editor),
+                stack()
+                    .child(self.setup(status, cx))
+                    .child(integration)
+                    .child(self.fold(
+                        "optiscaler-files",
+                        IconName::FolderOpen,
+                        t("settings.optiscaler.card.files"),
+                        files,
+                        |p| p.files_open = !p.files_open,
+                        cx,
+                    )),
+            )
+        } else {
+            let muted = UiColors::of(cx).muted;
+            let advanced = SectionCard::new()
+                .row(
+                    header(
+                        IconName::Settings2,
+                        t("settings.optiscaler.card.advanced"),
+                        muted,
+                        cx,
+                    )
+                    .id("optiscaler-setup-disclosure")
+                    .debug_selector(|| "optiscaler-setup-disclosure".to_owned())
+                    .into_any_element(),
+                )
+                .row(self.integration(busy, cx))
+                .into_any_element();
+            let preinstall = SectionCard::new()
+                .row(
+                    header(
+                        IconName::SlidersHorizontal,
+                        t("settings.optiscaler.card.setup_editor"),
+                        muted,
+                        cx,
+                    )
+                    .id("optiscaler-adjust")
+                    .debug_selector(|| "optiscaler-adjust".to_owned())
+                    .into_any_element(),
+                )
+                .row(div().p_3().child(editor).into_any_element())
+                .into_any_element();
+            (
+                stack().child(self.setup(status, cx)).child(advanced),
+                stack().child(preinstall),
             )
         };
         let split = width >= 65.;

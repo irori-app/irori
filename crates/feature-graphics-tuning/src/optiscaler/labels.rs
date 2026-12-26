@@ -170,6 +170,7 @@ pub(crate) fn setup_summary(
 
 /// Summary text under the not-installed OptiScaler row, interpolating the
 /// active menu shortcut key so it never contradicts `Menu shortcut key`.
+#[cfg(test)]
 pub(crate) fn not_installed_help(
     status: &OptiscalerStatus,
     config: &OptiscalerConfig,

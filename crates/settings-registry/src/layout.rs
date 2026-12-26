@@ -105,12 +105,6 @@ pub fn game_subtab_of(spec: &FieldSpec) -> Option<&'static str> {
         {
             Some("display-perf")
         }
-        FieldSection::Gpu
-            if spec.group == "settings.group.upscalers"
-                || matches!(spec.path, "enableFSR" | "maxSharpness") =>
-        {
-            Some("upscalers")
-        }
         FieldSection::Gpu => Some("display-perf"),
         _ => subtab_of(spec),
     }

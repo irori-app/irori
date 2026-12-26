@@ -701,11 +701,6 @@ impl GameSettingsView {
                 .as_ref()
                 .map(|t| t.view.clone().into_any_element())
                 .unwrap_or_else(|| div().into_any_element())
-        } else if !searching
-            && self.section == GameSection::Upscaling
-            && self.combined_upscaling(cx)
-        {
-            self.upscaling_overview(cx).into_any_element()
         } else if !searching && self.section == GameSection::FrameGen {
             self.frame_gen
                 .as_ref()

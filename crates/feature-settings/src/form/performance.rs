@@ -490,10 +490,6 @@ impl SettingsForm {
             });
         }
         groups.sort_by_key(|g| g[0].group == "settings.group.system");
-        let overview = game && self.subtab == Some("upscalers");
-        if overview {
-            groups.sort_by_key(|g| g[0].group != "settings.group.upscalers");
-        }
         let mut has_left = false;
         let mut has_right = false;
         for group in groups {
@@ -503,7 +499,7 @@ impl SettingsForm {
                 "settings.group.graphics_card" => Some(IconName::Cpu),
                 "settings.group.system" => Some(IconName::Gauge),
                 "settings.group.display" => Some(IconName::Monitor),
-                "settings.group.upscalers" if overview => Some(IconName::Scaling),
+                "settings.group.upscalers" if game => Some(IconName::Scaling),
                 _ => None,
             };
             let card = if let Some(icon) = icon {
@@ -534,7 +530,7 @@ impl SettingsForm {
                     rows.push(self.render_field(spec, true, window, cx));
                 }
                 let title = match first.group {
-                    "settings.group.upscalers" if overview => {
+                    "settings.group.upscalers" if game => {
                         rows.insert(
                             0,
                             div()
@@ -547,7 +543,6 @@ impl SettingsForm {
                         );
                         t("settings.graphics.upgrade_title")
                     }
-                    "settings.group.display" if overview => t("settings.graphics.fsr"),
                     _ => first.group_text(),
                 };
                 wave_card::card(title, icon, true, rows, cx)
