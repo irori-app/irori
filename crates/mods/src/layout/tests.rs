@@ -479,3 +479,179 @@ fn nested_single_dll_and_loader_archives_preserve_directory_structure() {
         ["MyCustomLoader/scripts/fix.lua"]
     );
 }
+
+#[test]
+fn recomp_nrm_otr_and_o2r_packages_route_to_mods_and_preserve_casing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = tmp.path().join("zelda64recomp");
+    touch(&game, "Zelda64Recompiled");
+
+    // Bare .nrm package lands in mods/.
+    assert_eq!(
+        import_paths(tmp.path(), &game, "bare_nrm", &["cool.nrm"], &[]),
+        ["mods/cool.nrm"]
+    );
+
+    // Single version wrapper around .nrm + sidecar files unwraps into mods/.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "wrapped_nrm",
+            &[
+                "CoolMod_v1.2/cool.nrm",
+                "CoolMod_v1.2/README.md",
+                "CoolMod_v1.2/thumb.png",
+                "CoolMod_v1.2/manifest.json",
+            ],
+            &[],
+        ),
+        [
+            "mods/README.md",
+            "mods/cool.nrm",
+            "mods/manifest.json",
+            "mods/thumb.png",
+        ]
+    );
+
+    // Already wrapped in mods/ stays in mods/ without doubling.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "already_in_mods",
+            &["mods/cool.nrm"],
+            &[],
+        ),
+        ["mods/cool.nrm"]
+    );
+
+    // Arbitrary subfolder alongside .nrm is not flattened or rerouted blindly.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "nrm_with_subfolder",
+            &["cool.nrm", "extra/sub.bin"],
+            &[],
+        ),
+        ["cool.nrm", "extra/sub.bin"]
+    );
+
+    // HarbourMasters / libultraship .otr and .o2r packages preserve existing `Mods/` casing.
+    let soh = tmp.path().join("shipwright");
+    touch(&soh, "soh.elf");
+    touch(&soh, "Mods/placeholder.txt");
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &soh,
+            "soh_otr_o2r",
+            &["HDPack_v2/textures.otr", "HDPack_v2/models.o2r"],
+            &[],
+        ),
+        ["Mods/models.o2r", "Mods/textures.otr"]
+    );
+}
+
+#[test]
+fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = tmp.path().join("unleashed");
+    touch(&game, "UnleashedRecomp");
+
+    // Existing mods/<folder>/mod.ini stays untouched.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "existing_mods_folder",
+            &[
+                "mods/ShadowUnleashed/mod.ini",
+                "mods/ShadowUnleashed/disk/bb.ar",
+            ],
+            &[],
+        ),
+        [
+            "mods/ShadowUnleashed/disk/bb.ar",
+            "mods/ShadowUnleashed/mod.ini",
+        ]
+    );
+
+    // <ModFolder>/mod.ini without mods/ wrapper lands inside mods/<ModFolder>/.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "unwrapped_mod_folder",
+            &["ShadowUnleashed/mod.ini", "ShadowUnleashed/disk/bb.ar"],
+            &[],
+        ),
+        [
+            "mods/ShadowUnleashed/disk/bb.ar",
+            "mods/ShadowUnleashed/mod.ini",
+        ]
+    );
+
+    // Version wrapper around <ModFolder>/mod.ini unwraps only the version folder.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "version_wrapped_mod_folder",
+            &[
+                "Release_v1.2/ShadowUnleashed/mod.ini",
+                "Release_v1.2/ShadowUnleashed/disk/bb.ar",
+            ],
+            &[],
+        ),
+        [
+            "mods/ShadowUnleashed/disk/bb.ar",
+            "mods/ShadowUnleashed/mod.ini",
+        ]
+    );
+
+    // Loose mod.ini at archive root never overwrites game_dir/mod.ini.
+    let loose = tmp.path().join("unpacked_loose_ini_titled");
+    std::fs::create_dir_all(loose.join("disk")).unwrap();
+    std::fs::write(
+        loose.join("mod.ini"),
+        "[Desc]\nTitle=\"Shadow Unleashed\"\nVersion=\"1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(loose.join("disk/bb.ar"), b"x").unwrap();
+    let content = content_root(&loose, &game);
+    let prefix = target_prefix(&content, &game);
+    assert_eq!(prefix, "mods/Shadow Unleashed");
+    let tree = tmp.path().join("tree_loose_ini_titled");
+    import(&content, &tree, &game, |rel| Some(prefixed(&prefix, rel))).unwrap();
+    assert!(tree.join("mods/Shadow Unleashed/mod.ini").is_file());
+    assert!(tree.join("mods/Shadow Unleashed/disk/bb.ar").is_file());
+
+    // Loose mod.ini without a Title falls back safely to mods/mod/.
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &game,
+            "loose_ini_untitled",
+            &["mod.ini", "disk/bb.ar"],
+            &[],
+        ),
+        ["mods/mod/disk/bb.ar", "mods/mod/mod.ini"]
+    );
+
+    // Existing `Mods/` casing in game_dir is preserved.
+    let cased = tmp.path().join("unleashed_cased");
+    touch(&cased, "UnleashedRecomp");
+    touch(&cased, "Mods/keep.txt");
+    assert_eq!(
+        import_paths(
+            tmp.path(),
+            &cased,
+            "cased_mod_folder",
+            &["ShadowUnleashed/mod.ini"],
+            &[],
+        ),
+        ["Mods/ShadowUnleashed/mod.ini"]
+    );
+}

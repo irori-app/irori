@@ -143,6 +143,7 @@ const MOD_LOADER_ROOTS: &[&str] = &[
 ];
 
 fn is_content_anchor(
+    dir: &Path,
     top: &[(String, bool)],
     depth: usize,
     game_dir: &Path,
@@ -158,6 +159,7 @@ fn is_content_anchor(
             if root_has_dir(game_dir, mod_tree, name)
                 || lower == "fomod"
                 || MOD_LOADER_ROOTS.contains(&lower.as_str())
+                || is_recomp_mods_dir(dir, name)
             {
                 return true;
             }
@@ -184,6 +186,7 @@ fn is_content_anchor(
     }
     unreal_prefix(top, game_dir).is_some()
         || psarc_prefix(top, game_dir).is_some()
+        || recomp_prefix(dir, top, game_dir).is_some()
         || marker_prefix(top, game_dir, mod_tree).is_some()
 }
 
@@ -215,7 +218,7 @@ pub fn content_root_with_mods(extracted: &Path, game_dir: &Path, mod_files: &[St
     let data = data_dir(game_dir);
     for (depth, dir) in chain.iter().enumerate() {
         let top = entries(dir);
-        if is_content_anchor(&top, depth, game_dir, &mod_tree, data.as_deref()) {
+        if is_content_anchor(dir, &top, depth, game_dir, &mod_tree, data.as_deref()) {
             return dir.clone();
         }
     }
@@ -372,6 +375,141 @@ fn psarc_prefix(top: &[(String, bool)], game_dir: &Path) -> Option<String> {
     }
 }
 
+/// Sidecar documentation, image, or metadata files commonly bundled beside
+/// standalone recompilation packages (`.nrm`, `.otr`, `.o2r`).
+fn is_recomp_sidecar(name: &str) -> bool {
+    if is_doc_file(name) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    [
+        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".json", ".toml", ".cfg",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+/// The game's `mods` folder spelling: preserves an existing case-matched
+/// `mods` / `Mods` folder in `game_dir`, defaulting to `"mods"`.
+pub fn recomp_mods_dir(game_dir: &Path) -> String {
+    entries(game_dir)
+        .into_iter()
+        .find(|(n, is_dir)| *is_dir && n.eq_ignore_ascii_case("mods"))
+        .map(|(n, _)| n)
+        .unwrap_or_else(|| "mods".to_string())
+}
+
+fn has_mod_ini(top: &[(String, bool)]) -> bool {
+    top.iter()
+        .any(|(n, is_dir)| !*is_dir && n.eq_ignore_ascii_case("mod.ini"))
+}
+
+/// Whether `dir/name` is a `mods/` directory holding standalone recompilation
+/// packages (`.nrm`, `.otr`, `.o2r`) or HedgeModManager-style `<folder>/mod.ini`
+/// mods.
+fn is_recomp_mods_dir(dir: &Path, name: &str) -> bool {
+    if !name.eq_ignore_ascii_case("mods") {
+        return false;
+    }
+    let inside = entries(&dir.join(name));
+    inside.iter().any(|(child, is_dir)| {
+        if *is_dir {
+            has_mod_ini(&entries(&dir.join(name).join(child)))
+        } else {
+            crate::recomp::is_standalone_package_name(child)
+        }
+    })
+}
+
+/// Read `Title=...` from a HedgeModManager-style `mod.ini` (`[Desc]` section)
+/// and sanitize it as a safe single folder name.
+fn mod_ini_title_folder(dir: &Path, top: &[(String, bool)]) -> Option<String> {
+    let (ini_name, _) = top
+        .iter()
+        .find(|(n, is_dir)| !*is_dir && n.eq_ignore_ascii_case("mod.ini"))?;
+    let mut buf = Vec::new();
+    let file = std::fs::File::open(dir.join(ini_name)).ok()?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, 64 * 1024), &mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let mut in_desc = true;
+    for raw_line in text.lines() {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if let Some(section) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            in_desc = section.trim().eq_ignore_ascii_case("desc");
+            continue;
+        }
+        if !in_desc {
+            continue;
+        }
+        if let Some((key, val)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("title")
+        {
+            let trimmed = val.trim().trim_matches('"').trim();
+            if !trimmed.is_empty() {
+                let safe = irori_core::paths::sanitize(trimmed);
+                if safe != "_" {
+                    return Some(safe);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Where standalone recompilation mods (`.nrm`, `.otr`, `.o2r`) and
+/// HedgeModManager-style `mod.ini` layouts go inside `game_dir`.
+fn recomp_prefix(content: &Path, top: &[(String, bool)], game_dir: &Path) -> Option<String> {
+    if top.is_empty() {
+        return None;
+    }
+    let has_package = top
+        .iter()
+        .any(|(n, is_dir)| !*is_dir && crate::recomp::is_standalone_package_name(n));
+    if has_package
+        && top.iter().all(|(n, is_dir)| {
+            !*is_dir && (crate::recomp::is_standalone_package_name(n) || is_recomp_sidecar(n))
+        })
+    {
+        return Some(recomp_mods_dir(game_dir));
+    }
+
+    // Loose `mod.ini` at archive root without a wrapping `<ModFolder>/` or `mods/`
+    // directory: place under `mods/<Title>` (or `mods/mod`) so it never overwrites
+    // `game_dir/mod.ini`.
+    if has_mod_ini(top) && !game_has_file(game_dir, "mod.ini") {
+        let mods_dir = recomp_mods_dir(game_dir);
+        let folder = mod_ini_title_folder(content, top).unwrap_or_else(|| "mod".to_string());
+        return Some(format!("{mods_dir}/{folder}"));
+    }
+
+    // One or more `<ModFolder>/mod.ini` folders at root (with optional sidecar
+    // docs), not already wrapped in `mods/` and not colliding with a game root dir.
+    let dirs: Vec<&str> = top
+        .iter()
+        .filter(|(_, is_dir)| *is_dir)
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let files_ok = top
+        .iter()
+        .filter(|(_, is_dir)| !*is_dir)
+        .all(|(n, _)| is_recomp_sidecar(n));
+    if !dirs.is_empty()
+        && files_ok
+        && dirs.iter().all(|d| {
+            !d.eq_ignore_ascii_case("mods")
+                && !game_has_dir(game_dir, d)
+                && has_mod_ini(&entries(&content.join(d)))
+        })
+    {
+        return Some(recomp_mods_dir(game_dir));
+    }
+
+    None
+}
+
 /// The one folder of the game (or an enabled mod) holding every folder `top`
 /// starts with, when the game root itself holds none of them: a mod made for
 /// a game whose files sit one level down (`<Game>/Mods`, `bin/plugins`,
@@ -434,6 +572,9 @@ pub fn target_prefix_with_mods(content: &Path, game_dir: &Path, mod_files: &[Str
         return prefix;
     }
     if let Some(prefix) = psarc_prefix(&top, game_dir) {
+        return prefix;
+    }
+    if let Some(prefix) = recomp_prefix(content, &top, game_dir) {
         return prefix;
     }
     let mod_tree = ModTree::from_paths(mod_files);
