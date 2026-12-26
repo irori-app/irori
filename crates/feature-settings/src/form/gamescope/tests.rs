@@ -282,6 +282,16 @@ fn changed_gamescope_cancel_apply_and_reset_keep_unrelated_overrides(
             if cfg!(target_os = "linux") {
                 assert!(command.contains("--framerate-limit 171"));
             }
+            for enabled in [false, true] {
+                f.begin_gamescope_draft(cx);
+                f.write("gamescope.iroriEnabled", enabled.into(), w, cx);
+                f.end_gamescope_draft(true, w, cx);
+                let stored = b.settings.game(&id);
+                assert_eq!(stored.gamescope.is_enabled(), enabled);
+                assert_eq!(stored.gamescope.upscale_width, "1600");
+                assert_eq!(stored.gamescope.upscale_height, "900");
+                assert_eq!(stored.dxvk_fps_cap, "171");
+            }
             f.begin_gamescope_draft(cx);
             f.reset_gamescope_group(w, cx);
             assert!(!f.overridden.contains("gamescope"));

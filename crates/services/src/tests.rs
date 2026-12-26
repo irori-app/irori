@@ -3747,3 +3747,142 @@ fn apply_extra_component_update_errors_when_unhandled() {
         "unexpected error: {err}"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scenario_execution_preview_uses_selected_environment_platform_and_inactive_gamescope() {
+    use irori_core::{GameId, InstalledInfo};
+    use serde_json::json;
+    isolate_paths();
+    let folder = tempfile::tempdir().unwrap();
+    let cwd = folder.path().join("working folder");
+    std::fs::create_dir(&cwd).unwrap();
+    let make = |name: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: name.into(),
+                title: name.into(),
+                is_installed: true,
+                flatpak_app_id: (name == "preview-flatpak").then(|| "org.example.Sample".into()),
+                ms_store_aumid: (name == "preview-store").then(|| "Example_000!App".into()),
+                install: Some(InstalledInfo {
+                    platform: if name == "preview-store" {
+                        InstallPlatform::Windows
+                    } else {
+                        InstallPlatform::Linux
+                    },
+                    install_path: folder.path().display().to_string(),
+                    executable: "game with spaces".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let store = ListStore {
+        runner: Runner::Sideload,
+        games: vec![
+            make("preview-local"),
+            make("preview-flatpak"),
+            make("preview-store"),
+        ],
+    };
+    let steam = ListStore::store(Runner::Steam, &[("882329", "Steam example")]);
+    let b = Backend::start_for_tests(move |_, _| vec![Arc::new(store), steam]).unwrap();
+    b.set_working_offline(true);
+    let steam_id = GameId::new(Runner::Steam, "882329");
+    let local = GameId::new(Runner::Sideload, "preview-local");
+    let fp = GameId::new(Runner::Sideload, "preview-flatpak");
+    let ms = GameId::new(Runner::Sideload, "preview-store");
+    let rt = b.runtime();
+    let preview = |id: &GameId| rt.block_on(b.how_it_starts(id));
+    let timeout = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while (b.game(&ms).is_none() || b.game(&steam_id).is_none())
+        && std::time::Instant::now() < timeout
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for id in [&local, &fp, &ms, &steam_id] {
+        for (key, value) in [
+            (
+                "enviromentOptions",
+                json!([{"key":"EXAMPLE_TOKEN","value":"fixture-value"},{"key":"NORMAL","value":"visible"}]),
+            ),
+            ("launcherArgs", json!(r#"--lang "pt BR""#)),
+            ("iroriWorkingDir", json!(cwd)),
+            ("nvidiaPrime", true.into()),
+            ("useGameMode", true.into()),
+        ] {
+            b.settings.set_game_value(id, key, Some(value));
+        }
+    }
+    let how = preview(&local).unwrap();
+    assert!(
+        how.env
+            .iter()
+            .any(|(k, v)| k == "EXAMPLE_TOKEN" && v == crate::how_it_starts::MASK)
+    );
+    assert!(how.env.iter().any(|(k, v)| k == "NORMAL" && v == "visible"));
+    assert!(how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
+    assert!(!how.as_command().contains("fixture-value"));
+    assert!(how.command.ends_with(&[
+        folder.path().join("game with spaces").display().to_string(),
+        "--lang".into(),
+        "pt BR".into()
+    ]));
+    assert_eq!(
+        how.command.iter().any(|s| s.ends_with("gamemoderun")),
+        irori_runtime::has_gamemode_bin()
+    );
+    let flatpak = preview(&fp).unwrap();
+    assert!(flatpak.command.ends_with(&[
+        "run".into(),
+        format!("--cwd={}", cwd.display()),
+        "org.example.Sample".into(),
+        "--lang".into(),
+        "pt BR".into()
+    ]));
+    assert!(!flatpak.sandboxed);
+    assert!(!flatpak.as_command().contains("fixture-value"));
+    let steam = preview(&steam_id).unwrap();
+    assert!(steam.handed_over && steam.command.is_empty() && steam.env.is_empty());
+    let delegated = preview(&ms).unwrap();
+    assert!(delegated.handed_over && delegated.without_wine);
+    assert_eq!(
+        delegated.command.last().unwrap(),
+        r"shell:AppsFolder\Example_000!App"
+    );
+    assert!(delegated.env.is_empty());
+    for key in ["nvidiaPrime", "useGameMode"] {
+        b.settings.set_game_value(&local, key, Some(false.into()));
+    }
+    for enabled in [false, true, false] {
+        b.settings.set_game_value(&local,"gamescope",Some(json!({
+            "iroriEnabled":enabled,"enableUpscaling":true,"upscaleWidth":"1600","upscaleHeight":"900"
+        })));
+        let saved = b.settings.game(&local);
+        assert_eq!(saved.gamescope.upscale_width, "1600");
+        assert_eq!(saved.gamescope.upscale_height, "900");
+        let expected = enabled && !irori_runtime::locations::is_gamescope_session();
+        let result = preview(&local);
+        if expected && which::which("gamescope").is_err() {
+            assert!(result.unwrap_err().to_string().contains("gamescope"));
+            continue;
+        }
+        let how = result.unwrap();
+        assert_eq!(
+            how.command.iter().any(|s| s.ends_with("gamescope")),
+            expected
+        );
+        assert_eq!(
+            how.command
+                .windows(4)
+                .any(|a| a == ["-W", "1600", "-H", "900"]),
+            expected
+        );
+        assert!(!how.command.iter().any(|s| s.ends_with("gamemoderun")));
+        assert!(!how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
+    }
+}

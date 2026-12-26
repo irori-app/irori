@@ -429,7 +429,23 @@ pub fn split_program_args(windows_program: bool, input: &str) -> Vec<String> {
     }
 }
 
+/// Like [`split_args`], but reject an unfinished quoted argument in a new
+/// command template. An apostrophe between letters is a literal name character.
+pub fn split_args_checked(input: &str) -> Result<Vec<String>> {
+    let (args, balanced) = if cfg!(windows) {
+        windows_tokens(input)
+    } else {
+        unix_tokens(input, true)
+    };
+    anyhow::ensure!(balanced, "unclosed quotation mark in argument list");
+    Ok(args)
+}
+
 pub(crate) fn split_unix_args(input: &str) -> Vec<String> {
+    unix_tokens(input, false).0
+}
+
+fn unix_tokens(input: &str, checked: bool) -> (Vec<String>, bool) {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut in_token = false;
@@ -449,6 +465,20 @@ pub(crate) fn split_unix_args(input: &str) -> Vec<String> {
                 cur.push('\\');
             }
             (Some(_), c) => cur.push(c),
+            (None, '\'')
+                if checked
+                    && cur.ends_with(char::is_alphanumeric)
+                    && chars.peek().is_some_and(|c| c.is_alphanumeric()) =>
+            {
+                cur.push(c)
+            }
+            (None, '\\')
+                if checked
+                    && cur.as_bytes().get(1) == Some(&b':')
+                    && cur.as_bytes()[0].is_ascii_alphabetic() =>
+            {
+                cur.push(c)
+            }
             (None, '"' | '\'') => {
                 quote = Some(c);
                 in_token = true;
@@ -474,13 +504,17 @@ pub(crate) fn split_unix_args(input: &str) -> Vec<String> {
     if in_token {
         out.push(cur);
     }
-    out
+    (out, quote.is_none())
 }
 
 /// Parse an argument tail using Microsoft's CRT quoting rules. Backslashes
 /// remain path separators unless immediately followed by a double quote.
 /// This parses arguments, not `argv[0]`, which has different Windows rules.
 pub fn split_windows_args(input: &str) -> Vec<String> {
+    windows_tokens(input).0
+}
+
+fn windows_tokens(input: &str) -> (Vec<String>, bool) {
     let mut chars = input.chars().peekable();
     let mut result = Vec::new();
     while chars.peek().is_some() {
@@ -522,8 +556,11 @@ pub fn split_windows_args(input: &str) -> Vec<String> {
             }
         }
         result.push(arg);
+        if quoted {
+            return (result, false);
+        }
     }
-    result
+    (result, true)
 }
 
 /// Encode one Windows CRT argument for shortcuts and URL-handler registration.

@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, rems,
 };
@@ -80,7 +80,43 @@ impl super::SettingsForm {
         )
     }
 
-    pub(super) fn switch_reset_btn(
+    pub(super) fn inline_panel_row(
+        &self,
+        spec: &'static FieldSpec,
+        inset: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let path = spec.path;
+        let changed = self.is_changed_from_default(spec)
+            && matches!(path, "panel.web-debrid" | "panel.achievement-details");
+        h_flex()
+            .id(ElementId::Name(format!("row-{path}").into()))
+            .debug_selector(move || format!("row-{path}"))
+            .w_full()
+            .min_w_0()
+            .items_start()
+            .px_4()
+            .when(inset, |d| d.pb_3())
+            .when(!inset, |d| d.py_3())
+            .when(changed, |d| {
+                d.gap_2()
+                    .bg(UiColors::of(cx).primary.opacity(0.06))
+                    .child(self.focused_reset_btn(path, window, cx))
+            })
+            .when(self.highlighted_field == Some(path), |d| {
+                d.bg(UiColors::of(cx).primary.opacity(0.14))
+            })
+            .child(
+                gpui_kit::div()
+                    .min_w_0()
+                    .flex_1()
+                    .children(self.panels.get(path).cloned()),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn focused_reset_btn(
         &self,
         path: &'static str,
         window: &mut Window,
@@ -114,8 +150,14 @@ impl super::SettingsForm {
                 // Anchor traversal at this row even if the previous click focused
                 // another option. The reset disappears on the next frame.
                 focus.focus(window, cx);
-                window.focus_next(cx);
+                // Reload before focusing a text field. Reload intentionally
+                // leaves the active editor untouched to protect typing.
                 this.reset_field(path, window, cx);
+                window.focus_next(cx);
+                // The panel heading has a focusable help icon before its options.
+                if matches!(path, "panel.web-debrid" | "panel.achievement-details") {
+                    window.focus_next(cx);
+                }
             }))
             .into_any_element()
     }
@@ -380,3 +422,54 @@ pub(super) fn hidden_for_launch_runner(spec: &FieldSpec, runner: Runner) -> bool
 
 #[cfg(test)]
 mod tests;
+
+/// One-shot reveal after layout. A wheel gesture can move away immediately.
+#[derive(Default)]
+pub(super) struct ColumnScroll {
+    pub(crate) scroll: gpui_kit::ScrollHandle,
+    pub(super) show_heading: bool,
+    pub(super) reveal: std::rc::Rc<std::cell::Cell<Option<&'static str>>>,
+}
+
+impl ColumnScroll {
+    // Reveal a newly opened, moved or searched item after layout. Use only the
+    // necessary offset, so a visible row stays put and the wheel remains free.
+    pub(super) fn target(&self, name: &'static str, content: impl IntoElement) -> Div {
+        let wrapper = gpui_kit::div().w_full().min_w_0().child(content);
+        if self.reveal.get() != Some(name) {
+            return wrapper;
+        }
+        let scroll = self.scroll.clone();
+        let pending = self.reveal.clone();
+        let show_heading = self.show_heading;
+        wrapper.on_children_prepainted(move |items, window, _| {
+            if pending.get() != Some(name) {
+                return;
+            }
+            pending.set(None);
+            let Some(item) = items.first() else { return };
+            let frame = scroll.bounds();
+            let margin = window.rem_size() * 0.6;
+            let top = item.top() - frame.top() - margin;
+            let bottom = item.bottom() - frame.bottom() + margin;
+            // Search jumps keep the section title visible above a short row.
+            let delta = if show_heading
+                && (top < gpui_kit::Pixels::ZERO || bottom > gpui_kit::Pixels::ZERO)
+            {
+                (top - window.rem_size() * 4.).max(bottom.min(top))
+            } else if top < gpui_kit::Pixels::ZERO
+                || (bottom > gpui_kit::Pixels::ZERO && top < bottom)
+            {
+                top
+            } else {
+                bottom.max(gpui_kit::Pixels::ZERO)
+            };
+            if delta != gpui_kit::Pixels::ZERO {
+                let mut offset = scroll.offset();
+                offset.y -= delta;
+                scroll.set_offset(offset);
+                window.refresh();
+            }
+        })
+    }
+}

@@ -137,7 +137,7 @@ impl SettingsForm {
             );
         if self.artwork_backlog_visible {
             art = art.child(
-                self.media.target(
+                self.media.position.target(
                     "panel.artwork-backlog",
                     div()
                         .debug_selector(|| "row-panel.artwork-backlog".into())
@@ -186,7 +186,7 @@ impl SettingsForm {
             let row = self.render_field(field, false, window, cx);
             art = art
                 .child(hairline(cx))
-                .child(self.media.target(field.path, row));
+                .child(self.media.position.target(field.path, row));
         }
         let reviews = b.media_review().0;
         if reviews > 0 {
@@ -210,7 +210,7 @@ impl SettingsForm {
     }
 
     pub(super) fn provider_heading(&self) -> Div {
-        self.media.target(
+        self.media.position.target(
             "panel.score-refresh",
             h_flex()
                 .w_full()

@@ -182,3 +182,38 @@ fn launch_programs_and_wine_manager_settings_are_indexed_and_reset() {
     assert!(reset_app_field(&mut app, "panel.launch-programs"));
     assert!(app.game.launch_programs.is_empty());
 }
+
+#[test]
+fn global_store_rules_and_programs_can_be_reset_in_either_order() {
+    const STORE: &str = "panel.store-sandbox";
+    const PROGRAMS: &str = "panel.launchPrograms";
+    let changed = |s: &AppSettings, p: &str| {
+        is_field_changed(
+            crate::find(p).unwrap(),
+            s,
+            &serde_json::to_value(s).unwrap(),
+        )
+    };
+    for (a, b) in [(STORE, PROGRAMS), (PROGRAMS, STORE)] {
+        let mut app = AppSettings::default();
+        app.ui.highlight_changed_settings = true;
+        app.store_sandbox.insert(
+            "gog".into(),
+            irori_core::SandboxSettings {
+                no_network: true,
+                no_home: false,
+            },
+        );
+        app.game.launch_programs.push(irori_core::LaunchProgram {
+            path: "/opt/demo".into(),
+            ..Default::default()
+        });
+        assert!(changed(&app, a) && changed(&app, b));
+        assert!(reset_app_field(&mut app, a));
+        assert!(!changed(&app, a));
+        assert!(changed(&app, b));
+        assert!(reset_app_field(&mut app, b));
+        assert!(!changed(&app, b));
+        assert!(app.ui.highlight_changed_settings);
+    }
+}

@@ -77,7 +77,9 @@ pub fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &Value) -
     }
     let (def, def_json) = (default_app(), default_app_json());
     match spec.kind {
-        FieldKind::Panel(PanelKind::AchievementDetails) => achievement_details_changed(app),
+        FieldKind::Panel(PanelKind::AchievementDetails) => {
+            app.achievement_notices && achievement_details_changed(app)
+        }
         FieldKind::Panel(PanelKind::StoreSandbox) => !app.store_sandbox.is_empty(),
         FieldKind::Panel(PanelKind::WebDebrid) => {
             app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
@@ -137,7 +139,7 @@ pub fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
             app.web_downloads.debrid_provider = def.web_downloads.debrid_provider;
             app.web_downloads.debrid_clean_remote = def.web_downloads.debrid_clean_remote;
         }
-        "panel.launch-programs" => app.game.launch_programs.clear(),
+        "panel.launchPrograms" | "panel.launch-programs" => app.game.launch_programs.clear(),
         _ => {
             if let Some(default_val) = get_path(default_app_json(), path).cloned()
                 && let Ok(next) = with_path(app, path, default_val)

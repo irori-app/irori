@@ -431,12 +431,21 @@ impl SettingsView {
             .pb_10()
             .child(body);
         let pane = div().flex_1().min_w_0().min_h_0();
-        if self.section == SettingsSection::Media && !searching {
-            let scroll = self.app_form.read(cx).media_scroll();
+        if matches!(
+            self.section,
+            SettingsSection::Media | SettingsSection::General
+        ) && !searching
+        {
+            let app = self.app_form.read(cx);
+            let scroll = if self.section == SettingsSection::Media {
+                app.media_scroll()
+            } else {
+                app.preference_scroll()
+            };
             pane.relative()
                 .child(
                     div()
-                        .id("media-scroll")
+                        .id("settings-pane-scroll")
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(scroll)

@@ -89,6 +89,9 @@ fn launch_manual_refresh_keeps_focus_and_detail_disclosures(cx: &mut TestAppCont
     vcx.update(|_, cx| {
         panel.update(cx, |p, cx| {
             p.pending = None;
+            p.accept_preview(true, Err(anyhow::anyhow!("test unavailable")));
+            assert!(matches!(p.load, Load::Failed(_)));
+            assert!(!p.refreshed);
             p.accept_preview(true, Ok(ready()));
             cx.notify();
         })

@@ -26,9 +26,13 @@ pub fn adopt_external_portable(
     app: &AppSettings,
 ) -> Result<ExternalPortableInstall> {
     ensure_safe_portable_root(&dir, app)?;
-    ensure!(program.exists(), "{} does not exist", program.display());
-    let canon_dir = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-    let canon_prog = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
+    ensure!(
+        program.is_file(),
+        "{} is not a program file",
+        program.display()
+    );
+    let canon_dir = std::fs::canonicalize(&dir)?;
+    let canon_prog = std::fs::canonicalize(&program)?;
     ensure!(
         canon_prog.starts_with(&canon_dir),
         "The selected program must live inside the portable folder {}",
@@ -37,8 +41,11 @@ pub fn adopt_external_portable(
     let clean_extra: Vec<String> = extra_preserve
         .into_iter()
         .map(|s| s.trim().replace('\\', "/"))
-        .filter(|s| is_safe_relative_path(s))
         .collect();
+    ensure!(
+        clean_extra.iter().all(|s| is_safe_relative_path(s)),
+        "Paths to preserve must be relative to the portable emulator folder"
+    );
     let record = ExternalPortableInstall {
         dir,
         program,

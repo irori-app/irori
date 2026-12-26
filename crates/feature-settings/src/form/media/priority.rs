@@ -93,7 +93,7 @@ impl SettingsForm {
             if let Err(error) = this.update(cx, |this, cx| {
                 this.media.saving = false;
                 this.media.offer = saved;
-                this.media.reveal.set(Some(reveal));
+                this.media.position.reveal.set(Some(reveal));
                 cx.notify();
             }) {
                 tracing::debug!(%error, "Media settings closed");
@@ -138,7 +138,7 @@ impl SettingsForm {
                     .debug("media-dismiss-order")
                     .on_press(cx.listener(move |this, _, window, cx| {
                         this.media.offer = false;
-                        this.media.reveal.set(Some("media-sources"));
+                        this.media.position.reveal.set(Some("media-sources"));
                         no.focus(window, cx);
                         cx.notify();
                     })),
@@ -165,7 +165,7 @@ impl SettingsForm {
                         if !ids.is_empty() {
                             b.start_artwork_fill(ids, ArtworkFillKind::Metadata, false);
                             this.media.offer = false;
-                            this.media.reveal.set(Some("media-sources"));
+                            this.media.position.reveal.set(Some("media-sources"));
                             yes.focus(window, cx);
                             cx.notify();
                         }
@@ -270,9 +270,9 @@ impl SettingsForm {
             .on_drop(
                 cx.listener(move |this, d: &DragSource, _, cx| this.move_source(&d.id, index, cx)),
             );
-        self.media.target(
+        self.media.position.target(
             source_path(key)
-                .filter(|p| self.media.reveal.get() == Some(*p))
+                .filter(|p| self.media.position.reveal.get() == Some(*p))
                 .unwrap_or(key),
             row,
         )
@@ -343,7 +343,7 @@ impl SettingsForm {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.media.priority = !this.media.priority;
-                this.media.reveal.set(Some("media-sources"));
+                this.media.position.reveal.set(Some("media-sources"));
                 head.focus(window, cx);
                 cx.notify();
             }));
@@ -354,7 +354,7 @@ impl SettingsForm {
             .border_1()
             .border_color(c.hairline)
             .bg(c.secondary)
-            .child(self.media.target("media-sources", header));
+            .child(self.media.position.target("media-sources", header));
         if !open {
             return rows;
         }
@@ -398,7 +398,7 @@ impl SettingsForm {
             let row = self.render_field(field, false, window, cx);
             rows = rows
                 .child(hairline(cx))
-                .child(self.media.target(field.path, row));
+                .child(self.media.position.target(field.path, row));
         }
         rows
     }

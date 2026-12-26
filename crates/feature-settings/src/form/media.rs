@@ -2,8 +2,6 @@
 mod library;
 mod priority;
 
-use std::{cell::Cell, rc::Rc};
-
 use super::{SettingsForm, control_helpers::viewport_rem};
 use crate::{
     launchbox::LaunchBoxPanel, registry::FieldSpec, screenscraper::ScreenScraperPanel,
@@ -14,8 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    rems,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::{
@@ -35,8 +32,7 @@ pub(super) struct MediaPage {
     priority: bool,
     offer: bool,
     saving: bool,
-    scroll: ScrollHandle,
-    reveal: Rc<Cell<Option<&'static str>>>,
+    position: super::control_helpers::ColumnScroll,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +141,7 @@ impl MediaPage {
         self.display = path.starts_with("iroriAmbientMedia.") || IMAGES.contains(&path);
         if let Some(provider) = Provider::ALL.into_iter().find(|p| p.contains(path)) {
             self.provider = Some(provider);
-            self.reveal.set(Some(provider.field()));
+            self.position.reveal.set(Some(provider.field()));
         } else {
             if !self.display
                 && !matches!(
@@ -155,41 +151,8 @@ impl MediaPage {
             {
                 self.priority = true;
             }
-            self.reveal.set(Some(path));
+            self.position.reveal.set(Some(path));
         }
-    }
-
-    // Reveal a newly opened, moved or searched item after layout. Use only the
-    // necessary offset, so a visible row stays put and the wheel remains free.
-    fn target(&self, name: &'static str, content: impl IntoElement) -> Div {
-        let wrapper = div().w_full().min_w_0().child(content);
-        if self.reveal.get() != Some(name) {
-            return wrapper;
-        }
-        let scroll = self.scroll.clone();
-        let pending = self.reveal.clone();
-        wrapper.on_children_prepainted(move |items, window, _| {
-            if pending.get() != Some(name) {
-                return;
-            }
-            pending.set(None);
-            let Some(item) = items.first() else { return };
-            let frame = scroll.bounds();
-            let margin = window.rem_size() * 0.6;
-            let top = item.top() - frame.top() - margin;
-            let bottom = item.bottom() - frame.bottom() + margin;
-            let delta = if top < Pixels::ZERO || (bottom > Pixels::ZERO && top < bottom) {
-                top
-            } else {
-                bottom.max(Pixels::ZERO)
-            };
-            if delta != Pixels::ZERO {
-                let mut offset = scroll.offset();
-                offset.y -= delta;
-                scroll.set_offset(offset);
-                window.refresh();
-            }
-        })
     }
 }
 
@@ -202,13 +165,13 @@ struct ProviderState {
 
 impl SettingsForm {
     pub(crate) fn media_scroll(&self) -> &ScrollHandle {
-        &self.media.scroll
+        &self.media.position.scroll
     }
 
     pub(crate) fn step_media_tab(&mut self, cx: &mut Context<Self>) {
         self.media.display = !self.media.display;
-        self.media.scroll.set_offset(Default::default());
-        self.media.reveal.set(None);
+        self.media.position.scroll.set_offset(Default::default());
+        self.media.position.reveal.set(None);
         cx.notify();
     }
 
@@ -388,7 +351,10 @@ impl SettingsForm {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.media.provider = (!sel).then_some(item);
-                this.media.reveal.set((!sel).then_some(item.field()));
+                this.media
+                    .position
+                    .reveal
+                    .set((!sel).then_some(item.field()));
                 cx.notify();
             }))
     }
@@ -414,7 +380,7 @@ impl SettingsForm {
                 ));
             }
         }
-        self.media.target(item.field(), rows)
+        self.media.position.target(item.field(), rows)
     }
 
     fn display_group(
@@ -440,7 +406,7 @@ impl SettingsForm {
                 let row = self.render_field(field, true, window, cx);
                 panel = panel
                     .child(hairline(cx))
-                    .child(self.media.target(path, row));
+                    .child(self.media.position.target(path, row));
             }
         }
         panel

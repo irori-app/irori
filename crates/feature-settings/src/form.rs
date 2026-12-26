@@ -181,6 +181,7 @@ pub struct SettingsForm {
     effective: GameSettings,
     pinned_fields: HashSet<String>,
     media: media::MediaPage,
+    prefs_scroll: control_helpers::ColumnScroll,
     look_tab: usize,
     screen_tab: usize,
     pref_open: HashSet<&'static str>,
@@ -361,6 +362,10 @@ impl SettingsForm {
             effective: GameSettings::default(),
             pinned_fields: HashSet::new(),
             media: media::MediaPage::default(),
+            prefs_scroll: control_helpers::ColumnScroll {
+                show_heading: true,
+                ..Default::default()
+            },
             look_tab: 0,
             screen_tab: 0,
             pref_open: HashSet::new(),
@@ -540,6 +545,8 @@ impl SettingsForm {
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
         self.reset_selection.clear();
         self.inspector = Default::default();
+        self.prefs_scroll.reveal.set(None);
+        self.prefs_scroll.scroll.set_offset(Default::default());
         self.filter = FormFilter::Sections(sections);
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -652,6 +659,9 @@ impl SettingsForm {
             self.wine_advanced_expanded = true;
         } else if spec.group == "settings.group.gamescope" {
             self.gamescope_advanced_expanded = true;
+        }
+        if matches!(self.target, FormTarget::App) {
+            self.prefs_scroll.reveal.set(Some(spec.path));
         }
         self.highlighted_field = Some(spec.path);
         let path = spec.path;

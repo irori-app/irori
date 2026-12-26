@@ -131,6 +131,10 @@ fn position(key: &str) -> (u8, bool) {
 }
 
 impl SettingsForm {
+    pub(crate) fn preference_scroll(&self) -> &gpui_kit::ScrollHandle {
+        &self.prefs_scroll.scroll
+    }
+
     pub(super) fn reveal_preference(&mut self, f: &FieldSpec) {
         let key = area(f);
         if f.section == FieldSection::Appearance {
@@ -432,7 +436,7 @@ impl SettingsForm {
                     .min_w_0()
                     .border_t_1()
                     .border_color(c.hairline)
-                    .child(content),
+                    .child(self.prefs_scroll.target(path, content)),
             );
         }
         if self.subtab == Some("app") && key == "settings.group.tray_and_window" {

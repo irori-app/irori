@@ -188,8 +188,14 @@ impl SettingsForm {
         let path = spec.path;
         let reset = (overridden || (changed_from_default && !has_inline_default))
             .then(|| {
-                if !disabled && matches!(spec.kind, FieldKind::Toggle) {
-                    self.switch_reset_btn(path, window, cx)
+                if !disabled
+                    && (matches!(spec.kind, FieldKind::Toggle)
+                        || matches!(
+                            path,
+                            "iroriNetworkMode" | "iroriSunshine.address" | "discordClientId"
+                        ))
+                {
+                    self.focused_reset_btn(path, window, cx)
                 } else {
                     self.reset_path_btn(path, cx)
                 }
@@ -435,17 +441,8 @@ impl SettingsForm {
     ) -> AnyElement {
         let spec = fields[*i];
         if is_inline_panel(spec.kind) {
-            let path = spec.path;
             *i += 1;
-            return div()
-                .id(ElementId::Name(format!("row-{path}").into()))
-                .debug_selector(move || format!("row-{path}"))
-                .w_full()
-                .px_4()
-                .when(attached_inset, |d| d.pb_3())
-                .when(!attached_inset, |d| d.py_3())
-                .children(self.panels.get(path).cloned())
-                .into_any_element();
+            return self.inline_panel_row(spec, attached_inset, window, cx);
         }
         if compact_rows
             && *i + 1 < fields.len()

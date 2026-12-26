@@ -268,3 +268,221 @@ fn integrations_preview_tracks_notices_but_retro_link_is_always_available(cx: &m
         );
     }
 }
+
+#[gpui_kit::test]
+fn downloads_provider_reset_is_independent_of_limit_and_disabling_hides_cleanup(
+    cx: &mut TestAppContext,
+) {
+    use irori_core::{AppSettings, DebridProvider};
+    let (h, view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = true;
+            app.web_downloads.debrid_provider = DebridProvider::RealDebrid;
+            app.web_downloads.debrid_clean_remote = false;
+            app.max_download_speed = 30720;
+        });
+        SettingsView::new("general/downloads".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 1440.);
+    vcx.read(|cx| {
+        let f = view.read(cx).app_form().read(cx);
+        assert!(f.highlight_changed, "highlight is disabled");
+        assert!(
+            f.changed_app_fields.contains("panel.web-debrid"),
+            "{:?}",
+            f.changed_app_fields
+        );
+    });
+    assert!(
+        vcx.debug_bounds("row-panel.web-debrid").is_some(),
+        "panel row missing"
+    );
+    click(&mut vcx, "reset-panel.web-debrid");
+    resize(&mut vcx, 1440.);
+    assert!(vcx.debug_bounds("reset-panel.web-debrid").is_none());
+    vcx.read(|cx| {
+        let app = irori_ui::backend(cx).settings.app();
+        assert_eq!(app.web_downloads.debrid_provider, DebridProvider::Off);
+        assert_eq!(
+            app.web_downloads.debrid_clean_remote,
+            AppSettings::default().web_downloads.debrid_clean_remote
+        );
+        assert_eq!(app.max_download_speed, 30720);
+    });
+    activate_next(&mut vcx);
+    resize(&mut vcx, 1440.);
+    vcx.read(|cx| {
+        assert_ne!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .web_downloads
+                .debrid_provider,
+            DebridProvider::Off
+        )
+    });
+    click(&mut vcx, "reset-panel.web-debrid");
+    resize(&mut vcx, 1440.);
+    click(&mut vcx, "reset-maxDownloadSpeed");
+    vcx.update(|w, cx| {
+        let store = irori_ui::backend(cx);
+        assert_eq!(store.settings.app().max_download_speed, 0);
+        store
+            .settings
+            .update_app(|app| app.web_downloads.debrid_clean_remote = false);
+        view.read(cx)
+            .app_form()
+            .clone()
+            .update(cx, |f, cx| f.reload(w, cx));
+    });
+    resize(&mut vcx, 1440.);
+    assert!(vcx.debug_bounds("reset-panel.web-debrid").is_none());
+}
+
+#[gpui_kit::test]
+fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestAppContext) {
+    use irori_core::AppSettings;
+    let (h, view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = true;
+            app.achievement_notices = true;
+            app.notification_emoji = !app.notification_emoji;
+            app.discord_rpc = true;
+            app.discord_client_id = "123456789012345678".into();
+            app.sunshine.enabled = true;
+            app.sunshine.address = "host.local:47990".into();
+            let t = &mut app.achievement_toast;
+            t.show_game = !t.show_game;
+            t.show_description = !t.show_description;
+            t.show_points = !t.show_points;
+            t.show_rarity = !t.show_rarity;
+            t.show_progress = !t.show_progress;
+        });
+        SettingsView::new("general/integrations".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 1440.);
+    let app = |cx: &VisualTestContext| cx.read(|cx| irori_ui::backend(cx).settings.app());
+    let default = AppSettings::default();
+    vcx.read(|cx| {
+        let f = view.read(cx).app_form().read(cx);
+        assert!(f.highlight_changed, "highlight is disabled");
+        assert!(
+            f.changed_app_fields.contains("panel.achievement-details"),
+            "{:?}",
+            f.changed_app_fields
+        );
+    });
+    assert!(
+        vcx.debug_bounds("row-panel.achievement-details").is_some(),
+        "panel row missing"
+    );
+    click(&mut vcx, "reset-panel.achievement-details");
+    resize(&mut vcx, 1440.);
+    assert_eq!(app(&vcx).achievement_toast, default.achievement_toast);
+    assert!(app(&vcx).discord_rpc);
+    assert_ne!(app(&vcx).notification_emoji, default.notification_emoji);
+    for id in [
+        "reset-iroriNotificationEmoji",
+        "reset-discordClientId",
+        "reset-iroriSunshine.address",
+        "reset-iroriSunshine.enabled",
+    ] {
+        click(&mut vcx, id);
+        resize(&mut vcx, 1440.);
+        assert!(vcx.debug_bounds(id).is_none(), "{id} remained changed");
+        let path = id.trim_start_matches("reset-");
+        if matches!(path, "iroriSunshine.address" | "discordClientId") {
+            vcx.update(|w, cx| {
+                use gpui_kit::Focusable as _;
+                let f = view.read(cx).app_form().read(cx);
+                let value = f.texts[path].read(cx).value();
+                assert_eq!(
+                    value.as_ref(),
+                    f.value(path).and_then(|v| v.as_str()).unwrap_or_default(),
+                    "stale {path}"
+                );
+                assert!(
+                    f.texts[path].read(cx).focus_handle(cx).is_focused(w),
+                    "{id}"
+                );
+            });
+        }
+    }
+    assert_eq!(app(&vcx).notification_emoji, default.notification_emoji);
+    assert_eq!(app(&vcx).discord_client_id, default.discord_client_id);
+    assert_eq!(app(&vcx).sunshine, default.sunshine);
+    vcx.update(|w, cx| {
+        view.read(cx).app_form().clone().update(cx, |f, cx| {
+            f.write_for_test("iroriAchievementNotices", false.into(), w, cx)
+        })
+    });
+    resize(&mut vcx, 1440.);
+    assert!(
+        vcx.debug_bounds("reset-panel.achievement-details")
+            .is_none()
+    );
+    assert!(vcx.debug_bounds("achievement-sample").is_none());
+    assert!(
+        vcx.debug_bounds("achievement-retroachievements-link")
+            .is_some()
+    );
+    assert!(app(&vcx).discord_rpc);
+}
+
+#[gpui_kit::test]
+fn search_reveals_the_provider_above_fold_on_short_windows(cx: &mut TestAppContext) {
+    let (h, v) = open(cx, |w, c| SettingsView::new("general".into(), w, c));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    vcx.simulate_resize(size(px(960.), px(600.)));
+    vcx.run_until_parked();
+    vcx.update(|w, c| v.update(c, |v, c| v.set_section("field:panel.web-debrid", w, c)));
+    for _ in 0..4 {
+        vcx.run_until_parked();
+        vcx.update(|w, c| {
+            w.refresh();
+            w.draw(c).clear(c);
+        });
+    }
+    let bounds = vcx.debug_bounds("row-panel.web-debrid").expect("provider");
+    assert!(
+        bounds.top() >= px(30.) && bounds.top() < px(510.),
+        "{bounds:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn reset_connection_then_use_keyboard_without_losing_the_speed_limit(cx: &mut TestAppContext) {
+    use irori_core::net::NetworkMode;
+    let (h, _view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = true;
+            app.network_mode = NetworkMode::Offline;
+            app.max_download_speed = 30720;
+        });
+        SettingsView::new("general/downloads".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 1440.);
+    click(&mut vcx, "reset-iroriNetworkMode");
+    resize(&mut vcx, 1440.);
+    let read = |v: &VisualTestContext| v.read(|cx| irori_ui::backend(cx).settings.app());
+    assert_eq!(read(&vcx).network_mode, NetworkMode::Auto);
+    assert_eq!(read(&vcx).max_download_speed, 30720);
+    activate_next(&mut vcx);
+    assert_ne!(read(&vcx).network_mode, NetworkMode::Auto);
+    assert_eq!(read(&vcx).max_download_speed, 30720);
+}
+
+fn activate_next(vcx: &mut VisualTestContext) {
+    vcx.update(|w, cx| w.focus_next(cx));
+    let keystroke = gpui_kit::Keystroke::parse("space").unwrap();
+    vcx.simulate_event(gpui_kit::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+}

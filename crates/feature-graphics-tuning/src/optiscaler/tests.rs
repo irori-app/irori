@@ -333,3 +333,109 @@ fn graphics_review_catalog_errors_do_not_echo_raw_transport_details() {
         assert!(!text.contains("connection refused"), "{text}");
     }
 }
+
+#[gpui_kit::test]
+fn scenario_execution_f8_is_only_applied_after_confirmation(cx: &mut gpui_kit::TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel, _, _root) = crate::ui_tests::open_at_with_win_game(
+        1024.,
+        760.,
+        "global-key-confirm",
+        cx,
+        |id, w, cx| {
+            let mut panel = OptiscalerPanel::new(id, w, cx);
+            panel.set_status_for_test(
+                OptiscalerStatus {
+                    manifest: Some(sample_manifest(OptiscalerConfig {
+                        shortcut_key: Some("0x77".into()),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+                w,
+                cx,
+            );
+            panel
+        },
+    );
+    let mut window = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let b = window.read(backend);
+    let initial = b.settings.app().game.optiscaler.shortcut_key.clone();
+    assert_ne!(initial, "0x77");
+    for (button, expected) in [
+        ("optiscaler-global-shortcut-cancel", initial.as_str()),
+        ("optiscaler-global-shortcut-confirm", "0x77"),
+    ] {
+        window.update(|w, cx| panel.update(cx, |p, cx| p.confirm_shortcut(w, cx)));
+        window.run_until_parked();
+        assert_eq!(b.settings.app().game.optiscaler.shortcut_key, initial);
+        let bounds = window.debug_bounds(button).expect("shortcut decision");
+        window.simulate_click(bounds.center(), Default::default());
+        window.run_until_parked();
+        assert_eq!(b.settings.app().game.optiscaler.shortcut_key, expected);
+    }
+    b.settings
+        .update_app(|app| app.game.optiscaler.shortcut_key = initial);
+}
+
+#[gpui_kit::test]
+fn scenario_execution_automatic_target_and_cancelled_proxy_replacement(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel, id, tmp) =
+        crate::ui_tests::open_at_with_win_game(1280., 900., "automatic-target", cx, |id, w, cx| {
+            let mut p = OptiscalerPanel::new(id, w, cx);
+            let status = OptiscalerStatus {
+                detected: Some(Detection {
+                    exe: "/tmp/fixture/Auto.exe".into(),
+                    dir: "/tmp/fixture".into(),
+                    machine: Machine::X64,
+                    api: Some(Api::Dxgi),
+                    dll: Some("dxgi.dll".into()),
+                    searched: false,
+                    banned: None,
+                }),
+                ..Default::default()
+            };
+            p.set_status_for_test(status, w, cx);
+            p.chosen_exe = Some("/tmp/fixture/Custom.exe".into());
+            p
+        });
+    let mut w = gpui_kit::VisualTestContext::from_window(handle, cx);
+    w.run_until_parked();
+    let auto = w
+        .debug_bounds("optiscaler-auto-exe")
+        .expect("Reset to automatic program");
+    w.simulate_click(auto.center(), Default::default());
+    w.run_until_parked();
+    assert!(w.debug_bounds("optiscaler-auto-exe").is_none());
+    let dir = tmp.path().join(id.app_name.as_ref());
+    let proxy = dir.join("dxgi.dll");
+    std::fs::write(&proxy, b"local fixture").unwrap();
+    w.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            assert!(p.chosen_exe.is_none());
+            let (name, _, _) = target_parts(p.status().unwrap(), p.chosen_exe.as_deref()).unwrap();
+            assert_eq!(name, "Auto.exe");
+            p.confirm_overwrite_proxy(
+                "dxgi.dll".into(),
+                ExistingDllKind::Unknown,
+                false,
+                window,
+                cx,
+            );
+        })
+    });
+    w.run_until_parked();
+    let cancel = w
+        .debug_bounds("optiscaler-overwrite-cancel")
+        .expect("review replacement");
+    assert!(w.debug_bounds("optiscaler-overwrite-confirm").is_some());
+    w.simulate_click(cancel.center(), Default::default());
+    w.run_until_parked();
+    assert!(w.debug_bounds("optiscaler-overwrite-confirm").is_none());
+    assert!(w.read(|cx| panel.read(cx).busy.is_none()));
+    assert_eq!(std::fs::read(proxy).unwrap(), b"local fixture");
+    assert!(!dir.join("OptiScaler.ini").exists());
+}
