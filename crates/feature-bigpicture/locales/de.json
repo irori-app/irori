@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "Artwork-Deckkraft",
   "bigpicture.editor.backdrop_opacity_auto": "Automatisch",
   "bigpicture.editor.backdrop_opacity_custom": "Eigene Deckkraft",
-  "bigpicture.editor.backdrop_opacity_desc": "Passe an, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails sichtbar ist."
+  "bigpicture.editor.backdrop_opacity_desc": "Passe an, wie stark Spiel-Artwork auf Start, Bibliothek und Spieldetails sichtbar ist.",
+  "bigpicture.editor.animated_art": "Animierte Grafiken",
+  "bigpicture.editor.animated_art_off": "Aus",
+  "bigpicture.editor.animated_art_hover": "Maus oder Fokus",
+  "bigpicture.editor.animated_art_always": "Immer",
+  "bigpicture.prefixes.build_updated": "Wine/Proton-Version des Präfixes aktualisiert",
+  "bigpicture.prefixes.create_pick_build": "Version für neues Präfix wählen",
+  "bigpicture.prefixes.created": "Präfix \"{name}\" erstellt",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks-GUI und winecfg erfordern den Desktop-Modus.",
+  "bigpicture.prefixes.new": "Präfix erstellen",
+  "bigpicture.prefixes.pick_build": "Wine/Proton-Version wählen",
+  "bigpicture.prefixes.switch_build": "Wine/Proton-Version wechseln",
+  "bigpicture.prefixes.title": "Wine-Präfixe"
 }

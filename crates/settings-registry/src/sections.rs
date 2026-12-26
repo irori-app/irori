@@ -251,7 +251,7 @@ impl SettingsSection {
                 "appearance theme colors accent translucency font size layout covers library accessibility reduce motion"
             }
             SettingsSection::Media => {
-                "media artwork metadata screenscraper steamgriddb igdb vndb launchbox gamedb lutris wikipedia steam tags covers videos roms"
+                "media artwork animated gif webp metadata screenscraper steamgriddb igdb vndb launchbox gamedb lutris wikipedia steam tags covers videos roms"
             }
             SettingsSection::Addons => {
                 "addons addon extensions extension packs theme pack layout pack custom store adapter permissions consent safe mode kill switch complementos pacotes temas"

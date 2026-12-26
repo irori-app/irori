@@ -214,17 +214,26 @@ fn tuning_hooks() -> Hooks {
 }
 
 fn manage_hooks() -> Hooks {
+    use irori_import_dialogs::open_add_game_in_prefix_dialog as add_in_pfx;
     let hooks = Hooks {
         #[cfg(feature = "feature-wine")]
         wine_manager_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_wine::WineManagerView::new(w, cx)).into()
         })),
         #[cfg(feature = "feature-wine")]
-        set_wine_manager_tab: Some(Arc::new(|view, tab, window, cx| {
+        set_wine_manager_tab: Some(Arc::new(|view, tab, w, cx| {
             if let Ok(wine) = view.clone().downcast::<irori_wine::WineManagerView>() {
-                wine.update(cx, |v, cx| v.set_tab_by_id(tab, window, cx));
+                wine.update(cx, |v, cx| v.set_tab_by_id(tab, w, cx));
             }
         })),
+        #[cfg(feature = "feature-wine")]
+        prefix_detail_view: Some(Arc::new(|p, w, cx| {
+            cx.new(|cx| irori_wine::PrefixDetailView::new(p, w, cx))
+                .into()
+        })),
+        #[cfg(feature = "feature-wine")]
+        open_move_to_prefix: Some(Arc::new(irori_wine::open_move_to_prefix_modal)),
+        open_add_game_in_prefix: Some(Arc::new(add_in_pfx)),
         #[cfg(feature = "feature-emulators")]
         emulators_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_emulators::EmulatorsView::new(w, cx))

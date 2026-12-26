@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "Krycie grafiki",
   "bigpicture.editor.backdrop_opacity_auto": "Automatycznie",
   "bigpicture.editor.backdrop_opacity_custom": "Własne krycie",
-  "bigpicture.editor.backdrop_opacity_desc": "Dostosuj widoczność grafik gier na ekranie głównym, w bibliotece i szczegółach gry."
+  "bigpicture.editor.backdrop_opacity_desc": "Dostosuj widoczność grafik gier na ekranie głównym, w bibliotece i szczegółach gry.",
+  "bigpicture.editor.animated_art": "Animowane grafiki",
+  "bigpicture.editor.animated_art_off": "Wyłączone",
+  "bigpicture.editor.animated_art_hover": "Po najechaniu lub wyborze",
+  "bigpicture.editor.animated_art_always": "Zawsze",
+  "bigpicture.prefixes.build_updated": "Zaktualizowano wersję Wine/Proton prefiksu",
+  "bigpicture.prefixes.create_pick_build": "Wybierz wersję dla nowego prefiksu",
+  "bigpicture.prefixes.created": "Utworzono prefiks \"{name}\"",
+  "bigpicture.prefixes.desktop_only_note": "Interfejs Winetricks i winecfg wymagają trybu pulpitu.",
+  "bigpicture.prefixes.new": "Utwórz prefiks",
+  "bigpicture.prefixes.pick_build": "Wybierz wersję Wine/Proton",
+  "bigpicture.prefixes.switch_build": "Zmień wersję Wine/Proton",
+  "bigpicture.prefixes.title": "Prefiksy Wine"
 }

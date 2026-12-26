@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "{count} moddar borttagna",
   "game.mods.coll_used_collections": "Finns även i: {names}",
   "game.mods.coll_used_dependents": "Behövs av: {names}",
-  "game.mods.coll_used_profiles": "Används av profilerna: {names}"
+  "game.mods.coll_used_profiles": "Används av profilerna: {names}",
+  "game.menu.move_to_prefix": "Flytta till prefix..."
 }

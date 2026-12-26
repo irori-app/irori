@@ -528,11 +528,12 @@ impl WineChoice {
                     menu = menu.label(t("ui.wine.existing_prefixes"));
                     for choice in &existing {
                         let path_str = choice.path.to_string_lossy().into_owned();
+                        let display = choice.name.as_deref().unwrap_or(&path_str);
                         let label: SharedString = match choice.games.as_slice() {
-                            [] => path_str.clone().into(),
+                            [] => display.to_string().into(),
                             games => t_args(
                                 "ui.wine.prefix_used_by",
-                                &[("path", &path_str), ("games", &games.join(", "))],
+                                &[("path", display), ("games", &games.join(", "))],
                             ),
                         };
                         let v_pick = view.clone();

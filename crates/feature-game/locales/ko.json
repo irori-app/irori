@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "모드 {count}개를 제거했습니다",
   "game.mods.coll_used_collections": "다음에도 포함: {names}",
   "game.mods.coll_used_dependents": "필요로 하는 모드: {names}",
-  "game.mods.coll_used_profiles": "사용 중인 프로필: {names}"
+  "game.mods.coll_used_profiles": "사용 중인 프로필: {names}",
+  "game.menu.move_to_prefix": "프리픽스로 이동..."
 }

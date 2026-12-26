@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "Видалено модів: {count}",
   "game.mods.coll_used_collections": "Також у: {names}",
   "game.mods.coll_used_dependents": "Потрібен для: {names}",
-  "game.mods.coll_used_profiles": "Використовується профілями: {names}"
+  "game.mods.coll_used_profiles": "Використовується профілями: {names}",
+  "game.menu.move_to_prefix": "Перемістити в префікс..."
 }

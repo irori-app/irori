@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "搜索",
   "ui.controller_hint.select": "选择",
   "ui.controller_hint.tabs": "切换标签页",
-  "ui.collections.connect_hint": "关联 Nexus Mods 账号即可查看合集文件。免费账号也可以，关联后将自动返回此处。"
+  "ui.collections.connect_hint": "关联 Nexus Mods 账号即可查看合集文件。免费账号也可以，关联后将自动返回此处。",
+  "ui.prefix_backup.linked_folders_note_one": "1 个已链接的外部文件夹将记录在清单中，不会复制其文件。",
+  "ui.prefix_backup.linked_folders_note_other": "{count} 个已链接的外部文件夹将记录在清单中，不会复制其文件。",
+  "ui.prefix_backup.restore_link_missing": "此设备上缺少目标：{target}",
+  "ui.prefix_backup.restore_link_target": "指向 {target}",
+  "ui.prefix_backup.restore_links_header": "重新创建已链接的外部文件夹（可选）"
 }

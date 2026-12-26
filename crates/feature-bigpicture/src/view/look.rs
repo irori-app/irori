@@ -5,6 +5,7 @@
 
 use irori_core::UiPrefs;
 use irori_core::big_picture_prefs::BigPicturePrefs;
+use irori_core::settings::AnimatedArtworkMode;
 pub(crate) use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::backdrop_style::BackdropBlur;
 
@@ -37,6 +38,8 @@ pub(crate) struct Look {
     pub backdrop_blur: BackdropBlur,
     /// Optional game-artwork backdrop opacity percent (`BigPicturePrefs::backdrop_opacity`).
     pub backdrop_opacity: Option<u8>,
+    /// Animated game artwork playback mode (`UiPrefs::animated_artwork`).
+    pub animated_artwork: AnimatedArtworkMode,
     /// The active theme, resolved with overrides applied.
     pub theme: Theme,
     /// Genuine external `.irori-theme.json` themes read from disk.
@@ -88,6 +91,7 @@ impl Look {
             custom_sound_pack: None,
             backdrop_blur: BackdropBlur::Auto,
             backdrop_opacity: None,
+            animated_artwork: AnimatedArtworkMode::Off,
             theme: Theme::default(),
             user: Vec::new(),
             loaded: false,
@@ -121,11 +125,13 @@ impl Look {
         let accent = Rgb::parse(&ui.big_picture_accent);
         let backdrop = parse_backdrop_setting(&ui.big_picture_backdrop);
         let shelves = parse_shelves_setting(ui.big_picture_shelves.as_deref());
+        let animated = ui.animated_artwork;
         if layout == self.layout
             && active == self.active
             && accent == self.accent
             && backdrop == self.backdrop
             && shelves == self.shelves
+            && animated == self.animated_artwork
         {
             return false;
         }
@@ -134,6 +140,7 @@ impl Look {
         self.accent = accent;
         self.backdrop = backdrop;
         self.shelves = shelves;
+        self.animated_artwork = animated;
         self.resolve();
         true
     }

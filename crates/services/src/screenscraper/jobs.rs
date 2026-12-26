@@ -422,6 +422,7 @@ impl RomMedia for Backend {
                 url,
                 width: None,
                 height: None,
+                mime: None,
             });
         }
         Ok(out)

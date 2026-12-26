@@ -7,25 +7,21 @@
 
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
-    SpringAnimation, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Window, div, point, px, rems,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
 use irori_core::{GameId, GameInfo, StatusKind};
-use irori_ui::components::{
-    ArtImage, art_image_cover, art_loading, missing_art_fill, physical_width, program_icon_cover,
-    program_icon_img,
-};
+use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::{HOVER_SPRING, fade_in};
+use irori_ui_bigpicture::animated_art::{BpTileArt, render_bp_tile_art};
 
 use super::row_helpers::bp_subtext;
 use super::{BigPictureView, Colors, LibraryFocus};
@@ -297,14 +293,12 @@ impl BigPictureView {
         } else {
             shape.art(&game)
         };
+        let (w_px, h_px) = (
+            physical_width(rems(tile_w), window),
+            physical_width(rems(tile_h), window),
+        );
         let image = match art_url {
-            Some(url) => art_image_cover(
-                url,
-                physical_width(rems(tile_w), window),
-                physical_width(rems(tile_h), window),
-                false,
-                cx,
-            ),
+            Some(url) => art_image_cover(url, w_px, h_px, false, cx),
             None => ArtImage::Missing,
         };
         let icon = matches!(image, ArtImage::Missing)
@@ -341,8 +335,8 @@ impl BigPictureView {
             });
         // The button under the pointer; a running operation's progress
         // takes its place.
-        let action = cover_action(state)
-            .filter(|_| progress.is_none() && self.hovered_cover.as_ref() == Some(&id));
+        let tile_hovered = self.hovered_cover.as_ref() == Some(&id);
+        let action = cover_action(state).filter(|_| progress.is_none() && tile_hovered);
         let label = if state.installed {
             SharedString::from(game.title.clone())
         } else {
@@ -352,6 +346,20 @@ impl BigPictureView {
             )
         };
 
+        let art_el = render_bp_tile_art(
+            BpTileArt {
+                image,
+                art_url,
+                px_size: (w_px, h_px),
+                active_anim: focused || tile_hovered,
+                dim,
+                icon,
+                title: &game.title,
+                dims: (rems(width * scale), ratio),
+            },
+            c,
+            cx,
+        );
         div()
             .id(id.clone())
             .group(id.clone())
@@ -366,39 +374,7 @@ impl BigPictureView {
             .bg(c.muted)
             .border_2()
             .cursor_pointer()
-            .map(|d| match image {
-                ArtImage::Ready(img) => d.child(
-                    img.size_full()
-                        .rounded(c.radius_lg)
-                        .object_fit(ObjectFit::Cover)
-                        .when(dim, |img| img.opacity(0.5)),
-                ),
-                ArtImage::Loading => d.child(art_loading()),
-                ArtImage::Missing if let Some(icon) = icon => d.child(program_icon_cover(
-                    icon,
-                    &game.title.clone().into(),
-                    rems(width * scale),
-                    ratio,
-                    c.foreground,
-                    cx,
-                )),
-                ArtImage::Missing => d.child(
-                    v_flex()
-                        .size_full()
-                        .justify_between()
-                        .p_3()
-                        .bg(missing_art_fill(cx))
-                        .child(Icon::new(IconName::Gamepad2).text_color(c.muted_foreground))
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_bold()
-                                .line_clamp(4)
-                                .text_color(c.foreground)
-                                .child(game.title.clone()),
-                        ),
-                ),
-            })
+            .child(art_el)
             .when_some(badge, |d, badge| {
                 d.child(
                     cover_band(true)

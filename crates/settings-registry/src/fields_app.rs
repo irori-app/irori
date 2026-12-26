@@ -2,8 +2,9 @@ mod saves;
 pub(super) use saves::SAVES;
 
 use super::options::{
-    ABOUT_SECTION_SIZE, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
-    LIBRARY_BACKGROUND_BLUR, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
+    ABOUT_SECTION_SIZE, ANIMATED_ARTWORK, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS,
+    LIBRARY_BACKGROUND, LIBRARY_BACKGROUND_BLUR, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL,
+    THEME_MODE, TRANSLUCENCY,
 };
 use super::types::{
     ActionKind, CustomKind,
@@ -586,6 +587,23 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "missing",
         "placeholder",
         "lutris",
+    ]),
+    adv(
+        "iroriUi.animatedArtwork",
+        "settings.field.ui_animated_artwork.label",
+        G_ART,
+        Choice(ANIMATED_ARTWORK),
+    )
+    .tooltip("settings.field.ui_animated_artwork.tip")
+    .keywords(&[
+        "animated",
+        "animation",
+        "artwork",
+        "cover",
+        "hero",
+        "gif",
+        "webp",
+        "motion",
     ]),
     adv(
         "iroriArtCacheLimit",

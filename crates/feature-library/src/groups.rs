@@ -5,14 +5,139 @@
 //! game once. Pure functions, tested here; the heading names come from
 //! [`PlaytimeBand::label`] and [`SizeBand::label`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use irori_core::{GameInfo, InstallPlatform, Runner};
-use irori_services::UserData;
+use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
+use irori_services::{AchievementIndex, UserData};
 use irori_ui::i18n::t;
+use serde::{Deserialize, Serialize};
 
 use crate::filter::{Company, GroupKind, StatusGroup, company_key, sections};
+
+/// Extra context for prefix-aware library filtering.
+pub struct PrefixFilterExtras<'a> {
+    pub updates: &'a Arc<HashSet<GameId>>,
+    pub missing: &'a Arc<HashSet<GameId>>,
+    pub achievements: &'a Arc<AchievementIndex>,
+    pub prefixes: Option<&'a Arc<irori_services_prefixes::LibraryPrefixIndex>>,
+}
+
+/// How the shown games are split into sections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grouping {
+    /// One list in the chosen order.
+    #[default]
+    None,
+    /// A section per play status, in `GROUP_ORDER`; the chosen order holds
+    /// within each.
+    Status,
+    /// A section per game mode, in `MODE_GROUP_ORDER`: each game in the
+    /// section of its most specific mode (`mode_section`).
+    Mode,
+    /// A section per genre, alphabetically: each game in the section of its
+    /// first genre, games without one last.
+    Genre,
+    /// A section per category of either kind, pinned ones first, then by
+    /// name: each game in the section of its first category, games in none
+    /// last (`crate::categories::group_by_category`).
+    Category,
+    /// A section per store, in the store switcher's order.
+    Store,
+    /// A section per platform: the build installed, else the one that
+    /// would be installed here ([`platform_section`]).
+    Platform,
+    /// A section per developer by name, games whose store names none last.
+    Developer,
+    /// A section per publisher, as [`Grouping::Developer`].
+    Publisher,
+    /// A section per release year, newest first.
+    Year,
+    /// Sections of playtime ([`PlaytimeBand`]), most played first.
+    Playtime,
+    /// Sections of size on disk ([`SizeBand`]), largest first, games not installed last.
+    Size,
+    /// Sections by Wine/Proton prefix (managed and shared prefixes first,
+    /// single-game unmanaged prefixes collapsed into "Own prefix").
+    Prefix,
+}
+
+impl Grouping {
+    /// Every grouping, in the order the Group by menu offers them.
+    pub const ALL: [Grouping; 13] = [
+        Grouping::None,
+        Grouping::Status,
+        Grouping::Mode,
+        Grouping::Genre,
+        Grouping::Category,
+        Grouping::Store,
+        Grouping::Platform,
+        Grouping::Developer,
+        Grouping::Publisher,
+        Grouping::Year,
+        Grouping::Playtime,
+        Grouping::Size,
+        Grouping::Prefix,
+    ];
+
+    /// The groupings by a game's facts that the command palette offers by
+    /// name ([`Grouping::palette_label`]); the others have rows of their
+    /// own there.
+    pub const BY_FACT: [Grouping; 8] = [
+        Grouping::Store,
+        Grouping::Platform,
+        Grouping::Developer,
+        Grouping::Publisher,
+        Grouping::Year,
+        Grouping::Playtime,
+        Grouping::Size,
+        Grouping::Prefix,
+    ];
+
+    /// The Group by menu's name for it.
+    pub fn label(self) -> String {
+        t(match self {
+            Grouping::None => "library.toolbar.group.none",
+            Grouping::Status => "library.toolbar.group.status",
+            Grouping::Mode => "library.toolbar.group.mode",
+            Grouping::Genre => "library.toolbar.group.genre",
+            Grouping::Category => "library.toolbar.group.category",
+            Grouping::Store => "library.toolbar.group.store",
+            Grouping::Platform => "library.toolbar.group.platform",
+            Grouping::Developer => "library.toolbar.group.developer",
+            Grouping::Publisher => "library.toolbar.group.publisher",
+            Grouping::Year => "library.toolbar.group.year",
+            Grouping::Playtime => "library.toolbar.group.playtime",
+            Grouping::Size => "library.toolbar.group.size",
+            Grouping::Prefix => "library.toolbar.group.prefix",
+        })
+        .to_string()
+    }
+
+    /// The command palette's row for grouping by it: "Group the library by
+    /// store", or "Stop grouping the library" while it groups by it.
+    /// `None` for the groupings that have rows of their own.
+    pub fn palette_label(self, current: Grouping) -> Option<String> {
+        if !Grouping::BY_FACT.contains(&self) {
+            return None;
+        }
+        if current == self {
+            return Some(t("library.group.palette.stop").to_string());
+        }
+        let key = match self {
+            Grouping::Store => "library.group.palette.store",
+            Grouping::Platform => "library.group.palette.platform",
+            Grouping::Developer => "library.group.palette.developer",
+            Grouping::Publisher => "library.group.palette.publisher",
+            Grouping::Year => "library.group.palette.year",
+            Grouping::Playtime => "library.group.palette.playtime",
+            Grouping::Prefix => "library.group.palette.prefix",
+            _ => "library.group.palette.size",
+        };
+        Some(t(key).to_string())
+    }
+}
 
 /// How long a game has been played, in the sections of
 /// [`crate::filter::Grouping::Playtime`]: most played first.

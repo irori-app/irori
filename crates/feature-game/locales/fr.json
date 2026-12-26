@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "{count} mods supprimés",
   "game.mods.coll_used_collections": "Aussi dans : {names}",
   "game.mods.coll_used_dependents": "Requis par : {names}",
-  "game.mods.coll_used_profiles": "Utilisé par les profils : {names}"
+  "game.mods.coll_used_profiles": "Utilisé par les profils : {names}",
+  "game.menu.move_to_prefix": "Déplacer vers un préfixe..."
 }

@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "已移除 {count} 个模组",
   "game.mods.coll_used_collections": "也在：{names}",
   "game.mods.coll_used_dependents": "依赖它的模组：{names}",
-  "game.mods.coll_used_profiles": "使用它的配置档：{names}"
+  "game.mods.coll_used_profiles": "使用它的配置档：{names}",
+  "game.menu.move_to_prefix": "移动到前缀..."
 }

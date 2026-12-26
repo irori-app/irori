@@ -10,6 +10,7 @@ pub enum ManageRow {
     BackupSaves,
     BackupPrefix,
     RestorePrefix,
+    WinePrefixes,
     ExportSettings,
     ImportSettings,
     CopySettingsFrom,
@@ -99,6 +100,12 @@ impl MediaPanel {
                 "bp-mng-restore-prefix",
                 IconName::ArchiveRestore,
                 "bigpicture.manage.restore_prefix",
+                false,
+            ),
+            ManageRow::WinePrefixes => (
+                "bp-mng-wine-prefixes",
+                IconName::Wine,
+                "bigpicture.prefixes.title",
                 false,
             ),
             ManageRow::ExportSettings => (

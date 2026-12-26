@@ -20,8 +20,8 @@ mod system_logo;
 
 pub use irori_ui_kit::components::{
     action_button, bp_layout_preview, capsule_controls, detail_row_chips, dialog_controls,
-    dialog_helpers, ext_slot, form_controls, layout, modal_shell, pill, restore_list_dialog,
-    review_text, section_card, setting_row, status_card,
+    dialog_helpers, ext_slot, form_controls, layout, modal_shell, pill, popover_controls,
+    restore_list_dialog, review_text, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 

@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "Opacitet för grafik",
   "bigpicture.editor.backdrop_opacity_auto": "Auto",
   "bigpicture.editor.backdrop_opacity_custom": "Anpassad opacitet",
-  "bigpicture.editor.backdrop_opacity_desc": "Justera hur tydligt spelgrafiken syns i Hem, Bibliotek och Speldetaljer."
+  "bigpicture.editor.backdrop_opacity_desc": "Justera hur tydligt spelgrafiken syns i Hem, Bibliotek och Speldetaljer.",
+  "bigpicture.editor.animated_art": "Animerade omslag",
+  "bigpicture.editor.animated_art_off": "Av",
+  "bigpicture.editor.animated_art_hover": "Hovra eller fokus",
+  "bigpicture.editor.animated_art_always": "Alltid",
+  "bigpicture.prefixes.build_updated": "Prefixets Wine/Proton-version uppdaterades",
+  "bigpicture.prefixes.create_pick_build": "Välj version för nytt prefix",
+  "bigpicture.prefixes.created": "Skapade prefixet \"{name}\"",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks-gränssnittet och winecfg kräver skrivbordsläge.",
+  "bigpicture.prefixes.new": "Skapa prefix",
+  "bigpicture.prefixes.pick_build": "Välj Wine/Proton-version",
+  "bigpicture.prefixes.switch_build": "Byt Wine/Proton-version",
+  "bigpicture.prefixes.title": "Wine-prefix"
 }

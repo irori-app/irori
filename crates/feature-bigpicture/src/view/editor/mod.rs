@@ -107,6 +107,7 @@ impl BigPictureView {
             backdrop_override: self.look.backdrop.clone(),
             backdrop_blur: self.look.backdrop_blur,
             backdrop_opacity: self.look.backdrop_opacity,
+            animated_artwork: self.look.animated_artwork,
             shelves_override: self.look.shelves.clone(),
             ix: 0,
             history: Vec::new(),
@@ -351,6 +352,13 @@ impl BigPictureView {
                         ed.record(false, |s| s.backdrop_opacity = pct);
                     }
                 }
+                EditorRow::AnimatedArtwork => {
+                    if let Some(mode) = irori_ui_bigpicture::animated_art::mode_at_index(ix)
+                        && ed.animated_artwork != mode
+                    {
+                        ed.record(false, |s| s.animated_artwork = mode);
+                    }
+                }
                 EditorRow::HomeShelves => {
                     if let Some(&k) = ShelfKind::PRIMARY.get(ix) {
                         ed.record(true, |s| {
@@ -439,6 +447,7 @@ impl BigPictureView {
         self.look.backdrop = editor.backdrop_override.clone();
         self.look.backdrop_blur = editor.backdrop_blur;
         self.look.backdrop_opacity = editor.backdrop_opacity;
+        self.look.animated_artwork = editor.animated_artwork;
         self.look.shelves = editor.shelves_override.clone();
         self.look.resolve();
 
@@ -446,6 +455,7 @@ impl BigPictureView {
         let theme_setting = editor.source.setting();
         let accent = editor.accent_override.map(Rgb::hex).unwrap_or_default();
         let backdrop = editor.backdrop_override.unwrap_or_default();
+        let animated_artwork = editor.animated_artwork;
         let shelves = editor
             .shelves_override
             .map(|list| list.into_iter().map(|k| k.id().to_owned()).collect());
@@ -461,6 +471,7 @@ impl BigPictureView {
                 app.ui.big_picture_theme = theme_setting;
                 app.ui.big_picture_accent = accent;
                 app.ui.big_picture_backdrop = backdrop;
+                app.ui.animated_artwork = animated_artwork;
                 app.ui.big_picture_shelves = shelves;
                 app.big_picture.cover_shape = cover_shape;
                 app.big_picture.auto_accent = auto_accent;

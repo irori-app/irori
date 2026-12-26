@@ -322,6 +322,7 @@ impl Svc {
                     skipped_install_dirs: Vec::new(),
                     skipped_caches: true,
                     payload_bytes,
+                    ..Default::default()
                 };
                 let archive_bytes = pack_prefix(
                     &canonical,
@@ -416,6 +417,7 @@ impl Svc {
                 overwrite: true,
                 attach_games: Vec::new(),
                 apply_settings_games: Vec::new(),
+                recreate_external_symlinks: Vec::new(),
             },
             Some(snapshot_id),
         )

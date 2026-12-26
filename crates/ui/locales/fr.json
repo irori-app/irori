@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Rechercher",
   "ui.controller_hint.select": "Sélectionner",
   "ui.controller_hint.tabs": "Changer d'onglet",
-  "ui.collections.connect_hint": "Connectez votre compte Nexus Mods pour consulter cette collection. Un compte gratuit suffit. Vous reviendrez ici automatiquement."
+  "ui.collections.connect_hint": "Connectez votre compte Nexus Mods pour consulter cette collection. Un compte gratuit suffit. Vous reviendrez ici automatiquement.",
+  "ui.prefix_backup.linked_folders_note_one": "1 dossier externe lié sera enregistré dans le manifeste sans copier ses fichiers.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} dossiers externes liés seront enregistrés dans le manifeste sans copier leurs fichiers.",
+  "ui.prefix_backup.restore_link_missing": "Cible introuvable sur cet appareil : {target}",
+  "ui.prefix_backup.restore_link_target": "Pointe vers {target}",
+  "ui.prefix_backup.restore_links_header": "Recréer les dossiers externes liés (facultatif)"
 }

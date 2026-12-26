@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "아트워크 불투명도",
   "bigpicture.editor.backdrop_opacity_auto": "자동",
   "bigpicture.editor.backdrop_opacity_custom": "사용자 지정 불투명도",
-  "bigpicture.editor.backdrop_opacity_desc": "홈, 라이브러리 및 게임 상세 화면에서 게임 아트워크의 선명도를 조절합니다."
+  "bigpicture.editor.backdrop_opacity_desc": "홈, 라이브러리 및 게임 상세 화면에서 게임 아트워크의 선명도를 조절합니다.",
+  "bigpicture.editor.animated_art": "애니메이션 아트워크",
+  "bigpicture.editor.animated_art_off": "끄기",
+  "bigpicture.editor.animated_art_hover": "가리키기 또는 선택",
+  "bigpicture.editor.animated_art_always": "항상",
+  "bigpicture.prefixes.build_updated": "프리픽스 Wine/Proton 빌드가 업데이트되었습니다",
+  "bigpicture.prefixes.create_pick_build": "새 프리픽스용 빌드 선택",
+  "bigpicture.prefixes.created": "\"{name}\" 프리픽스를 만들었습니다",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks GUI와 winecfg는 데스크톱 모드가 필요합니다.",
+  "bigpicture.prefixes.new": "프리픽스 만들기",
+  "bigpicture.prefixes.pick_build": "Wine/Proton 빌드 선택",
+  "bigpicture.prefixes.switch_build": "Wine/Proton 빌드 전환",
+  "bigpicture.prefixes.title": "Wine 프리픽스"
 }

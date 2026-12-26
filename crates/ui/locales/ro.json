@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "Caută",
   "ui.controller_hint.select": "Selectează",
   "ui.controller_hint.tabs": "Schimbă filele",
-  "ui.collections.connect_hint": "Conectează contul Nexus Mods pentru a vedea fișierele colecției. Un cont gratuit este suficient. Vei reveni automat aici."
+  "ui.collections.connect_hint": "Conectează contul Nexus Mods pentru a vedea fișierele colecției. Un cont gratuit este suficient. Vei reveni automat aici.",
+  "ui.prefix_backup.linked_folders_note_one": "1 folder extern conectat va fi înregistrat în manifest fără a-i copia fișierele.",
+  "ui.prefix_backup.linked_folders_note_other": "{count} foldere externe conectate vor fi înregistrate în manifest fără a le copia fișierele.",
+  "ui.prefix_backup.restore_link_missing": "Ținta lipsește pe acest dispozitiv: {target}",
+  "ui.prefix_backup.restore_link_target": "Indică spre {target}",
+  "ui.prefix_backup.restore_links_header": "Recreează folderele externe conectate (opțional)"
 }

@@ -279,7 +279,7 @@ impl SettingsForm {
                                 "settings.wine.choose_build"
                             })),
                     );
-                if matches!(self.target, super::FormTarget::Defaults)
+                let picker = if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
                     h_flex()
@@ -299,6 +299,15 @@ impl SettingsForm {
                         .into_any_element()
                 } else {
                     h_flex().w_full().child(select).into_any_element()
+                };
+                if let Some(c) = &self.shared_build_conflict {
+                    irori_prefix_ui::with_shared_build_warning(
+                        picker,
+                        &c.prefix_name,
+                        &c.other_games,
+                    )
+                } else {
+                    picker
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {

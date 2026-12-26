@@ -1251,6 +1251,7 @@ fn sideload_web_icon_survives_apply_and_cancel(cx: &mut gpui_kit::TestAppContext
                         thumb: thumbnail.into(),
                         width: Some(183),
                         height: Some(177),
+                        mime: None,
                     },
                 }],
                 cx,

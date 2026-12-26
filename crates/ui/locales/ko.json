@@ -950,5 +950,10 @@
   "ui.controller_hint.search": "검색",
   "ui.controller_hint.select": "선택",
   "ui.controller_hint.tabs": "탭 전환",
-  "ui.collections.connect_hint": "컬렉션 파일을 보려면 Nexus Mods 계정을 연결하세요. 무료 계정으로도 가능하며 연결 후 자동으로 돌아옵니다."
+  "ui.collections.connect_hint": "컬렉션 파일을 보려면 Nexus Mods 계정을 연결하세요. 무료 계정으로도 가능하며 연결 후 자동으로 돌아옵니다.",
+  "ui.prefix_backup.linked_folders_note_one": "연결된 외부 폴더 1개가 파일을 복사하지 않고 매니페스트에 기록됩니다.",
+  "ui.prefix_backup.linked_folders_note_other": "연결된 외부 폴더 {count}개가 파일을 복사하지 않고 매니페스트에 기록됩니다.",
+  "ui.prefix_backup.restore_link_missing": "이 기기에 대상이 없습니다: {target}",
+  "ui.prefix_backup.restore_link_target": "대상: {target}",
+  "ui.prefix_backup.restore_links_header": "연결된 외부 폴더 다시 만들기(선택 사항)"
 }

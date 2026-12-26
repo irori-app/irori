@@ -34,8 +34,8 @@ libloot = "0.29"
 # Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
-irori-extensions = { path = "crates/extensions" }
 irori-packs = { path = "crates/packs" }
+irori-extensions = { path = "crates/extensions" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
@@ -70,6 +70,7 @@ irori-services-discover = { path = "crates/services-discover" }
 irori-services-emulation = { path = "crates/services-emulation" }
 irori-services-backups = { path = "crates/services-backups" }
 irori-services-media-tuning = { path = "crates/services-media-tuning" }
+irori-services-prefixes = { path = "crates/services-prefixes" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }

@@ -71,7 +71,8 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "panel.launchbox"
         | "iroriPhysicalMediaLogos"
         | "panel.screenscraper"
-        | "iroriUi.programIconArt" => Some("artwork"),
+        | "iroriUi.programIconArt"
+        | "iroriUi.animatedArtwork" => Some("artwork"),
         "githubApiToken" => Some("integrations"),
         "defaultSteamPath"
         | "action.open-windows-files"
@@ -124,6 +125,7 @@ pub fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.translucency"
             | "iroriUi.density"
             | "iroriUi.aboutSectionSize"
+            | "iroriUi.animatedArtwork"
             | "iroriUi.libraryBackground"
             | "iroriUi.libraryBackgroundBlur"
             | "iroriUi.coverHover"
@@ -403,4 +405,24 @@ pub fn legacy_graphics_parent(spec: &FieldSpec) -> Option<&'static str> {
         _ if spec.group == "settings.group.frame_generation" => Some("iroriLsfg.enabled"),
         _ => None,
     }
+}
+
+/// Whether `path` on `subtab` renders its tooltip text inline as row help.
+pub fn has_inline_help(subtab: Option<&str>, path: &str) -> bool {
+    (matches!(subtab, Some("display-perf" | "performance" | "upscalers"))
+        && matches!(
+            path,
+            "enableFSR"
+                | "enableHDR"
+                | "useGameMode"
+                | "enableWineWayland"
+                | "iroriGpu"
+                | "iroriWineDpi"
+                | "iroriShaderCacheSize"
+                | "iroriFsr4Upgrade"
+                | "iroriXessUpgrade"
+                | "iroriDlssUpgrade"
+        ))
+        || matches!(subtab, Some("downloads" | "integrations"))
+        || path == "iroriAutoFillArtwork"
 }

@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "アートワークの不透明度",
   "bigpicture.editor.backdrop_opacity_auto": "自動",
   "bigpicture.editor.backdrop_opacity_custom": "カスタム不透明度",
-  "bigpicture.editor.backdrop_opacity_desc": "ホーム、ライブラリ、ゲーム詳細でのゲームアートの濃さを調整します。"
+  "bigpicture.editor.backdrop_opacity_desc": "ホーム、ライブラリ、ゲーム詳細でのゲームアートの濃さを調整します。",
+  "bigpicture.editor.animated_art": "アニメーションアートワーク",
+  "bigpicture.editor.animated_art_off": "オフ",
+  "bigpicture.editor.animated_art_hover": "ホバーまたは選択時",
+  "bigpicture.editor.animated_art_always": "常に",
+  "bigpicture.prefixes.build_updated": "プレフィックスの Wine/Proton ビルドを更新しました",
+  "bigpicture.prefixes.create_pick_build": "新しいプレフィックスのビルドを選択",
+  "bigpicture.prefixes.created": "プレフィックス「{name}」を作成しました",
+  "bigpicture.prefixes.desktop_only_note": "Winetricks GUI と winecfg はデスクトップモードが必要です。",
+  "bigpicture.prefixes.new": "プレフィックスを作成",
+  "bigpicture.prefixes.pick_build": "Wine/Proton ビルドを選択",
+  "bigpicture.prefixes.switch_build": "Wine/Proton ビルドを切り替え",
+  "bigpicture.prefixes.title": "Wine プレフィックス"
 }

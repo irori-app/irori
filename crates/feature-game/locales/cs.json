@@ -1223,5 +1223,6 @@
   "game.mods.coll_uninstalled": "Odebrané módy: {count}",
   "game.mods.coll_used_collections": "Také v: {names}",
   "game.mods.coll_used_dependents": "Vyžadují: {names}",
-  "game.mods.coll_used_profiles": "Používají profily: {names}"
+  "game.mods.coll_used_profiles": "Používají profily: {names}",
+  "game.menu.move_to_prefix": "Přesunout do prefixu..."
 }

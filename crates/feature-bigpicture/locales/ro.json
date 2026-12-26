@@ -1273,5 +1273,17 @@
   "bigpicture.editor.backdrop_opacity": "Opacitate grafică",
   "bigpicture.editor.backdrop_opacity_auto": "Automat",
   "bigpicture.editor.backdrop_opacity_custom": "Opacitate personalizată",
-  "bigpicture.editor.backdrop_opacity_desc": "Reglează cât de puternic apare grafica jocurilor în Acasă, Bibliotecă și Detalii joc."
+  "bigpicture.editor.backdrop_opacity_desc": "Reglează cât de puternic apare grafica jocurilor în Acasă, Bibliotecă și Detalii joc.",
+  "bigpicture.editor.animated_art": "Grafică animată",
+  "bigpicture.editor.animated_art_off": "Oprit",
+  "bigpicture.editor.animated_art_hover": "La trecere sau selecție",
+  "bigpicture.editor.animated_art_always": "Întotdeauna",
+  "bigpicture.prefixes.build_updated": "Versiunea Wine/Proton a prefixului a fost actualizată",
+  "bigpicture.prefixes.create_pick_build": "Alege versiunea pentru noul prefix",
+  "bigpicture.prefixes.created": "Prefixul \"{name}\" a fost creat",
+  "bigpicture.prefixes.desktop_only_note": "Interfața Winetricks și winecfg necesită modul Desktop.",
+  "bigpicture.prefixes.new": "Creează prefix",
+  "bigpicture.prefixes.pick_build": "Alege versiunea Wine/Proton",
+  "bigpicture.prefixes.switch_build": "Schimbă versiunea Wine/Proton",
+  "bigpicture.prefixes.title": "Prefixuri Wine"
 }

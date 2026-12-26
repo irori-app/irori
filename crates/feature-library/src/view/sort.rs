@@ -36,7 +36,7 @@ pub(crate) const ALL_SORTS: [LibrarySort; 11] = [
 ];
 
 /// Every grouping supported by search and saved views.
-pub(crate) const ALL_GROUPS: [Grouping; 12] = [
+pub(crate) const ALL_GROUPS: [Grouping; 13] = [
     Grouping::None,
     Grouping::Status,
     Grouping::Genre,
@@ -49,6 +49,7 @@ pub(crate) const ALL_GROUPS: [Grouping; 12] = [
     Grouping::Year,
     Grouping::Playtime,
     Grouping::Size,
+    Grouping::Prefix,
 ];
 
 const PANEL_SORTS: [LibrarySort; 9] = [
@@ -63,7 +64,7 @@ const PANEL_SORTS: [LibrarySort; 9] = [
     LibrarySort::InstalledFirst,
 ];
 
-const PANEL_GROUPS: [Grouping; 8] = [
+const PANEL_GROUPS: [Grouping; 9] = [
     Grouping::None,
     Grouping::Status,
     Grouping::Store,
@@ -72,6 +73,7 @@ const PANEL_GROUPS: [Grouping; 8] = [
     Grouping::Year,
     Grouping::Playtime,
     Grouping::Size,
+    Grouping::Prefix,
 ];
 
 fn sort_icon(sort: LibrarySort) -> IconName {
@@ -115,6 +117,7 @@ fn group_icon(group: Grouping) -> IconName {
         Grouping::Year => IconName::CalendarDays,
         Grouping::Playtime => IconName::Timer,
         Grouping::Size => IconName::HardDrive,
+        Grouping::Prefix => IconName::Wine,
     }
 }
 
@@ -125,6 +128,7 @@ fn group_tint(group: Grouping, cx: &App) -> Hsla {
         Grouping::Store | Grouping::Year => theme.info,
         Grouping::Category | Grouping::Playtime => theme.chart_5,
         Grouping::Developer | Grouping::Size => theme.warning,
+        Grouping::Prefix => theme.primary,
         _ => theme.muted_foreground,
     }
 }
