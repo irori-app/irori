@@ -76,7 +76,7 @@
   "ui.backups.menu.open_save_folder": "Abrir pasta de saves",
   "ui.backups.menu.restore_manage": "Restaurar e gerenciar…",
   "ui.backups.missing_description": "O Irori faz backup dos saves de todos os jogos com o Ludusavi, um programa gratuito que você mesmo instala. O Irori o encontra assim que estiver instalado.",
-  "ui.backups.missing_description_install": "O Irori faz backup dos saves de todos os jogos com o Ludusavi, uma ferramenta gratuita de código aberto. Instale direto por aqui ou aponte para uma cópia que você já tem.",
+  "ui.backups.missing_description_install": "Instale o Ludusavi ou escolha o executável para criar e restaurar cópias dos saves.",
   "ui.backups.missing_help": "O Irori procura no PATH, nas pastas de instalação comuns e no Flathub (com.github.mtkennerly.ludusavi).",
   "ui.backups.missing_title": "O Ludusavi não está instalado",
   "ui.backups.newer_remote": "Save mais recente em {device} · {when}",
@@ -171,7 +171,6 @@
   "ui.collections.install": "Instalar coleção",
   "ui.collections.link_label": "Link da coleção",
   "ui.collections.loading": "Carregando…",
-  "ui.collections.meta": "{author} · {mods} mods · {size} · {downloads} downloads",
   "ui.collections.minimize_hint": "Fechar esta janela mantém a instalação em segundo plano. Use Cancelar para parar.",
   "ui.collections.need_key": "Adicione primeiro a sua chave de API do Nexus Mods (Adicionar mod, Do Nexus Mods).",
   "ui.collections.next": "Próxima página",
@@ -206,7 +205,6 @@
   "ui.collections.summary": "{required} mods obrigatórios, {optional} opcionais, {size} para baixar",
   "ui.collections.title": "Coleções do Nexus Mods",
   "ui.collections.version_warning": "Esta coleção foi criada para a versão {wanted} do jogo, mas está instalada a versão {installed}. Alguns mods podem não funcionar ou fazer o jogo travar. Os mods instalados não são substituídos.",
-  "ui.collections.view": "Ver",
   "ui.color_wheel.brightness": "Brilho",
   "ui.color_wheel.hex_input": "Cor hex",
   "ui.color_wheel.low_contrast_short": "Contraste baixo ({ratio}:1)",
@@ -945,5 +943,6 @@
   "ui.controller_hint.scroll": "Rolar",
   "ui.controller_hint.search": "Pesquisar",
   "ui.controller_hint.select": "Selecionar",
-  "ui.controller_hint.tabs": "Alternar abas"
+  "ui.controller_hint.tabs": "Alternar abas",
+  "ui.collections.connect_hint": "Conecte sua conta do Nexus Mods para ver os arquivos desta coleção. A conta gratuita funciona e você volta aqui automaticamente."
 }

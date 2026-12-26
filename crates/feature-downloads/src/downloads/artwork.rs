@@ -3,7 +3,7 @@ use super::*;
 /// The latest library artwork batch, sharing the same undo record as Settings.
 pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
     use gpui_kit::component::button::{Button, ButtonVariants as _};
-    use irori_services::{ArtworkFillKind, ArtworkFillState};
+    use irori_services::{ArtworkFillKind, ArtworkFillState, ArtworkReviewAction};
     let state = &models(cx).artwork_fill.read(cx).state;
     if let ArtworkFillState::Running {
         kind: ArtworkFillKind::Metadata,
@@ -59,7 +59,9 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                         .ghost()
                         .small()
                         .icon(IconName::X)
-                        .on_click(|_, _, cx| backend(cx).dismiss_artwork_fill_summary()),
+                        .on_click(|_, _, cx| {
+                            backend(cx).artwork_review(ArtworkReviewAction::DismissSummary)
+                        }),
                 )
                 .into_any_element(),
         );
@@ -105,7 +107,9 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                 .ghost()
                 .small()
                 .icon(IconName::X)
-                .on_click(|_, _, cx| backend(cx).dismiss_artwork_fill_summary()),
+                .on_click(|_, _, cx| {
+                    backend(cx).artwork_review(ArtworkReviewAction::DismissSummary)
+                }),
         )
         .into_any_element(),
     )

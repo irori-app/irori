@@ -66,6 +66,7 @@ pub use form_controls::{
 pub use irori_ui_kit::components::controller_hint_bar::{
     ControllerHintItem, controller_hint_bar, desktop_hint_bar,
 };
+pub use irori_ui_kit::components::track_select::{TrackSelectFn, TrackSelectLabels, track_select};
 pub use layout::{
     GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
     divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,

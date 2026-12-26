@@ -6796,7 +6796,6 @@ dependencies = [
  "irori-steam-api",
  "irori-ui",
  "regex",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",

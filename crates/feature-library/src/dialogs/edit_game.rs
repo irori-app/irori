@@ -307,12 +307,7 @@ impl EditGameDialog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        o.preview_audio = self
-            .preview_audio
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
+        o.set_preview_audio(self.preview_audio.clone());
         o.hide_from_home = self.hide_from_home;
         o
     }

@@ -91,6 +91,14 @@ impl Svc {
 pub trait BackupsServiceExt {
     fn create_backup(&self, parts: BackupParts) -> Result<Backup>;
     fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()>;
+    /// Save a standalone copy with optional downloaded art and Wine prefixes.
+    fn save_backup_copy(
+        &self,
+        path: PathBuf,
+        parts: BackupParts,
+        art: bool,
+        prefixes: bool,
+    ) -> impl Future<Output = Result<()>> + Send;
     fn read_backup(path: &Path) -> Result<Backup>;
     fn restore_backup(&self, backup: &Backup, parts: BackupParts) -> Result<RestoreSummary>;
     fn exported_games(&self) -> Vec<backup::ExportedGame>;
@@ -291,6 +299,33 @@ impl BackupsServiceExt for Backend {
     fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()> {
         Svc(self.clone()).write_backup(path, parts)
     }
+    async fn save_backup_copy(
+        &self,
+        path: PathBuf,
+        parts: BackupParts,
+        art: bool,
+        prefixes: bool,
+    ) -> Result<()> {
+        let svc = Svc(self.clone());
+        if prefixes {
+            svc.start_write_backup_bundle(path, parts, art).await?;
+            return Ok(());
+        }
+        if !parts.any() && !art {
+            anyhow::bail!("Select backup contents before saving");
+        }
+        self.spawn_blocking(move || {
+            backup_schedule::with_art(
+                &path,
+                art,
+                parts.any(),
+                &irori_core::process::CancellationToken::new(),
+                || svc.write_backup(&path, parts),
+            )
+        })
+        .await?
+    }
+
     fn read_backup(path: &Path) -> Result<Backup> {
         Svc::read_backup(path)
     }
@@ -312,7 +347,7 @@ impl BackupsServiceExt for Backend {
         parts: BackupParts,
     ) -> Result<LocalTaskId> {
         Svc(self.clone())
-            .start_write_backup_bundle(dest_path, parts)
+            .start_write_backup_bundle(dest_path, parts, false)
             .await
     }
     async fn start_restore_bundle_prefixes(

@@ -21,6 +21,7 @@ pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
 pub mod status_card;
+pub mod track_select;
 
 pub use action_button::{
     CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,

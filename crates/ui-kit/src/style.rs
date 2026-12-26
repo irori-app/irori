@@ -4,6 +4,10 @@
 //! Domain-coupled helpers (`SidebarPalette`, `reduce_motion`) live in
 //! `irori-ui::style`, which re-exports everything from this module.
 
+#[path = "pinned_rail.rs"]
+mod pinned_rail;
+pub use pinned_rail::pinned_rail;
+
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex, v_flex};

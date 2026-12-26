@@ -10,7 +10,7 @@ pub(super) use card::is_loader_card;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Side, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
@@ -30,7 +30,7 @@ use irori_ui::tooltip::info_tip;
 
 use crate::common::{
     cap_btn, capsule_input, card as surface_card, notify_success, row_between, segmented_pill,
-    segmented_track, tonal_pill_surface, tonal_secondary_btn,
+    segmented_track, tonal_secondary_btn,
 };
 
 use super::{
@@ -38,6 +38,25 @@ use super::{
 };
 
 const MAX_CATEGORY_CHIPS: usize = 10;
+
+fn sort_icon(sort: StoreModSort) -> IconName {
+    match sort {
+        StoreModSort::Popular => IconName::Zap,
+        StoreModSort::Downloads => IconName::Download,
+        StoreModSort::Updated => IconName::Clock,
+        StoreModSort::Endorsements => IconName::Heart,
+    }
+}
+
+fn source_icon(source: StoreModProviderKind) -> Icon {
+    match source {
+        StoreModProviderKind::All => Icon::new(IconName::Layers),
+        StoreModProviderKind::Thunderstore => StoreLogo::Thunderstore.icon(),
+        StoreModProviderKind::GameBanana => StoreLogo::GameBanana.icon(),
+        StoreModProviderKind::Nexus => StoreLogo::NexusMods.icon(),
+        StoreModProviderKind::SteamWorkshop => StoreLogo::Steam.icon(),
+    }
+}
 
 fn sort_label(sort: StoreModSort) -> SharedString {
     match sort {
@@ -91,24 +110,20 @@ fn skeleton_card(cx: &App) -> Div {
         .w_full()
         .h(rems(card::MOD_CARD_HEIGHT_REM))
         .gap_2p5()
+        .p_3()
         .child(
-            h_flex()
-                .gap_2p5()
-                .child(
-                    div()
-                        .w(rems(3.0))
-                        .h(rems(3.0))
-                        .flex_shrink_0()
-                        .rounded(cx.theme().radius)
-                        .bg(soft),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .gap_1p5()
-                        .child(bar(10.0, 0.9, pulse))
-                        .child(bar(6.0, 0.7, soft)),
-                ),
+            div()
+                .w_full()
+                .h(rems(7.))
+                .flex_shrink_0()
+                .rounded(cx.theme().radius)
+                .bg(soft),
+        )
+        .child(
+            v_flex()
+                .gap_1p5()
+                .child(bar(10., 0.9, pulse))
+                .child(bar(6., 0.7, soft)),
         )
         .child(
             v_flex()
@@ -240,7 +255,7 @@ impl ModStoreSection {
             self.cached_filtered_cards = std::rc::Rc::default();
             return;
         };
-        let filtered = match self.selected_category.as_deref() {
+        let mut filtered = match self.selected_category.as_deref() {
             Some(cat) => page
                 .cards
                 .iter()
@@ -249,6 +264,9 @@ impl ModStoreSection {
                 .collect(),
             None => page.cards.clone(),
         };
+        if self.alphabetical {
+            irori_core::util::sort_by_cached_key(&mut filtered, |card| card.name.to_lowercase());
+        }
         self.cached_filtered_cards = std::rc::Rc::new(filtered);
         self.selection.keep_shown(&self.cached_filtered_cards);
     }
@@ -275,23 +293,43 @@ impl ModStoreSection {
 
     fn render_sort_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
         let active_sort = self.sort;
+        let catalog = !super::collections::is_collections_view(self);
+        let alphabetical = catalog && self.alphabetical;
         let sec = cx.entity().downgrade();
         tonal_secondary_btn(
             "mod-store-sort",
-            IconName::ArrowDownUp,
-            sort_label(active_sort),
+            if alphabetical {
+                IconName::List
+            } else {
+                sort_icon(active_sort)
+            },
+            if alphabetical {
+                t("manage.mod_store.picker.az")
+            } else {
+                sort_label(active_sort)
+            },
             0.75,
             cx,
         )
         .dropdown_caret(true)
-        .dropdown_menu(move |mut menu, _, _| {
+        .dropdown_menu(move |mut menu, window, _| {
+            menu = menu
+                .min_w(window.rem_size() * 15.)
+                .check_side(Side::Right)
+                .label(t("manage.mod_store.picker.sort"));
             for sort_opt in StoreModSort::ALL {
                 let sec_click = sec.clone();
                 menu = menu.item(
                     PopupMenuItem::new(sort_label(sort_opt))
-                        .checked(active_sort == sort_opt)
+                        .icon(sort_icon(sort_opt))
+                        .checked(!alphabetical && active_sort == sort_opt)
                         .on_click(move |_, w, cx| {
                             let _ = sec_click.update(cx, |this, cx| {
+                                if catalog && this.alphabetical {
+                                    this.alphabetical = false;
+                                    this.rebuild_filtered_cards();
+                                    cx.notify();
+                                }
                                 if this.sort != sort_opt {
                                     this.sort = sort_opt;
                                     this.selected_category = None;
@@ -305,60 +343,143 @@ impl ModStoreSection {
                         }),
                 );
             }
+            if catalog {
+                let sec = sec.clone();
+                menu = menu.separator().item(
+                    PopupMenuItem::new(t("manage.mod_store.picker.az"))
+                        .icon(IconName::List)
+                        .checked(alphabetical)
+                        .on_click(move |_, _, cx| {
+                            if let Err(err) = sec.update(cx, |this, cx| {
+                                this.alphabetical = true;
+                                this.rebuild_filtered_cards();
+                                cx.notify();
+                            }) {
+                                tracing::debug!(?err, "Mods view closed before action");
+                            }
+                        }),
+                );
+            }
             menu
         })
         .into_any_element()
     }
 
+    fn select_provider(
+        &mut self,
+        prov: StoreModProviderKind,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.provider != prov {
+            self.provider = prov;
+            if prov == StoreModProviderKind::SteamWorkshop {
+                self.workshop_scope = WorkshopScope::Browse;
+            }
+            self.selected_category = None;
+            if super::collections::is_collections_view(self) {
+                self.load_collections(0, false, w, cx);
+            } else {
+                self.load_catalog(1, false, w, cx);
+            }
+        }
+    }
+
     fn render_provider_group(&self, is_steam_game: bool, cx: &mut Context<Self>) -> AnyElement {
-        let c = UiColors::of(cx);
         let mut providers: Vec<StoreModProviderKind> = StoreModProviderKind::FILTERS.to_vec();
         if is_steam_game {
             providers.push(StoreModProviderKind::SteamWorkshop);
         }
-        segmented_track(cx)
-            .id("mod-store-providers")
-            .children(providers.into_iter().enumerate().map(|(ix, prov)| {
-                let prov_label = if prov == StoreModProviderKind::All {
-                    t("manage.mod_store.category_all")
-                } else if prov == StoreModProviderKind::SteamWorkshop {
-                    t("manage.mod_store.tab.workshop")
-                } else {
-                    SharedString::from(prov.label())
-                };
-                let prov_icon = match prov {
-                    StoreModProviderKind::All => None,
-                    StoreModProviderKind::Thunderstore => {
-                        Some(StoreLogo::Thunderstore.icon().xsmall())
-                    }
-                    StoreModProviderKind::GameBanana => Some(StoreLogo::GameBanana.icon().xsmall()),
-                    StoreModProviderKind::Nexus => Some(StoreLogo::NexusMods.icon().xsmall()),
-                    StoreModProviderKind::SteamWorkshop => Some(StoreLogo::Steam.icon().xsmall()),
-                };
-                segmented_pill(
-                    ElementId::Name(format!("mod-store-prov-{ix}").into()),
-                    self.provider == prov,
-                    c.primary,
-                    cx,
-                )
-                .children(prov_icon)
-                .child(prov_label)
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    if this.provider != prov {
-                        this.provider = prov;
-                        if prov == StoreModProviderKind::SteamWorkshop {
-                            this.workshop_scope = WorkshopScope::Browse;
+        let label_for = |prov: StoreModProviderKind| {
+            if prov == StoreModProviderKind::All {
+                t("manage.mod_store.picker.all")
+            } else if prov == StoreModProviderKind::SteamWorkshop {
+                t("manage.mod_store.tab.workshop")
+            } else {
+                SharedString::from(prov.label())
+            }
+        };
+        let active = self.provider;
+        let section = cx.entity().downgrade();
+        tonal_secondary_btn(
+            "mod-store-source",
+            IconName::Store,
+            label_for(active),
+            0.75,
+            cx,
+        )
+        .icon(source_icon(active))
+        .dropdown_caret(true)
+        .dropdown_menu(move |mut menu, window, _| {
+            menu = menu
+                .min_w(window.rem_size() * 15.)
+                .check_side(Side::Right)
+                .label(t("manage.mod_store.picker.source"));
+            for &prov in &providers {
+                let section = section.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label_for(prov))
+                        .icon(source_icon(prov))
+                        .checked(active == prov)
+                        .on_click(move |_, w, cx| {
+                            if let Err(err) =
+                                section.update(cx, |this, cx| this.select_provider(prov, w, cx))
+                            {
+                                tracing::debug!(?err, "store closed before source selection");
+                            }
+                        }),
+                );
+            }
+            menu
+        })
+        .into_any_element()
+    }
+
+    fn category_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let selected = self.selected_category.clone();
+        let categories = self.cached_catalog_categories.clone();
+        let section = cx.entity().downgrade();
+        tonal_secondary_btn(
+            "mods-categories",
+            IconName::List,
+            selected
+                .clone()
+                .map(Into::into)
+                .unwrap_or_else(|| t("manage.mod_store.picker.categories")),
+            0.75,
+            cx,
+        )
+        .dropdown_caret(true)
+        .dropdown_menu(move |mut menu, window, _| {
+            menu = menu
+                .min_w(window.rem_size() * 15.)
+                .check_side(Side::Right)
+                .scrollable(true)
+                .label(t("manage.mod_store.picker.categories"));
+            for value in std::iter::once(None).chain(categories.iter().cloned().map(Some)) {
+                let sec = section.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(
+                        value
+                            .clone()
+                            .map(SharedString::from)
+                            .unwrap_or_else(|| t("manage.mod_store.category_all")),
+                    )
+                    .checked(value == selected)
+                    .on_click(move |_, _, cx| {
+                        if let Err(err) = sec.update(cx, |this, cx| {
+                            this.selected_category = value.clone();
+                            this.rebuild_filtered_cards();
+                            cx.notify();
+                        }) {
+                            tracing::debug!(?err, "Mods view closed before action");
                         }
-                        this.selected_category = None;
-                        if super::collections::is_collections_view(this) {
-                            this.load_collections(0, false, w, cx);
-                        } else {
-                            this.load_catalog(1, false, w, cx);
-                        }
-                    }
-                }))
-            }))
-            .into_any_element()
+                    }),
+                );
+            }
+            menu
+        })
+        .into_any_element()
     }
 
     fn render_view_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -397,7 +518,7 @@ impl ModStoreSection {
         let c = UiColors::of(cx);
         let has_query = !self.query.trim().is_empty();
 
-        let search_box = div().w(rems(14.0)).flex_shrink_0().child(capsule_input(
+        let search_box = div().flex_1().min_w(rems(12.)).child(capsule_input(
             &self.search_input,
             Some(ui::search_icon(cx)),
             true,
@@ -412,7 +533,7 @@ impl ModStoreSection {
             .is_some_and(|id| id.runner == Runner::Steam);
         let is_workshop = self.provider == StoreModProviderKind::SteamWorkshop;
         let provider_group = self.render_provider_group(is_steam_game, cx);
-        let view_toggle = self.render_view_toggle(cx);
+        let collections = super::collections::is_collections_view(self);
 
         let controls_row = row_between()
             .flex_shrink_0()
@@ -420,29 +541,39 @@ impl ModStoreSection {
             .gap_2()
             .child(
                 h_flex()
+                    .flex_1()
+                    .min_w(rems(19.))
                     .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(search_box)
-                    .child(provider_group),
+                    .when(
+                        !collections
+                            && (self.cached_catalog_categories.len() > 1
+                                || self.selected_category.is_some()),
+                        |r| r.child(self.category_menu(cx)),
+                    )
+                    .when(!collections, |row| row.child(provider_group)),
             )
             .child(
                 h_flex()
-                    .flex_shrink_0()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(self.render_sort_dropdown(cx))
-                    .children(self.render_bulk_select_btn(window, cx))
-                    .child(view_toggle),
+                    .when(self.provider == StoreModProviderKind::Nexus, |r| {
+                        r.child(self.render_nexus_subbar(cx))
+                    })
+                    .when(!collections, |r| {
+                        r.children(self.render_bulk_select_btn(window, cx))
+                            .child(self.render_view_toggle(cx))
+                    }),
             );
 
         let workshop_subbar = (is_workshop
             && self.aurelia_enabled
             && !matches!(self.catalog, CatalogLoad::AureliaUnavailable))
         .then(|| self.render_workshop_subbar(cx));
-
-        let nexus_subbar =
-            (self.provider == StoreModProviderKind::Nexus).then(|| self.render_nexus_subbar(cx));
 
         let mut col = v_flex()
             .flex_1()
@@ -452,16 +583,15 @@ impl ModStoreSection {
             .children(self.render_game_hero(window, cx))
             .children(self.render_missing_loader_banner(cx))
             .child(controls_row)
-            .children(workshop_subbar)
-            .children(nexus_subbar);
+            .children(workshop_subbar);
 
-        if super::collections::is_collections_view(self) {
+        if collections {
             return col
                 .child(self.render_collections_body(window, cx))
                 .into_any_element();
         }
 
-        let cols = ui::grid_cols_for_pane(window, 19.0, 4) as u16;
+        let cols = ui::grid_cols_for_pane(window, 19.0, 6) as u16;
 
         match &self.catalog {
             CatalogLoad::Idle | CatalogLoad::Loading => {
@@ -502,52 +632,6 @@ impl ModStoreSection {
                         None,
                         cx,
                     ));
-                }
-
-                let categories = std::rc::Rc::clone(&self.cached_catalog_categories);
-                if categories.len() > 1 {
-                    let selected_cat = self.selected_category.clone();
-                    let chips = h_flex()
-                        .w_full()
-                        .flex_shrink_0()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .child(
-                            tonal_pill_surface(
-                                "mod-store-cat-all",
-                                selected_cat.is_none(),
-                                c.primary,
-                                cx,
-                            )
-                            .child(t("manage.mod_store.category_all"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.selected_category.take().is_some() {
-                                    this.rebuild_filtered_cards();
-                                    cx.notify();
-                                }
-                            })),
-                        )
-                        .children(categories.iter().enumerate().map(|(ix, cat)| {
-                            let active = selected_cat
-                                .as_deref()
-                                .is_some_and(|s| s.eq_ignore_ascii_case(cat));
-                            let cat_owned = cat.clone();
-                            tonal_pill_surface(
-                                ElementId::Name(format!("mod-store-cat-{ix}").into()),
-                                active,
-                                c.primary,
-                                cx,
-                            )
-                            .child(SharedString::from(cat.clone()))
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.selected_category = (!active).then(|| cat_owned.clone());
-                                    this.rebuild_filtered_cards();
-                                    cx.notify();
-                                },
-                            ))
-                        }));
-                    col = col.child(chips);
                 }
 
                 let cards_rc = std::rc::Rc::clone(&self.cached_filtered_cards);

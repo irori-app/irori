@@ -58,8 +58,10 @@ impl SyncPanel {
     pub(super) fn render_copies_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
         let statuses = backend(cx).cloud_copies_status();
-        let any_on = statuses.iter().any(|s| s.mode != CopyMode::Off);
         let ludusavi_missing = matches!(self.ludusavi.info(cx), Some(None));
+        let any_on = statuses
+            .iter()
+            .any(|s| s.mode != CopyMode::Off && !(s.kind == CopyKind::Saves && ludusavi_missing));
 
         let header = section_header(
             t("settings.sync.copies.title"),
@@ -76,7 +78,7 @@ impl SyncPanel {
                     t("settings.sync.copies.send_now")
                 })
                 .loading(self.sending)
-                .disabled(self.sending || !any_on)
+                .disabled(self.sending || !any_on || !self.can_sync(cx))
                 .on_click(cx.listener(|this, _, window, cx| this.send_copies(window, cx)))
                 .into_any_element(),
             cx,

@@ -3,7 +3,7 @@
 //!
 //! Hidden automatically when 0 library games are eligible. When games lack
 //! artwork, offers a 1-click `Find now` trigger that transitions inline into
-//! live progress + `Cancel` and a completion summary with `Undo`.
+//! progress, an explicit review before applying, and a summary with Undo.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -13,7 +13,7 @@ use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_services::{ArtworkFillKind, ArtworkFillState, ArtworkFillSummary};
+use irori_services::{ArtworkFillKind, ArtworkFillState, ArtworkFillSummary, ArtworkReviewAction};
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
@@ -81,6 +81,12 @@ impl ArtworkBacklogPanel {
 
     pub(crate) fn has_visible_content(&self, cx: &App) -> bool {
         let b = backend(cx);
+        if matches!(
+            models(cx).artwork_fill.read(cx).state,
+            ArtworkFillState::Review { .. }
+        ) {
+            return true;
+        }
         if b.working_offline() || !models(cx).accounts.read(cx).online {
             return false;
         }
@@ -99,7 +105,10 @@ impl ArtworkBacklogPanel {
         let b = backend(cx);
         let ids = b.games_missing_artwork();
         if !ids.is_empty() {
-            b.start_artwork_fill(ids, ArtworkFillKind::LibraryBacklog, false);
+            b.artwork_review(ArtworkReviewAction::Search {
+                ids,
+                force_retry: false,
+            });
         }
         cx.notify();
     }
@@ -119,7 +128,7 @@ impl ArtworkBacklogPanel {
     }
 
     fn dismiss_summary(&mut self, cx: &mut Context<Self>) {
-        backend(cx).dismiss_artwork_fill_summary();
+        backend(cx).artwork_review(ArtworkReviewAction::DismissSummary);
         cx.notify();
     }
 }
@@ -160,6 +169,64 @@ impl ArtworkBacklogPanel {
         }
     }
 }
+
+fn review_row(revision: u64, games: usize, covers: usize, backgrounds: usize) -> gpui_kit::Div {
+    use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
+    let title = t_args(
+        "settings.art_backlog.review",
+        &[("count", &games.to_string())],
+    );
+    let details = t_args(
+        "settings.art_backlog.details",
+        &[
+            ("covers", &covers.to_string()),
+            ("backgrounds", &backgrounds.to_string()),
+        ],
+    );
+    h_flex()
+        .w_full()
+        .items_center()
+        .flex_wrap()
+        .gap_2()
+        .justify_between()
+        .child(
+            Button::new("art-review-cancel")
+                .debug_selector(|| "art-review-cancel".into())
+                .ghost()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.common.cancel"))
+                .on_click(move |_, _, cx| {
+                    backend(cx).artwork_review(ArtworkReviewAction::Discard(revision))
+                }),
+        )
+        .child(
+            Button::new("art-review")
+                .debug_selector(|| "art-review".into())
+                .primary()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .label(title.clone())
+                .on_click(move |_, w, cx| {
+                    open_confirm_dialog(
+                        ConfirmDialogSpec {
+                            id_prefix: "art-apply",
+                            icon: IconName::Image,
+                            title: title.clone(),
+                            description: details.clone(),
+                            confirm_label: t("settings.art_backlog.apply"),
+                            danger: false,
+                        },
+                        move |_, cx| {
+                            backend(cx).artwork_review(ArtworkReviewAction::Apply(revision));
+                        },
+                        w,
+                        cx,
+                    );
+                }),
+        )
+}
+
 impl Render for ArtworkBacklogPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.language.changed();
@@ -174,6 +241,12 @@ impl Render for ArtworkBacklogPanel {
 
         self.collapse_summary(&state, cx);
         let row = match state {
+            ArtworkFillState::Review {
+                revision,
+                games,
+                covers,
+                backgrounds,
+            } => review_row(revision, games, covers, backgrounds),
             ArtworkFillState::Running {
                 completed,
                 total,
@@ -259,7 +332,7 @@ impl Render for ArtworkBacklogPanel {
                         .xsmall()
                         .compact()
                         .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::X)
+                        .label(t("settings.art_backlog.finish"))
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_summary(cx))),
                 );
                 h_flex()
@@ -389,3 +462,6 @@ impl Render for ScoreRefresh {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

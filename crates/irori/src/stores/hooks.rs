@@ -278,8 +278,11 @@ fn manage_hooks() -> Hooks {
         ..Hooks::default()
     };
     #[cfg(feature = "feature-mods")]
-    let hooks =
-        irori_feature_mods::with_hooks(hooks, Arc::new(irori_manage::open_mod_store_collection));
+    let hooks = irori_feature_mods::with_hooks(
+        hooks,
+        Arc::new(irori_manage::open_mod_store_collection),
+        Arc::new(irori_manage::open_mod_configs),
+    );
     hooks
 }
 

@@ -2,6 +2,8 @@
 //! `.json`, and `.toml` files with automatic `.irori-default` backup on first
 //! edit, humanized labels, per-key reset, and full-file reset.
 
+mod json_values;
+use json_values::{parse_json_sections, update_json_key};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -49,6 +51,7 @@ pub struct ConfigFileSummary {
     pub path: PathBuf,
     pub label: String,
     pub format: ConfigFormat,
+    pub package: Option<String>,
     pub has_default_backup: bool,
 }
 
@@ -96,6 +99,10 @@ pub struct ConfigEntry {
     pub label: String,
     pub value: ConfigValue,
     pub comment: Option<String>,
+    /// Original value from the same backup used by per-key reset.
+    pub original: Option<ConfigValue>,
+    /// Documented default when a BepInEx entry has no backup yet.
+    pub declared: Option<ConfigValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +127,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    let mut scan_root = |root: PathBuf, prefix: &str| {
+    let mut scan_root = |root: PathBuf, prefix: &str, package: bool| {
         if !root.is_dir() || out.len() >= MAX_DISCOVERED_FILES {
             return;
         }
@@ -161,6 +168,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
                 };
                 let has_default_backup = backup_path(&full).is_file();
                 out.push(ConfigFileSummary {
+                    package: package.then(|| prefix.to_string()),
                     path: full,
                     label,
                     format,
@@ -170,18 +178,22 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
         }
     };
 
-    scan_root(lib.written_dir(), "Written");
+    scan_root(lib.written_dir(), "Written", false);
     if let Some(dir) = game_dir {
-        scan_root(dir.join("BepInEx").join("config"), "BepInEx/config");
+        scan_root(dir.join("BepInEx").join("config"), "BepInEx/config", false);
     }
     if let Ok(list) = lib.load() {
         for m in list.mods.iter().filter(|m| m.enabled) {
             if let Ok(files_dir) = lib.files_dir(&m.id) {
-                scan_root(files_dir, &m.name);
+                scan_root(files_dir, &m.name, true);
             }
         }
     }
-    irori_core::util::sort_by(&mut out, |a, b| a.label.cmp(&b.label));
+    irori_core::util::sort_by(&mut out, |a, b| {
+        a.package
+            .cmp(&b.package)
+            .then_with(|| a.label.cmp(&b.label))
+    });
     out
 }
 
@@ -191,8 +203,42 @@ pub fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Read and parse a config file into section-grouped typed entries.
+/// Compare against the restorable backup first, then documented defaults.
+impl ConfigEntry {
+    pub fn modified(&self) -> bool {
+        self.original
+            .as_ref()
+            .or(self.declared.as_ref())
+            .is_some_and(|v| v != &self.value)
+    }
+}
+
 pub fn read_config(path: &Path, label: String) -> Result<ConfigDocument> {
+    let mut doc = read_document(path, label)?;
+    if doc.has_default_backup
+        && let Ok(backup) = read_document(&backup_path(path), String::new())
+    {
+        let mut defaults = std::collections::HashMap::new();
+        for section in &backup.sections {
+            for entry in &section.entries {
+                defaults
+                    .entry((section.name.as_str(), entry.key.as_str()))
+                    .or_insert(&entry.value);
+            }
+        }
+        for section in &mut doc.sections {
+            for entry in &mut section.entries {
+                entry.original = defaults
+                    .get(&(section.name.as_str(), entry.key.as_str()))
+                    .copied()
+                    .cloned();
+            }
+        }
+    }
+    Ok(doc)
+}
+
+fn read_document(path: &Path, label: String) -> Result<ConfigDocument> {
     let format = ConfigFormat::from_path(path)
         .with_context(|| format!("unsupported config format: {}", path.display()))?;
     let meta = std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
@@ -263,7 +309,7 @@ pub fn reset_config_key(path: &Path, section: &str, key: &str) -> Result<bool> {
     if !bak.is_file() {
         return Ok(false);
     }
-    let bak_doc = read_config(&bak, String::new())?;
+    let bak_doc = read_document(&bak, String::new())?;
     let Some(orig_val) = bak_doc
         .sections
         .iter()
@@ -606,8 +652,26 @@ fn parse_ini_like_sections(raw: &str, is_toml: bool) -> Vec<ConfigSection> {
                 {
                     comment_parts.push(inline.to_string());
                 }
-                let comment = (!comment_parts.is_empty()).then(|| comment_parts.join(" "));
+                let declared = comment_parts.iter().find_map(|line| {
+                    line.strip_prefix("Default value: ")
+                        .map(|v| infer_value(v, is_toml))
+                });
+                let comment = (!comment_parts.is_empty()).then(|| {
+                    comment_parts.join(
+                        if declared.is_some()
+                            || comment_parts
+                                .iter()
+                                .any(|line| line.starts_with("Setting type:"))
+                        {
+                            "\n"
+                        } else {
+                            " "
+                        },
+                    )
+                });
                 current_entries.push(ConfigEntry {
+                    original: None,
+                    declared,
                     key: key.to_string(),
                     label: humanize_key(key),
                     value: infer_value(val_part, is_toml),
@@ -702,91 +766,6 @@ fn update_ini_like_key(
     joined
 }
 
-fn parse_json_sections(raw: &str) -> Result<Vec<ConfigSection>> {
-    let val: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
-    let Some(obj) = val.as_object() else {
-        return Ok(Vec::new());
-    };
-    let mut general = Vec::new();
-    let mut sections = Vec::new();
-    for (k, v) in obj {
-        if let Some(sub) = v.as_object() {
-            let mut entries = Vec::new();
-            for (sk, sv) in sub {
-                if let Some(cv) = json_to_config_value(sv) {
-                    entries.push(ConfigEntry {
-                        key: sk.clone(),
-                        label: humanize_key(sk),
-                        value: cv,
-                        comment: None,
-                    });
-                }
-            }
-            if !entries.is_empty() {
-                sections.push(ConfigSection {
-                    name: k.clone(),
-                    entries,
-                });
-            }
-        } else if let Some(cv) = json_to_config_value(v) {
-            general.push(ConfigEntry {
-                key: k.clone(),
-                label: humanize_key(k),
-                value: cv,
-                comment: None,
-            });
-        }
-    }
-    if !general.is_empty() {
-        sections.insert(
-            0,
-            ConfigSection {
-                name: "General".into(),
-                entries: general,
-            },
-        );
-    }
-    Ok(sections)
-}
-
-fn json_to_config_value(v: &Value) -> Option<ConfigValue> {
-    match v {
-        Value::Bool(b) => Some(ConfigValue::Bool(*b)),
-        Value::Number(n) => n
-            .as_i64()
-            .map(ConfigValue::Integer)
-            .or_else(|| n.as_f64().map(ConfigValue::Float)),
-        Value::String(s) => Some(ConfigValue::Text(s.clone())),
-        _ => None,
-    }
-}
-
-fn config_value_to_json(v: &ConfigValue) -> Value {
-    match v {
-        ConfigValue::Bool(b) => Value::Bool(*b),
-        ConfigValue::Integer(n) => Value::from(*n),
-        ConfigValue::Float(f) => Value::from(*f),
-        ConfigValue::Text(s) => Value::String(s.clone()),
-    }
-}
-
-fn update_json_key(raw: &str, section: &str, key: &str, new_value: &ConfigValue) -> Result<String> {
-    let mut root: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
-    let Some(obj) = root.as_object_mut() else {
-        bail!("JSON config root must be an object");
-    };
-    if section == "General" {
-        obj.insert(key.to_string(), config_value_to_json(new_value));
-    } else if let Some(sub) = obj.get_mut(section).and_then(Value::as_object_mut) {
-        sub.insert(key.to_string(), config_value_to_json(new_value));
-    } else {
-        let mut sub = serde_json::Map::new();
-        sub.insert(key.to_string(), config_value_to_json(new_value));
-        obj.insert(section.to_string(), Value::Object(sub));
-    }
-    serde_json::to_string_pretty(&root).context("serializing JSON config")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -821,6 +800,23 @@ mod tests {
 
         assert!(reset_config_file(&path).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn compares_keys_by_section_and_preserves_bepinex_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.cfg");
+        let raw = "[One]\n## Keep this\n# Setting type: Boolean\n# Default value: true\nEnabled = false\n[Two]\nEnabled = false\n";
+        std::fs::write(&path, raw).unwrap();
+        let doc = read_config(&path, String::new()).unwrap();
+        assert!(doc.sections[0].entries[0].modified());
+        assert!(!doc.sections[1].entries[0].modified());
+        save_config_key(&path, "Two", "Enabled", &ConfigValue::Bool(true)).unwrap();
+        let doc = read_config(&path, String::new()).unwrap();
+        assert!(!doc.sections[0].entries[0].modified());
+        assert!(doc.sections[1].entries[0].modified());
+        assert!(reset_config_key(&path, "Two", "Enabled").unwrap());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
     }
 
     #[test]

@@ -54,6 +54,10 @@ pub struct CacheableTabHandle {
 
 pub type ModCollectionRef = (String, String, Option<u32>);
 pub type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
+pub type ModConfigTarget = (GameId, Option<std::path::PathBuf>);
+pub type ModConfigFn = Arc<dyn Fn(ModConfigTarget, &mut Window, &mut App)>;
+pub type ModConfigCallback = Rc<dyn Fn(ModConfigTarget, &mut Window, &mut App)>;
+pub type ModCollectionsFn = Rc<dyn Fn(GameId, &mut Window, &mut App) -> AnyView>;
 pub type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
 pub type ModColFn = Arc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
 pub type ModToolsFn = Arc<dyn Fn(GameId, String, &mut Window, &mut App)>;
@@ -61,6 +65,8 @@ pub type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
 #[derive(Clone, Default)]
 pub struct ModHooks {
     pub panel: Option<ModPanelFn>,
+    pub collections: Option<ModCollectionsFn>,
+    pub open_configs: Option<ModConfigFn>,
     pub sheet: Option<ModSheetFn>,
     pub open_collection: Option<ModColFn>,
     pub open_tools: Option<ModToolsFn>,
@@ -69,6 +75,7 @@ pub struct ModHooks {
 pub struct ModStoreTabHandle {
     pub view: AnyView,
     pub select_game: GameWindowCallback,
+    pub open_configs: ModConfigCallback,
     pub open_collection: ModColCb,
     pub clear_image_cache: WindowCallback,
     pub observe: ObserveAppFn,

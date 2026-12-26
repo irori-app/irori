@@ -1,11 +1,10 @@
-//! Bento studio rendering for [`super::ArtworkPanel`]: proportional Cover +
-//! Background hero row, balanced Wide + Logo + Icon row, full-width screenshot
-//! picker tray, and honest store/cache utility footer.
-
+//! Game artwork, local videos and theme music. Keep one image selected while
+//! changing between compact and wide layouts.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,7 +16,8 @@ use irori_core::{GameInfo, GameOverrides};
 use irori_ui::art::physical_art_img;
 use irori_ui::art_picker::{self, ArtSlot};
 use irori_ui::components::{
-    ArtImage, art_image, art_loading, label_with_tooltip, logo_with_media, physical_width,
+    ArtImage, CapsuleTab, CapsuleTabs, art_image, art_loading, label_with_tooltip, logo_with_media,
+    physical_width,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
@@ -35,15 +35,7 @@ use super::slots::{
 
 /// Max content width in rem (keeps 21:9 / 32:9 ultrawide layouts balanced).
 const MAX_PANEL_REM: f32 = 72.0;
-/// Viewport width (rem) at which Row 1 places Cover (2:3) beside Background.
-const ROW1_SPLIT_REM: f32 = 54.0;
-/// Viewport width (rem) at which Row 2 renders all 3 secondary cards in one row.
-const ROW2_THREE_COL_REM: f32 = 64.0;
-/// Viewport width (rem) at which Row 2 places Wide cover beside Logo (Icon below).
-const ROW2_TWO_COL_REM: f32 = 46.0;
-
-const COVER_CARD_W: f32 = 13.0;
-const ICON_CARD_W: f32 = 12.5;
+const STUDIO_SPLIT_REM: f32 = 76.0;
 const ROW1_WELL_H: f32 = 16.5;
 pub(super) const ROW2_WELL_H: f32 = 8.5;
 
@@ -52,7 +44,6 @@ struct SlotCardCtx<'a> {
     store: Option<&'a GameInfo>,
     logo_overlay: Option<&'a str>,
     media_candidates: &'a [String],
-    wide_layout: bool,
 }
 
 struct WellSpec<'a> {
@@ -60,7 +51,6 @@ struct WellSpec<'a> {
     url: Option<&'a str>,
     logo_overlay: Option<&'a str>,
     media_candidates: &'a [String],
-    wide_layout: bool,
     online: bool,
 }
 
@@ -86,10 +76,6 @@ impl ArtworkPanel {
     ) -> AnyElement {
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let wide_row1 = viewport_rem >= ROW1_SPLIT_REM;
-        let three_col_row2 = viewport_rem >= ROW2_THREE_COL_REM;
-        let two_col_row2 = viewport_rem >= ROW2_TWO_COL_REM;
-
         let show_physical = show_physical_media_row(
             self.id.runner,
             models(cx).settings.read(cx).app.physical_media_logos,
@@ -99,152 +85,140 @@ impl ArtworkPanel {
         } else {
             Vec::new()
         };
-        let logo_url = self.effective_url(ArtSlot::Logo, overrides, store, cx);
-        let ctx_of = |logo_overlay, wide_layout| SlotCardCtx {
-            overrides,
-            store,
-            logo_overlay,
-            media_candidates: &media_candidates,
-            wide_layout,
-        };
-
-        let cover_card = self.render_slot_card(ArtSlot::Cover, ctx_of(None, wide_row1), window, cx);
-        let bg_card = self.render_slot_card(
-            ArtSlot::Background,
-            ctx_of(logo_url.as_deref(), wide_row1),
+        let logo = (self.selected_slot == ArtSlot::Background)
+            .then(|| self.effective_url(ArtSlot::Logo, overrides, store, cx))
+            .flatten();
+        let card = self.render_slot_card(
+            self.selected_slot,
+            SlotCardCtx {
+                overrides,
+                store,
+                logo_overlay: logo.as_deref(),
+                media_candidates: &media_candidates,
+            },
             window,
             cx,
         );
-
-        let row1: AnyElement = if wide_row1 {
-            h_flex()
-                .w_full()
-                .items_stretch()
-                .gap_3p5()
-                .child(
-                    div()
-                        .w(rems(COVER_CARD_W))
-                        .flex_shrink_0()
-                        .child(cover_card),
-                )
-                .child(div().flex_1().min_w_0().child(bg_card))
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(cover_card)
-                .child(bg_card)
-                .into_any_element()
-        };
-
-        let wide_card =
-            self.render_slot_card(ArtSlot::Wide, ctx_of(None, three_col_row2), window, cx);
-        let logo_card =
-            self.render_slot_card(ArtSlot::Logo, ctx_of(None, three_col_row2), window, cx);
-        let icon_card =
-            self.render_slot_card(ArtSlot::Icon, ctx_of(None, three_col_row2), window, cx);
-
-        let row2: AnyElement = if three_col_row2 {
-            h_flex()
-                .w_full()
-                .items_stretch()
-                .gap_3p5()
-                .child(div().flex_1().min_w_0().child(wide_card))
-                .child(div().flex_1().min_w_0().child(logo_card))
-                .child(div().w(rems(ICON_CARD_W)).flex_shrink_0().child(icon_card))
-                .into_any_element()
-        } else if two_col_row2 {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_stretch()
-                        .gap_3p5()
-                        .child(div().flex_1().min_w_0().child(wide_card))
-                        .child(div().flex_1().min_w_0().child(logo_card)),
-                )
-                .child(icon_card)
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(wide_card)
-                .child(logo_card)
-                .child(icon_card)
-                .into_any_element()
-        };
-
-        let tray_row1 = self
-            .choosing
-            .filter(|s| matches!(s, ArtSlot::Cover | ArtSlot::Background))
-            .map(|slot| self.render_shots_tray(slot, window, cx));
-        let tray_row2 = self
-            .choosing
-            .filter(|s| matches!(s, ArtSlot::Wide))
-            .map(|slot| self.render_shots_tray(slot, window, cx));
-
-        let physical_row = show_physical.then(|| {
-            self.render_physical_media_row(overrides, store, &media_candidates, window, cx)
-        });
-        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-        let view = cx.entity().downgrade();
-        let online = art_picker::available(cx);
-        let search = Button::new("art-search")
-            .outline()
-            .rounded_full()
-            .icon(IconName::Search)
-            .label(t("settings.art.search"))
-            .disabled(!online)
-            .dropdown_caret(true)
-            .tooltip(t(if online {
-                "settings.art.search_online"
-            } else {
-                "settings.art.search_unavailable"
-            }))
-            .dropdown_menu(move |mut menu, _, _| {
-                for slot in [
-                    ArtSlot::Cover,
-                    ArtSlot::Background,
-                    ArtSlot::Wide,
-                    ArtSlot::Logo,
-                    ArtSlot::Icon,
-                ] {
-                    let v = view.clone();
-                    menu = menu.item(PopupMenuItem::new(slot_label(slot)).on_click(
-                        move |_, w, cx| {
-                            v.update(cx, |this, cx| this.search_online(slot, w, cx))
-                                .ok();
-                        },
-                    ));
-                }
-                menu
+        let images = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_3p5()
+            .child(card)
+            .when_some(self.choosing, |out, slot| {
+                out.child(self.render_shots_tray(slot, window, cx))
+            })
+            .when(show_physical, |out| {
+                out.child(self.studio_section(true, cx))
+                    .when(self.physical_open, |out| {
+                        out.child(self.render_physical_media_row(
+                            overrides,
+                            store,
+                            &media_candidates,
+                            window,
+                            cx,
+                        ))
+                    })
             });
-        let media_row = self.render_media_row(overrides, two_col_row2, window, cx);
-
-        v_flex()
+        let media = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_3p5()
+            .child(self.render_media_row(overrides, window, cx))
+            .child(self.studio_section(false, cx))
+            .when(self.maintenance_open, |out| {
+                out.child(self.render_footer(overrides, store, cx))
+            });
+        let wide = viewport_rem >= STUDIO_SPLIT_REM;
+        let layout = if wide {
+            h_flex().items_start()
+        } else {
+            v_flex()
+        };
+        layout
             .w_full()
             .max_w(rems(MAX_PANEL_REM))
             .gap_3p5()
+            .children([images, media].map(|column| column.when(wide, |d| d.flex_1())))
+            .into_any_element()
+    }
+
+    fn studio_section(&self, physical: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (id, icon, key, open) = if physical {
+            (
+                "art-physical-toggle",
+                IconName::Disc,
+                "settings.art.studio.physical",
+                self.physical_open,
+            )
+        } else {
+            (
+                "art-maintenance-toggle",
+                IconName::RefreshCw,
+                "settings.art.studio.maintenance",
+                self.maintenance_open,
+            )
+        };
+        group_panel(cx)
+            .id(id)
+            .debug_selector(move || id.into())
+            .aria_label(t(key))
+            .keyboard_focusable(cx)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let state = if physical {
+                    &mut this.physical_open
+                } else {
+                    &mut this.maintenance_open
+                };
+                *state = !*state;
+                cx.notify();
+            }))
             .child(
                 h_flex()
-                    .justify_between()
+                    .p_3p5()
                     .gap_2()
-                    .flex_wrap()
-                    .child(t("settings.game.section.artwork"))
-                    .child(search),
+                    .child(Icon::new(icon).small())
+                    .child(div().flex_1().font_semibold().text_sm().child(t(key)))
+                    .child(
+                        Icon::new(if open {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .small(),
+                    ),
             )
-            .child(row1)
-            .children(tray_row1)
-            .child(row2)
-            .children(tray_row2)
-            .children(physical_row)
-            .child(media_row)
-            .child(self.render_footer(overrides, store, cx))
             .into_any_element()
+    }
+
+    fn studio_tabs(&self, cx: &mut Context<Self>) -> CapsuleTabs {
+        let slots = [
+            (ArtSlot::Cover, "art-tab-cover"),
+            (ArtSlot::Background, "art-tab-background"),
+            (ArtSlot::Wide, "art-tab-wide"),
+            (ArtSlot::Logo, "art-tab-logo"),
+            (ArtSlot::Icon, "art-tab-icon"),
+        ];
+        CapsuleTabs::new("art-tabs")
+            .selected_index(
+                slots
+                    .iter()
+                    .position(|(s, _)| *s == self.selected_slot)
+                    .unwrap_or_default(),
+            )
+            .children(
+                slots
+                    .into_iter()
+                    .map(|(slot, id)| CapsuleTab::new(slot_label(slot)).debug_selector(id)),
+            )
+            .on_click(cx.listener(move |this, index: &usize, _, cx| {
+                let slot = slots[*index].0;
+                if slot != this.selected_slot {
+                    this.selected_slot = slot;
+                    this.choosing = None;
+                    cx.notify();
+                }
+            }))
     }
 
     fn effective_url(
@@ -316,7 +290,12 @@ impl ArtworkPanel {
                 t("settings.art.source.auto"),
                 neutral_pill_tag(t("settings.art.badge.auto"), cx),
             )),
-            Source::Store | Source::None => None,
+            Source::Store => Some((
+                id("store"),
+                t("settings.art.use_store"),
+                neutral_pill_tag(t("settings.art.studio.store"), cx),
+            )),
+            Source::None => None,
         };
         h_flex()
             .items_center()
@@ -340,7 +319,7 @@ impl ArtworkPanel {
                         .compact()
                         .rounded(CAPSULE_RADIUS)
                         .icon(IconName::RotateCcw)
-                        .tooltip(reset_label.clone())
+                        .label(reset_label.clone())
                         .accessibility_label(reset_label)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_art(slot, None, cx))),
                 )
@@ -353,7 +332,7 @@ impl ArtworkPanel {
                         .compact()
                         .rounded(CAPSULE_RADIUS)
                         .icon(IconName::X)
-                        .tooltip(clear_label.clone())
+                        .label(clear_label.clone())
                         .accessibility_label(clear_label)
                         .on_click(cx.listener(move |this, _, _, cx| this.clear_slot(slot, cx))),
                 )
@@ -373,7 +352,6 @@ impl ArtworkPanel {
             store,
             logo_overlay,
             media_candidates,
-            wide_layout,
         } = ctx;
         let name = slot_id(slot);
         let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
@@ -408,6 +386,7 @@ impl ArtworkPanel {
             .items_center()
             .justify_between()
             .gap_2()
+            .flex_wrap()
             .min_h(rems(1.5))
             .child(label_with_tooltip(
                 slot_label(slot),
@@ -418,10 +397,11 @@ impl ArtworkPanel {
                 h_flex()
                     .items_center()
                     .gap_1p5()
-                    .flex_shrink_0()
+                    .flex_wrap()
                     .when(can_preview_logo, |row| {
                         row.child(
                             Button::new("art-preview-logo")
+                                .debug_selector(|| "art-preview-logo".into())
                                 .outline()
                                 .xsmall()
                                 .rounded(CAPSULE_RADIUS)
@@ -444,7 +424,6 @@ impl ArtworkPanel {
                 url: shown,
                 logo_overlay: logo_overlay.filter(|_| self.preview_logo),
                 media_candidates,
-                wide_layout,
                 online,
             },
             window,
@@ -457,13 +436,32 @@ impl ArtworkPanel {
             .flex_wrap()
             .child(
                 compact_art_btn(id("file"), IconName::FolderOpen, "settings.art.choose_file")
+                    .label(t("settings.art.badge.file"))
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.choose_file(slot, window, cx)),
                     ),
             )
+            .child(
+                compact_art_btn(
+                    id("search"),
+                    IconName::Search,
+                    if online {
+                        "settings.art.search_online"
+                    } else {
+                        "settings.art.search_unavailable"
+                    },
+                )
+                .label(t("settings.art.search_online"))
+                .disabled(!online)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.search_online(slot, window, cx)),
+                ),
+            )
             .when(accepts_screenshot(slot), |row| {
                 row.child(
                     compact_art_btn(id("shot"), IconName::Camera, "settings.art.use_screenshot")
+                        .label(t("settings.art.studio.shot"))
+                        .debug_selector(|| "art-screenshot".into())
                         .selected(choosing)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.choose_screenshot(slot, window, cx)
@@ -473,17 +471,27 @@ impl ArtworkPanel {
             .when(show_exe_button, |row| {
                 row.child(
                     compact_art_btn(id("exe"), IconName::AppWindow, "settings.art.use_exe_icon")
+                        .label(t("settings.art.source.program"))
                         .on_click(cx.listener(|this, _, window, cx| this.use_exe_icon(window, cx))),
                 )
             });
 
         group_panel(cx)
             .id(id("slot"))
+            .debug_selector(move || format!("art-slot-{name}"))
             .p_3p5()
             .gap_3()
             .when(custom, |card| card.border_color(info_tone.opacity(0.45)))
-            .child(header)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .font_semibold()
+                    .child(Icon::new(IconName::Image).small())
+                    .child(t("settings.art.studio.title")),
+            )
+            .child(self.studio_tabs(cx))
             .child(well)
+            .child(header)
             .child(actions)
             .into_any_element()
     }
@@ -499,7 +507,6 @@ impl ArtworkPanel {
             url,
             logo_overlay,
             media_candidates,
-            wide_layout,
             online,
         } = spec;
         let name = slot_id(slot);
@@ -509,7 +516,7 @@ impl ArtworkPanel {
             (th.mode.is_dark(), th.radius, th.radius_lg, th.ring);
 
         let (well_h, decode_rem) = match slot {
-            ArtSlot::Cover => (ROW1_WELL_H, 12.0),
+            ArtSlot::Cover => (13.5, 10.0),
             ArtSlot::Background => (ROW1_WELL_H, 36.0),
             ArtSlot::Wide => (ROW2_WELL_H, 22.0),
             ArtSlot::Logo => (ROW2_WELL_H, 18.0),
@@ -617,10 +624,8 @@ impl ArtworkPanel {
         div()
             .id(ElementId::Name(format!("art-well-{name}").into()))
             .relative()
-            .when(slot == ArtSlot::Cover && !wide_layout, |d| {
-                d.w(rems(11.0)).mx_auto()
-            })
-            .when(slot != ArtSlot::Cover || wide_layout, |d| d.w_full())
+            .when(slot == ArtSlot::Cover, |d| d.w(rems(9.)).mx_auto())
+            .when(slot != ArtSlot::Cover, |d| d.w_full())
             .h(rems(well_h))
             .overflow_hidden()
             .rounded(radius)

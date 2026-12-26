@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{BackupParts, Svc};
+use irori_core::process::CancellationToken;
 
 const PREFIX: &str = "irori-backup-";
 /// Backups made before an update that are kept, beside the scheduled ones.
@@ -247,28 +248,97 @@ fn prune(folder: &Path, keep: usize) -> Result<usize> {
     Ok(removed)
 }
 
-/// Copy the files of `from` into `to`, keeping files already there.
-/// Returns how many were copied.
+/// A legacy sidecar is a sibling directory, not a member of the JSON archive.
+pub fn has_backup_art(path: &Path) -> bool {
+    let dir = art_dir(path);
+    let orig = dir.join("orig");
+    !dir.is_symlink() && !orig.is_symlink() && orig.is_dir()
+}
+
+/// Copy files while preserving existing art. Never follow nested symlinks.
 fn copy_missing(from: &Path, to: &Path) -> Result<usize> {
-    let Ok(entries) = std::fs::read_dir(from) else {
+    if !from.exists() {
         return Ok(0);
-    };
+    }
+    std::fs::create_dir_all(to)?;
+    let src = from.canonicalize()?;
+    let dest = to.canonicalize()?;
+    if src.starts_with(&dest) || dest.starts_with(&src) {
+        bail!("Image source and destination overlap");
+    }
+    copy_tree(&src, &dest, &CancellationToken::new())
+}
+
+fn copy_tree(from: &Path, to: &Path, cancel: &CancellationToken) -> Result<usize> {
+    if cancel.is_cancelled() {
+        return Err(irori_runtime::download::Cancelled.into());
+    }
     std::fs::create_dir_all(to).with_context(|| format!("Cannot create {}", to.display()))?;
     let mut copied = 0;
-    for entry in entries.flatten() {
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
+    for entry in std::fs::read_dir(from)? {
+        if cancel.is_cancelled() {
+            return Err(irori_runtime::download::Cancelled.into());
+        }
+        let entry = entry?;
+        let kind = entry.file_type()?;
         let target = to.join(entry.file_name());
+        if target.is_symlink() {
+            continue;
+        }
         if kind.is_dir() {
-            copied += copy_missing(&entry.path(), &target)?;
-        } else if kind.is_file() && !target.exists() {
+            copied += copy_tree(&entry.path(), &target, cancel)?;
+        } else if kind.is_file() && !target.try_exists()? {
             std::fs::copy(entry.path(), &target)
                 .with_context(|| format!("Cannot copy to {}", target.display()))?;
             copied += 1;
         }
     }
     Ok(copied)
+}
+
+/// When requested, create the sidecar before publishing the archive. Existing
+/// sidecars belong to a previous copy and must never be overwritten or removed.
+pub(crate) fn with_art<T>(
+    path: &Path,
+    include: bool,
+    other_parts: bool,
+    cancel: &CancellationToken,
+    publish: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if !include {
+        return publish();
+    }
+    let source = art_cache();
+    if !source.try_exists()? && other_parts {
+        return publish();
+    }
+    let source = source.canonicalize()?;
+    let dir = art_dir(path);
+    let parent = dir
+        .parent()
+        .context("Expected a backup folder")?
+        .canonicalize()?;
+    if parent.starts_with(&source) || dir == path {
+        bail!("Choose a backup destination outside the downloaded image cache");
+    }
+    std::fs::create_dir(&dir)
+        .with_context(|| format!("Cannot create a new image folder at {}", dir.display()))?;
+    let result = (|| {
+        let count = copy_tree(&source, &dir.join("orig"), cancel)?;
+        if count == 0 && !other_parts {
+            bail!("There are no downloaded images to back up");
+        }
+        if cancel.is_cancelled() {
+            return Err(irori_runtime::download::Cancelled.into());
+        }
+        publish()
+    })();
+    if result.is_err()
+        && let Err(error) = irori_core::fs_guard::remove_dir_all(&dir)
+    {
+        tracing::warn!(%error, "could not clear incomplete artwork copy");
+    }
+    result
 }
 
 fn art_cache() -> PathBuf {
@@ -313,6 +383,9 @@ impl Svc {
     /// Back up when the schedule says so. Runs on the periodic tick.
     pub(crate) async fn back_up_when_due(&self) {
         let prefs = self.settings.app().backups.clone();
+        if !parts(&prefs).any() && !prefs.art {
+            return;
+        }
         let is_due = {
             let backups = self.backups();
             let state = backups.state.lock();
@@ -343,7 +416,12 @@ impl Svc {
             last
         };
         // A first run has nothing older to keep.
-        if last.is_empty() || last == version || !self.settings.app().backups.before_updates {
+        let prefs = self.settings.app().backups.clone();
+        if last.is_empty()
+            || last == version
+            || !prefs.before_updates
+            || (!parts(&prefs).any() && !prefs.art)
+        {
             return;
         }
         let _ = self
@@ -400,15 +478,20 @@ impl Svc {
             // where it is mounted.
             bail!("The backup folder {} isn’t available", folder.display());
         }
-        let mut parts = parts(&prefs);
-        if !parts.any() {
-            parts = BackupParts::ALL;
+        // BackupPrefs already fills missing legacy keys with their defaults.
+        // An explicit empty selection must never turn into a full backup.
+        let parts = parts(&prefs);
+        if !parts.any() && !prefs.art {
+            bail!("Select backup contents before saving");
         }
         let path = folder.join(file_name(chrono::Local::now(), kind));
-        self.write_backup(&path, parts)?;
-        if prefs.art {
-            copy_missing(&art_cache(), &art_dir(&path).join("orig"))?;
-        }
+        with_art(
+            &path,
+            prefs.art,
+            parts.any(),
+            &CancellationToken::new(),
+            || self.write_backup(&path, parts),
+        )?;
         prune(&folder, prefs.keep.clamp(1, MAX_LISTED as u32) as usize)?;
         Ok(path)
     }
@@ -417,6 +500,9 @@ impl Svc {
     /// here. Returns how many files were copied; none when the backup has no
     /// art.
     pub fn restore_backup_art(&self, backup: &Path) -> Result<usize> {
+        if !has_backup_art(backup) {
+            return Ok(0);
+        }
         copy_missing(&art_dir(backup).join("orig"), &art_cache())
     }
 }
@@ -542,5 +628,94 @@ mod tests {
             "b"
         );
         assert_eq!(copy_missing(&dir.path().join("none"), &to).unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::BackupsServiceExt as _;
+    use irori_services::Backend;
+
+    #[test]
+    fn backups_review_schedule_empty_is_distinct_from_older_profiles() {
+        crate::tests::isolate_paths();
+        let tmp = tempfile::tempdir().unwrap();
+        let app = Svc(Backend::start_for_tests(|_, _| Vec::new()).unwrap());
+        let mut prefs: BackupPrefs = serde_json::from_str(r#"{"schedule":"weekly"}"#).unwrap();
+        assert_eq!(parts(&prefs), BackupParts::ALL);
+        prefs.folder = tmp.path().display().to_string();
+        prefs.library = false;
+        prefs.settings = false;
+        prefs.game_settings = false;
+        prefs.playtime = false;
+        prefs.installs = false;
+        app.settings.update_app(|a| a.backups = prefs);
+        assert!(app.write_scheduled_backup(&BackupKind::Scheduled).is_err());
+        assert!(list(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn backups_review_manual_copy_round_trip_and_cancelled_art() {
+        crate::tests::isolate_paths();
+        let tmp = tempfile::tempdir().unwrap();
+        let app = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+        let source = art_cache().join("roundtrip");
+        std::fs::create_dir_all(art_cache()).unwrap();
+        std::fs::write(&source, b"test image").unwrap();
+        let path = tmp.path().join("manual.json");
+        let mut parts = BackupParts::ALL;
+        parts.settings = false;
+        parts.game_settings = false;
+        parts.playtime = false;
+        parts.installs = false;
+        app.runtime()
+            .block_on(app.save_backup_copy(path.clone(), parts, true, false))
+            .unwrap();
+        let backup = Backend::read_backup(&path).unwrap();
+        assert_eq!(backup.parts(), parts);
+        assert!(has_backup_art(&path));
+        std::fs::write(&source, b"newer").unwrap();
+        app.restore_backup_art(&path).unwrap();
+        assert_eq!(std::fs::read(&source).unwrap(), b"newer");
+        std::fs::remove_file(&source).unwrap();
+        app.restore_backup_art(&path).unwrap();
+        assert_eq!(std::fs::read(&source).unwrap(), b"test image");
+        let canceled = tmp.path().join("cancel.json");
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        assert!(
+            with_art(&canceled, true, true, &cancel, || app
+                .write_backup(&canceled, parts))
+            .is_err()
+        );
+        assert!(!canceled.exists() && !art_dir(&canceled).exists());
+    }
+
+    #[test]
+    fn backups_review_schedule_images_do_not_imply_settings() {
+        crate::tests::isolate_paths();
+        let tmp = tempfile::tempdir().unwrap();
+        let app = Svc(Backend::start_for_tests(|_, _| Vec::new()).unwrap());
+        std::fs::create_dir_all(art_cache()).unwrap();
+        std::fs::write(art_cache().join("review-cover"), b"cover").unwrap();
+        app.settings.update_app(|a| {
+            a.backups = BackupPrefs {
+                folder: tmp.path().display().to_string(),
+                settings: false,
+                game_settings: false,
+                library: false,
+                playtime: false,
+                installs: false,
+                art: true,
+                ..Default::default()
+            };
+        });
+        let path = app.write_scheduled_backup(&BackupKind::Scheduled).unwrap();
+        assert!(art_dir(&path).join("orig/review-cover").is_file());
+        assert!(
+            !Backend::read_backup(&path).unwrap().parts().any(),
+            "Selecting only downloaded images must never include all app and game settings"
+        );
     }
 }

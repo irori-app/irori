@@ -677,3 +677,108 @@ fn emulated_launch_excludes_pc_presets(cx: &mut gpui_kit::TestAppContext) {
         }
     });
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn fsr_sharpness_shows_effective_runtime_value_and_keeps_custom_settings(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use super::{FormTarget, SettingsForm};
+    use gpui_kit::AppContext as _;
+    use gpui_kit::component::IndexPath;
+    use irori_core::{GameId, Runner};
+    let id = GameId::new(Runner::Sideload, "fsr-test");
+    let game = id.clone();
+    let (handle, form) = crate::ui_tests::open(cx, move |w, cx| {
+        SettingsForm::new(FormTarget::Game(game), w, cx)
+    });
+    cx.update_window(handle, |_, w, cx| {
+        form.update(cx, |f, cx| {
+            f.write_for_test("enableFSR", true.into(), w, cx);
+            let selected = |f: &SettingsForm, cx: &gpui_kit::App| {
+                f.choices["maxSharpness"].read(cx).selected_index(cx)
+            };
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(1)));
+            assert!(
+                !irori_ui::backend(cx)
+                    .settings
+                    .overrides(&id)
+                    .is_overridden("maxSharpness")
+            );
+            f.write_for_test("maxSharpness", 4.into(), w, cx);
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(3)));
+            f.reset_for_test("maxSharpness", w, cx);
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(1)));
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn game_saves_restore_automation_keeps_cloud_and_other_overrides(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use crate::form::{FormTarget, SettingsForm};
+    use crate::registry::FieldSection;
+    use gpui_kit::VisualTestContext;
+    use irori_core::{GameId, Runner};
+    let id = GameId::new(Runner::Gog, "save-automation");
+    let target = id.clone();
+    let (window, form) = crate::ui_tests::open(cx, move |w, cx| {
+        let mut form = SettingsForm::new(FormTarget::Game(target), w, cx);
+        form.set_sections(vec![FieldSection::CloudSaves], cx);
+        form
+    });
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.update(|w, cx| {
+        form.update(cx, |form, cx| {
+            form.write(
+                "iroriLudusaviAutoBackup",
+                serde_json::json!(!form.bool_value("iroriLudusaviAutoBackup")),
+                w,
+                cx,
+            );
+            form.write(
+                "iroriLudusaviInterval",
+                serde_json::json!(if form.value("iroriLudusaviInterval")
+                    == Some(&serde_json::json!(15))
+                {
+                    60
+                } else {
+                    15
+                }),
+                w,
+                cx,
+            );
+            form.write(
+                "autoSyncSaves",
+                serde_json::json!(!form.bool_value("autoSyncSaves")),
+                w,
+                cx,
+            );
+            form.supports_cloud_saves = true;
+            form.offers_save_backups = true;
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let states = |cx: &gpui_kit::App| {
+        let o = irori_ui::backend(cx).settings.overrides(&id);
+        [
+            "iroriLudusaviAutoBackup",
+            "iroriLudusaviInterval",
+            "autoSyncSaves",
+        ]
+        .map(|key| o.is_overridden(key))
+    };
+    assert_eq!(vcx.read(states), [true, true, true]);
+    assert!(vcx.debug_bounds("row-iroriLudusaviInterval").is_some());
+    let hit = vcx
+        .debug_bounds("save-automation-defaults")
+        .expect("no direct way to restore both backup options")
+        .center();
+    vcx.simulate_click(hit, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(vcx.read(states), [false, false, true]);
+}

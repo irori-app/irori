@@ -71,7 +71,7 @@ impl SyncPanel {
                 .icon(IconName::CloudDownload)
                 .label(t("settings.sync.copies.find"))
                 .loading(self.finding)
-                .disabled(self.finding)
+                .disabled(self.finding || !self.can_sync(cx))
                 .on_click(cx.listener(|this, _, window, cx| this.find_devices(window, cx)))
                 .into_any_element(),
             cx,
@@ -115,7 +115,7 @@ impl SyncPanel {
                         })
                         .dropdown_caret(!device_bringing)
                         .loading(device_bringing)
-                        .disabled(self.bringing.is_some());
+                        .disabled(self.bringing.is_some() || !self.can_sync(cx));
                     if self.bringing.is_some() {
                         btn.into_any_element()
                     } else {

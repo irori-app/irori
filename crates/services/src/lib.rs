@@ -132,7 +132,7 @@ pub use achievements::{
 pub use app_update::{AppUpdateStatus, InstallKind, Release, SelfInstall, SystemPackageManager};
 pub use artwork_fill::{
     ArtworkFillKind, ArtworkFillProgress, ArtworkFillReport, ArtworkFillState, ArtworkFillSummary,
-    ArtworkUndoEntry, has_missing_artwork,
+    ArtworkReviewAction, ArtworkUndoEntry, has_missing_artwork,
 };
 pub use audio::{GameAudio, Volume, VolumeTarget};
 pub use backup_paths::Remap;

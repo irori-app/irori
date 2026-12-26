@@ -45,6 +45,7 @@ impl ArtworkPanel {
             )))
             .child(
                 Button::new("art-shots-close")
+                    .debug_selector(|| "art-shots-close".into())
                     .ghost()
                     .xsmall()
                     .compact()
@@ -169,9 +170,11 @@ impl ArtworkPanel {
                         h_flex()
                             .items_center()
                             .gap_2()
+                            .flex_wrap()
                             .when(custom_n >= 2, |row| {
                                 row.child(
                                     Button::new("art-reset-all")
+                                        .debug_selector(|| "art-reset-all".into())
                                         .ghost()
                                         .small()
                                         .rounded(CAPSULE_RADIUS)
@@ -187,6 +190,7 @@ impl ArtworkPanel {
                             })
                             .child(
                                 Button::new("art-refetch")
+                                    .debug_selector(|| "art-refetch".into())
                                     .outline()
                                     .small()
                                     .rounded(CAPSULE_RADIUS)

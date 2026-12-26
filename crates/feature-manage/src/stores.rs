@@ -169,6 +169,7 @@ struct StoresTabRequest {
     tab: StoresTab,
     game: Option<GameId>,
     collection: Option<ModCollectionRef>,
+    configs: Option<irori_ui::hooks::manage::ModConfigTarget>,
     runner: Option<Runner>,
     launcher: Option<irori_ui::store_ports::launchers::LauncherKind>,
     xbox_app: bool,
@@ -181,6 +182,7 @@ impl StoresTabRequest {
             tab,
             game: None,
             collection: None,
+            configs: None,
             runner: None,
             launcher: None,
             xbox_app: false,
@@ -292,6 +294,22 @@ pub fn request_mod_store_collection(col: ModCollectionRef, cx: &mut gpui_kit::Ap
 /// Request `Stores > Mods` for `game` and navigate to `Route::Stores`.
 pub fn open_mod_store(game: GameId, _window: &mut Window, cx: &mut gpui_kit::App) {
     request_mod_store(Some(game), cx);
+    irori_ui::navigate(irori_ui::Route::Stores, cx);
+}
+
+/// Open a mod's configuration without dropping an editor draft from another game.
+pub fn open_mod_configs(
+    target: irori_ui::hooks::manage::ModConfigTarget,
+    _w: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    post_tab_request(
+        StoresTabRequest {
+            configs: Some(target),
+            ..StoresTabRequest::for_tab(StoresTab::Mods)
+        },
+        cx,
+    );
     irori_ui::navigate(irori_ui::Route::Stores, cx);
 }
 
@@ -449,13 +467,23 @@ impl StoresView {
             }
             StoresTab::Mods => {
                 if let Some(existing) = &self.mod_store {
-                    if let Some(gid) = req.game {
+                    if let Some(target) = req.configs {
+                        (existing.open_configs)(target, window, cx);
+                    } else if let Some(gid) = req.game {
                         (existing.select_game)(gid, window, cx);
                     }
                     if let Some(col) = req.collection {
                         (existing.open_collection)(col, window, cx);
                     }
-                } else if let Some(mods) = irori_ui::hooks::mod_store_tab(req.game, window, cx) {
+                } else if let Some(mods) = irori_ui::hooks::mod_store_tab(
+                    req.game
+                        .or_else(|| req.configs.as_ref().map(|(id, _)| id.clone())),
+                    window,
+                    cx,
+                ) {
+                    if let Some(target) = req.configs {
+                        (mods.open_configs)(target, window, cx);
+                    }
                     if let Some(col) = req.collection {
                         (mods.open_collection)(col, window, cx);
                     }

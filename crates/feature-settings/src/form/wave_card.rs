@@ -5,7 +5,7 @@ use gpui_kit::{AnyElement, App, Div, ParentElement as _, SharedString, Styled as
 use irori_ui::components::divided_stack;
 use irori_ui::surface::icon_halo;
 
-pub(super) fn card(
+pub(crate) fn card(
     title: SharedString,
     icon: IconName,
     first: bool,

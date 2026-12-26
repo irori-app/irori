@@ -40,6 +40,7 @@ USER_INSTALLED = {
     "irori",
     "kscreen-doctor",
     "mangohud",
+    "mangoapp",  # Optional MangoHud companion used with Gamescope.
     "snap",
     "steam",
     "sunshine",

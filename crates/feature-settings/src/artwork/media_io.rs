@@ -45,6 +45,7 @@ pub(super) struct SlotProbe {
     pub(super) path: String,
     pub(super) info: Option<MediaProbe>,
     pub(super) poster: Option<String>,
+    pub(super) tracks: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -100,7 +101,12 @@ pub(super) fn remember_dir(kind: MediaKind, picked: &Path, is_dir: bool, cx: &Ap
     .detach();
 }
 
-pub(super) fn toggle_audition(path: &str, label: SharedString, cx: &mut App) {
+pub(super) fn toggle_audition(
+    path: &str,
+    main_track: Option<String>,
+    label: SharedString,
+    cx: &mut App,
+) {
     let ctrl = ambient_media::controller(cx);
     let already = ctrl.read(cx).audition_label().is_some_and(|l| l == &label);
     if already {
@@ -118,7 +124,9 @@ pub(super) fn toggle_audition(path: &str, label: SharedString, cx: &mut App) {
         fade_in_ms: 200,
         prewarm_silence_ms: 0,
     };
-    ctrl.update(cx, |this, cx| this.start_audition(req, label, cx));
+    ctrl.update(cx, |this, cx| {
+        this.start_audition_with_main_track(req, label, main_track, cx)
+    });
 }
 
 pub(super) fn audition_label(kind: MediaKind, key: &str) -> SharedString {
@@ -177,6 +185,7 @@ impl ArtworkPanel {
             slot.path = path.clone();
             slot.info = None;
             slot.poster = None;
+            slot.tracks.clear();
             if path.is_empty() {
                 continue;
             }
@@ -185,17 +194,26 @@ impl ArtworkPanel {
             let task = irori_ui::state::run_infallible(cx, async move {
                 let info = b.probe_local_media(p.clone()).await;
                 let poster = if kind == MediaKind::Video && info.exists {
-                    b.video_poster(p)
+                    b.video_poster(p.clone())
                         .await
                         .ok()
                         .map(|x| x.to_string_lossy().into_owned())
                 } else {
                     None
                 };
-                (info, poster)
+                let tracks = if kind == MediaKind::Audio && info.is_dir {
+                    b.list_audio_folder(p)
+                        .await
+                        .into_iter()
+                        .filter_map(|t| t.file_name().map(|n| n.to_string_lossy().into_owned()))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                (info, poster, tracks)
             });
             cx.spawn(async move |this, cx| {
-                let Some((info, poster)) = task.await else {
+                let Some((info, poster, tracks)) = task.await else {
                     return;
                 };
                 this.update(cx, |this, cx| {
@@ -204,8 +222,7 @@ impl ArtworkPanel {
                         MediaKind::Audio => &mut this.media.audio,
                     };
                     if slot.path == path {
-                        slot.info = Some(info);
-                        slot.poster = poster;
+                        (slot.info, slot.poster, slot.tracks) = (Some(info), poster, tracks);
                         cx.notify();
                     }
                 })
@@ -228,7 +245,7 @@ impl ArtworkPanel {
         });
         match kind {
             MediaKind::Video => next.preview_video = cleaned,
-            MediaKind::Audio => next.preview_audio = cleaned,
+            MediaKind::Audio => next.set_preview_audio(cleaned),
         }
         let lbl = audition_label(kind, &self.id.key());
         if ambient_media::controller(cx)
@@ -238,6 +255,16 @@ impl ArtworkPanel {
         {
             ambient_media::stop_audition(cx);
         }
+        let b = backend(cx);
+        let id = self.id.clone();
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
+            .detach();
+        cx.notify();
+    }
+
+    pub(super) fn set_main_track(&mut self, value: Option<String>, cx: &mut Context<Self>) {
+        let mut next = self.overrides(cx);
+        next.set_preview_audio_main_track(value.as_deref());
         let b = backend(cx);
         let id = self.id.clone();
         irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
@@ -256,7 +283,7 @@ impl ArtworkPanel {
         for path in paths {
             if path.is_dir() {
                 remember_dir(MediaKind::Audio, path, true, cx);
-                next.preview_audio = Some(path.to_string_lossy().into_owned());
+                next.set_preview_audio(Some(path.to_string_lossy().into_owned()));
                 changed = true;
             } else if MediaKind::Video.matches(path) {
                 remember_dir(MediaKind::Video, path, false, cx);
@@ -264,7 +291,7 @@ impl ArtworkPanel {
                 changed = true;
             } else if MediaKind::Audio.matches(path) {
                 remember_dir(MediaKind::Audio, path, false, cx);
-                next.preview_audio = Some(path.to_string_lossy().into_owned());
+                next.set_preview_audio(Some(path.to_string_lossy().into_owned()));
                 changed = true;
             }
         }

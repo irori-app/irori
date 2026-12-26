@@ -22,7 +22,7 @@ use gpui_kit::{
 use irori_core::GameOverrides;
 use irori_ui::ambient_media::{self, display_name};
 use irori_ui::backend;
-use irori_ui::components::{ArtImage, art_image, physical_width};
+use irori_ui::components::{ArtImage, TrackSelectLabels, art_image, physical_width, track_select};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
@@ -176,7 +176,6 @@ impl ArtworkPanel {
     pub(super) fn render_media_row(
         &self,
         overrides: &GameOverrides,
-        two_col: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -196,13 +195,14 @@ impl ArtworkPanel {
             .items_center()
             .justify_between()
             .gap_2()
+            .flex_wrap()
             .pt_1()
             .child(
-                div()
-                    .text_xs()
+                h_flex()
+                    .gap_2()
                     .font_semibold()
-                    .text_color(c.muted)
-                    .child(t("settings.field.ambient_scope.label")),
+                    .child(Icon::new(IconName::Music).small())
+                    .child(t("settings.art.studio.music")),
             )
             .child(download_btn);
 
@@ -245,29 +245,13 @@ impl ArtworkPanel {
         let video_card = self.render_media_card(MediaKind::Video, overrides, window, cx);
         let audio_card = self.render_media_card(MediaKind::Audio, overrides, window, cx);
 
-        let cards: AnyElement = if two_col {
-            h_flex()
-                .w_full()
-                .items_stretch()
-                .gap_3p5()
-                .child(div().flex_1().min_w_0().child(video_card))
-                .child(div().flex_1().min_w_0().child(audio_card))
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(video_card)
-                .child(audio_card)
-                .into_any_element()
-        };
-
         v_flex()
             .w_full()
             .gap_2p5()
             .child(header)
             .children(ffmpeg_hint)
-            .child(cards)
+            .child(video_card)
+            .child(audio_card)
             .into_any_element()
     }
 
@@ -421,6 +405,9 @@ impl ArtworkPanel {
                     }),
             );
 
+        let main_track = (kind == MediaKind::Audio)
+            .then_some(overrides.preview_audio_main_track.as_deref())
+            .flatten();
         let state = MediaCardState {
             kind,
             active_path,
@@ -430,12 +417,16 @@ impl ArtworkPanel {
             empty_folder,
             lbl,
             playing,
+            main_track,
         };
         let well = self.render_media_card_well(&state, window, cx);
         let actions = self.render_media_card_actions(&state, cx);
+        let main_track_picker =
+            self.render_main_track_picker(kind, is_dir, &probe.tracks, main_track, cx);
 
         group_panel(cx)
             .id(id("card"))
+            .debug_selector(move || format!("art-media-card-{name}"))
             .p_3p5()
             .gap_3()
             .when(missing || empty_folder, |card| {
@@ -452,8 +443,36 @@ impl ArtworkPanel {
             }))
             .child(header)
             .child(well)
+            .children(main_track_picker)
             .child(actions)
             .into_any_element()
+    }
+
+    fn render_main_track_picker(
+        &self,
+        kind: MediaKind,
+        is_dir: bool,
+        tracks: &[String],
+        main_track: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if kind != MediaKind::Audio || !is_dir || tracks.len() < 2 {
+            return None;
+        }
+        let entity = cx.entity().clone();
+        Some(track_select(
+            "settings-theme-audio",
+            tracks,
+            main_track,
+            TrackSelectLabels {
+                title: t("settings.art.media.main_track"),
+                none_shuffle: t("settings.art.media.main_track_none"),
+            },
+            std::rc::Rc::new(move |next, _, cx| {
+                entity.update(cx, |this, cx| this.set_main_track(next, cx));
+            }),
+            cx,
+        ))
     }
 
     fn render_media_card_well(
@@ -558,7 +577,11 @@ impl ArtworkPanel {
             .id(id)
             .relative()
             .w_full()
-            .h(rems(ROW2_WELL_H))
+            .h(rems(if s.active_path.is_none() {
+                4.0
+            } else {
+                ROW2_WELL_H
+            }))
             .overflow_hidden()
             .rounded(radius)
             .bg(c.muted_bg)
@@ -587,6 +610,7 @@ impl ArtworkPanel {
         if let Some(p) = s.active_path {
             let can_play = !s.missing && !s.empty_folder;
             let play_path = p.to_string();
+            let main_track = s.main_track.map(str::to_owned);
             let lbl = s.lbl.clone();
             h_flex()
                 .items_center()
@@ -607,7 +631,9 @@ impl ArtworkPanel {
                             "settings.art.media.play"
                         }))
                         .disabled(!can_play)
-                        .on_click(move |_, _, cx| toggle_audition(&play_path, lbl.clone(), cx)),
+                        .on_click(move |_, _, cx| {
+                            toggle_audition(&play_path, main_track.clone(), lbl.clone(), cx)
+                        }),
                 )
                 .child(
                     compact_art_btn(id("file"), IconName::File, "settings.art.choose_file")
@@ -670,4 +696,5 @@ struct MediaCardState<'a> {
     empty_folder: bool,
     lbl: SharedString,
     playing: bool,
+    main_track: Option<&'a str>,
 }

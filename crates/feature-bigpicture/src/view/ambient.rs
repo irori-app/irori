@@ -654,7 +654,7 @@ fn set_game_media_override(id: GameId, is_video: bool, val: Option<String>, cx: 
     if is_video {
         o.preview_video = val;
     } else {
-        o.preview_audio = val;
+        o.set_preview_audio(val);
     }
     let b = irori_ui::backend(cx);
     irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, o).await }).detach();

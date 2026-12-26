@@ -672,7 +672,7 @@ impl SideloadDialog {
                 ov_changed = true;
             }
             if own.preview_audio != preview_audio {
-                own.preview_audio = preview_audio;
+                own.set_preview_audio(preview_audio);
                 ov_changed = true;
             }
             if ov_changed {

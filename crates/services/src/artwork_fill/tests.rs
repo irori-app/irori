@@ -207,7 +207,7 @@ async fn find_missing_artwork_fills_empty_slots_respects_cleared_and_undoes() {
     assert_eq!(backend.missing_artwork_backlog_count(), 1);
     let cancel = CancellationToken::new();
     let report = backend
-        .find_missing_artwork(std::slice::from_ref(&id), true, cancel, |_| {})
+        .find_missing_artwork(std::slice::from_ref(&id), true, cancel, |_| {}, None)
         .await;
     assert_eq!(report.attempted, 1);
     assert_eq!(report.filled_games, 1);
@@ -294,6 +294,7 @@ async fn negative_match_memory_skips_rechecks_unless_forced() {
             false,
             CancellationToken::new(),
             |_| {},
+            None,
         )
         .await;
     assert_eq!(report.attempted, 1);
@@ -310,6 +311,7 @@ async fn negative_match_memory_skips_rechecks_unless_forced() {
             false,
             CancellationToken::new(),
             |_| {},
+            None,
         )
         .await;
     assert_eq!(repeat.attempted, 0);
@@ -321,6 +323,7 @@ async fn negative_match_memory_skips_rechecks_unless_forced() {
             true,
             CancellationToken::new(),
             |_| {},
+            None,
         )
         .await;
     assert_eq!(forced.attempted, 1);
@@ -343,7 +346,7 @@ async fn pre_cancelled_run_stops_immediately() {
     let cancel = CancellationToken::new();
     cancel.cancel();
     let report = backend
-        .find_missing_artwork(std::slice::from_ref(&id), true, cancel, |_| {})
+        .find_missing_artwork(std::slice::from_ref(&id), true, cancel, |_| {}, None)
         .await;
     assert!(report.cancelled);
     assert_eq!(report.filled_games, 0);
@@ -466,6 +469,7 @@ async fn emulated_game_fills_from_gamedb_and_lutris_wikipedia_service_lookups_wo
             true,
             CancellationToken::new(),
             |_| {},
+            None,
         )
         .await;
     assert_eq!(report.filled_games, 1);
@@ -577,6 +581,7 @@ async fn speculative_libretro_cover_is_replaced_and_metadata_persisted_on_bulk_f
             true,
             CancellationToken::new(),
             |_| {},
+            None,
         )
         .await;
     assert_eq!(report.filled_games, 1);
@@ -599,4 +604,76 @@ async fn speculative_libretro_cover_is_replaced_and_metadata_persisted_on_bulk_f
     assert_eq!(updated.developer.as_deref(), Some("Retro Studios"));
     assert_eq!(updated.publisher.as_deref(), Some("Nintendo"));
     assert_eq!(updated.genres, ["Shooter"]);
+}
+
+#[tokio::test]
+async fn backlog_selection_must_be_reviewed_before_writing() {
+    crate::tests::isolate_paths();
+    let game = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: "review-tibia".into(),
+        title: "Tibia".into(),
+        ..Default::default()
+    };
+    let id = game.id();
+    let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
+    let b = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    b.settings.update_app(|s| {
+        s.gamedb = false;
+        s.lutris = false;
+        s.igdb = false;
+    });
+    let server = mock_sgdb_server(true);
+    b.set_steamgrid_endpoints(Endpoints {
+        base: server.url(""),
+    });
+    b.set_test_steamgrid_key(ApiKey::new("test-key-artwork-fill"));
+    b.rebuild_library();
+    b.run_coordinated_artwork_fill(
+        vec![id.clone()],
+        ArtworkFillKind::LibraryBacklog,
+        true,
+        true,
+    )
+    .await;
+    assert!(
+        b.game(&id).unwrap().art_background.is_none(),
+        "No game artwork should change until review is accepted"
+    );
+    let ArtworkFillState::Review {
+        revision,
+        games: 1,
+        backgrounds: 1,
+        ..
+    } = b.artwork_fill_state()
+    else {
+        panic!("missing review")
+    };
+    b.resolve_artwork_review(revision, false);
+    assert_eq!(b.artwork_fill_state(), ArtworkFillState::Idle);
+    assert!(b.game(&id).unwrap().art_background.is_none());
+    b.run_coordinated_artwork_fill(
+        vec![id.clone()],
+        ArtworkFillKind::LibraryBacklog,
+        true,
+        true,
+    )
+    .await;
+    let ArtworkFillState::Review { revision: new, .. } = b.artwork_fill_state() else {
+        panic!("missing second review")
+    };
+    b.resolve_artwork_review(revision, true);
+    assert!(b.game(&id).unwrap().art_background.is_none());
+    b.userdata.set_overrides(
+        &id,
+        GameOverrides {
+            cleared_art: [ArtSlotKind::Logo].into_iter().collect(),
+            ..Default::default()
+        },
+    );
+    b.resolve_artwork_review(new, true);
+    assert!(b.game(&id).unwrap().art_background.is_some());
+    assert!(b.game(&id).unwrap().art_logo.is_none());
+    assert_eq!(b.undo_last_artwork_fill(), 1);
+    assert!(b.game(&id).unwrap().art_background.is_none());
 }

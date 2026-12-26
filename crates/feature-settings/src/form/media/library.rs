@@ -1,7 +1,7 @@
 //! Library artwork coverage, with the real backlog job and score progress.
 use super::*;
 use gpui_kit::component::progress::Progress;
-use irori_services::{ArtworkFillKind, ArtworkFillState};
+use irori_services::{ArtworkFillState, ArtworkReviewAction};
 use irori_ui::components::GameCover;
 
 fn meter(id: &'static str, label: SharedString, count: usize, total: usize, color: Hsla) -> Div {
@@ -126,11 +126,10 @@ impl SettingsForm {
                                     .map(|g| g.id())
                                     .collect::<Vec<_>>();
                                 if !ids.is_empty() {
-                                    backend(cx).start_artwork_fill(
+                                    backend(cx).artwork_review(ArtworkReviewAction::Search {
                                         ids,
-                                        ArtworkFillKind::LibraryBacklog,
-                                        true,
-                                    );
+                                        force_retry: true,
+                                    });
                                 }
                             }),
                         )

@@ -27,7 +27,7 @@ mod saves_layout;
 mod search_render;
 #[cfg(test)]
 mod tests;
-mod wave_card;
+pub(crate) mod wave_card;
 mod wine_tuning;
 
 #[derive(Clone, Copy)]
