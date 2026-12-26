@@ -216,8 +216,27 @@ impl SettingsForm {
                 Size::Small,
                 None,
                 Some(t("settings.github.clear")),
-                Box::new(cx.listener(|this, _, window, cx| {
-                    this.write("githubApiToken", Value::String(String::new()), window, cx);
+                Box::new(cx.listener(|_, _, window, cx| {
+                    let view = cx.entity().downgrade();
+                    crate::general_widgets::confirm_forget(
+                        "github-token",
+                        "GitHub",
+                        t("settings.github.clear"),
+                        move |w, cx| {
+                            if let Some(view) = view.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.write(
+                                        "githubApiToken",
+                                        Value::String(String::new()),
+                                        w,
+                                        cx,
+                                    )
+                                });
+                            }
+                        },
+                        window,
+                        cx,
+                    );
                 })),
             );
             b.debug_id = Some(SharedString::new_static("github-token-clear"));

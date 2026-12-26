@@ -36,10 +36,10 @@ fn colour(shape: Shape, button: PadButton) -> &'static str {
         (Shape::PlayStation, East) => "#d12b4c",
         (Shape::PlayStation, West) => "#ac3692",
         (Shape::PlayStation, North) => "#008065",
-        (Shape::Offset, South) => "#87e767",
-        (Shape::Offset, East) => "#ff6256",
-        (Shape::Offset, West) => "#57b9ff",
-        (Shape::Offset, North) => "#ffd453",
+        (Shape::Offset | Shape::SteamController, South) => "#87e767",
+        (Shape::Offset | Shape::SteamController, East) => "#ff6256",
+        (Shape::Offset | Shape::SteamController, West) => "#57b9ff",
+        (Shape::Offset | Shape::SteamController, North) => "#ffd453",
         _ => "#f2f6ff",
     }
 }
@@ -50,8 +50,10 @@ pub(super) fn write(out: &mut String, shape: Shape, button: PadButton) -> fmt::R
         Shape::PlayStation => ControllerKind::PlayStation5,
         Shape::Nintendo => ControllerKind::Nintendo,
         Shape::Offset => ControllerKind::Xbox,
+        Shape::SteamController => ControllerKind::SteamController,
     };
     let (label, scale) = match button {
+        RightStickClick if shape == Shape::SteamController => ("RP", 0.92),
         Guide if shape == Shape::PlayStation => ("PS", 0.82),
         Guide | Start | Select | DPadUp | DPadDown | DPadLeft | DPadRight => return Ok(()),
         South | East | West | North => (family.button_label(button), 1.22),

@@ -7,16 +7,22 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+steam-controller = ["dep:irori-steam-controller", "dep:irori-gamepad", "irori-gamepad/steam-controller"]
+
 [dependencies]
 irori-core.workspace = true
 irori-depot.workspace = true
 irori-extras.workspace = true
+irori-gamepad = { workspace = true, optional = true }
 irori-platform.workspace = true
 irori-reshade.workspace = true
 irori-rtss.workspace = true
 irori-runtime.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true
+irori-steam-controller = { workspace = true, optional = true }
 irori-sunshine.workspace = true
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }

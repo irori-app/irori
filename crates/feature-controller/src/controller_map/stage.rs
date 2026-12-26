@@ -141,7 +141,6 @@ impl ButtonMapPanel {
         } else {
             layout_family_name(shown).into()
         };
-        let profile = Self::active_profile_display_name(prefs);
         let stage = div()
             .debug_selector(|| "device-controller-svg".into())
             .image_cache(self.images.clone())
@@ -153,6 +152,11 @@ impl ButtonMapPanel {
             .children(keys);
         panel_card(cx)
             .debug_selector(|| "device-controller-map".into())
+            .child(super::overview::devices::heading(
+                IconName::Gamepad2,
+                "settings.field.panel_button_map.label",
+                cx,
+            ))
             .child(div().w_full().flex().justify_center().py_2().child(stage))
             .child(
                 row_between()
@@ -163,15 +167,11 @@ impl ButtonMapPanel {
                     .border_t_1()
                     .border_color(c.hairline)
                     .child(txt_xs_bold(details, c.fg))
-                    .child(
-                        row()
-                            .gap_2()
-                            .child(txt_xs(
-                                t("settings.controller_map.games.profile_label"),
-                                c.muted,
-                            ))
-                            .child(txt_xs_bold(profile, c.fg).min_w_0().truncate()),
-                    ),
+                    .child(super::overview::devices::link(
+                        "device-test",
+                        "settings.subtab.controller.test",
+                        "controller/test",
+                    )),
             )
             .into_any_element()
     }

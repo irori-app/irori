@@ -940,5 +940,10 @@
   "ui.xbox.runtime_body": "{title} a besoin d’une version de Wine contenant xgameruntime.dll, absente de Wine et Proton classiques. Installez Nexus Runtime dans le gestionnaire Wine, puis choisissez-le dans les réglages Wine du jeu.",
   "ui.xbox.runtime_hint": "Le jeu n’a pas été lancé.",
   "ui.xbox.runtime_title": "Un environnement pour les jeux du Microsoft Store est nécessaire",
-  "ui.settings_transfer.key.wine_dpi": "Mise à l'échelle DPI Wine"
+  "ui.settings_transfer.key.wine_dpi": "Mise à l'échelle DPI Wine",
+  "ui.controller_hint.back": "Retour",
+  "ui.controller_hint.scroll": "Défiler",
+  "ui.controller_hint.search": "Rechercher",
+  "ui.controller_hint.select": "Sélectionner",
+  "ui.controller_hint.tabs": "Changer d'onglet"
 }

@@ -35,6 +35,10 @@ pub(super) fn full_width_text(path: &str) -> bool {
             | "language"
             | "targetExe"
             | "iroriWorkingDir"
+            | "iroriWebDownloads.defaultFolder"
+            | "iroriWebDownloads.aria2Path"
+            | "iroriSunshine.address"
+            | "discordClientId"
             | "iroriSessionTrackProcess"
             | "iroriSessionTrackFolder"
     )
@@ -223,7 +227,7 @@ impl SettingsForm {
                     .disabled(disabled)
                     .accessibility_label(label)
                     .on_change(cx.listener(move |this, on: &bool, window, cx| {
-                        this.write(path, Value::Bool(*on ^ inverted), window, cx)
+                        this.toggle_preference(path, *on ^ inverted, window, cx)
                     }))
                     .into_any_element()
             }
@@ -426,8 +430,8 @@ impl SettingsForm {
                     .when(full_path, |d| d.w_full())
                     .when(!full_path && wide && !compact_pair, |d| d.w_80())
                     .when(!full_path && wide && compact_pair, |d| d.w_48())
-                    .when(!wide && !compact_pair, |d| d.w_24())
-                    .when(!wide && compact_pair, |d| d.w_20())
+                    .when(!full_path && !wide && !compact_pair, |d| d.w_24())
+                    .when(!full_path && !wide && compact_pair, |d| d.w_20())
                     .child(
                         Input::new(state)
                             .id(id("field"))

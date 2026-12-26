@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "모드 도구",
   "bigpicture.mods.up_to_date": "모든 모드가 최신 상태입니다.",
   "bigpicture.mods.updates_count": "{count}개 있음",
-  "bigpicture.mods.updates_found": "{count}개의 모드 업데이트가 있습니다."
+  "bigpicture.mods.updates_found": "{count}개의 모드 업데이트가 있습니다.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "데스크톱",
+  "bigpicture.quick.steam_controller_game": "게임",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller 모드: {value}"
 }

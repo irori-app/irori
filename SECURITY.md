@@ -172,6 +172,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/romm` (`crates/romm/src/lib.rs`)
 - `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
+- `crates/steam-controller` (`crates/steam-controller/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/services` (`crates/services/src/lib.rs`)
 - `crates/services-backups` (`crates/services-backups/src/lib.rs`)

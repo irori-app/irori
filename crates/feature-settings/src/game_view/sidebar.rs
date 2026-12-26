@@ -374,19 +374,7 @@ impl GameSettingsView {
         }
 
         let hairline = irori_ui::surface::hairline_color(cx);
-        let highlight_on = self.changed_index.is_some();
-        let highlight_tip = if !highlight_on {
-            t("settings.game.highlight_changed_tip")
-        } else if overridden == 0 {
-            t("settings.game.highlight_changed_none")
-        } else if overridden == 1 {
-            t("settings.game.highlight_changed_count_one")
-        } else {
-            t_args(
-                "settings.game.highlight_changed_count_other",
-                &[("count", &overridden.to_string())],
-            )
-        };
+        let highlight_tip = self.highlight_tip(overridden);
         let highlight_footer = h_flex()
             .pt_2()
             .mt_1()
@@ -398,7 +386,7 @@ impl GameSettingsView {
                     id: "game-settings-highlight-changed",
                     label: t("settings.nav.highlight_changed"),
                     tooltip: highlight_tip,
-                    checked: highlight_on,
+                    checked: self.changed_index.is_some(),
                     has_changes: overridden > 0,
                     count_badge: None,
                     on_click: Box::new(
@@ -408,6 +396,7 @@ impl GameSettingsView {
                 cx,
             ));
         v_flex()
+            .relative()
             .track_focus(&self.nav_focus)
             .w(rems(16.))
             .h_full()
@@ -470,10 +459,29 @@ impl GameSettingsView {
             })
             .child(list)
             .child(highlight_footer)
+            .child(irori_ui::focus_zones::track_zone_bounds(
+                irori_ui::focus_zones::ZoneSlot::SubNav,
+            ))
     }
 }
 
 impl GameSettingsView {
+    fn highlight_tip(&self, overridden: usize) -> gpui_kit::SharedString {
+        let highlight_on = self.changed_index.is_some();
+        if !highlight_on {
+            t("settings.game.highlight_changed_tip")
+        } else if overridden == 0 {
+            t("settings.game.highlight_changed_none")
+        } else if overridden == 1 {
+            t("settings.game.highlight_changed_count_one")
+        } else {
+            t_args(
+                "settings.game.highlight_changed_count_other",
+                &[("count", &overridden.to_string())],
+            )
+        }
+    }
+
     fn changed_button(
         &self,
         searching: bool,

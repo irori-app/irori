@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Mod 工具",
   "bigpicture.mods.up_to_date": "所有 Mod 均为最新。",
   "bigpicture.mods.updates_count": "{count} 个可用",
-  "bigpicture.mods.updates_found": "有 {count} 个 Mod 可更新。"
+  "bigpicture.mods.updates_found": "有 {count} 个 Mod 可更新。",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "桌面",
+  "bigpicture.quick.steam_controller_game": "游戏",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller 模式：{value}"
 }

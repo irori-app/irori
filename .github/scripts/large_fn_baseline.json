@@ -24,7 +24,6 @@
   "crates/feature-bp-tuning/src/perf_studio/scope_picker.rs::render_perf_scope_picker": 232,
   "crates/feature-controller/src/controller_map/calibrate/dashboard.rs::render_cal_stage_wing": 202,
   "crates/feature-controller/src/controller_map/overview/diagram_stage.rs::render_nav_diagram": 220,
-  "crates/feature-controller/src/replay/capture_storage.rs::render_capture_audio_card": 224,
   "crates/feature-controller/src/replay/hero.rs::render_recorder_footer": 274,
   "crates/feature-discover/src/deals/controls.rs::render_filters_body": 217,
   "crates/feature-downloads/src/downloads/add_dialog_parts.rs::render_bt_notice": 315,

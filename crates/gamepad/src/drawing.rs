@@ -26,6 +26,8 @@ pub enum Shape {
     PlayStation,
     /// Nintendo Switch Pro Controller layout with parted matte grips and Home/Capture cluster.
     Nintendo,
+    /// Valve Steam Controller layout with dual upper circular touchpads, lower-left stick, and lower-right ABXY cluster.
+    SteamController,
 }
 
 impl Shape {
@@ -33,6 +35,7 @@ impl Shape {
         match kind {
             ControllerKind::PlayStation4 | ControllerKind::PlayStation5 => Shape::PlayStation,
             ControllerKind::Nintendo => Shape::Nintendo,
+            ControllerKind::SteamController => Shape::SteamController,
             _ => Shape::Offset,
         }
     }
@@ -56,6 +59,7 @@ fn direction_centre(shape: Shape) -> (f32, f32) {
     match shape {
         Shape::PlayStation => (137., 159.),
         Shape::Offset => (225., 218.),
+        Shape::SteamController => (165., 155.),
         Shape::Nintendo => (225., 222.),
     }
 }
@@ -63,7 +67,14 @@ fn direction_centre(shape: Shape) -> (f32, f32) {
 fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
     use PadButton::*;
     let dual = shape == Shape::PlayStation;
-    let (fx, fy) = if dual { (503., 159.) } else { (505., 151.) };
+    let steam = shape == Shape::SteamController;
+    let (fx, fy) = if steam {
+        (394., 258.)
+    } else if dual {
+        (503., 159.)
+    } else {
+        (505., 151.)
+    };
     let (dx, dy) = direction_centre(shape);
     let button = match part {
         Part::LeftStick => LeftStickClick,
@@ -71,6 +82,11 @@ fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
         Part::Button(b) => b,
     };
     match button {
+        Select if steam => (268., 138.),
+        Start if steam => (372., 138.),
+        Guide if steam => (320., 130.),
+        LeftStickClick if steam => (241., 254.),
+        RightStickClick if steam => (475., 155.),
         South => (fx, fy + 46.),
         East => (fx + 46., fy),
         West => (fx - 46., fy),
@@ -237,7 +253,12 @@ mod tests {
 
     #[test]
     fn labels_sit_inside_the_drawing_and_apart() {
-        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
             for (i, a) in PARTS.iter().enumerate() {
                 let (x, y) = spot(shape, *a);
                 let (lx, ly) = label_spot(shape, *a);
@@ -312,13 +333,22 @@ mod tests {
     fn families_get_their_shape() {
         assert_eq!(Shape::of(ControllerKind::PlayStation5), Shape::PlayStation);
         assert_eq!(Shape::of(ControllerKind::Nintendo), Shape::Nintendo);
+        assert_eq!(
+            Shape::of(ControllerKind::SteamController),
+            Shape::SteamController
+        );
         assert_eq!(Shape::of(ControllerKind::SteamDeck), Shape::Offset);
     }
 
     #[test]
     fn front_view_separates_shoulders_and_triggers_and_highlights_active_trigger() {
         let colours = sample_colours();
-        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
             let (lsx, lsy) = centre(shape, Part::Button(PadButton::LeftShoulder));
             let (ltx, lty) = centre(shape, Part::Button(PadButton::LeftTrigger));
             let dist = ((lsx - ltx).powi(2) + (lsy - lty).powi(2)).sqrt();
@@ -350,7 +380,12 @@ mod tests {
     #[test]
     fn keycaps_and_hit_areas_share_the_same_centres() {
         let palette = sample_colours();
-        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
             let svg = svg_base(shape, &palette);
             assert!(!svg.contains("<text") && !svg.contains("d=\"\""));
             assert_eq!(svg.matches("id=\"key-").count(), 17);

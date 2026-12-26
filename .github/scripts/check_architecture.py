@@ -76,6 +76,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-emulation",
     "crates/services-media-tuning",
     "crates/services-mods",
+    "crates/steam-controller",
     "crates/ui-bigpicture",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
@@ -115,6 +116,7 @@ LAYER_3_DOMAIN = frozenset({
     "crates/rtss",
     "crates/runtime",
     "crates/scripts",
+    "crates/steam-controller",
     "crates/sunshine",
     "crates/sync",
     "crates/troubleshoot",

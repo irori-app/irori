@@ -110,7 +110,14 @@ impl HudPanel {
                     next.cached_theme_colors = Some(theme_hud_colors(cx.theme()));
                 }
                 self.global = next.clone();
-                backend(cx).settings.update_app(|a| a.hud = next);
+                backend(cx).settings.update_app(|a| {
+                    if no_display_update.is_some() {
+                        a.game.mangohud_hidden = false;
+                    } else if a.game.mangohud_hidden {
+                        next.mangohud.no_display = a.hud.mangohud.no_display;
+                    }
+                    a.hud = next;
+                });
             }
             HudPanelScope::PerGame { id, .. } => {
                 if let Some(p) = self.game.custom_mangohud.as_mut() {
@@ -120,13 +127,32 @@ impl HudPanel {
                     let mut m = self.global.mangohud.clone();
                     self.global.hydrate_profile(&mut m);
                     self.global.mangohud = m;
-                    let g = self.global.clone();
-                    backend(cx).settings.update_app(|a| a.hud = g);
+                    let mut g = self.global.clone();
+                    backend(cx).settings.update_app(|a| {
+                        // This edit only shares presets, never the game's visibility.
+                        g.mangohud.no_display = a.hud.mangohud.no_display;
+                        a.hud = g;
+                    });
                 }
                 let val = (self.game != GameHudSettings::default())
                     .then(|| serde_json::to_value(&self.game).ok())
                     .flatten();
-                backend(cx).settings.set_game_value(id, "iroriGameHud", val);
+                let b = backend(cx);
+                let mut overrides = b.settings.overrides(id);
+                match val {
+                    Some(v) => overrides.set("iroriGameHud", v),
+                    None => overrides.reset("iroriGameHud"),
+                }
+                if no_display_update.is_some() {
+                    if b.settings.app().game.mangohud_hidden {
+                        // A custom profile owns this flag even if the global
+                        // legacy setting is still enabled.
+                        overrides.set("iroriMangohudHidden", serde_json::Value::Bool(false));
+                    } else {
+                        overrides.reset("iroriMangohudHidden");
+                    }
+                }
+                b.settings.replace_overrides(id, overrides);
             }
         }
         self.sync_scope_mangohud(

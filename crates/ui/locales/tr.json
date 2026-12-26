@@ -940,5 +940,10 @@
   "ui.xbox.runtime_body": "{title}, normal Wine ve Proton'da olmayan xgameruntime.dll içeren bir Wine sürümüne ihtiyaç duyar. Wine yöneticisinden Nexus Runtime'ı yükleyip oyunun Wine ayarlarında seçin.",
   "ui.xbox.runtime_hint": "Oyun başlatılmadı.",
   "ui.xbox.runtime_title": "Microsoft Store oyunları için bir çalışma ortamı gerekli",
-  "ui.settings_transfer.key.wine_dpi": "Wine DPI ölçekleme"
+  "ui.settings_transfer.key.wine_dpi": "Wine DPI ölçekleme",
+  "ui.controller_hint.back": "Geri",
+  "ui.controller_hint.scroll": "Kaydır",
+  "ui.controller_hint.search": "Ara",
+  "ui.controller_hint.select": "Seç",
+  "ui.controller_hint.tabs": "Sekme değiştir"
 }

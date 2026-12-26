@@ -377,10 +377,12 @@ impl ButtonMapPanel {
         if !is_games {
             return Vec::new();
         }
-        let mut cards = Vec::with_capacity(2);
+        let mut cards = Vec::with_capacity(3);
         if let Some(vpad) = self.render_virtual_pad_card(prefs, cx) {
             cards.push(vpad);
         }
+        #[cfg(feature = "steam-controller")]
+        cards.push(self.render_steam_controller_card(cx));
         cards.push(self.render_dsu_motion_card(prefs, cx));
         cards
     }

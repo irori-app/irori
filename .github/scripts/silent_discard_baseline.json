@@ -78,7 +78,7 @@
   "crates/feature-controller/src/controller_map/profiles.rs": 3,
   "crates/feature-controller/src/controller_map/wizard.rs": 4,
   "crates/feature-controller/src/controllers.rs": 1,
-  "crates/feature-controller/src/replay.rs": 7,
+  "crates/feature-controller/src/replay.rs": 6,
   "crates/feature-discover/src/deals.rs": 1,
   "crates/feature-discover/src/deals/cache.rs": 3,
   "crates/feature-discover/src/deals/render.rs": 1,

@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Nástroje pro mody",
   "bigpicture.mods.up_to_date": "Všechny mody jsou aktuální.",
   "bigpicture.mods.updates_count": "{count} k dispozici",
-  "bigpicture.mods.updates_found": "K dispozici {count} aktualizací modů."
+  "bigpicture.mods.updates_found": "K dispozici {count} aktualizací modů.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Plocha",
+  "bigpicture.quick.steam_controller_game": "Hra",
+  "bigpicture.quick.steam_controller_mode": "Režim Steam Controller: {value}"
 }

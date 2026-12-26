@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::{Slider, SliderState};
@@ -327,60 +326,12 @@ impl SettingsForm {
             | CustomKind::DllOverrides
             | CustomKind::Wrappers
             | CustomKind::GogSaves => self.render_pairs(spec, cx).into_any_element(),
-            CustomKind::DownloadSpeed => {
-                let Some(state) = self.texts.get(path) else {
-                    return div().into_any_element();
-                };
-                let current = self.value(path).and_then(Value::as_u64).unwrap_or(0);
-                let muted_fg = cx.theme().muted_foreground;
-                let presets: [(u64, SharedString); 5] = [
-                    (0, t("settings.download_speed.unlimited")),
-                    (5_120, "5 MB/s".into()),
-                    (15_360, "15 MB/s".into()),
-                    (30_720, "30 MB/s".into()),
-                    (51_200, "50 MB/s".into()),
-                ];
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        capsule_input_shell(cx).w(rems(9.)).flex_shrink_0().child(
-                            Input::new(state)
-                                .id("field-maxDownloadSpeed")
-                                .appearance(false)
-                                .aria_label(spec.label_text())
-                                .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
-                        ),
-                    )
-                    .child(capsule_choice(
-                        presets.into_iter().map(|(kbps, preset_label)| {
-                            let seg_id = format!("speed-preset-{kbps}");
-                            SegmentedOption {
-                                id: ElementId::Name(seg_id.clone().into()),
-                                debug_id: seg_id,
-                                label: preset_label,
-                                tooltip: None,
-                                selected: current == kbps,
-                                on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                                    this.errors.remove(path);
-                                    if let Some(input) = this.texts.get(path) {
-                                        input.update(cx, |s, cx| {
-                                            s.set_value(kbps.to_string(), window, cx)
-                                        });
-                                    }
-                                    this.write(path, Value::from(kbps), window, cx);
-                                })),
-                            }
-                        }),
-                        false,
-                        cx,
-                    ))
-                    .into_any_element()
-            }
+            CustomKind::DownloadSpeed => self.download_speed(spec, cx),
             CustomKind::NetworkMode => {
+                if self.subtab == Some("downloads") {
+                    row.label = self.speed_summary();
+                    row.stacked = super::control_helpers::viewport_rem(window) < 68.;
+                }
                 let current = self.value(path).and_then(Value::as_str).unwrap_or("auto");
                 row.help = t(match current {
                     "online" => "settings.network_mode.hint.online",

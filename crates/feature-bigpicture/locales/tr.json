@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Mod araçları",
   "bigpicture.mods.up_to_date": "Tüm modlar güncel.",
   "bigpicture.mods.updates_count": "{count} mevcut",
-  "bigpicture.mods.updates_found": "{count} mod güncellemesi mevcut."
+  "bigpicture.mods.updates_found": "{count} mod güncellemesi mevcut.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Masaüstü",
+  "bigpicture.quick.steam_controller_game": "Oyun",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller modu: {value}"
 }

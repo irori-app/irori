@@ -238,3 +238,89 @@ fn loopback_udp_server_serves_version_and_port_info_on_ephemeral_port() {
 
     drop(server);
 }
+
+#[test]
+fn external_imu_slot_streams_steam_controller_gyro_over_loopback_udp() {
+    let mac = synthetic_mac(0x28de, 0x1102, 0);
+    let slot_info = SlotInfo {
+        slot: 0,
+        state: SlotState::Connected,
+        model: DeviceModel::FullGyro,
+        connection: ConnectionType::Usb,
+        mac,
+        battery: BatteryStatus::Full,
+        name: "Steam Controller".to_owned(),
+    };
+    let handle = super::register_external_imu(slot_info);
+    let server = DsuServer::start(0).expect("bind loopback DSU server");
+    let addr = server.local_addr();
+    assert!(
+        server
+            .status()
+            .slot_names
+            .iter()
+            .any(|n| n == "Steam Controller"),
+        "expected registered external Steam Controller IMU slot in status"
+    );
+
+    let client = UdpSocket::bind(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)))
+        .expect("bind loopback client");
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("set timeout");
+
+    // Subscribe to all slots (flags = 0).
+    let sub_req = encode_client_request(&ClientRequest::PadData {
+        client_id: 99,
+        flags: 0,
+        slot: 0,
+        mac: [0; 6],
+    });
+    client.send_to(&sub_req, addr).expect("send subscribe");
+
+    // Drain initial baseline packet(s) until our MAC is confirmed.
+    let mut resp = [0u8; 128];
+    let mut saw_baseline = false;
+    for _ in 0..8 {
+        let (n, _) = client.recv_from(&mut resp).expect("recv baseline");
+        if n == 100 && resp[24..30] == mac {
+            saw_baseline = true;
+            break;
+        }
+    }
+    assert!(
+        saw_baseline,
+        "expected baseline packet for external Steam Controller"
+    );
+    assert!(super::has_active_subscribers());
+
+    // Publish a live Steam Controller gyro sample and verify the UDP packet arrives.
+    handle.publish_sample(ImuSample {
+        accel_g: [0.05, 0.02, 0.99],
+        gyro_dps: [24.5, -11.25, 3.5],
+        timestamp_us: 123_456,
+    });
+
+    let mut received_gyro = None;
+    for _ in 0..8 {
+        let (n, _) = client.recv_from(&mut resp).expect("recv live sample");
+        if n == 100 && resp[24..30] == mac {
+            let ts = u64::from_le_bytes(resp[68..76].try_into().unwrap());
+            if ts == 123_456 {
+                received_gyro = Some([
+                    f32::from_le_bytes(resp[88..92].try_into().unwrap()),
+                    f32::from_le_bytes(resp[92..96].try_into().unwrap()),
+                    f32::from_le_bytes(resp[96..100].try_into().unwrap()),
+                ]);
+                break;
+            }
+        }
+    }
+    let gyro = received_gyro.expect("expected live external IMU packet over UDP");
+    assert!((gyro[0] - 24.5).abs() < 1e-4);
+    assert!((gyro[1] + 11.25).abs() < 1e-4);
+    assert!((gyro[2] - 3.5).abs() < 1e-4);
+
+    drop(handle);
+    drop(server);
+}

@@ -584,3 +584,62 @@ fn check_key_targets(cx: &mut TestAppContext, mode: PanelMode, selector: &'stati
         }
     }
 }
+#[gpui_kit::test]
+fn devices_overview_exposes_profile_shortcut_and_keyboard_list(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, host) = open_host_in(PanelMode::Overview, cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.devices_only = true;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    for id in [
+        "device-controller-svg",
+        "open-big-screen-settings",
+        "device-profiles",
+        "device-buttons-toggle",
+        "device-test",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "missing {id}");
+    }
+    let hit = vcx
+        .debug_bounds("device-buttons-toggle")
+        .expect("toggle")
+        .center();
+    vcx.simulate_click(hit, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("device-buttons-list").is_some());
+}
+
+impl ButtonMapPanel {
+    pub(crate) fn absorb_calibrate_for_test(
+        &mut self,
+        snap: &gamepad::LivePadSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.calibrate.absorb(snap);
+        cx.notify();
+    }
+
+    pub(crate) fn calibrate_triggers_full_travel_for_test(&self) -> bool {
+        self.calibrate.triggers_full_travel()
+    }
+
+    pub(crate) fn calibrate_left_trigger_peak_for_test(&self) -> f32 {
+        self.calibrate.left_trigger_peak()
+    }
+
+    pub(crate) fn calibrate_tested_count_for_test(&self) -> usize {
+        self.calibrate.tested_count()
+    }
+
+    pub(crate) fn reset_calibrate_for_test(&mut self, cx: &mut Context<Self>) {
+        self.calibrate.reset_measurements();
+        cx.notify();
+    }
+}

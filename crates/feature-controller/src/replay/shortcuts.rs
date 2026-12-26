@@ -6,7 +6,7 @@
 //! screenshots remain configurable).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -275,13 +275,11 @@ impl ReplayPanel {
         let title_row = h_flex()
             .items_center()
             .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t("settings.replay.ways")),
-            )
+            .child(Self::card_title(
+                IconName::Keyboard,
+                t("settings.replay.ways"),
+                cx,
+            ))
             .child(irori_ui::tooltip::info_tip(
                 "replay-shortcut-note",
                 t("settings.replay.shortcut_screenshot_note"),

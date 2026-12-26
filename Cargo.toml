@@ -109,6 +109,7 @@ irori-rtss = { path = "crates/rtss" }
 irori-windows-sandbox = { path = "crates/windows-sandbox" }
 irori-platform = { path = "crates/platform" }
 irori-rich-text = { path = "crates/rich-text" }
+irori-steam-controller = { path = "crates/steam-controller" }
 irori-gamepad = { path = "crates/gamepad" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }

@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Mod-tools",
   "bigpicture.mods.up_to_date": "Alle mods zijn up-to-date.",
   "bigpicture.mods.updates_count": "{count} beschikbaar",
-  "bigpicture.mods.updates_found": "{count} mod-updates beschikbaar."
+  "bigpicture.mods.updates_found": "{count} mod-updates beschikbaar.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Bureaublad",
+  "bigpicture.quick.steam_controller_game": "Spel",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller-modus: {value}"
 }

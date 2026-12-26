@@ -3,6 +3,7 @@
 
 mod art;
 mod legends;
+mod steam_controller;
 
 use std::fmt::{self, Write as _};
 
@@ -22,22 +23,22 @@ fn key(shape: Shape, button: PadButton) -> &'static str {
         South | East | North | West => DARK_KEY,
         DPadUp | DPadDown | DPadLeft | DPadRight => match shape {
             Shape::PlayStation => ARROW,
-            Shape::Offset => DISH_ARM,
+            Shape::Offset | Shape::SteamController => DISH_ARM,
             Shape::Nintendo => CROSS_ARM,
         },
         Select => match shape {
             Shape::PlayStation => PS_SELECT,
-            Shape::Offset => XBOX_SELECT,
+            Shape::Offset | Shape::SteamController => XBOX_SELECT,
             Shape::Nintendo => SWITCH_SELECT,
         },
         Start => match shape {
             Shape::PlayStation => PS_START,
-            Shape::Offset => XBOX_START,
+            Shape::Offset | Shape::SteamController => XBOX_START,
             Shape::Nintendo => SWITCH_START,
         },
         Guide => match shape {
             Shape::PlayStation => PS_GUIDE,
-            Shape::Offset => XBOX_GUIDE,
+            Shape::Offset | Shape::SteamController => XBOX_GUIDE,
             Shape::Nintendo => SWITCH_GUIDE,
         },
     }
@@ -88,14 +89,30 @@ fn write_front(
 ) -> fmt::Result {
     use art::*;
     out.push_str(MATERIALS);
-    out.push_str(match shape {
-        Shape::PlayStation => DUALSENSE,
-        Shape::Nintendo => SWITCH,
-        Shape::Offset => XBOX,
-    });
+    if shape == Shape::SteamController {
+        out.push_str(r#"<g transform="scale(0.64)">"#);
+        steam_controller::write_body_shell(out, colours);
+        out.push_str("</g>");
+        for x in [165, 475] {
+            write!(
+                out,
+                r##"<g transform="translate({x} 155)"><circle r="73" fill="url(#rubber)" stroke="url(#edge)" stroke-width="3"/><circle r="68" fill="url(#knurl)" opacity=".42"/></g>"##
+            )?;
+        }
+    } else {
+        out.push_str(match shape {
+            Shape::PlayStation => DUALSENSE,
+            Shape::Nintendo => SWITCH,
+            Shape::Offset | Shape::SteamController => XBOX,
+        });
+    }
     if shape != Shape::PlayStation {
         let (x, y) = direction_centre(shape);
-        let base = if shape == Shape::Offset { DISH } else { CROSS };
+        let base = if matches!(shape, Shape::Offset | Shape::SteamController) {
+            DISH
+        } else {
+            CROSS
+        };
         write!(out, r#"<g transform="translate({x} {y})">{base}</g>"#)?;
     }
     for button in CALIBRATION_ORDER {

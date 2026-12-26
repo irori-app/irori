@@ -453,7 +453,12 @@ impl SettingsForm {
     }
 
     fn choice_index(&self, options: &[ChoiceOption], path: &str) -> Option<IndexPath> {
-        let v = self.value(path).cloned().unwrap_or(Value::Null);
+        // Both Wine and Steam export strength 2 when maxSharpness is unset.
+        // Reflect that choice without pinning an inherited value on disk.
+        let v = match self.value(path) {
+            None | Some(Value::Null) if path == "maxSharpness" => Value::from(2),
+            value => value.cloned().unwrap_or(Value::Null),
+        };
         options
             .iter()
             .position(|o| o.value.matches(&v))

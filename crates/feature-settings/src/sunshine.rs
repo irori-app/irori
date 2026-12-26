@@ -343,7 +343,21 @@ impl SunshinePanel {
                 )))
                 .child(
                     CapsuleBtn::ghost("sunshine-forget-login", t("settings.sunshine.forget_login"))
-                        .on_press(cx.listener(|this, _, w, cx| this.set_login(None, w, cx))),
+                        .on_press(cx.listener(|_, _, w, cx| {
+                            let view = cx.entity().downgrade();
+                            crate::general_widgets::confirm_forget(
+                                "sunshine-forget",
+                                "Sunshine",
+                                t("settings.sunshine.forget_login"),
+                                move |w, cx| {
+                                    if let Some(view) = view.upgrade() {
+                                        view.update(cx, |this, cx| this.set_login(None, w, cx));
+                                    }
+                                },
+                                w,
+                                cx,
+                            );
+                        })),
                 )
                 .into_any_element(),
             None => {

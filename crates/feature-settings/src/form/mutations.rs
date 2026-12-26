@@ -321,6 +321,15 @@ impl SettingsForm {
             if path == "discordClientId" {
                 validate_discord_client_id(s)?;
             }
+            if path == "iroriSunshine.address" && !s.is_empty() {
+                let host = s.strip_prefix("https://").unwrap_or(s);
+                let authority = host.strip_suffix('/').unwrap_or(host);
+                if authority.contains(['/', '?', '#', '@', '\\'])
+                    || irori_services_media_tuning::sunshine::parse_sunshine_address(s).is_err()
+                {
+                    return Err(t("settings.sunshine.address_invalid").to_string());
+                }
+            }
             if path == "iroriSessionTrackProcess" {
                 validate_session_track_process(s)?;
             }

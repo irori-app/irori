@@ -1163,3 +1163,53 @@ fn inactive_inherited_overlay_does_not_offer_live_edits(cx: &mut TestAppContext)
         assert!(!p.is_editing_profile());
     });
 }
+#[gpui_kit::test]
+fn hidden_legacy_global_shows_and_can_be_cleared(cx: &mut TestAppContext) {
+    check_hidden_legacy(cx, None);
+}
+
+#[gpui_kit::test]
+fn hidden_legacy_game_shows_and_can_be_cleared(cx: &mut TestAppContext) {
+    check_hidden_legacy(cx, Some(GameId::new(Runner::Sideload, "legacyhidden")));
+}
+
+fn check_hidden_legacy(cx: &mut TestAppContext, id: Option<GameId>) {
+    let _guard = crate::lock_test_settings();
+    let scope = match &id {
+        None => HudPanelScope::Global,
+        Some(id) => HudPanelScope::PerGame {
+            id: id.clone(),
+            is_native_linux: false,
+            is_steam: false,
+        },
+    };
+    let (handle, panel) = open_hud(cx, scope, Some(HudBackend::MangoHud));
+    cx.update_window(handle, |_, window, cx| {
+        let b = irori_ui::backend(cx);
+        b.settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::IroriProfile;
+            a.hud.mangohud.no_display = false;
+            a.game.mangohud_hidden = id.is_none();
+        });
+        if let Some(id) = &id {
+            b.settings
+                .set_game_value(id, "iroriMangohudHidden", Some(serde_json::json!(true)));
+        }
+        panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            assert!(
+                p.active_mangohud().no_display,
+                "legacy must be visible on opening"
+            );
+            p.edit_mangohud(window, cx, |m| m.no_display = false);
+            p.reload_from_settings(window, cx);
+            assert!(!p.active_mangohud().no_display);
+        });
+        assert!(!b.settings.app().game.mangohud_hidden);
+        if let Some(id) = &id {
+            assert!(!b.settings.game(id).mangohud_hidden);
+            assert!(!b.settings.app().hud.mangohud.no_display);
+        }
+    })
+    .unwrap();
+}

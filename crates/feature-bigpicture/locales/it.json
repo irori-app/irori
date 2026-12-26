@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Strumenti mod",
   "bigpicture.mods.up_to_date": "Tutte le mod sono aggiornate.",
   "bigpicture.mods.updates_count": "{count} disponibili",
-  "bigpicture.mods.updates_found": "{count} aggiornamenti mod disponibili."
+  "bigpicture.mods.updates_found": "{count} aggiornamenti mod disponibili.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Desktop",
+  "bigpicture.quick.steam_controller_game": "Gioco",
+  "bigpicture.quick.steam_controller_mode": "Modalità Steam Controller: {value}"
 }

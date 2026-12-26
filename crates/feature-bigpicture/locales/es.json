@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Herramientas de mods",
   "bigpicture.mods.up_to_date": "Todos los mods están actualizados.",
   "bigpicture.mods.updates_count": "{count} disponibles",
-  "bigpicture.mods.updates_found": "{count} actualizaciones de mods disponibles."
+  "bigpicture.mods.updates_found": "{count} actualizaciones de mods disponibles.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Escritorio",
+  "bigpicture.quick.steam_controller_game": "Juego",
+  "bigpicture.quick.steam_controller_mode": "Modo Steam Controller: {value}"
 }

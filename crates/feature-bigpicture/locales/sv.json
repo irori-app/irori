@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Moddverktyg",
   "bigpicture.mods.up_to_date": "Alla moddar är uppdaterade.",
   "bigpicture.mods.updates_count": "{count} tillgängliga",
-  "bigpicture.mods.updates_found": "{count} modduppdateringar tillgängliga."
+  "bigpicture.mods.updates_found": "{count} modduppdateringar tillgängliga.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Skrivbord",
+  "bigpicture.quick.steam_controller_game": "Spel",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller-läge: {value}"
 }

@@ -1,5 +1,8 @@
 //! Page composition only. All controls still use the settings registry.
 mod banner;
+mod online;
+#[cfg(test)]
+mod online_tests;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +45,10 @@ const SCREEN: [(&str, &str); 4] = [
 
 fn area(f: &FieldSpec) -> &'static str {
     match f.path {
+        "panel.web-debrid" => "settings.pref.debrid",
+        "iroriWebDownloads.bittorrent" | "iroriWebDownloads.aria2Path" | "downloadNoHttps" => {
+            "settings.pref.torrents"
+        }
         "noTrayIcon" | "exitToTray" | "startInTray" | "minimizeOnLaunch" => "settings.pref.tray",
         "panel.removedGames" => "settings.field.panel_removed_games.label",
         "iroriUi.translucency" => "settings.field.ui_translucency.label",
@@ -90,6 +97,7 @@ fn folded(key: &str) -> bool {
     matches!(
         key,
         "settings.group.paths_system"
+            | "settings.pref.torrents"
             | "settings.group.danger_zone"
             | "settings.group.new_installs"
             | "settings.pref.stores"
@@ -100,6 +108,10 @@ fn folded(key: &str) -> bool {
 /// Sort by row first, so small displays keep primary groups ahead of disclosures.
 fn position(key: &str) -> (u8, bool) {
     match key {
+        "settings.group.discord" | "settings.group.updates" => (1, false),
+        "settings.group.web_downloads" | "settings.group.sunshine" => (2, true),
+        "settings.pref.debrid" | "settings.group.github" => (3, true),
+        "settings.pref.torrents" => (4, true),
         "settings.pref.tray"
         | "settings.group.library"
         | "settings.field.nav_sounds.label"
@@ -271,6 +283,19 @@ impl SettingsForm {
     ) -> Div {
         let c = UiColors::of(cx);
         let (icon, tone, label) = match key {
+            "settings.group.downloads" => (IconName::Gauge, c.primary, "settings.pref.speed"),
+            "settings.group.updates" => (IconName::Clock, c.success, key),
+            "settings.group.web_downloads" => {
+                (IconName::FolderOpen, c.info, "settings.pref.web_files")
+            }
+            "settings.pref.debrid" => (IconName::CloudDownload, c.success, key),
+            "settings.pref.torrents" => (IconName::Globe, c.info, key),
+            "settings.group.notifications" => {
+                (IconName::Trophy, c.primary, "settings.group.achievements")
+            }
+            "settings.group.discord" => (IconName::MessageSquare, c.success, key),
+            "settings.group.sunshine" => (IconName::Radio, c.info, key),
+            "settings.group.github" => (IconName::KeyRound, c.success, key),
             "settings.group.library" => (
                 IconName::LibraryBig,
                 c.info,
@@ -357,10 +382,22 @@ impl SettingsForm {
         if collapsed {
             return card;
         }
-        for &f in fields.iter().filter(|f| area(f) == key) {
+        let mut rows: Vec<_> = fields.iter().copied().filter(|f| area(f) == key).collect();
+        if key == "settings.group.sunshine" {
+            rows.sort_by_key(|f| match f.path {
+                "iroriSunshine.enabled" => 0,
+                "iroriSunshine.address" => 1,
+                "panel.sunshine" => 2,
+                _ => 3,
+            });
+        }
+        let mut index = 0;
+        while index < rows.len() {
+            let f = rows[index];
             let path = f.path;
             // The overlay renders its own trigger selector and remapping actions.
             if path == "iroriOverlay.toggleTrigger" {
+                index += 1;
                 continue;
             }
             let content = if matches!(
@@ -368,6 +405,7 @@ impl SettingsForm {
                 Some(PanelLayoutMode::FullBleed | PanelLayoutMode::Standalone)
             ) || matches!(path, "panel.big-screen-navigation" | "panel.overlay")
             {
+                index += 1;
                 div()
                     .id(gpui_kit::ElementId::Name(format!("row-{path}").into()))
                     .debug_selector(move || format!("row-{path}"))
@@ -380,7 +418,13 @@ impl SettingsForm {
                     .children(self.panels.get(path).cloned())
                     .into_any_element()
             } else {
-                self.render_next_row(&[f], &mut 0, (false, narrow, false), window, cx)
+                self.render_next_row(
+                    &rows,
+                    &mut index,
+                    (path == "iroriAutoUpdateFrom", narrow, false),
+                    window,
+                    cx,
+                )
             };
             card = card.child(
                 div()
@@ -416,6 +460,85 @@ impl SettingsForm {
         card
     }
 
+    fn online_banner(
+        &self,
+        spec: &'static FieldSpec,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let notifications = spec.path == "iroriNotificationEmoji";
+        let icon = if notifications {
+            IconName::Bell
+        } else if self.string_value("iroriNetworkMode") == "offline" {
+            IconName::WifiOff
+        } else {
+            IconName::Wifi
+        };
+        let c = UiColors::of(cx);
+        let field = self.render_field(spec, false, window, cx);
+        group_panel(cx)
+            .rounded_xl()
+            .bg(c.info.opacity(0.08))
+            .border_color(c.info.opacity(0.23))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .pl_4()
+                    .py_1()
+                    .flex_wrap()
+                    .child(icon_halo(icon, c.info, rems(2.7), cx))
+                    .when(notifications, |d| {
+                        d.child(
+                            v_flex()
+                                .flex_1()
+                                .min_w(rems(9.))
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .font_semibold()
+                                        .child(t("settings.pref.notifications")),
+                                )
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .text_sm()
+                                        .text_color(c.muted)
+                                        .when(self.bool_value(spec.path), |r| {
+                                            r.child(
+                                                Icon::new(IconName::Check).text_color(c.success),
+                                            )
+                                        })
+                                        .child(t("settings.pref.download_done")),
+                                ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(rems(if notifications { 18. } else { 21. }))
+                            .child(field),
+                    ),
+            )
+    }
+
+    pub(in crate::form) fn speed_summary(&self) -> gpui_kit::SharedString {
+        if self.string_value("iroriNetworkMode") == "offline" {
+            return t("settings.pref.paused");
+        }
+        match self
+            .value("maxDownloadSpeed")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+        {
+            0 => t("settings.download_speed.unlimited"),
+            kb if kb % 1024 == 0 => format!("{} MB/s", kb / 1024).into(),
+            kb => format!("{kb} KB/s").into(),
+        }
+    }
+
     pub(super) fn preferences(
         &self,
         fields: &[&'static FieldSpec],
@@ -425,7 +548,14 @@ impl SettingsForm {
         let appearance = fields[0].section == FieldSection::Appearance;
         let screen = self.subtab == Some("big-picture");
         let mut out = v_flex().w_full().min_w_0().gap_3();
-        if !appearance {
+        let banner = match self.subtab {
+            Some("downloads") => Some("iroriNetworkMode"),
+            Some("integrations") => Some("iroriNotificationEmoji"),
+            _ => None,
+        };
+        if let Some(spec) = fields.iter().find(|f| Some(f.path) == banner) {
+            out = out.child(self.online_banner(spec, window, cx));
+        } else if !appearance {
             out = out.child(self.pref_banner(window, cx));
         }
         if appearance || screen {
@@ -436,6 +566,12 @@ impl SettingsForm {
         if appearance && self.look_tab == 3 {
             return out.child(self.game_pages(cx));
         }
+        let filtered: Vec<_> = fields
+            .iter()
+            .copied()
+            .filter(|f| Some(f.path) != banner)
+            .collect();
+        let fields = &filtered;
         let mut keys = Vec::new();
         for f in fields {
             let key = area(f);

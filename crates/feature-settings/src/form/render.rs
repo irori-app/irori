@@ -226,7 +226,8 @@ impl SettingsForm {
                 | "iroriFsr4Upgrade"
                 | "iroriXessUpgrade"
                 | "iroriDlssUpgrade"
-        )) || path == "iroriAutoFillArtwork"
+        )) || matches!(self.subtab, Some("downloads" | "integrations"))
+            || path == "iroriAutoFillArtwork"
             || super::media::PROVIDERS.contains(&path);
         let mut row = RowState {
             label,
@@ -575,7 +576,10 @@ impl SettingsForm {
         if matches!(self.target, super::FormTarget::App)
             && !fields.is_empty()
             && (fields[0].section == crate::registry::FieldSection::Appearance
-                || matches!(self.subtab, Some("app" | "library" | "big-picture")))
+                || matches!(
+                    self.subtab,
+                    Some("app" | "library" | "big-picture" | "downloads" | "integrations")
+                ))
         {
             return Some(self.preferences(fields, window, cx));
         }

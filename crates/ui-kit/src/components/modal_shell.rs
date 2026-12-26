@@ -9,8 +9,8 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement as _, Pixels, RenderOnce, SharedString,
-    Styled as _, Window, div, rems,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    RenderOnce, SharedString, Styled as _, Window, div, rems,
 };
 
 use crate::style::{max_h_scroll, visible_size};
@@ -169,7 +169,9 @@ pub fn open_confirm_modal(
         let cancel_id = ElementId::Name(format!("{}-cancel", spec.id_prefix).into());
         let confirm_id = ElementId::Name(format!("{}-confirm", spec.id_prefix).into());
 
+        let prefix = spec.id_prefix;
         let cancel_btn = Button::new(cancel_id)
+            .debug_selector(move || format!("{prefix}-cancel"))
             .ghost()
             .rounded(CAPSULE_RADIUS)
             .label(spec.cancel_label.clone())
@@ -177,6 +179,7 @@ pub fn open_confirm_modal(
             .into_any_element();
 
         let confirm_btn = Button::new(confirm_id)
+            .debug_selector(move || format!("{prefix}-confirm"))
             .rounded(CAPSULE_RADIUS)
             .icon(spec.icon)
             .label(spec.confirm_label.clone())

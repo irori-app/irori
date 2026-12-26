@@ -616,16 +616,25 @@ impl Render for SettingsView {
                     this.step_subtab(1, window, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    this.search.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
             .child(self.render_nav(cx))
             .child(
                 div()
+                    .relative()
                     .track_focus(&self.content_focus)
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .h_full()
                     .flex()
-                    .child(content),
+                    .child(content)
+                    .child(irori_ui::focus_zones::track_zone_bounds(
+                        irori_ui::focus_zones::ZoneSlot::Content,
+                    )),
             )
     }
 }

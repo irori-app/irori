@@ -181,6 +181,7 @@ impl GameSettingsView {
                                     | GameSection::Upscaling
                                     | GameSection::OptiScaler
                                     | GameSection::FrameGen => "game-defaults/performance",
+                                    GameSection::Replay => "game-defaults/replay",
                                     _ => "game-defaults",
                                 };
                                 row.child(

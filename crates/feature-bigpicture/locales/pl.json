@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Narzędzia modów",
   "bigpicture.mods.up_to_date": "Wszystkie mody są aktualne.",
   "bigpicture.mods.updates_count": "{count} dostępne",
-  "bigpicture.mods.updates_found": "Dostępne aktualizacje modów: {count}."
+  "bigpicture.mods.updates_found": "Dostępne aktualizacje modów: {count}.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Pulpit",
+  "bigpicture.quick.steam_controller_game": "Gra",
+  "bigpicture.quick.steam_controller_mode": "Tryb Steam Controller: {value}"
 }

@@ -940,5 +940,10 @@
   "ui.xbox.runtime_body": "{title} are nevoie de o versiune Wine cu xgameruntime.dll, pe care Wine și Proton obișnuite nu o au. Instalează Nexus Runtime în managerul Wine, apoi alege-l în setările Wine ale jocului.",
   "ui.xbox.runtime_hint": "Jocul nu a fost pornit.",
   "ui.xbox.runtime_title": "Este nevoie de un mediu pentru jocurile din Microsoft Store",
-  "ui.settings_transfer.key.wine_dpi": "Scalare DPI Wine"
+  "ui.settings_transfer.key.wine_dpi": "Scalare DPI Wine",
+  "ui.controller_hint.back": "Înapoi",
+  "ui.controller_hint.scroll": "Derulează",
+  "ui.controller_hint.search": "Caută",
+  "ui.controller_hint.select": "Selectează",
+  "ui.controller_hint.tabs": "Schimbă filele"
 }

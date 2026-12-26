@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Instrumente moduri",
   "bigpicture.mods.up_to_date": "Toate modurile sunt actualizate.",
   "bigpicture.mods.updates_count": "{count} disponibile",
-  "bigpicture.mods.updates_found": "{count} actualizări de moduri disponibile."
+  "bigpicture.mods.updates_found": "{count} actualizări de moduri disponibile.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Desktop",
+  "bigpicture.quick.steam_controller_game": "Joc",
+  "bigpicture.quick.steam_controller_mode": "Mod Steam Controller: {value}"
 }

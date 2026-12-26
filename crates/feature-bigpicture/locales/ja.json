@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Modツール",
   "bigpicture.mods.up_to_date": "すべてのModが最新です。",
   "bigpicture.mods.updates_count": "{count} 件あり",
-  "bigpicture.mods.updates_found": "{count} 件のMod更新があります。"
+  "bigpicture.mods.updates_found": "{count} 件のMod更新があります。",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "デスクトップ",
+  "bigpicture.quick.steam_controller_game": "ゲーム",
+  "bigpicture.quick.steam_controller_mode": "Steam Controller モード: {value}"
 }

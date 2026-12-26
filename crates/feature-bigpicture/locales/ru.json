@@ -1255,5 +1255,9 @@
   "bigpicture.mods.tools_btn": "Инструменты модов",
   "bigpicture.mods.up_to_date": "Все моды актуальны.",
   "bigpicture.mods.updates_count": "доступно: {count}",
-  "bigpicture.mods.updates_found": "Доступно обновлений модов: {count}."
+  "bigpicture.mods.updates_found": "Доступно обновлений модов: {count}.",
+  "bigpicture.controller.steam_controller": "Steam Controller",
+  "bigpicture.quick.steam_controller_desktop": "Рабочий стол",
+  "bigpicture.quick.steam_controller_game": "Игра",
+  "bigpicture.quick.steam_controller_mode": "Режим Steam Controller: {value}"
 }

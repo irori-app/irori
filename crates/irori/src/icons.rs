@@ -29,6 +29,7 @@ define_irori_icons!(
     ArrowDownAZ,
     ArrowDownUp,
     ArrowLeft,
+    ArrowLeftRight,
     ArrowRight,
     ArrowUp,
     AudioWaveform,
