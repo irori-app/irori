@@ -15,7 +15,7 @@ mod hero;
 #[cfg(test)]
 pub(crate) use hero::{HERO_LEFT_SCRIM_STOP, HERO_RIGHT_SCRIM_STOP};
 mod installed;
-mod nexus_connect;
+pub(crate) mod nexus_connect;
 mod nexus_window;
 pub use nexus_window::open_nexus_companion;
 mod render;
@@ -99,6 +99,7 @@ pub(crate) struct ModStoreSection {
     collections: collections::CollectionsState,
     aurelia_enabled: bool,
     sort: StoreModSort,
+    alphabetical: bool,
     selected_category: Option<String>,
     page: u32,
     query: String,
@@ -121,18 +122,28 @@ pub(crate) struct ModStoreSection {
     selection: selection::CardSelection,
     installed_selection: irori_services_mods::mod_batch::InstalledSelection,
     bulk: Option<bulk::BulkQueue>,
+    bulk_folded: bool,
+    bulk_retry: Option<(GameId, Vec<bulk::BulkItem>)>,
     bulk_failures: Option<bulk::BulkFailureReport>,
     removing_installed_bulk: bool,
     expanded_conflict_mod: Option<String>,
     expanded_mod_files: Vec<String>,
+    visible_files: usize,
+    compact_picker: bool,
+    with_mods_only: bool,
+    group_ui: installed::groups::GroupUi,
+    group_input: Entity<InputState>,
+    installed_search: Entity<InputState>,
     new_profile_input: Entity<InputState>,
     show_new_profile: bool,
     // Config editor state
     config_files: Vec<ModConfigFileSummary>,
     selected_config: Option<PathBuf>,
     config_doc: Option<ModConfigDocument>,
+    editor: config::Session,
     config_raw_mode: bool,
     config_raw_dirty: bool,
+    file_search: Entity<InputState>,
     config_search: Entity<InputState>,
     config_raw_input: Entity<EditorState>,
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
@@ -146,7 +157,7 @@ pub(crate) struct ModStoreSection {
     detail_gen: u64,
     installed_gen: u64,
     pub(super) configs_gen: u64,
-    user_picked_game: bool,
+    initial_selection_done: bool,
     focus_handle: FocusHandle,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
@@ -164,7 +175,9 @@ fn new_input(
 struct StoreInputs {
     search: Entity<InputState>,
     game_filter: Entity<InputState>,
+    installed_search: Entity<InputState>,
     new_profile: Entity<InputState>,
+    file_search: Entity<InputState>,
     config_search: Entity<InputState>,
     config_raw: Entity<EditorState>,
 }
@@ -173,7 +186,9 @@ fn create_store_inputs(window: &mut Window, cx: &mut Context<ModStoreSection>) -
     StoreInputs {
         search: new_input(t("manage.mod_store.search_placeholder"), window, cx),
         game_filter: new_input(t("manage.mod_store.filter_games"), window, cx),
+        installed_search: new_input(t("manage.mod_store.search_placeholder"), window, cx),
         new_profile: new_input(t("manage.mod_store.profile_name_placeholder"), window, cx),
+        file_search: new_input(t("manage.mod_store.picker.files"), window, cx),
         config_search: new_input(t("manage.mod_store.config.search_placeholder"), window, cx),
         config_raw: cx.new(|cx| EditorState::new(window, cx).soft_wrap(true)),
     }
@@ -251,6 +266,10 @@ fn build_store_subs(
                 }
             },
         ),
+        cx.subscribe(&inputs.installed_search, |_, _, _: &InputEvent, cx| {
+            cx.notify()
+        }),
+        cx.subscribe(&inputs.file_search, |_, _, _: &InputEvent, cx| cx.notify()),
         cx.subscribe(&inputs.config_search, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
@@ -258,6 +277,7 @@ fn build_store_subs(
         }),
         cx.subscribe(&inputs.config_raw, |this, state, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
+                this.editor.revision = this.editor.revision.wrapping_add(1);
                 let dirty = this
                     .config_doc
                     .as_ref()
@@ -283,11 +303,24 @@ impl ModStoreSection {
     ) -> Self {
         crate::i18n::register();
         let inputs = create_store_inputs(window, cx);
-        let subs = build_store_subs(&inputs, window, cx);
+        let mut subs = build_store_subs(&inputs, window, cx);
+        subs.push(
+            cx.observe_global_in::<nexus_connect::NexusConnected>(window, |this, w, cx| {
+                let user = cx.global::<nexus_connect::NexusConnected>().0.clone();
+                if collections::is_collections_view(this) {
+                    this.nexus_user = Some(user);
+                    cx.notify();
+                } else {
+                    this.set_nexus_user_and_reload(Some(user), w, cx);
+                }
+            }),
+        );
         let StoreInputs {
             search: search_input,
             game_filter: game_filter_input,
+            installed_search,
             new_profile: new_profile_input,
+            file_search,
             config_search,
             config_raw: config_raw_input,
         } = inputs;
@@ -299,7 +332,7 @@ impl ModStoreSection {
             }
             _ => (GameScope::InstalledOnly, installed),
         };
-        let user_picked_game = initial_game.is_some();
+        let initial_selection_done = initial_game.is_some();
         let selected_game = initial_game.or_else(|| {
             games
                 .iter()
@@ -331,6 +364,7 @@ impl ModStoreSection {
             collections: collections::CollectionsState::default(),
             aurelia_enabled,
             sort: StoreModSort::Popular,
+            alphabetical: false,
             selected_category: None,
             page: 1,
             query: String::new(),
@@ -353,17 +387,27 @@ impl ModStoreSection {
             selection: selection::CardSelection::default(),
             installed_selection: irori_services_mods::mod_batch::InstalledSelection::default(),
             bulk: None,
+            bulk_folded: false,
+            bulk_retry: None,
             bulk_failures: None,
             removing_installed_bulk: false,
             expanded_conflict_mod: None,
             expanded_mod_files: Vec::new(),
+            visible_files: 40,
+            compact_picker: false,
+            with_mods_only: false,
+            group_ui: Default::default(),
+            group_input: new_input(t("manage.mod_store.groups.name"), window, cx),
+            installed_search,
             new_profile_input,
             show_new_profile: false,
             config_files: Vec::new(),
             selected_config: None,
             config_doc: None,
+            editor: Default::default(),
             config_raw_mode: false,
             config_raw_dirty: false,
+            file_search,
             config_search,
             config_raw_input,
             config_entry_inputs: HashMap::new(),
@@ -377,7 +421,7 @@ impl ModStoreSection {
             detail_gen: 0,
             installed_gen: 0,
             configs_gen: 0,
-            user_picked_game,
+            initial_selection_done,
             focus_handle: cx.focus_handle(),
             _search_debounce: None,
             _events: events,
@@ -428,8 +472,17 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty && self.selected_game.as_ref() != Some(&id) {
+            self.guard_editor(
+                move |s, w, c| s.select_game_internal(id, explicit, w, c),
+                cx,
+            );
+            return;
+        }
         if explicit {
-            self.user_picked_game = true;
+            self.compact_picker = false;
+            cx.notify();
+            self.initial_selection_done = true;
         }
         if !self.games.iter().any(|g| g.id() == id) {
             self.scope = GameScope::AllGames;
@@ -443,6 +496,9 @@ impl ModStoreSection {
             }
             return;
         }
+        self.group_ui = Default::default();
+        self.installed_search
+            .update(cx, |input, cx| input.set_value("", window, cx));
         self.selected_game = Some(id.clone());
         self.detail_page = None;
         self.selected_category = None;

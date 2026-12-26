@@ -5,29 +5,30 @@
 mod import_modal;
 pub(crate) use import_modal::open_import_collection_modal;
 
+use crate::collection_manage::{activity_mark, collection_buttons};
 use crate::collection_modal::{CollectionModalStart, open_collection_modal};
+use crate::collection_tile::collection_tile;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ObjectFit, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
-    rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
+use irori_core::Event;
 use irori_services_mods::{
     COLLECTION_PAGE_SIZE, CollectionPage, CollectionRef, CollectionSort, CollectionSummary,
-    ModsServiceExt as _, StoreModProviderKind, StoreModSort,
+    InstalledCollectionSummary, ModsServiceExt as _, StoreModProviderKind, StoreModSort,
 };
-use irori_ui::components::{CAPSULE_RADIUS, Pill, PillTone, art_img};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::backend;
+use irori_ui::components::{CAPSULE_RADIUS, Pill};
+use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
+use std::collections::HashMap;
+use tokio::sync::broadcast::error::RecvError;
 
-use crate::common::{
-    card as surface_card, muted_sm, muted_xs, notify_warning, row_between, segmented_pill,
-    segmented_track, tonal_secondary_btn,
-};
+use crate::common::{muted_sm, notify_warning, tonal_secondary_btn};
 
 use super::{ModStoreSection, ModStoreSubView, ui};
 
@@ -50,10 +51,17 @@ pub(super) enum CollectionsLoad {
 #[derive(Default)]
 pub(super) struct CollectionsState {
     pub scope: NexusScope,
+    pub other_query: String,
+    pub previous_filters: Option<(StoreModProviderKind, Option<String>)>,
+    undo: Option<(irori_core::GameId, String, String)>,
     pub load: CollectionsLoad,
     pub offset: u32,
     pub loading_more: bool,
     pub generation: u64,
+    /// The selected game's installed collections, by slug.
+    pub installed: HashMap<String, InstalledCollectionSummary>,
+    /// Follows mod changes, so the marks stay current.
+    follow: Option<Task<()>>,
 }
 
 fn map_sort(sort: StoreModSort) -> CollectionSort {
@@ -78,6 +86,13 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty {
+            self.guard_editor(
+                move |this, w, cx| this.open_collection_from_link(col, w, cx),
+                cx,
+            );
+            return;
+        }
         let target = squash(&col.domain);
         let matched = self
             .games
@@ -97,8 +112,9 @@ impl ModStoreSection {
             self.select_game(gid.clone(), window, cx);
         }
         self.sub_view = ModStoreSubView::Catalog;
-        self.provider = StoreModProviderKind::Nexus;
-        self.collections.scope = NexusScope::Collections;
+        if !is_collections_view(self) {
+            self.switch_collection_scope(true, window, cx);
+        }
         self.load_collections(0, false, window, cx);
         open_collection_modal(
             gid,
@@ -124,6 +140,11 @@ impl ModStoreSection {
             cx.notify();
             return;
         }
+        if !append {
+            self.collections.installed.clear();
+            self.load_installed_collections(window, cx);
+        }
+        self.follow_mod_changes(window, cx);
         self.collections.generation = self.collections.generation.wrapping_add(1);
         let generation = self.collections.generation;
         if append {
@@ -171,42 +192,82 @@ impl ModStoreSection {
         );
     }
 
+    fn load_installed_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.selected_game.clone();
+        self.spawn_game_ok(
+            |b, gid| async move { Ok((gid.clone(), b.last_collection_removal(&gid).await?)) },
+            |s, (gid, recovery), _, cx| {
+                if s.selected_game.as_ref() == Some(&gid) {
+                    s.collections.undo = recovery.map(|(id, name)| (gid, id, name));
+                    cx.notify()
+                }
+            },
+            window,
+            cx,
+        );
+        self.spawn_game_op(
+            |b, gid| async move { b.installed_collections(&gid).await },
+            move |this, found, _, cx| {
+                if this.selected_game != wanted {
+                    return;
+                }
+                match found {
+                    Ok(found) => {
+                        let by_slug = found.into_iter().map(|c| (c.slug.clone(), c));
+                        this.collections.installed = by_slug.collect();
+                        cx.notify();
+                    }
+                    Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn follow_mod_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.collections.follow.is_some() {
+            return;
+        }
+        let mut rx = backend(cx).subscribe();
+        self.collections.follow = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let changed = match rx.recv().await {
+                    Ok(Event::ModsChanged(id)) => Some(id),
+                    Ok(_) => continue,
+                    Err(RecvError::Lagged(_)) => None,
+                    Err(RecvError::Closed) => break,
+                };
+                let reload = this.update_in(cx, |this, window, cx| {
+                    if changed.is_none() || changed == this.selected_game {
+                        this.load_installed_collections(window, cx);
+                    }
+                });
+                if reload.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
     pub(super) fn render_nexus_subbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let c = UiColors::of(cx);
-        let scope = self.collections.scope;
-        let toggle = segmented_track(cx)
-            .id("mod-store-nexus-scope")
-            .child(
-                segmented_pill(
-                    "mod-store-nexus-mods",
-                    scope == NexusScope::Mods,
-                    c.primary,
+        let undo = self
+            .collections
+            .undo
+            .clone()
+            .filter(|(id, _, _)| Some(id) == self.selected_game.as_ref())
+            .map(|(game, token, name)| {
+                tonal_secondary_btn(
+                    "undo-collection",
+                    IconName::Undo2,
+                    format!("{} · {}", t("manage.mod_store.undo"), name).into(),
+                    0.75,
                     cx,
                 )
-                .child(t("manage.mod_store.collections.tab_mods"))
-                .on_click(cx.listener(|this, _, w, cx| {
-                    if this.collections.scope != NexusScope::Mods {
-                        this.collections.scope = NexusScope::Mods;
-                        this.load_catalog(1, false, w, cx);
-                    }
-                })),
-            )
-            .child(
-                segmented_pill(
-                    "mod-store-nexus-collections",
-                    scope == NexusScope::Collections,
-                    c.primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Package).xsmall())
-                .child(t("manage.mod_store.collections.tab_collections"))
-                .on_click(cx.listener(|this, _, w, cx| {
-                    if this.collections.scope != NexusScope::Collections {
-                        this.collections.scope = NexusScope::Collections;
-                        this.load_collections(0, false, w, cx);
-                    }
-                })),
-            );
+                .on_click(cx.listener(move |_, _, w, cx| {
+                    crate::collection_manage::restore(game.clone(), token.clone(), w, cx)
+                }))
+            });
         let import_btn = tonal_secondary_btn(
             "mod-store-import-collection",
             IconName::Link,
@@ -221,10 +282,12 @@ impl ModStoreSection {
             };
             open_import_collection_modal(gid, w, cx);
         }));
-        row_between()
+        h_flex()
+            .items_center()
+            .flex_wrap()
             .flex_shrink_0()
             .gap_2()
-            .child(toggle)
+            .children(undo)
             .child(import_btn)
             .into_any_element()
     }
@@ -256,7 +319,7 @@ impl ModStoreSection {
                     .into_any_element()
             }
             CollectionsLoad::Ready(page) => {
-                let cols = ui::grid_cols_for_pane(window, 19.0, 4) as u16;
+                let cols = ui::grid_cols_for_pane(window, 19.0, 6) as u16;
                 let has_more = u64::from(self.collections.offset) + u64::from(COLLECTION_PAGE_SIZE)
                     < u64::from(page.total);
                 let next_offset = self.collections.offset + COLLECTION_PAGE_SIZE;
@@ -304,49 +367,29 @@ impl ModStoreSection {
         item: &CollectionSummary,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let radius = cx.theme().radius;
         let slug = item.slug.clone();
         let revision = (item.revision > 0).then_some(item.revision);
         let Some(gid) = self.selected_game.clone() else {
             return div().into_any_element();
         };
-        let thumb: AnyElement = match item
-            .image
-            .as_deref()
-            .and_then(|url| art_img(url, 320, false, cx))
-        {
-            Some(img) => div()
+        let installed = self.collections.installed.get(&item.slug).map(|found| {
+            let (mark, tone) = activity_mark(found);
+            h_flex()
                 .w_full()
-                .h(rems(8.5))
-                .rounded(radius)
-                .overflow_hidden()
-                .bg(c.muted_bg)
-                .child(img.size_full().object_fit(ObjectFit::Cover))
-                .into_any_element(),
-            None => div()
-                .w_full()
-                .h(rems(8.5))
-                .rounded(radius)
-                .bg(c.muted_bg)
-                .flex()
+                .flex_wrap()
+                .gap_2()
+                .justify_between()
                 .items_center()
-                .justify_center()
-                .child(Icon::new(IconName::Package).text_color(c.muted))
-                .into_any_element(),
-        };
-        let stats = t_args(
-            "manage.mod_store.collections.card_stats",
-            &[
-                ("mods", &item.mods.to_string()),
-                ("size", &irori_core::util::format_bytes(item.size_bytes)),
-            ],
-        );
-        surface_card(cx)
-            .id(("mod-store-col-card", ix))
-            .w_full()
-            .gap_2()
-            .cursor_pointer()
+                .child(Pill::tonal(mark, tone))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(collection_buttons(&gid, found, ix)),
+                )
+                .into_any_element()
+        });
+        collection_tile(("mod-store-col-card", ix), item, installed, cx)
             .on_click(move |_, w, cx| {
                 open_collection_modal(
                     gid.clone(),
@@ -359,29 +402,6 @@ impl ModStoreSection {
                     cx,
                 );
             })
-            .child(thumb)
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .truncate()
-                            .child(item.name.clone()),
-                    )
-                    .child(muted_xs(item.author.clone(), cx).truncate()),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(muted_xs(stats, cx))
-                    .when(item.adult, |r| {
-                        r.child(Pill::tonal("18+".into(), PillTone::Warning))
-                    }),
-            )
             .into_any_element()
     }
 }

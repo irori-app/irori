@@ -10,7 +10,7 @@ mod browse;
 mod preview;
 mod run;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -25,11 +25,13 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
+use irori_services_mods::InstalledCollectionSummary;
 use irori_services_mods::{
-    CollectionPage, CollectionPreview, CollectionRun, CollectionSort, ModsServiceExt as _,
-    StoreNexusUser, parse_collection_url,
+    CollectionOrigin, CollectionPage, CollectionPreview, CollectionRun, CollectionSort,
+    ModsServiceExt as _, StoreNexusUser, parse_collection_url,
 };
 
+use crate::mod_store::nexus_connect::{self, NexusConnected};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
@@ -117,6 +119,29 @@ pub fn render_active_collection_pill(
     )
 }
 
+/// A complete install made before Irori noted them is noted now, so it can
+/// be marked and removed.
+fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
+    let summary = &preview.revision.summary;
+    let (slug, name) = (summary.slug.clone(), summary.name.clone());
+    let (mut required, mut file_ids) = (Vec::new(), Vec::new());
+    for m in &preview.plan.mods {
+        if let CollectionOrigin::Nexus { file_id, .. } = &m.origin {
+            file_ids.push(*file_id);
+            if !m.optional {
+                required.push(*file_id);
+            }
+        }
+    }
+    let b = backend(cx);
+    irori_ui::run(cx, async move {
+        b.adopt_collection(&game, slug, name, required, file_ids)
+            .await;
+        anyhow::Ok(())
+    })
+    .detach();
+}
+
 pub(super) enum LoadState<T> {
     Idle,
     Loading,
@@ -138,6 +163,12 @@ impl<T> LoadState<T> {
 }
 
 pub(super) enum Stage {
+    Connect {
+        slug: String,
+        revision: Option<u32>,
+        allow_back: bool,
+        input: Entity<InputState>,
+    },
     Browse,
     Preview {
         load: LoadState<Arc<CollectionPreview>>,
@@ -159,6 +190,8 @@ pub(super) struct CollectionModal {
     pub(super) query: Entity<InputState>,
     pub(super) sort: CollectionSort,
     pub(super) results: LoadState<(CollectionPage, u32)>,
+    /// The game's installed collections, by slug, to mark their tiles.
+    pub(super) installed: HashMap<String, InstalledCollectionSummary>,
     pub(super) stage: Stage,
     pub(super) sizes: Rc<Vec<Size<Pixels>>>,
     pub(super) sized_for: (usize, u32),
@@ -192,6 +225,19 @@ impl CollectionModal {
             })
         };
         let subscriptions = vec![
+            cx.observe_global_in::<NexusConnected>(window, |this, w, cx| {
+                this.user = LoadState::Ready(Some(cx.global::<NexusConnected>().0.clone()));
+                if let Stage::Connect {
+                    slug,
+                    revision,
+                    allow_back,
+                    ..
+                } = &this.stage
+                {
+                    this.view(slug.clone(), *revision, *allow_back, w, cx);
+                }
+                cx.notify();
+            }),
             on_enter(&link, window, cx, Self::open_link),
             on_enter(&query, window, cx, |t, w, cx| t.search(0, w, cx)),
         ];
@@ -200,7 +246,9 @@ impl CollectionModal {
         cx.spawn_in(window, async move |this, cx| {
             let user = user_task.await.ok().flatten();
             let _ok = this.update(cx, |this, cx| {
-                this.user = LoadState::Ready(user);
+                if this.user.is_loading() {
+                    this.user = LoadState::Ready(user);
+                }
                 cx.notify();
             });
         })
@@ -215,6 +263,7 @@ impl CollectionModal {
             query,
             sort: CollectionSort::Downloads,
             results: LoadState::Idle,
+            installed: HashMap::new(),
             stage: Stage::Browse,
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, 0),
@@ -250,6 +299,7 @@ impl CollectionModal {
     pub(super) fn search(&mut self, offset: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.results = LoadState::Loading;
         cx.notify();
+        self.load_installed(window, cx);
         let query = self.query.read(cx).value().to_string();
         let (b, game, sort, adult) = (backend(cx), self.game.clone(), self.sort, self.adult);
         let task = irori_ui::run(cx, async move {
@@ -260,6 +310,25 @@ impl CollectionModal {
             let result = task.await;
             let _ok = this.update(cx, |this, cx| {
                 this.results = LoadState::from_result(result.map(|page| (page, offset)));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (b, game) = (backend(cx), self.game.clone());
+        let task = irori_ui::run(cx, async move { b.installed_collections(&game).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ok = this.update(cx, |this, cx| {
+                match result {
+                    Ok(found) => {
+                        let by_slug = found.into_iter().map(|c| (c.slug.clone(), c));
+                        this.installed = by_slug.collect();
+                    }
+                    Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
+                }
                 cx.notify();
             });
         })
@@ -297,12 +366,36 @@ impl CollectionModal {
         };
         cx.notify();
         let (b, game) = (backend(cx), self.game.clone());
+        let current = cancel.clone();
+        let target = slug.clone();
         let task = irori_ui::run(cx, async move {
-            b.collection_preview(&game, &slug, revision, cancel).await
+            if b.nexus_user().await.is_none() {
+                return Ok(None);
+            }
+            b.collection_preview(&game, &target, revision, cancel)
+                .await
+                .map(Some)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ok = this.update(cx, |this, cx| {
+            let _ok = this.update_in(cx, |this, w, cx| {
+                if current.is_cancelled() {
+                    return;
+                }
+                let result = match result {
+                    Ok(Some(preview)) => Ok(preview),
+                    Ok(None) => {
+                        this.stage = Stage::Connect {
+                            slug,
+                            revision,
+                            allow_back,
+                            input: nexus_connect::key_field(w, cx),
+                        };
+                        cx.notify();
+                        return;
+                    }
+                    Err(error) => Err(error),
+                };
                 if let Stage::Preview {
                     load,
                     dedicated_profile,
@@ -311,6 +404,7 @@ impl CollectionModal {
                 {
                     if let Ok(ref preview) = result {
                         *dedicated_profile = preview.has_existing_mods;
+                        adopt_earlier_install(this.game.clone(), preview, cx);
                     }
                     *load = LoadState::from_result(result.map(Arc::new));
                 }
@@ -352,6 +446,18 @@ impl Render for CollectionModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.stage {
             Stage::Browse => self.render_browse(cx),
+            Stage::Connect {
+                input, allow_back, ..
+            } => gpui_kit::component::v_flex()
+                .w_full()
+                .gap_3()
+                .children(allow_back.then(|| {
+                    btn_ghost("coll-back", t("ui.collections.back"))
+                        .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+                }))
+                .child(div().text_sm().child(t("ui.collections.connect_hint")))
+                .child(nexus_connect::connection_form(input, true, window, cx))
+                .into_any_element(),
             Stage::Preview { .. } => self.render_preview(window, cx),
             Stage::Run { .. } => self.render_run(window, cx),
         }
@@ -399,3 +505,6 @@ pub(super) fn btn_primary(id: impl Into<gpui_kit::ElementId>, label: SharedStrin
 pub(super) fn row_height_rems(rems_val: f32) -> gpui_kit::Rems {
     rems(rems_val)
 }
+
+#[cfg(test)]
+mod tests;

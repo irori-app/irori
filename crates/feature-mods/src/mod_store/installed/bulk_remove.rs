@@ -58,11 +58,7 @@ impl ModStoreSection {
         if !self.can_select_installed(cx) {
             return;
         }
-        let ordered: Vec<String> = self
-            .mods_view
-            .as_ref()
-            .map(|v| v.list.mods.iter().map(|e| e.id.clone()).collect())
-            .unwrap_or_default();
+        let ordered = self.visible_installed_ids(cx);
         let refs: Vec<&str> = ordered.iter().map(String::as_str).collect();
         if shift {
             self.installed_selection.extend_to(mod_id, &refs);
@@ -76,11 +72,7 @@ impl ModStoreSection {
         if !self.can_select_installed(cx) {
             return;
         }
-        let ordered: Vec<String> = self
-            .mods_view
-            .as_ref()
-            .map(|v| v.list.mods.iter().map(|e| e.id.clone()).collect())
-            .unwrap_or_default();
+        let ordered = self.visible_installed_ids(cx);
         let refs: Vec<&str> = ordered.iter().map(String::as_str).collect();
         if !refs.is_empty() {
             self.installed_selection.select_all(&refs);
@@ -257,13 +249,15 @@ impl ModStoreSection {
                 .child(
                     h_flex()
                         .relative()
+                        .flex_wrap()
+                        .justify_center()
                         .overflow_hidden()
                         .items_center()
                         .gap_1p5()
                         .px_2p5()
                         .py_1p5()
                         .max_w_full()
-                        .rounded_full()
+                        .rounded_lg()
                         .bg(glass_bg)
                         .text_color(theme.popover_foreground)
                         .border_1()
@@ -380,7 +374,8 @@ impl ModStoreSection {
             let mut dep_names = Vec::new();
             let mut seen = HashSet::new();
             for mid in &ids {
-                if let Ok(deps) = b.mod_dependents(&gid, mid).await {
+                {
+                    let deps = b.mod_dependents(&gid, mid).await?;
                     for d in deps {
                         if !picked_names.contains(&d) && seen.insert(d.clone()) {
                             dep_names.push(d);
@@ -391,8 +386,15 @@ impl ModStoreSection {
             Ok::<Vec<String>, anyhow::Error>(dep_names)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let external_deps = task.await.unwrap_or_default();
-            if let Err(e) = this.update_in(cx, |_, w, cx| {
+            let result = task.await;
+            if let Err(e) = this.update_in(cx, |s, w, cx| {
+                if s.selected_game.as_ref() != Some(&game.id()) || s.is_selected_running(cx) {
+                    return;
+                }
+                let Ok(external_deps) = result else {
+                    notify_warning(t("manage.mod_store.dep_check_failed"), w, cx);
+                    return;
+                };
                 open_bulk_remove_confirm_modal(
                     cx.entity().downgrade(),
                     game.id(),
@@ -604,7 +606,11 @@ pub(super) fn open_bulk_remove_confirm_modal(
                 let (sec, game_id, picked) = (sec.clone(), game_id.clone(), picked.clone());
                 window.defer(cx, move |w, cx| {
                     if let Err(e) = sec.update(cx, |this, cx| {
-                        this.execute_bulk_remove(game_id, picked, w, cx)
+                        if this.selected_game.as_ref() == Some(&game_id)
+                            && !this.is_selected_running(cx)
+                        {
+                            this.execute_bulk_remove(game_id, picked, w, cx)
+                        }
                     }) {
                         tracing::debug!("mod store closed before bulk remove start: {e:#}");
                     }

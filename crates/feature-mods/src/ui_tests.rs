@@ -86,7 +86,7 @@ impl Render for RootShell {
     }
 }
 
-fn open_root_window<V: Render + 'static>(
+pub(crate) fn open_root_window<V: Render + 'static>(
     cx: &mut TestAppContext,
     w: f32,
     h: f32,
@@ -158,7 +158,7 @@ fn mod_detail_header_renders_selected_game_banner_backdrop(cx: &mut TestAppConte
         id: "ts:Zehs-REPOLib".into(),
         name: "REPOLib".into(),
         author: "Zehs".into(),
-        summary: "Library for adding content to R.E.P.O.".into(),
+        summary: "Library for adding content to R.E.P.O. ".repeat(350),
         version: Some("4.5.1".into()),
         downloads: 12_800_000,
         likes: 150,
@@ -225,6 +225,22 @@ fn mod_detail_header_renders_selected_game_banner_backdrop(cx: &mut TestAppConte
             && backdrop.size.height >= header.size.height - px(4.),
         "mod detail backdrop must fill the header banner: header={header:?}, backdrop={backdrop:?}"
     );
+    let rail = vcx.debug_bounds("mod-detail-rail").expect("wide sidebar");
+    let viewport = vcx.debug_bounds("mod-detail-viewport").unwrap();
+    for _ in 0..2 {
+        vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+            position: viewport.center(),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-480.))),
+            ..Default::default()
+        });
+        vcx.update(|window, cx| {
+            drop(window.draw(cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(vcx.debug_bounds("mod-detail-rail"), Some(rail));
+        assert_eq!(vcx.debug_bounds("mod-detail-header"), Some(header));
+    }
+    vcx.update(|_, cx| assert!(view.read(cx).detail_scrolled_for_test()));
 }
 
 #[gpui_kit::test]
@@ -313,6 +329,14 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
     });
     draw(&mut vcx);
 
+    let tile = vcx
+        .debug_bounds("mod-catalog-tile-0")
+        .expect("catalog renders its first tile");
+    assert!(
+        tile.size.height > gpui_kit::px(200.),
+        "grid should reserve space for artwork and actions"
+    );
+
     // Verify Mod Store hero directional scrims leave center artwork clear (no center overlap).
     assert!(
         (HERO_LEFT_SCRIM_STOP - 0.42).abs() < f32::EPSILON
@@ -337,6 +361,10 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
         });
     });
     draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("mod-catalog-tile-0").is_none(),
+        "list mode replaces the grid"
+    );
     assert_eq!(
         vcx.update(|_, cx| section.read(cx).filtered_card_count_for_test()),
         1
@@ -672,7 +700,18 @@ fn pass2_mod_store_installed_bulk_remove_dock_and_confirm_modal(cx: &mut TestApp
         mk_mod("m3", "Gamma Mod"),
     ];
 
-    for (w, h) in [(960., 600.), (1280., 800.), (2560., 1080.)] {
+    for (w, h) in [
+        (420., 800.),
+        (768., 720.),
+        (950., 600.),
+        (960., 600.),
+        (1024., 768.),
+        (1280., 720.),
+        (1280., 800.),
+        (1440., 900.),
+        (1920., 1080.),
+        (2560., 1080.),
+    ] {
         let (mut vcx, sec) = open_root_window(cx, w, h, |window, cx| {
             crate::mod_store::ModStoreSection::new(None, window, cx)
         });
@@ -680,11 +719,35 @@ fn pass2_mod_store_installed_bulk_remove_dock_and_confirm_modal(cx: &mut TestApp
             sec.update(cx, |s, cx| {
                 let mut view = ModsView::default();
                 view.list.mods = installed_mods.clone();
+                view.list
+                    .edit_groups(irori_mods::groups::Edit::Create {
+                        parent: None,
+                        name: "Vehicles".into(),
+                        ids: vec!["m2".into()],
+                    })
+                    .unwrap();
+                view.list
+                    .edit_groups(irori_mods::groups::Edit::Create {
+                        parent: Some(view.list.groups.membership["m2"].clone()),
+                        name: "Skyline".into(),
+                        ids: vec!["m1".into(), "m3".into()],
+                    })
+                    .unwrap();
                 s.seed_installed_for_test(game.clone(), view, cx);
             });
         });
         draw(&mut vcx);
         assert_within_viewport(&mut vcx, "mod-installed-select-toggle", w, h);
+        for (selector, after) in [
+            ("mods-group-view", "mods-new-group"),
+            ("mods-order-view", "mod-installed-select-toggle"),
+        ] {
+            assert_within_viewport(&mut vcx, selector, w, h);
+            let point = vcx.debug_bounds(selector).unwrap().center();
+            vcx.simulate_click(point, gpui_kit::Modifiers::default());
+            draw(&mut vcx);
+            assert_within_viewport(&mut vcx, after, w, h);
+        }
 
         vcx.update(|_, cx| {
             sec.update(cx, |s, cx| {

@@ -19,14 +19,34 @@ use irori_services::{Backend, LaunchParams};
 
 use crate::workshop::{self, WorkshopCard, WorkshopPage};
 use crate::{
-    CollectionPage, CollectionPreview, CollectionReport, CollectionRun, CollectionSort,
-    GameModsSummary, InstallOutcome, ModProgress, ModToolPrefixStatus, ModVersionEntry,
-    ModsServiceExt, ModsView, NexusArchiveImport, RemovedModUndo, StoreInstallOutcome, Svc,
+    CollectionPage, CollectionPreview, CollectionRemoval, CollectionReport, CollectionRun,
+    CollectionSort, GameModsSummary, InstallOutcome, InstalledCollectionSummary, ModProgress,
+    ModToolPrefixStatus, ModVersionEntry, ModsServiceExt, ModsView, NexusArchiveImport,
+    RemovedModUndo, StoreInstallOutcome, Svc,
 };
 
 impl ModsServiceExt for Backend {
     async fn mods(&self, id: &GameId) -> Result<ModsView> {
         Svc(self).mods(id).await
+    }
+    async fn edit_mod_groups(
+        &self,
+        id: &GameId,
+        expected: irori_mods::ModList,
+        edit: irori_mods::groups::Edit,
+    ) -> Result<()> {
+        let mut result = Ok(());
+        Svc(self)
+            .edit_mods(id, |list| {
+                result = if *list != expected {
+                    Err(anyhow::anyhow!("Mods changed. Review the selection again."))
+                } else {
+                    list.edit_groups(edit)
+                };
+                result.is_ok()
+            })
+            .await?;
+        result
     }
     async fn set_mod_enabled(&self, id: &GameId, mod_id: &str, enabled: bool) -> Result<()> {
         Svc(self).set_mod_enabled(id, mod_id, enabled).await
@@ -446,6 +466,57 @@ impl ModsServiceExt for Backend {
     }
     fn deliver_collection_companion_done(&self, domain: &str, mod_id: u64) -> bool {
         Svc(self).deliver_collection_companion_done(domain, mod_id)
+    }
+    async fn installed_collections(&self, id: &GameId) -> Result<Vec<InstalledCollectionSummary>> {
+        Svc(self).installed_collections(id).await
+    }
+    async fn collection_removal(
+        &self,
+        id: &GameId,
+        slug: String,
+        file_ids: Vec<u64>,
+    ) -> Result<CollectionRemoval> {
+        Svc(self).collection_removal(id, slug, file_ids).await
+    }
+    async fn set_collection_enabled(&self, id: &GameId, slug: String, on: bool) -> Result<usize> {
+        Svc(self).set_collection_enabled(id, slug, on).await
+    }
+    async fn remove_reviewed(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+        review: Vec<crate::CollectionRemovalMod>,
+    ) -> Result<String> {
+        Svc(self)
+            .remove_reviewed(id, slug, remove, Some(review))
+            .await
+    }
+    async fn restore_collection(&self, id: &GameId, token: String) -> Result<()> {
+        Svc(self).restore_collection(id, token).await
+    }
+    async fn last_collection_removal(&self, id: &GameId) -> Result<Option<(String, String)>> {
+        Svc(self).last_collection_removal(id).await
+    }
+    async fn uninstall_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+    ) -> Result<()> {
+        Svc(self).uninstall_collection(id, slug, remove).await
+    }
+    async fn adopt_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        name: String,
+        required: Vec<u64>,
+        file_ids: Vec<u64>,
+    ) {
+        Svc(self)
+            .adopt_collection(id, slug, name, required, file_ids)
+            .await;
     }
     async fn install_collection(
         &self,

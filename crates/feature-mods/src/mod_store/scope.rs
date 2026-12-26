@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Icon, StyledExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -62,6 +62,10 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty && self.scope != scope {
+            self.guard_editor(move |s, w, c| s.set_scope(scope, w, c), cx);
+            return;
+        }
         if self.scope != scope {
             self.scope = scope;
             self.refresh_games(window, cx);
@@ -145,7 +149,10 @@ impl ModStoreSection {
                                 let _ = sec.update(cx, |this, cx| this.set_scope(target, w, cx));
                             })
                     };
-                    menu = menu.scrollable(true).max_h(gpui_kit::px(320.0));
+                    menu = menu
+                        .check_side(gpui_kit::component::Side::Right)
+                        .scrollable(true)
+                        .max_h(cx.theme().font_size * 18.0);
                     let installed_count = backend(cx).moddable_games(true).len();
                     menu = menu.item(scope_item(
                         format!(
@@ -157,15 +164,17 @@ impl ModStoreSection {
                     ));
 
                     let all_games = backend(cx).moddable_games(false);
-                    menu = menu.item(scope_item(
-                        format!("{} ({})", t("manage.mod_store.all_games"), all_games.len()),
-                        Icon::new(IconName::Gamepad2),
-                        GameScope::AllGames,
-                    ));
+                    if active_scope == GameScope::AllGames || all_games.len() != installed_count {
+                        menu = menu.item(scope_item(
+                            format!("{} ({})", t("manage.mod_store.all_games"), all_games.len()),
+                            Icon::new(IconName::Gamepad2),
+                            GameScope::AllGames,
+                        ));
+                    }
 
                     let lib = models(cx).library.read(cx);
                     let entries = irori_ui::categories::entries(&lib.user, &lib.categories);
-                    menu = menu.separator();
+                    menu = menu.separator().label(t("manage.mod_store.collections"));
                     if entries.is_empty() {
                         return menu.label(t("manage.mod_store.no_collections"));
                     }

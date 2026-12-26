@@ -26,6 +26,8 @@ pub struct ModProfile {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModList {
+    #[serde(default, skip_serializing_if = "crate::groups::Groups::is_empty")]
+    pub groups: crate::groups::Groups,
     #[serde(default)]
     pub method: DeployMethod,
     #[serde(default)]

@@ -6,7 +6,9 @@ pub(super) mod bulk_remove;
 
 use irori_services_mods::ModsServiceExt as _;
 mod drag;
+pub(crate) mod groups;
 mod row;
+mod transfer;
 #[cfg(test)]
 pub(super) use row::open_dep_remove_dialog as open_dep_remove_for_test;
 
@@ -17,7 +19,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
+    AnyElement, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
     ParentElement as _, PathPromptOptions, Styled as _, Window, div, rems,
 };
 use irori_services_mods::InstallOutcome;
@@ -66,6 +68,10 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty {
+            self.guard_editor(Self::create_profile_from_input, cx);
+            return;
+        }
         let name = self.new_profile_input.read(cx).value().trim().to_string();
         if name.is_empty() {
             return;
@@ -97,6 +103,11 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty {
+            self.guard_editor(move |s, w, c| s.switch_profile(profile_id, w, c), cx);
+            return;
+        }
+        self.editor.side = false;
         self.spawn_game_ok(
             move |b, id| async move { b.switch_mod_profile(&id, profile_id).await },
             |this, (), w, cx| {
@@ -166,7 +177,7 @@ impl ModStoreSection {
         );
     }
 
-    fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_game.is_none()
             || self.bulk.is_some()
             || !self.selected_game_info().is_some_and(|g| g.is_installed)
@@ -291,44 +302,6 @@ impl ModStoreSection {
         );
     }
 
-    fn export_profile_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.spawn_game_ok(
-            |b, id| async move { b.export_mod_profile(&id).await },
-            |_, json, w, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(json));
-                notify_success(t("manage.mod_store.profile_exported"), w, cx);
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn import_profile_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_game.is_none() {
-            return;
-        }
-        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
-            notify_warning(t("manage.mod_store.profile_import_empty"), window, cx);
-            return;
-        };
-        self.spawn_game_ok(
-            move |b, id| async move { b.import_mod_profile(&id, text).await },
-            |this, p, w, cx| {
-                notify_success(
-                    t_args(
-                        "manage.mod_store.profile_imported",
-                        &[("name", p.name.as_str())],
-                    ),
-                    w,
-                    cx,
-                );
-                this.load_installed(w, cx);
-            },
-            window,
-            cx,
-        );
-    }
-
     pub(super) fn toggle_conflict_files(
         &mut self,
         mod_id: String,
@@ -351,6 +324,7 @@ impl ModStoreSection {
             move |b, gid| async move { b.list_mod_files(&gid, mod_id).await },
             |this, res, _, cx| {
                 if let Ok(files) = res {
+                    this.visible_files = 40;
                     this.expanded_mod_files = files;
                     cx.notify();
                 }
@@ -375,16 +349,27 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(game) = self.selected_game_info() else {
+            return;
+        };
+        let origin = game.id();
         let mid = mod_id.clone();
         self.spawn_game_op(
             move |b, gid| async move { b.mod_dependents(&gid, &mid).await },
             move |this, res, w, cx| {
-                let deps = res.unwrap_or_default();
+                if this.selected_game.as_ref() != Some(&origin) || this.is_selected_running(cx) {
+                    return;
+                }
+                let Ok(deps) = res else {
+                    notify_warning(t("manage.mod_store.dep_check_failed"), w, cx);
+                    return;
+                };
                 if deps.is_empty() {
-                    this.perform_soft_remove(mod_id, w, cx);
+                    this.perform_soft_remove(mod_id, &origin, w, cx);
                 } else {
                     row::open_dep_remove_dialog(
                         cx.entity().downgrade(),
+                        Some(origin),
                         mod_id,
                         mod_name,
                         deps,
@@ -401,13 +386,23 @@ impl ModStoreSection {
     pub(super) fn perform_soft_remove(
         &mut self,
         mod_id: String,
+        origin: &irori_core::GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.selected_game.as_ref() != Some(origin) || self.is_selected_running(cx) {
+            return;
+        }
+        let Some(game) = self.selected_game_info() else {
+            return;
+        };
         self.spawn_game_ok(
             move |b, gid| async move { b.soft_remove_mod(&gid, &mod_id).await },
-            |this, undo, w, cx| {
-                ui::push_undo_remove_toast(undo, w, cx);
+            move |this, undo, w, cx| {
+                ui::push_undo_remove_toast(undo, &game.title, w, cx);
+                if this.selected_game.as_ref() != Some(&game.id()) {
+                    return;
+                }
                 this.load_installed(w, cx);
                 this.load_configs(w, cx);
             },
@@ -462,7 +457,7 @@ impl ModStoreSection {
         );
     }
 
-    fn open_installed_mod_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_installed_mod_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.selected_game_info() else {
             return;
         };
@@ -566,6 +561,13 @@ impl ModStoreSection {
             )
         });
 
+        let populated = self
+            .mods_view
+            .as_ref()
+            .is_some_and(|v| !v.list.mods.is_empty());
+        let profile_in_hero = self.selected_game_info().is_some_and(|g| g.is_installed)
+            && !running
+            && !self.is_bulk_running_for_selected();
         row_between()
             .flex_shrink_0()
             .flex_wrap()
@@ -575,7 +577,7 @@ impl ModStoreSection {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(CapsuleBtn {
+                    .children(populated.then(|| CapsuleBtn {
                         disabled: running || self.bulk.is_some(),
                         ..cap_btn(
                             "mod-install-file",
@@ -584,8 +586,8 @@ impl ModStoreSection {
                             t("manage.mod_store.install_from_file"),
                             cx.listener(|this, _, w, cx| this.install_from_local_file(w, cx)),
                         )
-                    })
-                    .child(CapsuleBtn {
+                    }))
+                    .children(populated.then(|| CapsuleBtn {
                         loading: self.checking_updates,
                         disabled: self.checking_updates,
                         ..cap_btn(
@@ -595,16 +597,9 @@ impl ModStoreSection {
                             t("manage.mod_store.check_updates"),
                             cx.listener(|this, _, w, cx| this.check_updates(w, cx)),
                         )
-                    })
+                    }))
                     .children(loot_btn)
                     .children(loot_reset_btn)
-                    .child(cap_btn(
-                        "mod-tools-open",
-                        CapsuleBtnVariant::Outline,
-                        Some(IconName::Wrench),
-                        t("manage.mod_store.deploy.tools"),
-                        cx.listener(|this, _, w, cx| this.open_installed_mod_tools(w, cx)),
-                    ))
                     .child(cap_btn(
                         "mod-deploy-toggle",
                         if self.show_deploy_options {
@@ -621,7 +616,7 @@ impl ModStoreSection {
                     ))
                     .children(self.render_installed_select_btn(cx)),
             )
-            .child(
+            .children((!profile_in_hero).then(|| {
                 h_flex()
                     .flex_wrap()
                     .items_center()
@@ -642,8 +637,8 @@ impl ModStoreSection {
                             t("manage.mod_store.import_profile"),
                             cx.listener(|this, _, w, cx| this.import_profile_clipboard(w, cx)),
                         )
-                    }),
-            )
+                    })
+            }))
             .into_any_element()
     }
 
@@ -738,22 +733,43 @@ impl ModStoreSection {
         let scroll_body: AnyElement = if view.list.mods.is_empty() {
             surface(cx)
                 .w_full()
-                .items_start()
+                .items_center()
+                .gap_3()
                 .p_6()
-                .child(muted_sm(t("manage.mod_store.no_installed_mods"), cx))
-                .child(CapsuleBtn {
-                    disabled: running || self.bulk.is_some(),
-                    ..cap_btn(
-                        "mod-empty-install-file",
-                        CapsuleBtnVariant::Outline,
-                        Some(IconName::Plus),
-                        t("manage.mod_store.install_from_file"),
-                        cx.listener(|this, _, w, cx| this.install_from_local_file(w, cx)),
-                    )
-                })
+                .child(crate::collection_tile::mods_emblem(IconName::Puzzle, cx))
+                .child(div().text_center().child(t("game.mods.empty_title")))
+                .child(
+                    muted_sm(t("manage.mod_store.no_installed_mods"), cx)
+                        .text_center()
+                        .max_w(rems(32.)),
+                )
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2()
+                        .child(cap_btn(
+                            "mod-empty-explore",
+                            CapsuleBtnVariant::Primary,
+                            Some(IconName::Store),
+                            t("manage.mod_store.tab.catalog"),
+                            cx.listener(|this, _, w, cx| {
+                                this.select_sub_view(super::ModStoreSubView::Catalog, w, cx)
+                            }),
+                        ))
+                        .child(CapsuleBtn {
+                            disabled: running || self.bulk.is_some(),
+                            ..cap_btn(
+                                "mod-empty-install-file",
+                                CapsuleBtnVariant::Outline,
+                                Some(IconName::Plus),
+                                t("manage.mod_store.install_from_file"),
+                                cx.listener(|this, _, w, cx| this.install_from_local_file(w, cx)),
+                            )
+                        }),
+                )
                 .into_any_element()
         } else {
-            let total = view.list.mods.len();
             let mut config_by_mod: HashMap<&str, &ModConfigFileSummary> =
                 HashMap::with_capacity(self.config_files.len());
             for cfg in &self.config_files {
@@ -761,26 +777,13 @@ impl ModStoreSection {
                     config_by_mod.entry(mod_name).or_insert(cfg);
                 }
             }
-            let rows = view
-                .list
-                .mods
-                .iter()
-                .enumerate()
-                .map(|(ix, entry)| {
-                    self.render_installed_row(
-                        row::InstalledRowCtx {
-                            ix,
-                            total,
-                            running,
-                            entry,
-                            view,
-                            mod_config_file: config_by_mod.get(entry.name.as_str()).copied(),
-                        },
-                        cx,
-                    )
-                })
-                .collect();
-            divided_list(rows, cx)
+            col = col.child(self.group_toolbar(window, cx));
+            let rows = self.group_rows(view, running, &config_by_mod, cx);
+            if rows.is_empty() {
+                muted_sm(t("manage.mod_store.picker.empty"), cx).into_any_element()
+            } else {
+                divided_list(rows, cx)
+            }
         };
 
         col.child(
