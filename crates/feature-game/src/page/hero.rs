@@ -639,18 +639,25 @@ impl GamePage {
                     .flex_shrink_0()
                     .child(game.runner_ref().store_name().to_string()),
             )
-            .when_some(self.hero_compat().protondb_tier, |row, tier| {
-                let fg = super::compat::protondb_tier_fg(tier, c.bg, cx);
-                row.child(sep()).child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1()
-                        .text_color(fg)
-                        .child(irori_ui::components::protondb_icon().size(rems(0.75)))
-                        .child(super::compat::tier_label(tier)),
-                )
-            })
+            .when_some(
+                super::compat::show_compat_ratings(cx)
+                    .then(|| self.hero_compat().protondb_tier)
+                    .flatten(),
+                |row, tier| {
+                    let fg = super::compat::protondb_tier_fg(tier, c.bg, cx);
+                    row.child(sep()).child(
+                        h_flex()
+                            .id("sticky-badge-protondb")
+                            .debug_selector(|| "sticky-badge-protondb".into())
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1()
+                            .text_color(fg)
+                            .child(irori_ui::components::protondb_icon().size(rems(0.75)))
+                            .child(super::compat::tier_label(tier)),
+                    )
+                },
+            )
             .when_some(self.install_size_badge(game), |row, size| {
                 row.child(sep())
                     .child(div().min_w_0().truncate().child(size))

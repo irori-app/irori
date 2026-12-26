@@ -433,13 +433,13 @@ fn append_open_and_edit_submenus(
                 false,
                 crate::links::open_links_dialog,
             ))
-            .item(
-                PopupMenuItem::new(t("game.menu.detail_rows"))
-                    .icon(IconName::Settings2)
-                    .on_click(|_, window, cx| {
-                        crate::detail_rows::open_detail_rows_dialog(window, cx)
-                    }),
-            );
+            .item(id_item_owned(
+                &ctx.id,
+                t("game.menu.detail_rows"),
+                IconName::Settings2,
+                false,
+                crate::detail_rows::open_game_detail_rows_dialog,
+            ));
     }
     let pinned = {
         let lib = irori_ui::models(cx).library.read(cx);

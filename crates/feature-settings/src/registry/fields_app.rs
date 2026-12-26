@@ -1,12 +1,14 @@
+mod saves;
+pub(super) use saves::SAVES;
+
 use super::options::{
-    ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
-    LIBRARY_BACKGROUND_BLUR, LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT,
-    NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
+    ABOUT_SECTION_SIZE, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
+    LIBRARY_BACKGROUND_BLUR, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
 };
 use super::types::{
     ActionKind, CustomKind,
     FieldKind::{self, Action, Choice, Custom, Panel, Text, Toggle},
-    FieldSection::{Advanced, Appearance, Saves},
+    FieldSection::{Advanced, Appearance},
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, app,
@@ -16,10 +18,10 @@ const G_THEME: &str = "settings.group.theme";
 const G_UI: &str = "settings.group.interface";
 const G_BG: &str = "settings.group.background";
 const G_LOOK: &str = "settings.group.library_look";
+const G_GAME_PAGE: &str = "settings.group.game_page";
 const G_ART: &str = "settings.group.artwork_sources";
 const G_PATHS: &str = "settings.group.paths_system";
 const G_DIAG: &str = "settings.group.diagnostics";
-const G_LUDU: &str = "settings.group.ludusavi";
 
 const fn ui(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
     app(p, l, Appearance, g, k)
@@ -27,10 +29,6 @@ const fn ui(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> 
 
 const fn adv(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
     app(p, l, Advanced, g, k)
-}
-
-const fn save(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
-    app(p, l, Saves, g, k)
 }
 
 pub(super) const APPEARANCE: &[FieldSpec] = &[
@@ -344,6 +342,58 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "automatic",
         "resize",
         "layout",
+    ]),
+    ui(
+        "iroriUi.aboutSectionSize",
+        "settings.field.ui_about_section_size.label",
+        G_GAME_PAGE,
+        Choice(ABOUT_SECTION_SIZE),
+    )
+    .tooltip("settings.field.ui_about_section_size.tip")
+    .keywords(&[
+        "about",
+        "description",
+        "height",
+        "read more",
+        "expand",
+        "game page",
+        "compact",
+        "tall",
+        "full",
+    ]),
+    ui(
+        "iroriUi.showGamePageCompatBadges",
+        "settings.field.ui_show_game_page_compat_badges.label",
+        G_GAME_PAGE,
+        Toggle,
+    )
+    .tooltip("settings.field.ui_show_game_page_compat_badges.tip")
+    .keywords(&[
+        "protondb",
+        "steam deck",
+        "compatibility",
+        "ratings",
+        "badges",
+        "linux",
+        "game page",
+    ]),
+    ui(
+        "panel.default-detail-rows",
+        "settings.field.panel_default_detail_rows.label",
+        G_GAME_PAGE,
+        Panel(PanelKind::DefaultDetailRows),
+    )
+    .tooltip("settings.field.panel_default_detail_rows.tip")
+    .keywords(&[
+        "details",
+        "rows",
+        "fields",
+        "game page",
+        "inspector",
+        "developer",
+        "publisher",
+        "hltb",
+        "howlongtobeat",
     ]),
 ];
 
@@ -693,67 +743,4 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .tooltip("settings.field.action_reset_settings.tip")
     .keywords(&["reset", "defaults", "factory", "redefinir", "danger"]),
-];
-
-pub(super) const SAVES: &[FieldSpec] = &[
-    // ---- Saves ----
-    save(
-        "iroriSaveSnapshots",
-        "settings.field.save_snapshots.label",
-        "settings.group.save_sync",
-        Text(TextKind::Number { min: 0, max: 50 }),
-    )
-    .tooltip("settings.field.save_snapshots.help")
-    .keywords(&[
-        "save", "snapshot", "cloud", "sync", "restore", "undo", "keep",
-    ]),
-    save(
-        "panel.ludusavi",
-        "settings.field.panel_ludusavi.label",
-        G_LUDU,
-        Panel(PanelKind::Ludusavi),
-    )
-    .tooltip("settings.field.panel_ludusavi.tip")
-    .keywords(&["ludusavi", "backup", "save", "install"]),
-    save(
-        "iroriLudusaviPath",
-        "settings.field.ludusavi_path.label",
-        G_LUDU,
-        Text(TextKind::File),
-    )
-    .tooltip("settings.field.ludusavi_path.tip")
-    .placeholder(Key("settings.field.ludusavi_path.placeholder"))
-    .keywords(&["ludusavi", "program", "path", "flatpak"]),
-    save(
-        "iroriLudusaviBackupPath",
-        "settings.field.ludusavi_backup_path.label",
-        G_LUDU,
-        Text(TextKind::Directory),
-    )
-    .tooltip("settings.field.ludusavi_backup_path.tip")
-    .placeholder(Key("settings.field.ludusavi_backup_path.placeholder"))
-    .keywords(&["ludusavi", "backup", "folder", "path"]),
-    save(
-        "iroriLudusaviFullLimit",
-        "settings.field.ludusavi_full_limit.label",
-        G_LUDU,
-        Choice(LUDUSAVI_FULL_LIMIT),
-    )
-    .tooltip("settings.field.ludusavi_full_limit.tip")
-    .keywords(&["ludusavi", "backup", "retention", "keep", "full", "limit"]),
-    save(
-        "iroriLudusaviDifferentialLimit",
-        "settings.field.ludusavi_differential_limit.label",
-        G_LUDU,
-        Choice(LUDUSAVI_DIFFERENTIAL_LIMIT),
-    )
-    .tooltip("settings.field.ludusavi_differential_limit.tip")
-    .keywords(&[
-        "ludusavi",
-        "backup",
-        "retention",
-        "keep",
-        "differential",
-        "limit",
-    ]),
 ];

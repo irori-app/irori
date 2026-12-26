@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::merged_lists;
 
-use super::GameSettings;
+use super::{GameSettings, HIDDEN_DETAIL_ROWS_KEY};
 
 /// Override key for per-game manual RetroAchievements game ID
 /// ([`GameSettings::ra_game_id`]).
@@ -148,6 +148,27 @@ impl GameSettingsOverrides {
         match id.filter(|id| *id > 0) {
             Some(id) => self.set(RA_GAME_ID_KEY, Value::from(id)),
             None => self.reset(RA_GAME_ID_KEY),
+        }
+    }
+
+    /// Per-game Details rows override (`iroriHiddenDetailRows`), if set.
+    /// `None` inherits global `UiPrefs::hidden_detail_rows`.
+    pub fn hidden_detail_rows(&self) -> Option<Vec<String>> {
+        self.0.get(HIDDEN_DETAIL_ROWS_KEY).and_then(|v| {
+            v.as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect()
+            })
+        })
+    }
+
+    /// Set (`Some`) or clear back to global defaults (`None`) the per-game
+    /// Details rows override (`iroriHiddenDetailRows`).
+    pub fn set_hidden_detail_rows(&mut self, rows: Option<Vec<String>>) {
+        match rows {
+            Some(list) => self.set(HIDDEN_DETAIL_ROWS_KEY, Value::from(list)),
+            None => self.reset(HIDDEN_DETAIL_ROWS_KEY),
         }
     }
 }

@@ -14,8 +14,8 @@ use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
     SharedString, Styled, div, px, relative,
 };
-use irori_core::util::{format_bytes, unix_now};
-use irori_core::{Event, GameInfo, GameMode, Runner};
+use irori_core::util::unix_now;
+use irori_core::{Event, GameInfo, Runner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -84,135 +84,6 @@ fn chips(values: Vec<String>) -> AnyElement {
         .into_any_element()
 }
 
-/// How many of `count` chips to show when at most `max` fit, and how many the
-/// "+N" chip stands for. A lone extra shows itself rather than "+1".
-fn chip_split(count: usize, max: usize) -> (usize, Option<usize>) {
-    if count <= max + 1 {
-        (count, None)
-    } else {
-        (max, Some(count - max))
-    }
-}
-
-/// Steam tags shown as chips before the rest wait behind "+N".
-const TAG_CHIPS: usize = 6;
-
-/// The Steam tags worth a chip: those that no genre or game mode the page
-/// already shows names (in the interface language or as Steam spells the
-/// mode in English).
-pub(super) fn tag_chips<S: AsRef<str>>(
-    tags: &[S],
-    genres: &[String],
-    modes: &[GameMode],
-) -> Vec<String> {
-    use irori_services::search::tag_key;
-    let shown: std::collections::HashSet<String> = genres
-        .iter()
-        .map(|g| tag_key(g))
-        .chain(
-            modes
-                .iter()
-                .map(|m| tag_key(&irori_ui::game_mode::label(*m))),
-        )
-        .collect();
-    tags.iter()
-        .map(AsRef::as_ref)
-        .filter(|tag| !shown.contains(&tag_key(tag)))
-        .filter(|tag| {
-            GameMode::from_search(tag).is_none_or(|named| !named.iter().all(|m| modes.contains(m)))
-        })
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Numeric GOG product id suitable for GOGDB URLs (excludes synthetic entries
-/// like `gog-redist`).
-pub(super) fn gog_product_id(id: &irori_core::GameId) -> Option<&str> {
-    (id.runner == Runner::Gog
-        && !id.app_name.is_empty()
-        && id.app_name.chars().all(|c| c.is_ascii_digit()))
-    .then_some(id.app_name.as_ref())
-}
-
-/// The pages the Links row offers besides the store page and the user's
-/// own, as name and address: GOGDB for a GOG game, else SteamDB for a game
-/// with a Steam app, then the pages the compatibility sources found.
-pub(super) fn known_links(
-    gog_id: Option<&str>,
-    steam_app: Option<u32>,
-    compat: Option<&crate::hooks::CompatibilityInfo>,
-) -> Vec<(String, String)> {
-    let mut links = Vec::new();
-    if let Some(id) = gog_id.filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
-        links.push((
-            "GOGDB".into(),
-            format!("https://www.gogdb.org/product/{id}"),
-        ));
-    } else if let Some(app) = steam_app {
-        links.push(("SteamDB".into(), format!("https://steamdb.info/app/{app}/")));
-    }
-    let Some(info) = compat else {
-        return links;
-    };
-    if let Some(url) = &info.pcgamingwiki_url {
-        links.push(("PCGamingWiki".into(), url.clone()));
-    }
-    // A search page isn't the game's.
-    if let Some(url) = info.protondb_url.as_ref().filter(|u| u.contains("/app/")) {
-        links.push(("ProtonDB".into(), url.clone()));
-    }
-    if let Some(url) = info
-        .scores
-        .iter()
-        .find(|s| s.source == "IGDB")
-        .and_then(|s| s.url.clone())
-    {
-        links.push(("IGDB".into(), url));
-    }
-    if let Some(url) = info.how_long_to_beat.as_ref().and_then(|h| h.url.clone()) {
-        links.push(("HowLongToBeat".into(), url));
-    }
-    links
-}
-
-/// The install's size as the store gives it, else as measured on disk
-/// (marked as such), else nothing.
-pub(super) fn install_size_text(
-    store_bytes: u64,
-    store_text: &str,
-    measured: Option<u64>,
-) -> String {
-    if store_bytes > 0 {
-        return format_bytes(store_bytes);
-    }
-    if !store_text.trim().is_empty() {
-        return store_text.to_string();
-    }
-    match measured.filter(|b| *b > 0) {
-        Some(bytes) => t_args(
-            "game.details.measured_size",
-            &[("size", &format_bytes(bytes))],
-        )
-        .to_string(),
-        None => String::new(),
-    }
-}
-
-/// Shorten an install path to `…/parent/leaf` for narrow inspector rows.
-pub(super) fn shorten_install_path(path: &std::path::Path) -> String {
-    let parts: Vec<_> = path
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(s) => Some(s.to_string_lossy()),
-            _ => None,
-        })
-        .collect();
-    match parts.as_slice() {
-        [.., parent, leaf] if parts.len() > 2 => format!("…/{parent}/{leaf}"),
-        _ => path.display().to_string(),
-    }
-}
-
 /// Rows separated into groups by a hairline.
 fn group(rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
     (!rows.is_empty()).then(|| {
@@ -244,7 +115,10 @@ impl GamePage {
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
+        let (muted, hidden) = (
+            self.ink.panel_muted,
+            crate::detail_rows::effective_hidden(&self.id, cx),
+        );
         // The path pills below the title stand in for these two rows.
         let show_location = DetailRow::Location.shown_in(&hidden);
         let show_prefix = DetailRow::Prefix.shown_in(&hidden);
@@ -293,7 +167,10 @@ impl GamePage {
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
+        let (muted, hidden) = (
+            self.ink.panel_muted,
+            crate::detail_rows::effective_hidden(&self.id, cx),
+        );
         let shows = |row: DetailRow| row.shown_in(&hidden);
         let mut credits = self.credit_rows(game, muted, &shows);
         if let Some(modes) = self.render_game_modes_inline(game, cx) {
@@ -327,12 +204,15 @@ impl GamePage {
             steam.push(row(t("game.age_rating.title"), age, muted));
         }
         let links = shows(DetailRow::Links).then(|| self.render_links_block(game, muted, cx));
+        let edit_id = self.id.clone();
         let edit = ghost_icon_btn(
             "details-edit-rows",
             IconName::Settings2,
             t("game.details.edit_rows"),
         )
-        .on_click(|_, w, cx| crate::detail_rows::open_detail_rows_dialog(w, cx));
+        .on_click(move |_, w, cx| {
+            crate::detail_rows::open_game_detail_rows_dialog(edit_id.clone(), w, cx)
+        });
         let ttl = super::section_title(t("game.info.details"), self.ink.text);
         let head = between_row()
             .pb_2()
@@ -795,6 +675,12 @@ impl GamePage {
 }
 
 mod account_picker;
+mod helpers;
+
+use helpers::{TAG_CHIPS, chip_split};
+pub(super) use helpers::{
+    gog_product_id, install_size_text, known_links, shorten_install_path, tag_chips,
+};
 
 #[cfg(test)]
 mod tests;

@@ -282,3 +282,92 @@ fn hero_banner_logos_and_backdrop_blur_defaults_and_round_trip() {
         LibraryBackgroundBlur::Standard
     );
 }
+
+#[test]
+fn show_game_page_compat_badges_defaults_by_os_and_round_trips() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.show_game_page_compat_badges, cfg!(target_os = "linux"));
+
+    let toggled = UiPrefs {
+        show_game_page_compat_badges: !cfg!(target_os = "linux"),
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&toggled).unwrap();
+    assert_eq!(
+        json["showGamePageCompatBadges"],
+        Value::Bool(!cfg!(target_os = "linux"))
+    );
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        back.show_game_page_compat_badges,
+        !cfg!(target_os = "linux")
+    );
+}
+
+#[test]
+fn about_section_size_clamps_round_trips_and_falls_back_on_unknown() {
+    use super::AboutSize;
+
+    assert_eq!(AboutSize::Compact.clamp_rem(), Some(6.0));
+    assert_eq!(AboutSize::Default.clamp_rem(), Some(10.0));
+    assert_eq!(AboutSize::Tall.clamp_rem(), Some(16.0));
+    assert_eq!(AboutSize::Full.clamp_rem(), None);
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.about_section_size, AboutSize::Default);
+
+    for (variant, raw) in [
+        (AboutSize::Compact, "compact"),
+        (AboutSize::Default, "default"),
+        (AboutSize::Tall, "tall"),
+        (AboutSize::Full, "full"),
+    ] {
+        let custom = UiPrefs {
+            about_section_size: variant,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["aboutSectionSize"], Value::String(raw.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.about_section_size, variant);
+    }
+
+    let future: UiPrefs = serde_json::from_str(r#"{"aboutSectionSize":"extra_tall_v9"}"#).unwrap();
+    assert_eq!(future.about_section_size, AboutSize::Default);
+}
+
+#[test]
+fn per_game_hidden_detail_rows_override_round_trips_and_preserves_empty_override() {
+    use crate::settings::{
+        DetailRow, GameSettings, GameSettingsOverrides, HIDDEN_DETAIL_ROWS_KEY, toggled_detail_rows,
+    };
+
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.hidden_detail_rows, None);
+
+    let mut overrides = GameSettingsOverrides::default();
+    assert_eq!(overrides.hidden_detail_rows(), None);
+
+    // Explicit empty override `Some(vec![])` is distinct from `None` (inherit global).
+    overrides.set_hidden_detail_rows(Some(Vec::new()));
+    assert_eq!(overrides.hidden_detail_rows(), Some(Vec::new()));
+    assert_eq!(
+        overrides.apply(&defaults).hidden_detail_rows,
+        Some(Vec::new())
+    );
+    let diff = GameSettingsOverrides::diff(&defaults, &overrides.apply(&defaults));
+    assert!(diff.is_overridden(HIDDEN_DETAIL_ROWS_KEY));
+
+    // Per-game hidden list hides requested rows while preserving unknown future ids.
+    let rows = toggled_detail_rows(&["future_row_id".to_string()], DetailRow::Publisher, false);
+    overrides.set_hidden_detail_rows(Some(rows.clone()));
+    assert_eq!(overrides.hidden_detail_rows(), Some(rows.clone()));
+    let applied = overrides.apply(&defaults);
+    assert_eq!(applied.hidden_detail_rows, Some(rows));
+    assert!(!DetailRow::Publisher.shown_in(applied.hidden_detail_rows.as_deref().unwrap()));
+
+    // Resetting returns to `None` (inherit global defaults).
+    overrides.set_hidden_detail_rows(None);
+    assert_eq!(overrides.hidden_detail_rows(), None);
+    assert_eq!(overrides.apply(&defaults).hidden_detail_rows, None);
+}

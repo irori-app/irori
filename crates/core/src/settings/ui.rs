@@ -6,7 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod game_page;
 mod subtypes;
+
+pub use game_page::*;
 pub use subtypes::*;
 
 #[cfg(doc)]
@@ -441,6 +444,13 @@ pub struct UiPrefs {
     /// ProtonDB tier and Steam Deck badge on covers of not-installed games
     /// (`coverCompatBadges`, on by default on Linux, opt-in elsewhere).
     pub cover_compat_badges: bool,
+    /// ProtonDB tier and Steam Deck ratings on game pages, sticky bar, and
+    /// library drawer (`showGamePageCompatBadges`, on by default on Linux,
+    /// opt-in elsewhere).
+    pub show_game_page_compat_badges: bool,
+    /// Maximum height of the game page's About description before clamping
+    /// behind "Read more" (`aboutSectionSize`).
+    pub about_section_size: AboutSize,
     /// Kinds of rows the game page's Details leave out (`hiddenDetailRows`,
     /// ids such as `publisher`); ids a later Irori adds stay as written.
     pub hidden_detail_rows: Vec<String>,
@@ -649,6 +659,8 @@ impl Default for UiPrefs {
             show_age_ratings: true,
             age_rating_board: String::new(),
             cover_compat_badges: cfg!(target_os = "linux"),
+            show_game_page_compat_badges: cfg!(target_os = "linux"),
+            about_section_size: AboutSize::Default,
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_list_row_size: ListRowSize::Medium,

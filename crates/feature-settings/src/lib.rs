@@ -29,6 +29,7 @@ mod artwork_backlog;
 mod backup;
 mod changed_defaults;
 mod crash_report;
+mod detail_rows_panel;
 mod displays;
 pub mod feedback;
 mod form;
