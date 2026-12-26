@@ -5177,3 +5177,134 @@ fn open_with_status_before_library_mount_applies_filter_on_first_mount(cx: &mut 
         "open_with_status queued before LibraryView mount must apply on first mount"
     );
 }
+
+#[gpui_kit::test]
+fn compact_portrait_tile_play_button_never_truncates(cx: &mut TestAppContext) {
+    use irori_core::settings::{CoverShape, Density, LibraryLayout};
+
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+
+    // Celeste (`gog:2`) is installed so its hover primary action is "Play".
+    let celeste = GameId::new(Runner::Gog, "2");
+    settle(cx);
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.show_layout_for_test(LibraryLayout::Grid, cx);
+            v.set_cover_shape(CoverShape::Portrait, cx);
+            v.hover_for_test(&celeste, true, cx);
+        });
+    });
+
+    // 1. Default and compact (~9 rem) tiles fit "Play" cleanly without truncation.
+    for tile_size in [11.0_f32, 9.0_f32] {
+        cx.update(|cx| view.update(cx, |v, cx| v.set_tile_size(tile_size, cx)));
+        settle(cx);
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let unclipped_play = vcx.update(|window, _| {
+            let label = irori_ui::i18n::t("library.command.play");
+            let font_size = window.rem_size() * 0.875;
+            let run = window.text_style().to_run(label.len());
+            window
+                .text_system()
+                .shape_line(label, font_size, &[run], None)
+                .width
+        });
+        let primary = vcx
+            .debug_bounds("tile-primary:gog:2")
+            .expect("hovered tile renders Play button");
+        let label = vcx
+            .debug_bounds("tile-primary-label:gog:2")
+            .expect("Play label should render on default/9-rem portrait tile");
+        let more = vcx
+            .debug_bounds("tile-more-wrap:gog:2")
+            .expect("hovered tile renders more button");
+        assert!(
+            label.size.width >= unclipped_play - px(0.5),
+            "tile_size={tile_size}: Play label ({:?}) must not truncate below ({unclipped_play:?})",
+            label.size.width
+        );
+        assert!(
+            primary.right() <= more.left() + px(1.0),
+            "tile_size={tile_size}: Play ({primary:?}) must not overlap more button ({more:?})"
+        );
+    }
+
+    // 2. Minimum compact portrait tile (MIN_TILE_REM + Compact density) switches
+    // gracefully to an icon-only pill with tooltip instead of showing `▶ …`.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).ui.density = Density::Compact;
+            cx.notify();
+        });
+        view.update(cx, |v, cx| v.set_tile_size(crate::grid::MIN_TILE_REM, cx));
+    });
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let primary = vcx
+            .debug_bounds("tile-primary:gog:2")
+            .expect("minimum portrait tile still renders icon-only Play button");
+        let more = vcx
+            .debug_bounds("tile-more-wrap:gog:2")
+            .expect("minimum portrait tile renders more button");
+        assert!(
+            vcx.debug_bounds("tile-primary-label:gog:2").is_none(),
+            "minimum compact portrait tile must use icon-only Play pill instead of truncating to `▶ …`"
+        );
+        assert!(
+            primary.right() <= more.left() + px(1.0),
+            "icon-only Play ({primary:?}) must sit beside more button ({more:?})"
+        );
+        assert!(
+            (f32::from(primary.size.height) - f32::from(more.size.height)).abs() <= 3.0,
+            "icon-only Play height ({:?}) should stay aligned with more button ({:?})",
+            primary.size.height,
+            more.size.height
+        );
+    }
+
+    // 3. A longer label ("Install" on `gog:1`, 7 chars like German "Spielen")
+    // also switches to icon-only on a narrow compact tile instead of truncating.
+    let alan = GameId::new(Runner::Gog, "1");
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.hover_for_test(&celeste, false, cx);
+            v.hover_for_test(&alan, true, cx);
+        });
+    });
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("tile-primary:gog:1").is_some());
+        assert!(
+            vcx.debug_bounds("tile-primary-label:gog:1").is_none(),
+            "narrow compact tile must hide longer Install label instead of truncating"
+        );
+    }
+}

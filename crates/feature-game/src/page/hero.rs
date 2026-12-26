@@ -164,8 +164,10 @@ impl GamePage {
                 let glow = matches!(action, PrimaryAction::Play)
                     .then(|| self.art_tint(game, cx))
                     .flatten();
+                let keep_size = matches!(action, PrimaryAction::Play | PrimaryAction::Install);
                 div()
                     .debug_selector(|| "game-primary-action".into())
+                    .when(keep_size, |d| d.flex_shrink_0())
                     .rounded(PILL)
                     .when_some(glow, |d, tint| {
                         d.shadow(vec![BoxShadow {
@@ -542,7 +544,14 @@ impl GamePage {
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
             .map(|action| match action {
-                PrimaryAction::Play => self.render_play_pill(false, true, false, cx),
+                PrimaryAction::Play => self.render_primary_pill(
+                    IconName::Play,
+                    t("game.action.play"),
+                    false,
+                    true,
+                    false,
+                    cx,
+                ),
                 other => self.render_primary(other, game, false, cx),
             });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));

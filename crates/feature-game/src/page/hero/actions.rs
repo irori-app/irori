@@ -45,11 +45,7 @@ fn cancel_download_btn(id: GameId, label: SharedString, direct: bool) -> Button 
 }
 
 impl GamePage {
-    /// Whether the primary action button (`Play ▾` or `Install ▾`) hosts the
-    /// unified game menu, replacing the standalone `...` button in the tools
-    /// row. Other states (`Stop`, `Downloading`, `ReadOnly`, `viewer_mode`…)
-    /// keep the fallback `...` button so actions remain reachable without
-    /// risking accidental clicks on `Stop` or `Cancel`.
+    /// Whether `Play ▾` / `Install ▾` hosts the unified game menu (replacing `…`).
     pub(crate) fn primary_hosts_game_menu(&self, cx: &App) -> bool {
         !irori_ui::models::viewer_mode(cx)
             && matches!(
@@ -101,11 +97,10 @@ impl GamePage {
             |_, _, _, _| {},
         )
         .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        .inset_0();
         div()
             .relative()
+            .flex_shrink_0()
             .debug_selector(|| "game-more-trigger".into())
             .child(anchor_measure)
             .child(button.dropdown_menu(self.page_menu_builder(game, true, cx)))
@@ -126,10 +121,11 @@ impl GamePage {
         }
         let id = self.id.clone();
         let row: Div = if stacked {
-            v_flex().gap_2()
+            v_flex().w_full()
         } else {
-            h_flex().gap_2().flex_wrap()
-        };
+            h_flex().flex_wrap()
+        }
+        .gap_2();
         let run_primary = cx.listener(|this, _, window, cx| this.run_primary(window, cx));
         match action {
             PrimaryAction::Install => {
@@ -149,19 +145,24 @@ impl GamePage {
                             .outline()
                             .icon(IconName::Package)
                             .tooltip(t("game.hero.install_in_bottle.tip"))
-                            .on_click(move |_, window, cx| ops::install_in_bottle(&id, window, cx)),
+                            .on_click(move |_, w, cx| ops::install_in_bottle(&id, w, cx)),
                         )
                     })
             }
-            PrimaryAction::Play => row.child(self.render_play_button(game, stacked, cx)).when(
-                stacked && self.launch_options.len() > 1,
-                |r| {
+            PrimaryAction::Play => row
+                .child(self.render_split_primary(
+                    IconName::Play,
+                    t("game.action.play"),
+                    game,
+                    stacked,
+                    cx,
+                ))
+                .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
                         Select::new(&self.launch_select)
                             .placeholder(t("game.hero.launch_option_placeholder")),
                     )
-                },
-            ),
+                }),
             PrimaryAction::Update => row
                 .child(
                     large_pill("primary-action", t("game.action.update"))
@@ -223,23 +224,21 @@ impl GamePage {
                         .tooltip(t("game.hero.cancel_launch_tooltip"))
                         .on_click(move |_, _, cx| ops::cancel_launch(&id, cx)),
                 ),
-            PrimaryAction::Downloading { update } => row
-                .child(
+            PrimaryAction::Downloading { update } => {
+                let cancel_key = if update {
+                    "game.hero.cancel_update"
+                } else {
+                    "game.hero.cancel_install"
+                };
+                row.child(
                     large_pill("primary-action", t("game.hero.pause"))
                         .outline()
                         .icon(IconName::Pause)
                         .tooltip(t("game.hero.pause_tooltip"))
                         .on_click(|_, _, cx| ops::pause_downloads(cx)),
                 )
-                .child(cancel_download_btn(
-                    id,
-                    t(if update {
-                        "game.hero.cancel_update"
-                    } else {
-                        "game.hero.cancel_install"
-                    }),
-                    update,
-                )),
+                .child(cancel_download_btn(id, t(cancel_key), update))
+            }
             PrimaryAction::Resume => row
                 .child(
                     large_pill("primary-action", t("game.action.resume"))
@@ -281,7 +280,7 @@ impl GamePage {
                     large_pill("primary-action", t("game.prepare.start_when_ready"))
                         .primary()
                         .icon(IconName::Play)
-                        .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.play(None, w, cx))),
                 )
                 .child(
                     large_pill("cancel-prepare", t("game.common.cancel"))
@@ -310,7 +309,7 @@ impl GamePage {
         .into_any_element()
     }
 
-    fn render_primary_pill(
+    pub(super) fn render_primary_pill(
         &self,
         icon: IconName,
         label: SharedString,
@@ -319,16 +318,18 @@ impl GamePage {
         has_menu: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (fill, ink) = (theme.primary, theme.primary_foreground);
+        let (fill, ink) = (cx.theme().primary, cx.theme().primary_foreground);
+        let truncate = stacked && label.chars().count() > 12;
         div()
             .id("primary-action")
+            .debug_selector(|| "primary-action-pill".into())
             .role(Role::Button)
             .aria_label(label.clone())
             .keyboard_focusable(cx)
             .when_else(stacked, |d| d.flex_1().min_w_0(), |d| d.flex_shrink_0())
             .h(rems(if compact { 2.25 } else { 2.75 }))
-            .when_else(compact, |d| d.px_4().text_sm(), |d| d.px_6())
+            .px(rems(if compact || stacked { 1.0 } else { 1.5 }))
+            .when(compact, |d| d.text_sm())
             .flex()
             .items_center()
             .justify_center()
@@ -344,42 +345,31 @@ impl GamePage {
             .cursor_pointer()
             .hover(|s| s.bg(fill.opacity(0.88)))
             .active(|s| s.bg(fill.opacity(0.76)))
-            .child(Icon::new(icon).text_color(ink))
-            .child(div().min_w_0().truncate().child(label))
+            .child(Icon::new(icon).flex_shrink_0().text_color(ink))
+            .child(
+                div()
+                    .debug_selector(|| "primary-action-label".into())
+                    .when_else(
+                        truncate,
+                        |d| d.min_w_0().truncate(),
+                        |d| d.whitespace_nowrap(),
+                    )
+                    .child(label),
+            )
             .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx)))
             .into_any_element()
     }
 
-    /// Play as a signature primary capsule (or left half of the split capsule
-    /// when `has_menu` is true).
-    pub(super) fn render_play_pill(
-        &self,
-        stacked: bool,
-        compact: bool,
-        has_menu: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render_primary_pill(
-            IconName::Play,
-            t("game.action.play"),
-            stacked,
-            compact,
-            has_menu,
-            cx,
-        )
-    }
-
     fn render_split_primary(
         &self,
-        pill: AnyElement,
+        icon: IconName,
+        label: SharedString,
         game: &GameInfo,
         stacked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (fill, ink) = {
-            let t = cx.theme();
-            (t.primary, t.primary_foreground)
-        };
+        let pill = self.render_primary_pill(icon, label, stacked, false, true, cx);
+        let (fill, ink) = (cx.theme().primary, cx.theme().primary_foreground);
         let chevron = Button::new("game-more")
             .primary()
             .rounded_r_full()
@@ -391,31 +381,24 @@ impl GamePage {
             .tooltip(t("game.hero.more_actions"));
         let more = self.more_menu_trigger(chevron, game, cx);
         h_flex()
-            .when(stacked, |r| r.w_full())
+            .when_else(stacked, |r| r.w_full().min_w_0(), |r| r.flex_shrink_0())
             .items_center()
             .rounded_full()
             .bg(fill)
             .shadow_md()
             .child(pill)
-            .child(div().w(px(1.)).h(rems(1.35)).bg(ink.opacity(0.24)))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w(px(1.))
+                    .h(rems(1.35))
+                    .bg(ink.opacity(0.24)),
+            )
             .child(more)
             .into_any_element()
     }
 
-    /// Play as a unified split button (`Play ▾`) whose chevron hosts the full
-    /// game menu (including `Play with >`).
-    pub(super) fn render_play_button(
-        &self,
-        game: &GameInfo,
-        stacked: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let play = self.render_play_pill(stacked, false, true, cx);
-        self.render_split_primary(play, game, stacked, cx)
-    }
-
-    /// Install as a unified split button (`Install… ▾`) whose chevron hosts the
-    /// game menu (import, shortcuts, open, edit, hide).
+    /// Install as a unified split button (`Install… ▾`) hosting the game menu.
     pub(super) fn render_install_button(
         &self,
         game: &GameInfo,
@@ -430,8 +413,7 @@ impl GamePage {
                 &[("store", self.id.runner.store_name())],
             )
         };
-        let install = self.render_primary_pill(IconName::Download, label, stacked, false, true, cx);
-        self.render_split_primary(install, game, stacked, cx)
+        self.render_split_primary(IconName::Download, label, game, stacked, cx)
     }
 }
 
@@ -446,24 +428,29 @@ pub(in crate::page) fn open_page_button(id: &irori_core::GameId) -> Button {
         .on_click(move |_, _, cx| irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx))
 }
 
-/// Returns to where the page was opened from: the library when that is where
-/// the user came from or there is no history (opened from a link), "Back"
-/// otherwise.
+/// Returns to the previous page, or Library when opened directly.
 pub(super) fn back_button(cx: &App) -> Button {
-    let previous = irori_ui::nav::navigator(cx).read(cx).previous().cloned();
-    let button = Button::new("game-back").ghost().icon(IconName::ArrowLeft);
-    match previous {
-        None => button
-            .label(t("game.page.library"))
-            .tooltip(t("game.page.back_to_library"))
-            .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Library, cx)),
-        Some(route) => button
-            .label(if route == irori_ui::Route::Library {
-                t("game.page.library")
+    let prev = irori_ui::nav::navigator(cx).read(cx).previous().cloned();
+    let is_lib = prev.is_none() || prev == Some(irori_ui::Route::Library);
+    let tip = if prev.is_none() {
+        "game.page.back_to_library"
+    } else {
+        "game.page.back"
+    };
+    Button::new("game-back")
+        .ghost()
+        .icon(IconName::ArrowLeft)
+        .label(t(if is_lib {
+            "game.page.library"
+        } else {
+            "game.page.back"
+        }))
+        .tooltip(t(tip))
+        .on_click(move |_, _, cx| {
+            if prev.is_none() {
+                irori_ui::navigate(irori_ui::Route::Library, cx)
             } else {
-                t("game.page.back")
-            })
-            .tooltip(t("game.page.back"))
-            .on_click(|_, _, cx| irori_ui::nav::go_back(cx)),
-    }
+                irori_ui::nav::go_back(cx)
+            }
+        })
 }
