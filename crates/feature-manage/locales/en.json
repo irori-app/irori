@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Same mod page · {mods}",
   "manage.mod_store.groups.title": "Groups",
   "manage.mod_store.config.invalid_toml": "Invalid TOML at line {line}, column {column}. Your changes are still in the editor.",
-  "manage.mod_store.config.write_denied": "Couldn’t save the configuration. Check write permissions for the file and folder."
+  "manage.mod_store.config.write_denied": "Couldn’t save the configuration. Check write permissions for the file and folder.",
+  "manage.accounts.cap.extension": "Extension",
+  "manage.accounts.extension_blurb": "Provided by an installed store extension. Manage permissions or disable it in Addons.",
+  "manage.accounts.manage_addon": "Manage addon",
+  "manage.accounts.state.extension_active": "Active"
 }

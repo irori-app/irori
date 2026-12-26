@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Aynı mod sayfası · {mods}",
   "manage.mod_store.groups.title": "Gruplar",
   "manage.mod_store.config.invalid_toml": "TOML geçersiz ({line}. satır, {column}. sütun). Değişiklikleriniz düzenleyicide duruyor.",
-  "manage.mod_store.config.write_denied": "Ayarlar kaydedilemedi. Dosya ve klasör için yazma izinlerini kontrol edin."
+  "manage.mod_store.config.write_denied": "Ayarlar kaydedilemedi. Dosya ve klasör için yazma izinlerini kontrol edin.",
+  "manage.accounts.cap.extension": "Uzantı",
+  "manage.accounts.extension_blurb": "Yüklü bir mağaza uzantısı tarafından sağlanır. İzinleri yönetin veya Eklentiler bölümünden devre dışı bırakın.",
+  "manage.accounts.manage_addon": "Eklentiyi yönet",
+  "manage.accounts.state.extension_active": "Etkin"
 }

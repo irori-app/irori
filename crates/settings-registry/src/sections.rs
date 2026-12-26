@@ -59,7 +59,7 @@ impl SettingsSection {
     pub fn is_embedded(self) -> bool {
         matches!(
             self,
-            SettingsSection::WineManager | SettingsSection::Emulators
+            SettingsSection::WineManager | SettingsSection::Emulators | SettingsSection::Addons
         )
     }
 
@@ -100,7 +100,9 @@ impl SettingsSection {
             | "appearance/accessibility"
             | "accessibility"
             | "theme" => SettingsSection::Appearance,
-            "addons" | "extensions" => SettingsSection::Addons,
+            "addons" | "addon" | "extensions" | "extension" | "packs" | "pack" => {
+                SettingsSection::Addons
+            }
             "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
             "media" | "advanced/artwork" | "advanced/media" => SettingsSection::Media,
             "advanced" | "advanced/system" | "advanced/compat" => SettingsSection::Advanced,
@@ -252,7 +254,7 @@ impl SettingsSection {
                 "media artwork metadata screenscraper steamgriddb igdb vndb launchbox gamedb lutris wikipedia steam tags covers videos roms"
             }
             SettingsSection::Addons => {
-                "addons extensions packs themes layouts complementos pacotes temas"
+                "addons addon extensions extension packs theme pack layout pack custom store adapter permissions consent safe mode kill switch complementos pacotes temas"
             }
             SettingsSection::Storage => {
                 "storage disk drive space size free clean cleanup delete prefix cache clear artwork stores stale metadata"

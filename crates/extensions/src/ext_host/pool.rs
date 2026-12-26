@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, mpsc};
 
-use crate::consent::ConsentStore;
+use crate::consent::{ConsentStore, ExtensionGrant, PermissionDiff, sha256_hex};
 use crate::sandbox::SandboxedProcess;
 
 use super::factory::{SpawnedWorker, WorkerFactory, shutdown_sandboxed_process};
@@ -126,6 +126,7 @@ pub(super) struct WorkerPool {
     reverse_handler: Mutex<Option<ReverseRpcHandler>>,
     shutdown_hook: Mutex<Option<WorkerShutdownHook>>,
     consent_store: Mutex<Option<Arc<ConsentStore>>>,
+    dev_grants: Mutex<BTreeMap<String, ExtensionGrant>>,
 }
 
 pub(super) struct AcquiredWorker {
@@ -202,6 +203,7 @@ impl WorkerPool {
             reverse_handler: Mutex::new(None),
             shutdown_hook: Mutex::new(None),
             consent_store: Mutex::new(None),
+            dev_grants: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -215,6 +217,22 @@ impl WorkerPool {
 
     pub(super) fn set_consent_store(&self, store: Arc<ConsentStore>) {
         *self.consent_store.lock() = Some(store);
+    }
+
+    pub(super) fn consent_store(&self) -> Option<Arc<ConsentStore>> {
+        self.consent_store.lock().clone()
+    }
+
+    pub(super) fn set_dev_session_grant(&self, grant: ExtensionGrant) {
+        self.dev_grants.lock().insert(grant.ext_id.clone(), grant);
+    }
+
+    pub(super) fn clear_dev_session_grant(&self, ext_id: &str) {
+        self.dev_grants.lock().remove(ext_id);
+    }
+
+    pub(super) fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
+        self.dev_grants.lock().get(ext_id).cloned()
     }
 
     pub(super) fn has_active_workers(&self) -> bool {
@@ -470,8 +488,27 @@ impl WorkerPool {
             notify: spawning_notify.clone(),
         };
 
-        if let Some(consent) = self.consent_store.lock().clone() {
-            consent.verify_bundle_before_spawn(&reg.manifest, reg.source.as_bytes())?;
+        let mut effective_manifest = reg.manifest.clone();
+        if let Some(dev_grant) = self.dev_grants.lock().get(&reg.manifest.id).cloned() {
+            let actual = sha256_hex(reg.source.as_bytes());
+            if !actual.eq_ignore_ascii_case(&dev_grant.bundle_sha256) {
+                bail!(
+                    "dev extension `{}` bundle SHA-256 mismatch since session approval",
+                    reg.manifest.id
+                );
+            }
+            let diff =
+                PermissionDiff::compute(&dev_grant.granted_permissions, &reg.manifest.permissions);
+            if diff.is_escalation() {
+                bail!(
+                    "dev extension `{}` requests permissions not approved in this session",
+                    reg.manifest.id
+                );
+            }
+            effective_manifest.permissions.hosts = dev_grant.effective_hosts();
+        } else if let Some(consent) = self.consent_store.lock().clone() {
+            let grant = consent.verify_bundle_before_spawn(&reg.manifest, reg.source.as_bytes())?;
+            effective_manifest.permissions.hosts = grant.effective_hosts();
         }
 
         if let Some(victim) = evicted {
@@ -500,13 +537,13 @@ impl WorkerPool {
         let shutdown_hook = self.shutdown_hook.lock().clone();
         let handle = WorkerHandle::from_spawned(
             key.clone(),
-            reg.manifest.clone(),
+            effective_manifest.clone(),
             spawned,
             reverse_handler,
             shutdown_hook,
         );
 
-        let load_params = build_load_params(&reg.manifest, &reg.source);
+        let load_params = build_load_params(&effective_manifest, &reg.source);
         let load_res = tokio::select! {
             biased;
             () = cancel.cancelled() => {

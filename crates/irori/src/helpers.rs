@@ -1,6 +1,19 @@
 //! Early helper-mode dispatch when `irori` is re-invoked for sign-in dialogs,
 //! elevated Windows helpers, or self-update installation.
 
+#[cfg(feature = "feature-extensions")]
+pub(crate) fn open_cli_addons(
+    cli: &crate::cli::Cli,
+    open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
+) {
+    if cli.addon.is_some() || cli.ext_dev.is_some() {
+        let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
+        open(Box::new(move |w, cx| {
+            irori_extensions_ui::handle_cli_addons(a, d, w, cx);
+        }));
+    }
+}
+
 pub(crate) fn maybe_run(args: &[String]) {
     let first = args.first().map(String::as_str);
     let rest = || args.iter().skip(1).cloned();

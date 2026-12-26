@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Zelfde modpagina · {mods}",
   "manage.mod_store.groups.title": "Groepen",
   "manage.mod_store.config.invalid_toml": "Ongeldige TOML op regel {line}, kolom {column}. Je wijzigingen staan nog in de editor.",
-  "manage.mod_store.config.write_denied": "Opslaan mislukt. Controleer of je het bestand en de map mag wijzigen."
+  "manage.mod_store.config.write_denied": "Opslaan mislukt. Controleer of je het bestand en de map mag wijzigen.",
+  "manage.accounts.cap.extension": "Extensie",
+  "manage.accounts.extension_blurb": "Geleverd door een geïnstalleerde winkelextensie. Beheer rechten of schakel deze uit bij Add-ons.",
+  "manage.accounts.manage_addon": "Add-on beheren",
+  "manage.accounts.state.extension_active": "Actief"
 }

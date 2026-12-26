@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Aceeași pagină · {mods}",
   "manage.mod_store.groups.title": "Grupuri",
   "manage.mod_store.config.invalid_toml": "TOML nevalid la linia {line}, coloana {column}. Modificările rămân în editor.",
-  "manage.mod_store.config.write_denied": "Nu s-a putut salva configurația. Verifică permisiunile de scriere pentru fișier și dosar."
+  "manage.mod_store.config.write_denied": "Nu s-a putut salva configurația. Verifică permisiunile de scriere pentru fișier și dosar.",
+  "manage.accounts.cap.extension": "Extensie",
+  "manage.accounts.extension_blurb": "Oferit de o extensie de magazin instalată. Gestionează permisiunile sau dezactiveaz-o în Suplimente.",
+  "manage.accounts.manage_addon": "Gestionează suplimentul",
+  "manage.accounts.state.extension_active": "Activ"
 }

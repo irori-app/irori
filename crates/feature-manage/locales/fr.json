@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Même page de mod · {mods}",
   "manage.mod_store.groups.title": "Groupes",
   "manage.mod_store.config.invalid_toml": "TOML invalide à la ligne {line}, colonne {column}. Vos modifications restent dans l’éditeur.",
-  "manage.mod_store.config.write_denied": "Enregistrement impossible. Vérifiez les droits d’écriture du fichier et du dossier."
+  "manage.mod_store.config.write_denied": "Enregistrement impossible. Vérifiez les droits d’écriture du fichier et du dossier.",
+  "manage.accounts.cap.extension": "Extension",
+  "manage.accounts.extension_blurb": "Fourni par une extension de boutique installée. Gérez les autorisations ou désactivez-la dans Modules.",
+  "manage.accounts.manage_addon": "Gérer le module",
+  "manage.accounts.state.extension_active": "Actif"
 }

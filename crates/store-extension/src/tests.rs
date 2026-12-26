@@ -1288,3 +1288,87 @@ fn untrusted_external_install_path_blocked_for_managed_and_ungranted_launchers()
         );
     }
 }
+
+#[test]
+fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_consent() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let paths = Arc::new(Paths::under(tmp.path()));
+    let dev_dir = tmp.path().join("dev-store");
+    std::fs::create_dir_all(&dev_dir).expect("mkdir");
+
+    let perms = ExtensionPermissions {
+        store_adapter: true,
+        hosts: vec!["https://api.example.org".into()],
+        ..Default::default()
+    };
+    let manifest = ExtensionManifest {
+        manifest_version: 1,
+        id: "community.dev-store".into(),
+        name: "Dev Store".into(),
+        version: "0.1.0".into(),
+        api_version: "1".into(),
+        entry: "index.js".into(),
+        permissions: perms.clone(),
+    };
+    let bundle = "irori.registerHook('store.games', async () => []);";
+    std::fs::write(
+        dev_dir.join("extension.json"),
+        serde_json::to_string_pretty(&manifest).expect("manifest json"),
+    )
+    .expect("write manifest");
+    std::fs::write(dev_dir.join("index.js"), bundle).expect("write bundle");
+
+    let ext_host = Arc::new(ExtHostManager::with_config(
+        irori_extensions::ExtHostConfig::default(),
+    ));
+    ext_host.set_dev_session_grant(irori_extensions::ExtensionGrant {
+        ext_id: manifest.id.clone(),
+        version: manifest.version.clone(),
+        bundle_sha256: irori_extensions::sha256_hex(bundle.as_bytes()),
+        granted_permissions: perms.clone(),
+        revoked_hosts: Vec::new(),
+        granted_at_unix: 0,
+    });
+
+    // Clean bundle and permissions succeed.
+    assert!(
+        crate::build_dev_extension_store_context(
+            &dev_dir,
+            Arc::clone(&paths),
+            Arc::clone(&ext_host),
+            None,
+        )
+        .is_ok()
+    );
+
+    // Bundle tampering fails SHA-256 verification.
+    std::fs::write(dev_dir.join("index.js"), "/* tampered */").expect("tamper bundle");
+    let err = crate::build_dev_extension_store_context(
+        &dev_dir,
+        Arc::clone(&paths),
+        Arc::clone(&ext_host),
+        None,
+    )
+    .err()
+    .expect("expected sha mismatch");
+    assert!(err.to_string().contains("SHA-256 mismatch"), "{err:#}");
+
+    // Restore bundle, then escalate permissions in manifest.
+    std::fs::write(dev_dir.join("index.js"), bundle).expect("restore bundle");
+    let mut escalated = manifest;
+    escalated.permissions.secrets = true;
+    std::fs::write(
+        dev_dir.join("extension.json"),
+        serde_json::to_string_pretty(&escalated).expect("manifest json"),
+    )
+    .expect("write escalated manifest");
+    let err = crate::build_dev_extension_store_context(
+        &dev_dir,
+        Arc::clone(&paths),
+        Arc::clone(&ext_host),
+        None,
+    )
+    .err()
+    .expect("expected permission mismatch");
+    assert!(err.to_string().contains("permissions changed"), "{err:#}");
+}

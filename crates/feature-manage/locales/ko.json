@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "같은 모드 페이지 · {mods}",
   "manage.mod_store.groups.title": "그룹",
   "manage.mod_store.config.invalid_toml": "TOML의 {line}행 {column}열에 오류가 있습니다. 변경 사항은 편집기에 남아 있습니다.",
-  "manage.mod_store.config.write_denied": "설정을 저장할 수 없습니다. 파일과 폴더의 쓰기 권한을 확인하세요."
+  "manage.mod_store.config.write_denied": "설정을 저장할 수 없습니다. 파일과 폴더의 쓰기 권한을 확인하세요.",
+  "manage.accounts.cap.extension": "확장 기능",
+  "manage.accounts.extension_blurb": "설치된 스토어 확장 기능에서 제공합니다. 권한 관리나 비활성화는 애드온에서 할 수 있습니다.",
+  "manage.accounts.manage_addon": "애드온 관리",
+  "manage.accounts.state.extension_active": "활성"
 }

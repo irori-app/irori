@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "同一模组页面 · {mods}",
   "manage.mod_store.groups.title": "分组",
   "manage.mod_store.config.invalid_toml": "TOML 第 {line} 行、第 {column} 列有误。所做的更改仍保留在编辑器中。",
-  "manage.mod_store.config.write_denied": "无法保存配置。请检查文件和文件夹的写入权限。"
+  "manage.mod_store.config.write_denied": "无法保存配置。请检查文件和文件夹的写入权限。",
+  "manage.accounts.cap.extension": "扩展",
+  "manage.accounts.extension_blurb": "由已安装的商店扩展提供。可在附加组件中管理权限或禁用它。",
+  "manage.accounts.manage_addon": "管理附加组件",
+  "manage.accounts.state.extension_active": "已启用"
 }

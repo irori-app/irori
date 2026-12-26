@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Stessa pagina della mod · {mods}",
   "manage.mod_store.groups.title": "Gruppi",
   "manage.mod_store.config.invalid_toml": "TOML non valido alla riga {line}, colonna {column}. Le modifiche restano nell’editor.",
-  "manage.mod_store.config.write_denied": "Impossibile salvare la configurazione. Verifica i permessi di scrittura per il file e la cartella."
+  "manage.mod_store.config.write_denied": "Impossibile salvare la configurazione. Verifica i permessi di scrittura per il file e la cartella.",
+  "manage.accounts.cap.extension": "Estensione",
+  "manage.accounts.extension_blurb": "Fornito da un'estensione negozio installata. Gestisci i permessi o disattivala in Componenti aggiuntivi.",
+  "manage.accounts.manage_addon": "Gestisci componente",
+  "manage.accounts.state.extension_active": "Attivo"
 }

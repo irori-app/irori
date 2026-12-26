@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "同じ MOD ページ · {mods}",
   "manage.mod_store.groups.title": "グループ",
   "manage.mod_store.config.invalid_toml": "TOML の {line} 行 {column} 列に誤りがあります。変更内容はエディターに残っています。",
-  "manage.mod_store.config.write_denied": "設定を保存できません。ファイルとフォルダーの書き込み権限を確認してください。"
+  "manage.mod_store.config.write_denied": "設定を保存できません。ファイルとフォルダーの書き込み権限を確認してください。",
+  "manage.accounts.cap.extension": "拡張機能",
+  "manage.accounts.extension_blurb": "インストール済みのストア拡張機能によって提供されています。権限の管理や無効化はアドオンで行えます。",
+  "manage.accounts.manage_addon": "アドオンを管理",
+  "manage.accounts.state.extension_active": "有効"
 }

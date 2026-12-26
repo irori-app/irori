@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "同一模組頁面 · {mods}",
   "manage.mod_store.groups.title": "群組",
   "manage.mod_store.config.invalid_toml": "TOML 第 {line} 行、第 {column} 欄有誤。所做的變更仍保留在編輯器中。",
-  "manage.mod_store.config.write_denied": "無法儲存設定。請檢查檔案和資料夾的寫入權限。"
+  "manage.mod_store.config.write_denied": "無法儲存設定。請檢查檔案和資料夾的寫入權限。",
+  "manage.accounts.cap.extension": "擴充功能",
+  "manage.accounts.extension_blurb": "由已安裝的商店擴充功能提供。可在附加元件中管理權限或停用它。",
+  "manage.accounts.manage_addon": "管理附加元件",
+  "manage.accounts.state.extension_active": "已啟用"
 }

@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Stejná stránka modu · {mods}",
   "manage.mod_store.groups.title": "Skupiny",
   "manage.mod_store.config.invalid_toml": "Neplatný TOML na řádku {line} ve sloupci {column}. Změny zůstaly v editoru.",
-  "manage.mod_store.config.write_denied": "Konfiguraci nelze uložit. Zkontrolujte oprávnění k zápisu do souboru a složky."
+  "manage.mod_store.config.write_denied": "Konfiguraci nelze uložit. Zkontrolujte oprávnění k zápisu do souboru a složky.",
+  "manage.accounts.cap.extension": "Rozšíření",
+  "manage.accounts.extension_blurb": "Poskytováno nainstalovaným rozšířením obchodu. Oprávnění nebo vypnutí spravujte v Doplňcích.",
+  "manage.accounts.manage_addon": "Spravovat doplněk",
+  "manage.accounts.state.extension_active": "Aktivní"
 }

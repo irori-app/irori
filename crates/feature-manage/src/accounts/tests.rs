@@ -77,6 +77,20 @@ fn classifies_stores_by_state() {
     steam_expired.user = Some("On disk".into());
     steam_expired.expired = Some("Token expired".into());
     assert_eq!(classify_card(&steam_expired), AccountSection::Connected);
+
+    // Accountless extension store classifies as Connected when enabled.
+    let ext_runner = Runner::extension("community.indie").unwrap();
+    let mut ext_local = empty_card(ext_runner.clone());
+    ext_local.local = true;
+    assert!(ext_local.local_library_available());
+    assert_eq!(classify_card(&ext_local), AccountSection::Connected);
+
+    // Account-based extension store stays Available until signed in.
+    let mut ext_acct = empty_card(ext_runner);
+    ext_acct.local = false;
+    assert_eq!(classify_card(&ext_acct), AccountSection::Available);
+    ext_acct.user = Some("Player".into());
+    assert_eq!(classify_card(&ext_acct), AccountSection::Connected);
 }
 
 #[test]

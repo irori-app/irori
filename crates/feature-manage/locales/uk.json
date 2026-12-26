@@ -2282,5 +2282,9 @@
   "manage.mod_store.groups.suggest": "Спільна сторінка мода · {mods}",
   "manage.mod_store.groups.title": "Групи",
   "manage.mod_store.config.invalid_toml": "Помилка TOML у рядку {line}, стовпці {column}. Зміни залишилися в редакторі.",
-  "manage.mod_store.config.write_denied": "Не вдалося зберегти налаштування. Перевірте дозволи на запис у файл і теку."
+  "manage.mod_store.config.write_denied": "Не вдалося зберегти налаштування. Перевірте дозволи на запис у файл і теку.",
+  "manage.accounts.cap.extension": "Розширення",
+  "manage.accounts.extension_blurb": "Надається встановленим розширенням магазину. Керуйте дозволами або вимкніть його в Додатках.",
+  "manage.accounts.manage_addon": "Керувати додатком",
+  "manage.accounts.state.extension_active": "Активно"
 }

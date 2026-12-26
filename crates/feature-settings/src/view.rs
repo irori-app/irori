@@ -58,6 +58,7 @@ pub struct SettingsView {
     pub(super) emulators_view: Option<AnyView>,
     nav_scroll: gpui_kit::ScrollHandle,
     last_revealed: Option<usize>,
+    pub(super) addons_view: Option<AnyView>,
     pub(super) nav_focus: gpui_kit::FocusHandle,
     pub(super) content_focus: gpui_kit::FocusHandle,
     pub(super) images: Entity<irori_ui::art::LruImageCache>,
@@ -93,6 +94,7 @@ impl SettingsView {
         match section {
             SettingsSection::WineManager => self.wine_view.clone(),
             SettingsSection::Emulators => self.emulators_view.clone(),
+            SettingsSection::Addons => self.addons_view.clone(),
             _ => None,
         }
     }
@@ -238,6 +240,16 @@ impl SettingsView {
             SettingsSection::Emulators if self.emulators_view.is_none() => {
                 self.emulators_view = irori_ui::hooks::emulators_view(window, cx);
             }
+            SettingsSection::Addons => {
+                if self.addons_view.is_none() {
+                    self.addons_view = irori_ui::hooks::addons_view(window, cx);
+                }
+                if self.addons_view.is_none() {
+                    self.addons
+                        .get_or_insert_with(|| cx.new(|_| addons::Addons::default()))
+                        .update(cx, |panel, cx| panel.refresh(window, cx));
+                }
+            }
             SettingsSection::GameDefaults => {
                 let sections = crate::layout::defaults_sections_for_tab(self.defaults_tab).to_vec();
                 let tab = self.defaults_tab;
@@ -265,11 +277,6 @@ impl SettingsView {
             SettingsSection::About => {
                 let about = self.ensure_about_system(cx);
                 about.update(cx, |panel, cx| panel.ensure_loaded(window, cx));
-            }
-            SettingsSection::Addons => {
-                self.addons
-                    .get_or_insert_with(|| cx.new(|_| addons::Addons::default()))
-                    .update(cx, |panel, cx| panel.refresh(window, cx));
             }
             SettingsSection::Storage => {
                 let storage = self.ensure_storage(window, cx);
@@ -550,9 +557,7 @@ impl Render for SettingsView {
                     SettingsSection::About => {
                         opt_el(self.about_system.clone().map(IntoElement::into_any_element))
                     }
-                    SettingsSection::WineManager
-                    | SettingsSection::Emulators
-                    | SettingsSection::Logs => div().into_any_element(),
+                    _ => div().into_any_element(),
                 }
             };
             let max_width = if searching {

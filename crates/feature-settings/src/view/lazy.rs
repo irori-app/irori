@@ -98,6 +98,7 @@ impl SettingsView {
             emulators_view: None,
             nav_scroll: gpui_kit::ScrollHandle::new(),
             last_revealed: None,
+            addons_view: None,
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
             images: irori_ui::art::LruImageCache::new(24, cx),

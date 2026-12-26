@@ -18,6 +18,7 @@ use super::super::widgets::{SourceHeroSpec, render_source_hero};
 
 pub(super) struct StoreHeroProps {
     pub runner: Runner,
+    pub display_name: SharedString,
     pub is_connected: bool,
     pub steam_connected: bool,
     pub state_pill: gpui_kit::Div,
@@ -41,7 +42,7 @@ pub(super) fn render_store_hero(
     let accent = store_accent(props.runner.clone(), cx);
     let accent_icon = legible(accent, &[c.bg, c.secondary], ICON_CONTRAST, cx);
 
-    let caps = store_capability_tags(props.runner.clone());
+    let caps = store_capability_tags(props.runner.clone(), cx);
     let caps_row = (!caps.is_empty()).then(|| {
         h_flex()
             .flex_wrap()
@@ -98,13 +99,14 @@ pub(super) fn render_store_hero(
     actions.extend(props.turn_off);
 
     let runner = props.runner;
-    let (backdrop, caption) = activity_layers(store_icon(&runner), accent, recent, cx);
+    let icon = store_icon_for(&runner, cx);
+    let (backdrop, caption) = activity_layers(store_icon_for(&runner, cx), accent, recent, cx);
     render_source_hero(
         SourceHeroSpec {
             id: format!("store-detail-hero-{}", runner.id()).into(),
             debug_id: format!("store-detail-{}", runner.id()).into(),
-            icon: store_icon(&runner),
-            title: runner.store_name().into(),
+            icon,
+            title: props.display_name,
             accent,
             is_connected: props.is_connected,
             state_pill: div()
@@ -125,8 +127,23 @@ pub(super) fn render_store_hero(
     )
 }
 
-fn store_capability_tags(runner: Runner) -> Vec<(IconName, SharedString)> {
+fn store_capability_tags(runner: Runner, cx: &App) -> Vec<(IconName, SharedString)> {
     match runner {
+        Runner::Extension(_) => {
+            let mut tags = vec![(IconName::Puzzle, t("manage.accounts.cap.extension"))];
+            if let Some(desc) = irori_ui::backend(cx).stores_registry().descriptor(&runner) {
+                if desc.capabilities.multi_account {
+                    tags.push((IconName::Users, t("manage.accounts.cap.multi_account")));
+                }
+                if desc.capabilities.manages_installs {
+                    tags.push((IconName::Download, t("manage.accounts.cap.installers")));
+                }
+                if desc.capabilities.read_only {
+                    tags.push((IconName::Eye, t("manage.accounts.cap.read_only")));
+                }
+            }
+            tags
+        }
         Runner::Steam => vec![
             (IconName::Users, t("manage.accounts.cap.multi_account")),
             (IconName::Clock, t("manage.accounts.cap.playtime")),
