@@ -1740,5 +1740,7 @@
   "library.year.genres.games_one": "{count} Spiel",
   "library.year.genres.games_other": "{count} Spiele",
   "library.year.captures.clips_one": "{count} Clip",
-  "library.year.captures.clips_other": "{count} Clips"
+  "library.year.captures.clips_other": "{count} Clips",
+  "library.sideload.not_installed": "Derzeit nicht installiert",
+  "library.sideload.not_installed_help": "Verfolge dieses Spiel vorerst ohne ausführbare Datei und weise sie später zu."
 }

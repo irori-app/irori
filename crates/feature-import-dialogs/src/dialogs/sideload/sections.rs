@@ -136,6 +136,39 @@ fn form_field(label: SharedString, hint: Option<SharedString>, child: impl IntoE
 }
 
 impl SideloadDialog {
+    pub(super) fn can_be_not_installed(&self) -> bool {
+        !self.s.emulated
+            && !self.s.flatpak_mode
+            && !self.s.ms_store_mode
+            && self.platform != SideloadPlatform::Browser
+            && self.launch_link.is_none()
+            && self.s.replaces.is_none()
+    }
+
+    pub(super) fn is_not_installed_mode(&self) -> bool {
+        self.s.not_installed && self.can_be_not_installed()
+    }
+
+    pub(super) fn render_not_installed_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .id("sideload-not-installed-row")
+            .debug_selector(|| "sideload-not-installed-row".into())
+            .w_full()
+            .gap_1()
+            .child(
+                Switch::new("sideload-not-installed")
+                    .label(t("library.sideload.not_installed"))
+                    .checked(self.s.not_installed)
+                    .on_change(cx.listener(|t, v: &bool, _, cx| {
+                        t.s.not_installed = *v;
+                        t.error = None;
+                        cx.notify();
+                    })),
+            )
+            .child(muted_xs(t("library.sideload.not_installed_help"), cx))
+            .into_any_element()
+    }
+
     pub(super) fn selected_rom_system(&self, cx: &App) -> Option<String> {
         self.rom_system_select.read(cx).selected_value().cloned()
     }
@@ -392,7 +425,9 @@ impl SideloadDialog {
         let track_active = usize::from(
             self.track_mode != super::track::TrackMode::Auto && self.launch_link.is_none(),
         );
-        let mode = if self.platform == SideloadPlatform::Browser {
+        let mode = if self.is_not_installed_mode() {
+            0
+        } else if self.platform == SideloadPlatform::Browser {
             cnt(&[&self.user_agent]) + usize::from(self.fullscreen)
         } else if self.s.flatpak_mode {
             cnt(&[&self.arguments, &self.env_vars, &self.working_dir]) + track_active
@@ -450,6 +485,9 @@ impl SideloadDialog {
             } else {
                 (t("library.sideload.hint.ready"), true)
             };
+        }
+        if self.is_not_installed_mode() {
+            return (t("library.sideload.hint.ready"), true);
         }
         let has_cmd = self.is_native() && !text(&self.command, cx).is_empty();
         if text(&self.executable, cx).is_empty()
@@ -590,7 +628,9 @@ impl SideloadDialog {
         };
         let body = self.more.then(|| {
             let mut form = v_form();
-            if self.platform == SideloadPlatform::Browser {
+            if self.is_not_installed_mode() {
+                // Metadata-only details for an uninstalled manual game.
+            } else if self.platform == SideloadPlatform::Browser {
                 let fs = Switch::new("sideload-fullscreen")
                     .label(t("library.sideload.fullscreen"))
                     .checked(self.fullscreen)

@@ -160,7 +160,7 @@ impl Backend {
         // entry that was never downloaded (a RomM game): the store forgets it
         // and excludes it from future syncs without touching any files.
         let game = match id.runner {
-            Runner::Sideload => self
+            Runner::Sideload | Runner::Recomp => self
                 .game(id)
                 .with_context(|| format!("{} is not in the library", id.app_name))?,
             Runner::Emulation if !args.delete_files => self

@@ -1740,5 +1740,7 @@
   "library.year.genres.games_one": "{count} gra",
   "library.year.genres.games_other": "{count} gier",
   "library.year.captures.clips_one": "{count} klip",
-  "library.year.captures.clips_other": "{count} klipów"
+  "library.year.captures.clips_other": "{count} klipów",
+  "library.sideload.not_installed": "Obecnie niezainstalowane",
+  "library.sideload.not_installed_help": "Dodaj tę grę bez pliku wykonywalnego i wskaż go później."
 }

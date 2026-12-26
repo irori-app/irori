@@ -885,3 +885,131 @@ async fn updatable_games_refreshes_stale_catalog_without_pinning_evicted_cache()
     assert!(store.updatable_games().await.unwrap().is_empty());
     assert!(catalog_hits.load(Ordering::SeqCst) >= 3);
 }
+
+#[tokio::test]
+async fn uninstall_with_keep_in_library_keeps_recomp_uninstalled_and_reinstall_restores() {
+    let zip = make_zip(&[("soh.elf", b"\x7fELFbinary")]);
+    let f = start_fixture(zip, true);
+    f.store.refresh_catalog(true).await.unwrap();
+
+    let req = InstallRequest {
+        path: f.games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        ..Default::default()
+    };
+    let outcome = f
+        .store
+        .install("shipwright", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+
+    let install_dir = PathBuf::from(&f.store.record("shipwright").unwrap().install_path);
+    std::fs::create_dir_all(install_dir.join("Save")).unwrap();
+    std::fs::write(install_dir.join("Save/slot1.sav"), b"KEEP_SAVE").unwrap();
+
+    // Uninstall with keep_in_library: true removes port files, preserves saves,
+    // and keeps the port listed in library as uninstalled.
+    f.store
+        .uninstall(
+            "shipwright",
+            RemoveArgs {
+                delete_files: true,
+                remove_user_data: false,
+                keep_in_library: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(!install_dir.exists());
+    let kept = f.store.game("shipwright").expect("stays in library");
+    assert!(!kept.is_installed);
+    assert!(kept.install.is_none());
+    assert!(kept.installable);
+    assert_eq!(f.store.games().len(), 1);
+    assert!(!f.store.games()[0].is_installed);
+    assert!(f.store.recomp_status("shipwright").is_none());
+    assert!(f.store.install_dir("shipwright").is_none());
+    assert!(f.store.pending_setup_apps().is_empty());
+    assert!(f.store.updatable_games().await.unwrap().is_empty());
+    assert!(
+        f.store
+            .launch("shipwright", &test_launch_request(), OpContext::detached())
+            .await
+            .is_err()
+    );
+    assert!(
+        f.store
+            .update("shipwright", &Default::default(), OpContext::detached())
+            .await
+            .is_err()
+    );
+
+    // Reloading from disk keeps `installed: false`.
+    let reloaded = RecompStore::with_layout(
+        EventBus::new(),
+        f.store.settings.clone(),
+        f.store.layout.clone(),
+    );
+    reloaded.init().await.unwrap();
+    assert_eq!(reloaded.games().len(), 1);
+    assert!(!reloaded.games()[0].is_installed);
+
+    // Reinstalling flips `installed` back to true and restores preserved saves.
+    let outcome2 = f
+        .store
+        .install("shipwright", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome2.is_done());
+    assert!(f.store.game("shipwright").unwrap().is_installed);
+    assert!(f.store.recomp_status("shipwright").is_some());
+    assert_eq!(
+        std::fs::read(install_dir.join("Save/slot1.sav")).unwrap(),
+        b"KEEP_SAVE"
+    );
+
+    // Keeping uninstalled and then permanently removing with keep_in_library: false drops it.
+    f.store
+        .uninstall(
+            "shipwright",
+            RemoveArgs {
+                delete_files: true,
+                keep_in_library: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.store.games().len(), 1);
+    f.store
+        .uninstall(
+            "shipwright",
+            RemoveArgs {
+                delete_files: false,
+                keep_in_library: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(f.store.games().is_empty());
+    assert!(f.store.record("shipwright").is_none());
+}
+
+#[test]
+fn legacy_installed_record_json_without_installed_field_defaults_to_true() {
+    let legacy = serde_json::json!({
+        "title": "Ocarina of Time",
+        "platform": "linux",
+        "install_path": "/games/soh",
+        "executable": "soh.elf"
+    });
+    let rec: crate::InstalledRecord = serde_json::from_value(legacy).unwrap();
+    assert!(rec.installed);
+    let info = rec.to_game_info("shipwright", None);
+    assert!(info.is_installed);
+    assert!(info.install.is_some());
+}

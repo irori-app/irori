@@ -210,7 +210,7 @@ impl RecompStore {
     /// Status summary for BYOD setup, first-run UI prompts, and Game Page enrichment.
     pub fn recomp_status(&self, app: &str) -> Option<RecompStatus> {
         let state = self.state.read();
-        let rec = state.installed.get(app)?.clone();
+        let rec = state.installed.get(app).filter(|r| r.installed)?.clone();
         let entry = state.catalog.as_ref().and_then(|c| c.find(app)).cloned();
         drop(state);
 
@@ -277,7 +277,7 @@ impl RecompStore {
             .read()
             .installed
             .iter()
-            .filter(|(_, rec)| matches!(rec.byod, ByodState::Pending))
+            .filter(|(_, rec)| rec.installed && matches!(rec.byod, ByodState::Pending))
             .map(|(app, _)| app.clone())
             .collect()
     }
@@ -285,7 +285,12 @@ impl RecompStore {
     /// Recorded install directory for an installed Recomp port (in-memory only).
     pub fn install_dir(&self, app: &str) -> Option<PathBuf> {
         let state = self.state.read();
-        let path = state.installed.get(app)?.install_path.trim();
+        let path = state
+            .installed
+            .get(app)
+            .filter(|r| r.installed)?
+            .install_path
+            .trim();
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 
@@ -294,6 +299,7 @@ impl RecompStore {
     pub async fn configure_byod(&self, app: &str, source: PathBuf) -> Result<ByodState> {
         let rec = self
             .record(app)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app} is not installed"))?;
         let dir = PathBuf::from(&rec.install_path);
         let prev_byod = rec.byod.clone();
@@ -325,7 +331,7 @@ impl RecompStore {
 
     /// List candidate executables inside an installed port for manual fallback selection.
     pub async fn list_installed_executables(&self, app: &str) -> Vec<PathBuf> {
-        let Some(rec) = self.record(app) else {
+        let Some(rec) = self.record(app).filter(|r| r.installed) else {
             return Vec::new();
         };
         let dir = PathBuf::from(rec.install_path);
@@ -492,7 +498,7 @@ impl Store for RecompStore {
             let s = self.state.read();
             s.installed
                 .iter()
-                .filter(|(_, r)| !r.pinned_version && !r.tag.is_empty())
+                .filter(|(_, r)| r.installed && !r.pinned_version && !r.tag.is_empty())
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect()
         };
@@ -602,6 +608,7 @@ impl Store for RecompStore {
     ) -> Result<Outcome> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         Box::pin(self.run_pipeline(
             app_name,
@@ -620,8 +627,8 @@ impl Store for RecompStore {
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
         let rec = self
             .record(app_name)
-            .with_context(|| format!("{app_name} is not installed"))?;
-        if args.delete_files {
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        if rec.installed && args.delete_files && !rec.install_path.trim().is_empty() {
             let install_dir = PathBuf::from(&rec.install_path);
             let app_data_dir = self.layout.app_data_dir(app_name);
             let manifest: ReleaseManifest =
@@ -640,10 +647,30 @@ impl Store for RecompStore {
                 )
             })
             .await??;
+        } else if !rec.installed && args.remove_user_data {
+            let app_data_dir = self.layout.app_data_dir(app_name);
+            let settings = (self.settings)();
+            Self::blocking(move || {
+                irori_core::store_helpers::remove_dir_protected(&app_data_dir, &settings)
+            })
+            .await??;
         }
         irori_core::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
         self.update_installed(|m| {
-            m.remove(app_name);
+            if args.keep_in_library {
+                if let Some(entry) = m.get_mut(app_name) {
+                    entry.installed = false;
+                    entry.install_path.clear();
+                    entry.executable.clear();
+                    entry.executable_source = irori_core::ExecutableSource::Unknown;
+                    entry.executable_ambiguous = false;
+                    entry.executable_user_chosen = false;
+                    entry.size = 0;
+                    entry.byod = ByodState::NotNeeded;
+                }
+            } else {
+                m.remove(app_name);
+            }
         })
         .await
     }
@@ -688,6 +715,7 @@ impl Store for RecompStore {
     ) -> Result<LaunchPlan> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         let data_dir = self.layout.app_data_dir(app_name);
         launch::build_plan(app_name, &rec, &data_dir, request)

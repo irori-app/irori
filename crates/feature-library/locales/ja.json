@@ -1740,5 +1740,7 @@
   "library.year.genres.games_one": "{count} 本",
   "library.year.genres.games_other": "{count} 本",
   "library.year.captures.clips_one": "クリップ {count} 件",
-  "library.year.captures.clips_other": "クリップ {count} 件"
+  "library.year.captures.clips_other": "クリップ {count} 件",
+  "library.sideload.not_installed": "現在未インストール",
+  "library.sideload.not_installed_help": "実行ファイルなしでこのゲームを登録し、後から指定できます。"
 }

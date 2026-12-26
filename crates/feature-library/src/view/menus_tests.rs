@@ -164,3 +164,24 @@ fn prepare_prefix_menu_item_is_hidden_on_windows_and_non_wine_builds() {
         HostPlatform::Linux,
     ));
 }
+
+#[test]
+fn kept_uninstalled_recomp_offers_install_and_remove_from_library() {
+    crate::i18n::register();
+    let kept = GameState {
+        installed: false,
+        installable: true,
+        recomp: true,
+        ..Default::default()
+    };
+    assert_eq!(commands::primary(&kept), Some(GameCommand::Install));
+    let layout = layout_commands(&kept);
+    assert_eq!(layout.danger, vec![GameCommand::Uninstall]);
+    assert_eq!(GameCommand::Uninstall.label(&kept), "Remove from library…");
+
+    let installed = GameState {
+        installed: true,
+        ..kept
+    };
+    assert_eq!(GameCommand::Uninstall.label(&installed), "Uninstall…");
+}

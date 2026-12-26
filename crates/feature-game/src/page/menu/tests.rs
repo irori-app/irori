@@ -269,3 +269,52 @@ fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
         &itch_linux_game
     ));
 }
+
+#[test]
+fn uninstall_danger_item_offers_remove_for_kept_uninstalled_recomp_and_sideload() {
+    let base_flags = helpers::MenuFlags {
+        viewer: false,
+        idle: true,
+        playable: false,
+        manages_installs: true,
+        client: false,
+        ubisoft_launcher: false,
+        sideload: false,
+        recomp_in_library: false,
+        hidden: false,
+    };
+
+    let recomp_id = Arc::new(GameId::new(Runner::Recomp, "shipwright"));
+    let recomp_uninstalled = GameInfo {
+        runner: Some(Runner::Recomp),
+        app_name: "shipwright".into(),
+        title: "Ship of Harkinian".into(),
+        is_installed: false,
+        installable: true,
+        ..Default::default()
+    };
+    // Catalog-only Recomp port (not in library) gets no danger item.
+    assert!(helpers::uninstall_danger_item(&recomp_id, &recomp_uninstalled, base_flags).is_none());
+
+    // Kept-uninstalled Recomp port in library gets a Remove from library danger item.
+    let kept_flags = helpers::MenuFlags {
+        recomp_in_library: true,
+        ..base_flags
+    };
+    assert!(helpers::uninstall_danger_item(&recomp_id, &recomp_uninstalled, kept_flags).is_some());
+
+    // Uninstalled sideload game also gets a Remove from library danger item.
+    let side_id = Arc::new(GameId::new(Runner::Sideload, "man1"));
+    let side_uninstalled = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: "man1".into(),
+        title: "Manual".into(),
+        is_installed: false,
+        ..Default::default()
+    };
+    let side_flags = helpers::MenuFlags {
+        sideload: true,
+        ..base_flags
+    };
+    assert!(helpers::uninstall_danger_item(&side_id, &side_uninstalled, side_flags).is_some());
+}

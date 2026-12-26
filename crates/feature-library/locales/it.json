@@ -1740,5 +1740,7 @@
   "library.year.genres.games_one": "{count} gioco",
   "library.year.genres.games_other": "{count} giochi",
   "library.year.captures.clips_one": "{count} clip",
-  "library.year.captures.clips_other": "{count} clip"
+  "library.year.captures.clips_other": "{count} clip",
+  "library.sideload.not_installed": "Attualmente non installato",
+  "library.sideload.not_installed_help": "Tieni traccia di questo gioco senza eseguibile ora e individualo in seguito."
 }

@@ -1740,5 +1740,7 @@
   "library.year.genres.games_one": "{count} 款遊戲",
   "library.year.genres.games_other": "{count} 款遊戲",
   "library.year.captures.clips_one": "{count} 個片段",
-  "library.year.captures.clips_other": "{count} 個片段"
+  "library.year.captures.clips_other": "{count} 個片段",
+  "library.sideload.not_installed": "目前未安裝",
+  "library.sideload.not_installed_help": "先不指定執行檔即可記錄此遊戲，稍後再定位程式。"
 }

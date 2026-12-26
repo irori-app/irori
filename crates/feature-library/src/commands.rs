@@ -58,6 +58,7 @@ pub struct GameState {
     pub installed: bool,
     pub installable: bool,
     pub sideload: bool,
+    pub recomp: bool,
     /// A web app: no settings, logs or files.
     pub browser: bool,
     /// Another launcher installs and runs it: Play, page, library and folder
@@ -205,8 +206,9 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     }
 
     let mut danger = Vec::new();
-    // An added game whose program is gone can still be removed.
-    if !state.viewer_mode && (state.installed || state.sideload) && managed && !busy && !playing {
+    // An added or kept Recomp game whose files are gone can still be removed.
+    let removable = state.installed || state.sideload || state.recomp;
+    if !state.viewer_mode && removable && managed && !busy && !playing {
         danger.push(Uninstall);
     }
     // A store game leaves the library only while it is not installed.
@@ -252,7 +254,9 @@ impl GameCommand {
             RemoveFromSteam => "library.command.remove_from_steam",
             OpenFolder => "library.command.open_folder",
             Verify => "library.command.verify",
-            Uninstall if state.sideload => "library.command.remove_app",
+            Uninstall if state.sideload || (state.recomp && !state.installed) => {
+                "library.command.remove_app"
+            }
             Uninstall => "library.command.uninstall",
             Locate => "library.command.locate_program",
             PlayAsPcGame => "library.command.play_as_pc_game",
