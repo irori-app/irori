@@ -13,8 +13,8 @@ use irori_core::{
     AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
 };
 use irori_services::{
-    AppUpdateStatus, ArtworkFillState, CategoryIndex, ComponentReport, DownloadQueueSnapshot,
-    LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
+    DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -746,13 +746,7 @@ pub fn refresh_library(full: bool, cx: &mut App) {
     .detach();
 }
 
-fn apply_status_updates(
-    b: &irori_services::Backend,
-    m: &Models,
-    resync: bool,
-    statuses: Vec<Event>,
-    cx: &mut App,
-) {
+fn apply_status_updates(b: &Backend, m: &Models, resync: bool, statuses: Vec<Event>, cx: &mut App) {
     if resync {
         let all = b.statuses.all();
         m.statuses.update(cx, |s, cx| {
@@ -777,12 +771,7 @@ fn apply_status_updates(
     }
 }
 
-fn apply_library_update(
-    b: &irori_services::Backend,
-    m: &Models,
-    changed_games: Vec<GameId>,
-    cx: &mut App,
-) {
+fn apply_library_update(b: &Backend, m: &Models, changed_games: Vec<GameId>, cx: &mut App) {
     let (snapshot, user, updates) = (b.library(), b.userdata.snapshot(), b.updates());
     let inputs = b.category_inputs();
     m.library.update(cx, |l, cx| {

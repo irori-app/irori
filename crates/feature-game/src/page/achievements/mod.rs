@@ -158,7 +158,7 @@ impl super::GamePage {
         }
         let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
         let task = irori_ui::run(cx, async move {
-            if b.store(id.runner).is_none() {
+            if b.store(&id.runner).is_none() {
                 return Err(crate::i18n::store_unavailable(id.runner));
             }
             b.achievements(&id, &language).await

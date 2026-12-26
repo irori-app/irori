@@ -62,11 +62,12 @@ impl Backend {
         if id.runner == Runner::Recomp {
             return true;
         }
-        if self.settings.app().file_achievements && crate::file_achievements::applies_to(id.runner)
+        if self.settings.app().file_achievements
+            && crate::file_achievements::applies_to(id.runner.clone())
         {
             return true;
         }
-        match self.store(id.runner) {
+        match self.store(&id.runner) {
             Some(store) => matches!(
                 store.achievement_signal(&id.app_name).await,
                 AchievementSignal::Files(_)
@@ -123,7 +124,7 @@ impl Backend {
         stop: tokio_util::sync::CancellationToken,
         settle: Duration,
     ) {
-        let store_signal = match self.store(id.runner) {
+        let store_signal = match self.store(&id.runner) {
             Some(store) => store.achievement_signal(&id.app_name).await,
             None => AchievementSignal::None,
         };
@@ -131,7 +132,7 @@ impl Backend {
         let local_only = is_file_signal
             || id.runner == Runner::Recomp
             || (self.settings.app().file_achievements
-                && crate::file_achievements::applies_to(id.runner));
+                && crate::file_achievements::applies_to(id.runner.clone()));
 
         // Once at the start, so the first unlock is told from older ones.
         let mut last_failed = false;
@@ -161,7 +162,7 @@ impl Backend {
             }
             tokio::select! {
                 _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(live_poll_interval(id.runner, Source::Store, false)) => {}
+                _ = tokio::time::sleep(live_poll_interval(id.runner.clone(), Source::Store, false)) => {}
             }
         };
         let signal = match source {
@@ -198,7 +199,7 @@ impl Backend {
             }
         );
         loop {
-            let wait = live_poll_interval(id.runner, source, last_failed);
+            let wait = live_poll_interval(id.runner.clone(), source, last_failed);
             tokio::select! {
                 _ = stop.cancelled() => return,
                 _ = tokio::time::sleep(wait), if poll_enabled => {}
@@ -290,7 +291,7 @@ impl Backend {
         let (answer, source) = match self.file_achievements(id, &language).await {
             Some(answer) => (answer, Source::Files),
             None => {
-                let Some(store) = self.store(id.runner) else {
+                let Some(store) = self.store(&id.runner) else {
                     return CheckOutcome::NoAchievements;
                 };
                 store.forget_achievements(&id.app_name).await;
