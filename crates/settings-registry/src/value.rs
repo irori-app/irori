@@ -98,19 +98,68 @@ pub fn explicit_edit(
     plan_game_write(defaults, effective, path, value)
 }
 
-/// Include explicit choices even when the global value later coincides.
+/// Internal catalog and save-matching pin keys stored in per-game JSON that
+/// are not user-facing tuning overrides in `Game Settings -> Customizations`.
+const METADATA_PIN_KEYS: &[&str] = &[
+    "iroriLudusaviTitle",
+    "iroriHltbId",
+    "iroriIgdbId",
+    "iroriVndbId",
+    "iroriGameDbId",
+    "iroriLaunchBoxId",
+    "iroriLutrisSlug",
+    "iroriSteamAppId",
+    "iroriUmuId",
+    "iroriRaGameId",
+];
+
+/// Feature-panel keys whose stored object/toggle is currently off (or
+/// inheriting global) and matches the inherited default's off state, so
+/// dormant saved parameters do not clutter `Customizations` until re-enabled.
+fn is_dormant_feature_override(
+    key: &str,
+    defaults: &GameSettings,
+    effective: &GameSettings,
+) -> bool {
+    match key {
+        "gamescope" => !effective.gamescope.is_enabled() && !defaults.gamescope.is_enabled(),
+        "iroriLsfg" => !effective.lsfg.enabled && !defaults.lsfg.enabled,
+        "iroriAfmf" => !effective.afmf.enabled && !defaults.afmf.enabled,
+        "iroriVkBasalt" => !effective.vkbasalt.enabled && !defaults.vkbasalt.enabled,
+        "iroriReplay" => !effective.replay.enabled && !defaults.replay.enabled,
+        "iroriSmoothMotion" => !effective.smooth_motion && !defaults.smooth_motion,
+        "iroriSmoothMotionGraphicsQueue" => !effective.smooth_motion,
+        "iroriGameHud" => {
+            effective.game_hud.mode == irori_core::GameHudMode::InheritGlobal
+                && defaults.game_hud.mode == irori_core::GameHudMode::InheritGlobal
+        }
+        _ => false,
+    }
+}
+
+/// Include explicit choices even when the global value later coincides,
+/// excluding internal metadata pin IDs and dormant off feature panels.
 pub fn effective_overrides(
     defaults: &GameSettings,
     overrides: &GameSettingsOverrides,
 ) -> Vec<String> {
+    if overrides.0.is_empty() {
+        return Vec::new();
+    }
     let Ok(Value::Object(d)) = serde_json::to_value(defaults) else {
         return Vec::new();
     };
+    let effective = overrides.apply(defaults);
 
     overrides
         .0
         .keys()
-        .filter(|k| d.contains_key(k.as_str()))
+        .filter(|k| {
+            let key = k.as_str();
+            d.contains_key(key)
+                && !METADATA_PIN_KEYS.contains(&key)
+                && !is_dormant_feature_override(key, defaults, &effective)
+        })
         .cloned()
         .collect()
 }

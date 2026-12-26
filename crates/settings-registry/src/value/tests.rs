@@ -203,6 +203,49 @@ fn explicit_choices_survive_default_changes() {
 }
 
 #[test]
+fn effective_overrides_excludes_metadata_pins_and_dormant_off_panels() {
+    let mut defaults = GameSettings::default();
+    let mut o = GameSettingsOverrides::default();
+    o.set("iroriGameDbId", Value::from("125633"));
+    o.set("iroriIgdbId", Value::from("999"));
+    o.set(
+        "gamescope",
+        serde_json::json!({
+            "iroriEnabled": false,
+            "upscaleWidth": "3440",
+            "upscaleHeight": "1440",
+            "fpsLimiterNoFocus": "15"
+        }),
+    );
+    o.set(
+        "iroriLsfg",
+        serde_json::json!({ "enabled": false, "layer": "mako", "multiplier": 2 }),
+    );
+    o.set("iroriAfmf", serde_json::json!({ "enabled": false }));
+    o.set("iroriVkBasalt", serde_json::json!({ "enabled": false }));
+    o.set("iroriReplay", serde_json::json!({ "enabled": false }));
+    o.set("iroriSmoothMotion", Value::Bool(false));
+    o.set("iroriSmoothMotionGraphicsQueue", Value::Bool(true));
+    o.set(
+        "iroriGameHud",
+        serde_json::json!({ "mode": "inheritGlobal" }),
+    );
+    o.set("iroriFsr4Upgrade", Value::Bool(true));
+
+    assert_eq!(
+        effective_overrides(&defaults, &o),
+        vec!["iroriFsr4Upgrade".to_string()],
+        "metadata pins and dormant off feature panels must stay hidden from Customizations"
+    );
+
+    // Turning Gamescope ON globally makes an explicit per-game OFF override meaningful again.
+    defaults.gamescope.enabled = Some(true);
+    let keys = effective_overrides(&defaults, &o);
+    assert!(keys.contains(&"gamescope".to_string()));
+    assert!(!keys.contains(&"iroriGameDbId".to_string()));
+}
+
+#[test]
 fn diff_keeps_only_changed_keys() {
     let defaults = GameSettings::default();
     let effective = with_path(&defaults, "gamescope.enableUpscaling", Value::Bool(true)).unwrap();
