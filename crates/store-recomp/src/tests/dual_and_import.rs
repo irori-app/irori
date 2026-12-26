@@ -223,25 +223,36 @@ async fn dual_catalog_merges_quiver_and_falls_back_from_unverified_rl_scan() {
             }));
         }
         if req.path.starts_with("/quiver/apps/shared-port/releases") {
-            let dl_url = format!(
-                "http://{}/downloads/shared-quiver.zip",
-                req.header("host").unwrap_or("127.0.0.1")
-            );
+            let host = req.header("host").unwrap_or("127.0.0.1");
+            let x64_url = format!("http://{host}/downloads/shared-quiver-linux-x64.zip");
+            let arm64_url = format!("http://{host}/downloads/shared-quiver-linux-arm64.zip");
             return Resp::json(serde_json::json!({
                 "items": [{
                     "version": "v1.1-q",
-                    "assets": [{
-                        "filename": "shared-quiver.zip",
-                        "url": dl_url,
-                        "os": "linux",
-                        "architecture": "x64",
-                        "size": quiver_len,
-                        "checksum": format!("sha256:{q_sha}")
-                    }]
+                    "assets": [
+                        {
+                            "filename": "shared-quiver-linux-x64.zip",
+                            "url": x64_url,
+                            "os": "linux",
+                            "architecture": "x64",
+                            "size": quiver_len,
+                            "checksum": format!("sha256:{q_sha}")
+                        },
+                        {
+                            "filename": "shared-quiver-linux-arm64.zip",
+                            "url": arm64_url,
+                            "os": "linux",
+                            "architecture": "arm64",
+                            "size": quiver_len,
+                            "checksum": format!("sha256:{q_sha}")
+                        }
+                    ]
                 }]
             }));
         }
-        if req.path == "/downloads/shared-quiver.zip" {
+        if req.path == "/downloads/shared-quiver-linux-x64.zip"
+            || req.path == "/downloads/shared-quiver-linux-arm64.zip"
+        {
             return Resp {
                 status: 200,
                 headers: vec![
@@ -297,6 +308,12 @@ async fn dual_catalog_merges_quiver_and_falls_back_from_unverified_rl_scan() {
     let rec = store.record("shared-port").unwrap();
     assert_eq!(rec.effective_source(), CatalogSource::Quiver);
     assert_eq!(rec.version, "v1.1-q");
+    let expected_asset = if cfg!(target_arch = "aarch64") {
+        "shared-quiver-linux-arm64.zip"
+    } else {
+        "shared-quiver-linux-x64.zip"
+    };
+    assert_eq!(rec.asset_name, expected_asset);
 }
 
 #[tokio::test]

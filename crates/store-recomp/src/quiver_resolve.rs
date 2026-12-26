@@ -458,3 +458,31 @@ fn arch_compatible(arch_str: &str, host: Arch) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::arch_compatible;
+    use irori_recomp_api::Arch;
+
+    #[test]
+    fn arch_compatible_matches_host_architectures() {
+        for host in [Arch::X64, Arch::Arm64] {
+            assert!(arch_compatible("", host));
+            assert!(arch_compatible("unknown", host));
+            assert!(arch_compatible("universal", host));
+            assert!(!arch_compatible("mips", host));
+        }
+        assert!(arch_compatible("x64", Arch::X64));
+        assert!(arch_compatible("x86_64", Arch::X64));
+        assert!(arch_compatible("x86", Arch::X64));
+        assert!(!arch_compatible("arm64", Arch::X64));
+
+        assert!(arch_compatible("arm64", Arch::Arm64));
+        assert!(arch_compatible("aarch64", Arch::Arm64));
+        assert!(!arch_compatible("x86", Arch::Arm64));
+        assert_eq!(
+            arch_compatible("x64", Arch::Arm64),
+            cfg!(target_os = "macos")
+        );
+    }
+}

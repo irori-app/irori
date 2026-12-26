@@ -12,7 +12,9 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, rems,
 };
-use irori_core::{GameId, InstallPlatform, Runner};
+#[cfg(not(windows))]
+use irori_core::InstallPlatform;
+use irori_core::{GameId, Runner};
 use irori_ui::backend;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, Pill, PillTone, modal_footer, open_modal_shell,
