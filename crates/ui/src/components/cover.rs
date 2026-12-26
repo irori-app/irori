@@ -510,6 +510,85 @@ impl RenderOnce for GameCover {
     }
 }
 
+/// Crisp full-bleed banner photo card with bottom legibility scrim, game title,
+/// and store/origin row (used in the Game Settings sidebar header).
+pub fn game_banner_card(
+    art_url: Option<&str>,
+    title: SharedString,
+    runner: &irori_core::Runner,
+    origin: SharedString,
+    cache: &gpui_kit::Entity<crate::art::LruImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let hairline = crate::surface::hairline_color(cx);
+    let bg = cx.theme().background;
+    let banner = art_url.and_then(|url| {
+        let image = match art_image(url, physical_width(rems(18.), window), false, cx) {
+            ArtImage::Ready(image) => image,
+            ArtImage::Loading | ArtImage::Missing => return None,
+        };
+        Some(
+            div()
+                .debug_selector(|| "game-settings-sidebar-banner".into())
+                .absolute()
+                .inset_0()
+                .size_full()
+                .child(
+                    image
+                        .image_cache(cache)
+                        .size_full()
+                        .rounded_xl()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .rounded_xl()
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(bg.opacity(0.04), 0.),
+                            linear_color_stop(bg.opacity(0.92), 0.78),
+                        )),
+                )
+                .into_any_element(),
+        )
+    });
+    let has_banner = banner.is_some();
+    v_flex()
+        .w_full()
+        .h(rems(7.))
+        .flex_shrink_0()
+        .mb_3()
+        .relative()
+        .rounded_xl()
+        .overflow_hidden()
+        .border_1()
+        .border_color(hairline)
+        .justify_end()
+        .bg(bg)
+        .children(banner)
+        .child(
+            v_flex()
+                .relative()
+                .gap_1()
+                .p_3()
+                .when(!has_banner, |el| el.bg(bg.opacity(0.72)))
+                .child(div().truncate().font_semibold().child(title))
+                .child(
+                    gpui_kit::component::h_flex()
+                        .gap_2()
+                        .items_center()
+                        .text_xs()
+                        .child(crate::components::runner_icon(runner, IconName::Gamepad2).small())
+                        .child(origin),
+                ),
+        )
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

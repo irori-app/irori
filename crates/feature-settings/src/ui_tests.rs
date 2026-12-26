@@ -4637,3 +4637,188 @@ fn game_settings_sidebar_origin_label_localizes_emulation_in_pt_br(cx: &mut Test
     assert_eq!(label, "Emulado");
     assert_ne!(label, "Emulated");
 }
+
+#[gpui_kit::test]
+fn game_settings_sidebar_renders_crisp_banner_photo_when_art_arrives(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use irori_services::Backend;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    struct BannerStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for BannerStore {
+        fn runner(&self) -> Runner {
+            Runner::Steam
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let root = tempfile::tempdir().expect("tempdir for banner test");
+    let game_dir = root.path().join("crimson-game");
+    std::fs::create_dir_all(&game_dir).expect("game dir");
+    let png_path = root.path().join("hero.png");
+    let img = image::RgbaImage::from_pixel(320, 120, image::Rgba([220, 80, 40, 255]));
+    img.save(&png_path).expect("write test hero png");
+    let art_url = format!("file://{}", png_path.display());
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "3321460".into(),
+            title: "Crimson Desert Enhanced".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: game_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            art_background: Some(art_url),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let game_id = game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(BannerStore { games: vec![game] }) as DynStore]
+    })
+    .expect("start backend");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.game(&game_id).is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(backend.game(&game_id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1364.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            window.set_rem_size(px(18.));
+            cx.new(|cx| crate::GameSettingsView::new(game_id, "wine".into(), window, cx))
+        })
+        .expect("open game settings banner window")
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut rendered = false;
+    while Instant::now() < deadline {
+        vcx.update(|w, cx| {
+            w.set_rem_size(px(18.));
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        if vcx.debug_bounds("game-settings-sidebar-banner").is_some() {
+            rendered = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(
+        rendered,
+        "GameSettings sidebar card must render crisp banner image once art finishes loading"
+    );
+}

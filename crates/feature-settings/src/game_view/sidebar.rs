@@ -2,7 +2,6 @@
 //! `GameSettingsView`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
@@ -11,7 +10,8 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_ui::components::{CapsuleTab, CapsuleTabs};
+use irori_ui::art::art_store;
+use irori_ui::components::{CapsuleTab, CapsuleTabs, game_banner_card};
 use irori_ui::hooks::FrameGenDot;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -122,6 +122,9 @@ impl GameSettingsView {
                 this.refresh_changed_index(cx);
                 cx.notify();
             }));
+        let art = art_store(cx);
+        self._subscriptions
+            .push(cx.observe(&art, |_, _, cx| cx.notify()));
         self.refresh_changed_index(cx);
     }
 
@@ -434,53 +437,21 @@ impl GameSettingsView {
             .border_color(hairline)
             .when(!wide_header, |col| col.child(self.search_box(cx)))
             .when(wide_header, |col| {
-                let art = backend(cx)
-                    .game(&self.id)
-                    .and_then(|g| g.hero_art().map(str::to_owned));
-                col.child(
-                    v_flex()
-                        .w_full()
-                        .h(rems(7.))
-                        .flex_shrink_0()
-                        .mb_3()
-                        .relative()
-                        .rounded_xl()
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(hairline)
-                        .justify_end()
-                        .bg(cx.theme().background)
-                        .when(!irori_ui::theme::reduce_transparency(cx), |v| {
-                            v.child(
-                                super::ArtBackdrop::new(art)
-                                    .strength(0.95)
-                                    .dim(0.22)
-                                    .image_cache(&self.image_cache),
-                            )
-                        })
-                        .child(
-                            v_flex()
-                                .relative()
-                                .gap_1()
-                                .p_3()
-                                .bg(cx.theme().background.opacity(0.72))
-                                .child(div().truncate().font_semibold().child(self.title(cx)))
-                                .child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .text_xs()
-                                        .child(
-                                            irori_ui::components::runner_icon(
-                                                &self.id.runner,
-                                                IconName::Gamepad2,
-                                            )
-                                            .small(),
-                                        )
-                                        .child(self.origin_label()),
-                                ),
-                        ),
-                )
+                let art = backend(cx).game(&self.id).and_then(|g| {
+                    g.hero_art()
+                        .or_else(|| g.wide_cover_art())
+                        .map(str::to_owned)
+                });
+                let (title, origin) = (self.title(cx), self.origin_label());
+                col.child(game_banner_card(
+                    art.as_deref(),
+                    title,
+                    &self.id.runner,
+                    origin,
+                    &self.image_cache,
+                    window,
+                    cx,
+                ))
             })
             .child(list)
             .child(highlight_footer)

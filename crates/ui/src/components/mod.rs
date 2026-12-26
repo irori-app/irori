@@ -52,8 +52,8 @@ pub use color_wheel::{
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
     art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
-    art_logo_tone, art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width,
-    program_icon_cover, program_icon_img,
+    art_logo_tone, art_missing, cover_art_for, cover_radius, game_banner_card, missing_art_fill,
+    physical_width, program_icon_cover, program_icon_img,
 };
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
