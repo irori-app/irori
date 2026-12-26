@@ -5788,6 +5788,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "serde_json",
  "tempfile",
+ "toml 1.2.0+spec-1.1.0",
  "tracing",
 ]
 
@@ -6409,6 +6410,7 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-depot",
+ "irori-file-achievements",
  "irori-mods",
  "irori-recomp-api",
  "irori-runtime",

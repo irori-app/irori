@@ -237,6 +237,7 @@ pub struct GamePage {
     pc_check: Option<irori_extras::pc_check::PcCheck>,
     steam_link: irori_services::SteamLink,
     extra_rev: u64,
+    achievement_rev: u64,
     launchbox_ready: bool,
     ra_game_id: Option<u64>,
     overlay: Option<Entity<EosOverlayPanel>>,
@@ -413,6 +414,7 @@ impl GamePage {
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
         let extra_rev = m.library.read(cx).extra_revision(&id);
+        let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
@@ -452,6 +454,7 @@ impl GamePage {
             pc_check: None,
             steam_link,
             extra_rev,
+            achievement_rev,
             launchbox_ready,
             ra_game_id: None,
             overlay: None,
@@ -630,40 +633,6 @@ impl GamePage {
         );
     }
 
-    fn load_achievements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        // Added games have achievements only in their files.
-        if self.id.runner == irori_core::Runner::Sideload && !b.settings.app().file_achievements {
-            return;
-        }
-        if !matches!(self.achievements, Load::Ready(_)) {
-            self.achievements = Load::Loading;
-        }
-        let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
-        let task = irori_ui::run(cx, async move {
-            if b.store(&id.runner).is_none() {
-                return Err(crate::i18n::store_unavailable(id.runner));
-            }
-            b.achievements(&id, &language).await
-        });
-        self.spawn_task(
-            task,
-            |this, result, _, _| {
-                this.achievements = Load::from_result(result);
-                if !this.has_achievements() {
-                    if this.tab == InfoTab::Achievements {
-                        this.tab = InfoTab::About;
-                    }
-                    if this.pending_tab == Some(InfoTab::Achievements) {
-                        this.pending_tab = None;
-                    }
-                }
-            },
-            window,
-            cx,
-        );
-    }
-
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
@@ -675,8 +644,11 @@ impl GamePage {
         let previous = std::mem::replace(&mut self.game, next);
         let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
-        let rev = models(cx).library.read(cx).extra_revision(&self.id);
+        let lib = models(cx).library.read(cx);
+        let rev = lib.extra_revision(&self.id);
+        let ach_rev = lib.achievement_revision(&self.id);
         let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
+        let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
         let lb_ready =
             self.id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
@@ -689,6 +661,9 @@ impl GamePage {
             }
             if relinked || extra_bumped || lb_became_ready {
                 self.load_extra(window, cx);
+            }
+            if ach_bumped {
+                self.load_achievements(window, cx);
             }
             if relinked {
                 self.reload_compat(window, cx);

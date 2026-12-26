@@ -377,7 +377,6 @@
   "crates/services-mods/src/mod_store_detail.rs": 4,
   "crates/services-mods/src/nexus_download_watch.rs": 1,
   "crates/services-mods/src/workshop.rs": 2,
-  "crates/services/src/achievements.rs": 3,
   "crates/services/src/background_game.rs": 3,
   "crates/services/src/debrid.rs": 1,
   "crates/services/src/discord.rs": 4,

@@ -11,6 +11,7 @@
 //!   `iroriRomFolders` and `iroriRecompSources`, and safe uninstall preserving
 //!   saves, mods, textures, and configs by default.
 
+mod achievements;
 pub mod byod;
 pub mod catalog;
 pub mod copy_match;
@@ -31,11 +32,12 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
+use irori_core::achievement_cache::AchievementCache;
 use irori_core::github_releases::CheckKind;
 use irori_core::{
-    Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner,
-    SettingsFn, Store, UpdateRequest, UserInfo, json_store,
+    Achievement, AchievementSignal, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
+    OpContext, Outcome, RemoveArgs, Runner, SettingsFn, Store, UpdateRequest, UserInfo, json_store,
 };
 use irori_recomp_api::Os;
 use parking_lot::RwLock;
@@ -106,16 +108,21 @@ pub struct RecompStore {
     settings: SettingsFn,
     layout: Layout,
     auto_discover_roms: bool,
+    local_achievements: AchievementCache,
     state: RwLock<State>,
 }
 
 impl RecompStore {
     pub fn new(bus: EventBus, settings: SettingsFn) -> Arc<Self> {
+        let layout = Layout::default_paths();
+        let local_achievements =
+            AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
         Arc::new(Self {
             bus,
             settings,
-            layout: Layout::default_paths(),
+            layout,
             auto_discover_roms: true,
+            local_achievements,
             state: RwLock::new(State::default()),
         })
     }
@@ -123,11 +130,14 @@ impl RecompStore {
     /// Construct with explicit paths and optional test endpoints (zero `$HOME`
     /// or real-network access).
     pub fn with_layout(bus: EventBus, settings: SettingsFn, layout: Layout) -> Arc<Self> {
+        let local_achievements =
+            AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
         Arc::new(Self {
             bus,
             settings,
             layout,
             auto_discover_roms: false,
+            local_achievements,
             state: RwLock::new(State::default()),
         })
     }
@@ -720,4 +730,14 @@ impl Store for RecompStore {
         let data_dir = self.layout.app_data_dir(app_name);
         launch::build_plan(app_name, &rec, &data_dir, request)
     }
+
+    async fn achievements(&self, app_name: &str, _language: &str) -> Result<Vec<Achievement>> {
+        self.read_achievements(app_name).await
+    }
+
+    async fn achievement_signal(&self, app_name: &str) -> AchievementSignal {
+        self.recomp_achievement_signal(app_name).await
+    }
+
+    async fn forget_achievements(&self, _app_name: &str) {}
 }
