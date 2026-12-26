@@ -301,6 +301,7 @@ pub trait BackupsServiceExt {
         &self,
         cancel: CancellationToken,
     ) -> impl Future<Output = Result<String>> + Send;
+    /// Blocking secret/filesystem I/O: call off the UI thread.
     fn sign_out_gdrive(&self) -> Result<()>;
     fn rclone(&self) -> impl Future<Output = Option<rclone::Rclone>> + Send;
     fn rclone_info(&self) -> impl Future<Output = Option<RcloneInfo>> + Send;
