@@ -340,6 +340,9 @@ fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: 
             P::FindLibraryArtwork,
         );
     }
+    // Wave C2 integration: call `append_trial_commands(b, cx)` here once
+    // `irori_extensions_ui::trial_bar::current_trial_state` lands from
+    // `c1-ui-catalog-trial` (`ToggleTrialCompare` + `DiscardTrial`).
 }
 
 /// Command row that toggles Steam's `-silent` launch flag from the Command Palette.

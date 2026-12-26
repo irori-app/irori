@@ -267,7 +267,7 @@ fn main() -> Result<()> {
         irori_ui::i18n::apply_system_language_on_first_run(&backend);
         irori_ui::init(backend.clone(), cx);
         irori_ui::i18n::register(strings::CATALOGS);
-        irori_ui::hooks::install(stores::hooks(), cx);
+        irori_ui::hooks::install(stores::hooks(&backend), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
         irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
         irori_ui::art::set_burst_drain_hook(|cx| {

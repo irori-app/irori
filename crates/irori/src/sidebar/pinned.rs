@@ -163,7 +163,10 @@ fn render_pin_row(entry: &PinnedSidebarEntry, style: &PinRowStyle, cx: &mut App)
         .when(collapsed, |d| {
             d.tooltip(move |window, cx| irori_ui::tooltip::plain(tooltip.clone(), window, cx))
         })
-        .on_click(move |_, _, cx| irori_library::show_sidebar_pin(click_pin.clone(), cx))
+        .on_click(move |_, _, cx| {
+            super::clear_active_addon_page(cx);
+            irori_library::show_sidebar_pin(click_pin.clone(), cx);
+        })
         .can_drop(move |value, _, cx| {
             if let Some(game) = value.downcast_ref::<irori_library::DraggedGame>() {
                 return irori_library::can_add_game_to_pin(game.id(), &can_drop_pin, cx);
@@ -266,7 +269,8 @@ impl Render for SavedViewsNav {
             return v_flex();
         }
         let collapsed = self.collapsed;
-        let on_library = *navigator(cx).read(cx).current() == Route::Library;
+        let on_library = super::active_addon_page(cx).is_none()
+            && *navigator(cx).read(cx).current() == Route::Library;
         let (primary, sidebar_surfaces) = {
             let theme = cx.theme();
             (

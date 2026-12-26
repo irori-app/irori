@@ -13,7 +13,7 @@ use super::{SIDELOAD, import_from_heroic};
 #[cfg(feature = "store-steam")]
 use super::{apply_steam_launch_hook, steam_store};
 
-pub fn hooks() -> Hooks {
+pub fn hooks(backend: &irori_services::Backend) -> Hooks {
     let viewer_guard = |f: fn(irori_core::GameId, &mut gpui_kit::Window, &mut App)| {
         Some(
             Arc::new(move |id, window: &mut gpui_kit::Window, cx: &mut App| {
@@ -158,11 +158,11 @@ pub fn hooks() -> Hooks {
                 crate::steam_collections::import(&backend, &steam, false).await
             })
         })),
-        ..tuning_hooks()
+        ..tuning_hooks(backend)
     }
 }
 
-fn tuning_hooks() -> Hooks {
+fn tuning_hooks(backend: &irori_services::Backend) -> Hooks {
     Hooks {
         #[cfg(feature = "feature-hud")]
         hud_panel: Some(Arc::new(irori_hud::hud_panel_handle)),
@@ -192,11 +192,11 @@ fn tuning_hooks() -> Hooks {
         drop_frame_gen_cached_logos: Some(Arc::new(
             irori_graphics_tuning::drop_frame_gen_cached_logos,
         )),
-        ..manage_hooks()
+        ..manage_hooks(backend)
     }
 }
 
-fn manage_hooks() -> Hooks {
+fn manage_hooks(_backend: &irori_services::Backend) -> Hooks {
     use irori_import_dialogs::open_add_game_in_prefix_dialog as add_in_pfx;
     use irori_manage as mg;
     let hooks = Hooks {
@@ -252,11 +252,48 @@ fn manage_hooks() -> Hooks {
         open_steam_library_dialog: Some(Arc::new(mg::open_steam_library_dialog)),
         open_login_dialog: Some(Arc::new(mg::open_login_dialog)),
         backups: irori_backups_ui::hooks(),
+        #[cfg(feature = "feature-extensions")]
+        addons: addons_hooks(_backend),
         ..Hooks::default()
     };
     #[cfg(feature = "feature-mods")]
     let hooks = irori_feature_mods::with_hooks(hooks, Arc::new(mg::open_mod_store_collection));
     hooks
+}
+
+#[cfg(feature = "feature-extensions")]
+fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHooks {
+    let arm_b = backend.clone();
+    let clear_b = backend.clone();
+    #[cfg(feature = "services-media-tuning")]
+    let invalidate_sound_pack_cache: Option<irori_ui::hooks::InvalidateSoundPackFn> = Some(
+        Arc::new(irori_services_media_tuning::invalidate_sound_pack_cache),
+    );
+    #[cfg(not(feature = "services-media-tuning"))]
+    let invalidate_sound_pack_cache = None;
+    irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
+        swap_icon_overlay: Some(Arc::new(|pack_dir, cx| {
+            let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() else {
+                return;
+            };
+            let evicted = match pack_dir {
+                Some(dir) => {
+                    let discovered =
+                        irori_packs::DiscoveredAssets::discover_dir(&dir).unwrap_or_default();
+                    let store =
+                        crate::icons::IconOverlayStore::load_from_pack_dir(&dir, &discovered);
+                    overlay.swap(store, cx)
+                }
+                None => overlay.clear(cx),
+            };
+            tracing::debug!(evicted, "swapped pack icon overlay");
+        })),
+        invalidate_sound_pack_cache,
+        arm_trial_sentinel: Some(Arc::new(move |trial_id| {
+            arm_b.boot_guard.arm_trial(trial_id)
+        })),
+        clear_trial_sentinel: Some(Arc::new(move || clear_b.boot_guard.clear_trial())),
+    })
 }
 
 pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHooks {

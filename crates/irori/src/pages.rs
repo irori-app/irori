@@ -28,6 +28,7 @@ impl gpui_kit::Render for UnavailableFeatureView {
 #[derive(Default)]
 pub struct Pages {
     current: Option<(Route, AnyView)>,
+    addon_page: Option<(String, AnyView)>,
     downloads: Option<Entity<irori_downloads::DownloadsView>>,
     downloads_memory: Option<irori_downloads::DownloadsMemory>,
     stores: Option<Entity<irori_manage::StoresView>>,
@@ -145,6 +146,26 @@ impl Pages {
         view
     }
 
+    pub fn addon_view(
+        &mut self,
+        entry: &irori_ui::hooks::AddonSidebarEntry,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyView {
+        if let Some((id, view)) = &self.addon_page
+            && id == &entry.ext_id
+        {
+            return view.clone();
+        }
+        let view = (entry.render_page)(window, cx);
+        self.addon_page = Some((entry.ext_id.clone(), view.clone()));
+        view
+    }
+
+    pub fn clear_addon_view(&mut self) {
+        self.addon_page = None;
+    }
+
     fn evict_stores<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) -> bool {
         let Some(stores) = self.stores.take() else {
             return false;
@@ -254,6 +275,7 @@ impl Pages {
             recomp.clear_catalog_cache();
         }
         clear_media_caches(window, cx);
+        self.addon_page = None;
         irori_settings::clear_winetricks_cache();
         irori_ui::backend(cx).clear_volatile_caches();
         cx.defer(move |cx| crate::tray_hide::sweep_executors(cx, reason));
