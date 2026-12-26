@@ -8,9 +8,10 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    rems,
 };
-use irori_ui::components::{CapsuleTab, CapsuleTabs, PageHeader};
+use irori_ui::components::PageHeader;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, nav};
 
@@ -19,6 +20,7 @@ mod routing;
 mod search;
 mod sections;
 mod sidebar;
+mod subtabs;
 pub use lazy::SettingsMemory;
 pub use sections::SettingsSection;
 
@@ -323,79 +325,6 @@ impl SettingsView {
             .expect("about system panel should be initialized before inspection")
     }
 
-    fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, tabs, current): (&'static str, Vec<crate::layout::SubTab>, &'static str) =
-            match self.section {
-                SettingsSection::General => (
-                    "settings-general-tabs",
-                    crate::layout::GENERAL_TABS.to_vec(),
-                    self.general_tab,
-                ),
-                SettingsSection::Controller => (
-                    "settings-controller-tabs",
-                    crate::layout::CONTROLLER_TABS.to_vec(),
-                    self.controller_tab,
-                ),
-                SettingsSection::GameDefaults => (
-                    "settings-defaults-tabs",
-                    crate::layout::supported_defaults_tabs()
-                        .into_iter()
-                        .filter(|t| matches!(t.id, "performance" | "gamescope"))
-                        .map(|mut tab| {
-                            if tab.id == "performance" {
-                                tab.label_key = "settings.game.section.display_gpu";
-                            }
-                            tab
-                        })
-                        .collect(),
-                    self.defaults_tab,
-                ),
-                _ => return None,
-            };
-        if tabs.len() <= 1 {
-            return None;
-        }
-        let selected = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
-        let tab_ids: Vec<&'static str> = tabs.iter().map(|tab| tab.id).collect();
-        let warning = cx.theme().warning;
-        let section = self.section;
-        Some(
-            div()
-                .pb_2()
-                .child(
-                    CapsuleTabs::new(id)
-                        .selected_index(selected)
-                        .children(tabs.iter().map(|tab| {
-                            let tab_id = tab.id;
-                            let changed_dot = self
-                                .changed_index
-                                .as_ref()
-                                .filter(|idx| idx.has_subtab(section, tab_id))
-                                .map(|_| {
-                                    div()
-                                        .debug_selector(move || {
-                                            format!("subtab-changed-dot-{tab_id}")
-                                        })
-                                        .flex_none()
-                                        .size_1p5()
-                                        .rounded_full()
-                                        .bg(warning)
-                                        .into_any_element()
-                                });
-                            CapsuleTab::new(t(tab.label_key))
-                                .icon(tab.icon)
-                                .opt_suffix(changed_dot)
-                        }))
-                        .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                            if let Some(&tab_id) = tab_ids.get(*ix) {
-                                this.set_subtab(tab_id, window, cx);
-                            }
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
-
     fn render_hud_reset_action(&self, cx: &mut Context<Self>) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
         let customized = crate::changed_defaults::hud_changed(&app);
@@ -519,6 +448,44 @@ impl SettingsView {
                 )
             }
             _ => None,
+        }
+    }
+}
+
+impl SettingsView {
+    fn settings_content(
+        &self,
+        body: AnyElement,
+        width: gpui_kit::Rems,
+        searching: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let content = v_flex()
+            .w_full()
+            .max_w(width)
+            .px_5()
+            .pt_3()
+            .pb_10()
+            .child(body);
+        let pane = div().flex_1().min_w_0().min_h_0();
+        if self.section == SettingsSection::Media && !searching {
+            let scroll = self.app_form.read(cx).media_scroll();
+            pane.relative()
+                .child(
+                    div()
+                        .id("media-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .child(content),
+                )
+                .vertical_scrollbar(scroll)
+                .into_any_element()
+        } else {
+            pane.id("settings-content")
+                .overflow_y_scrollbar()
+                .child(content)
+                .into_any_element()
         }
     }
 }
@@ -723,23 +690,7 @@ impl Render for SettingsView {
                                 .children(subtabs),
                         ),
                 )
-                .child(
-                    div()
-                        .id("settings-content")
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .overflow_y_scrollbar()
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .max_w(max_width)
-                                .px_5()
-                                .pt_3()
-                                .pb_10()
-                                .child(body),
-                        ),
-                )
+                .child(self.settings_content(body, max_width, searching, cx))
                 .into_any_element()
         };
         irori_ui::focus_zones::register_zone(

@@ -1,14 +1,20 @@
 //! Keep drafts local until the user accepts a valid value.
 use super::SettingsForm;
 use crate::widgets::capsule_input_shell;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Focusable as _, ParentElement as _, SharedString, Styled as _,
     Window, div,
 };
-use irori_ui::{components::clamped_modal_width, i18n::t, theme::UiColors};
+use irori_ui::{
+    components::clamped_modal_width,
+    i18n::{t, t_args},
+    theme::UiColors,
+};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Copy)]
@@ -16,6 +22,7 @@ pub(super) enum Editor {
     Game,
     Output,
     Idle,
+    Cap(Option<u32>),
     Args,
 }
 
@@ -26,6 +33,7 @@ impl Editor {
             Self::Output => t("settings.pair.output_resolution"),
             Self::Idle => t("settings.field.gamescope_fps_limiter_no_focus.label"),
             Self::Args => t("settings.field.gamescope_additional_options.label"),
+            Self::Cap(_) => t("settings.gamescope.active_fps_label"),
         }
     }
     pub(super) fn paths(self) -> (&'static str, Option<&'static str>) {
@@ -34,12 +42,15 @@ impl Editor {
             Self::Output => ("gamescope.upscaleWidth", Some("gamescope.upscaleHeight")),
             Self::Idle => ("gamescope.fpsLimiterNoFocus", None),
             Self::Args => ("gamescope.additionalOptions", None),
+            Self::Cap(_) => ("DXVKFpsCap", None),
         }
     }
     pub(super) fn valid(self, text: &str) -> bool {
         match self {
             Self::Args => true,
+            _ if !text.bytes().all(|b| b.is_ascii_digit()) => false,
             Self::Idle => text.is_empty() || matches!(text.parse::<u32>(), Ok(0..=999)),
+            Self::Cap(_) => matches!(text.parse::<u32>(), Ok(0..=999)),
             _ => matches!(text.parse::<u32>(), Ok(1..=16384)),
         }
     }
@@ -52,20 +63,33 @@ impl Editor {
         w: &mut Window,
         cx: &mut Context<SettingsForm>,
     ) {
+        if let Self::Cap(_) = self {
+            form.apply_fps_cap(irori_runtime::frame_limit::parse_fps(a), w, cx);
+            return;
+        }
         let (path, second) = self.paths();
+        if second.is_some() {
+            form.save_resolution(matches!(self, Self::Output), a, b, w, cx);
+            return;
+        }
         let first = if matches!(self, Self::Idle) && a.parse::<u32>() == Ok(0) {
             ""
         } else {
             a
         };
         form.write_gamescope(path, first.into(), w, cx);
-        if let Some(path) = second {
-            form.write(path, b.into(), w, cx);
-        }
     }
     pub(super) fn open(self, form: &SettingsForm, w: &mut Window, cx: &mut Context<SettingsForm>) {
         let (a, b) = self.paths();
-        let first = cx.new(|cx| InputState::new(w, cx).default_value(form.string_value(a)));
+        let value = match self {
+            Self::Cap(current) => current.unwrap_or_default().to_string(),
+            _ => form.string_value(a),
+        };
+        let first = cx.new(|cx| InputState::new(w, cx).default_value(value));
+        let limiter = form.string_value("iroriFpsLimiter");
+        let selected = Rc::new(Cell::new(None));
+        let gamescope = form.fps_gamescope_on();
+        let native = form.native || form.bool_value("iroriNoWine");
         let second = b
             .map(|path| cx.new(|cx| InputState::new(w, cx).default_value(form.string_value(path))));
         let owner = cx.entity().downgrade();
@@ -101,13 +125,28 @@ impl Editor {
                 );
             }
             let mut body = v_flex().gap_2().child(inputs);
+            if matches!(self, Self::Cap(_) | Self::Idle) {
+                body = body.child(div().text_sm().child(t("settings.gamescope.zero_off")));
+            }
+            if matches!(self, Self::Cap(_)) {
+                body = body.child(limiter_button(
+                    selected.clone(),
+                    &limiter,
+                    gamescope,
+                    native,
+                ));
+            }
+            let selected = selected.clone();
             if invalid.get() {
                 body = body.child(
                     div()
                         .text_sm()
                         .text_color(UiColors::of(cx).danger_fg)
-                        .child(if matches!(self, Self::Idle) {
-                            t("settings.frame_rate.invalid")
+                        .child(if matches!(self, Self::Idle | Self::Cap(_)) {
+                            t_args(
+                                "settings.validate.number_range",
+                                &[("min", "0"), ("max", "999")],
+                            )
                         } else {
                             t("settings.gamescope.invalid_size")
                         }),
@@ -139,6 +178,9 @@ impl Editor {
                     }
                     if let Some(owner) = owner.upgrade() {
                         owner.update(cx, |form, cx| {
+                            if let Some(method) = selected.get() {
+                                form.write("iroriFpsLimiter", method.into(), w, cx);
+                            }
                             self.save(
                                 form,
                                 a.trim(),
@@ -152,4 +194,50 @@ impl Editor {
                 })
         });
     }
+}
+
+fn limiter_button(
+    selected: Rc<Cell<Option<&'static str>>>,
+    current: &str,
+    gamescope: bool,
+    native: bool,
+) -> impl gpui_kit::IntoElement + use<> {
+    let choices = [
+        ("auto", t("settings.option.fps_limiter.auto"), false),
+        ("gamescope", "Gamescope".into(), !gamescope),
+        ("mangohud", "MangoHud".into(), gamescope),
+        ("dxvk", "DXVK".into(), native),
+    ];
+    let active = if let Some(chosen) = selected.get() {
+        chosen
+    } else {
+        current
+    };
+    let (key, name) = choices
+        .iter()
+        .find(|(key, _, _)| *key == active)
+        .map(|(key, name, _)| (*key, name.clone()))
+        .unwrap_or(("auto", t("settings.option.fps_limiter.auto")));
+    Button::new("gs-limit-method")
+        .outline()
+        .label(format!(
+            "{} · {name}",
+            t("settings.frame_rate.limiter_short")
+        ))
+        .dropdown_caret(true)
+        .dropdown_menu(move |mut menu, _, _| {
+            for (method, label, disabled) in choices.clone() {
+                let selected = selected.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .checked(method == key)
+                        .disabled(disabled)
+                        .on_click(move |_, window, _| {
+                            selected.set(Some(method));
+                            window.refresh();
+                        }),
+                );
+            }
+            menu
+        })
 }

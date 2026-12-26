@@ -293,6 +293,10 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.section == SettingsSection::Media && self.query.is_empty() {
+            self.app_form.update(cx, |form, cx| form.step_media_tab(cx));
+            return;
+        }
         if self.section == SettingsSection::Backup {
             let backup = self.ensure_backup(window, cx);
             backup.update(cx, |b, cx| b.step_tab(delta, cx));

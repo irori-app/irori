@@ -1,4 +1,6 @@
 //! Display, scaling, pacing and input settings shared by the game and defaults forms.
+mod draft;
+pub(super) use draft::Draft;
 mod editor;
 mod features;
 mod preview;
@@ -26,28 +28,6 @@ use serde_json::Value;
 use super::render::viewport_rem;
 use super::{FormTarget, SettingsForm};
 use crate::widgets::{ConfirmDialogSpec, muted, open_confirm_dialog, semantic_pill_tag};
-
-const GAMESCOPE_PATHS: [&str; 19] = [
-    "gamescope.iroriEnabled",
-    "gamescope.enableUpscaling",
-    "gamescope.upscaleMethod",
-    "gamescope.windowType",
-    "gamescope.gameWidth",
-    "gamescope.gameHeight",
-    "gamescope.upscaleWidth",
-    "gamescope.upscaleHeight",
-    "gamescope.enableLimiter",
-    "gamescope.fpsLimiter",
-    "gamescope.fpsLimiterNoFocus",
-    "gamescope.enableForceGrabCursor",
-    "gamescope.enableHdr",
-    "gamescope.enableAdaptiveSync",
-    "gamescope.sharpness",
-    "gamescope.preferOutput",
-    "gamescope.exposeWayland",
-    "gamescope.steamIntegration",
-    "gamescope.additionalOptions",
-];
 
 pub(super) fn aspect_tag(w: u32, h: u32) -> SharedString {
     if w == 0 || h == 0 {
@@ -112,22 +92,19 @@ impl SettingsForm {
     fn reset_gamescope_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.target {
             FormTarget::Game(id) => {
-                backend(cx).settings.set_game_value(id, "gamescope", None);
-                for path in GAMESCOPE_PATHS {
-                    self.errors.remove(path);
+                if let Some(draft) = &mut self.gamescope_draft {
+                    draft.reset_group();
+                } else {
+                    backend(cx).settings.set_game_value(id, "gamescope", None);
                 }
-                self.reload(window, cx);
             }
-            FormTarget::App | FormTarget::Defaults => {
-                backend(cx).settings.update_app(|s| {
-                    s.game.gamescope = GamescopeSettings::default();
-                });
-                for path in GAMESCOPE_PATHS {
-                    self.errors.remove(path);
-                }
-                self.reload(window, cx);
-            }
+            FormTarget::App | FormTarget::Defaults => backend(cx).settings.update_app(|s| {
+                s.game.gamescope = GamescopeSettings::default();
+            }),
         }
+        self.errors
+            .retain(|path, _| !path.starts_with("gamescope."));
+        self.reload(window, cx);
     }
 
     /// Old installations infer the master switch from the selected features.
@@ -181,11 +158,18 @@ impl SettingsForm {
     fn master(&self, enabled: bool, changed: bool, dependent: bool, cx: &mut Context<Self>) -> Div {
         let c = UiColors::of(cx);
         let subtitle = t("settings.game.section.display_perf");
-        let version = match &self.gamescope_version {
-            Some(Some(ver)) => format!("{subtitle} · Gamescope {ver}").into(),
-            Some(None) => format!("{subtitle} · {}", t("settings.gamescope.not_installed")).into(),
-            None => subtitle,
+        let probe = self.gamescope_probe.as_ref();
+        let unavailable = probe.is_some_and(|p| !p.installed);
+        let state = match probe {
+            Some(p) if !p.installed => t("settings.gamescope.not_installed"),
+            Some(p) => p
+                .version
+                .as_ref()
+                .map(|v| format!("Gamescope {v}").into())
+                .unwrap_or_else(|| t("settings.gamescope.unknown_version")),
+            None => t("settings.common.loading"),
         };
+        let version = format!("{subtitle} · {state}");
         let toggle = Switch::new("gs-enabled-switch")
             .checked(enabled)
             .accessibility_label(t("settings.field.gamescope_enabled.label"))
@@ -229,9 +213,7 @@ impl SettingsForm {
                     .child(
                         muted(version, cx)
                             .text_sm()
-                            .when(self.gamescope_version == Some(None), |d| {
-                                d.text_color(c.warn_fg)
-                            }),
+                            .when(unavailable, |d| d.text_color(c.warn_fg)),
                     ),
             )
             .when(
@@ -282,7 +264,14 @@ impl SettingsForm {
         };
         let display = self.target_display(&gs.prefer_output);
         let preview = preview::Preview::new(gs, display);
-        let limit = preview::limit(game, self.native);
+        let steam = matches!(&self.target, FormTarget::Game(id) if id.runner == irori_core::Runner::Steam && !self.steam_aurelia_launch);
+        let (command, limit) = irori_runtime::wrappers::gamescope_preview(
+            &app,
+            game,
+            self.native,
+            steam,
+            self.gamescope_probe.as_ref(),
+        );
         let dependent = limit
             .is_some_and(|l| l.limiter == irori_runtime::frame_limit::Limiter::Gamescope)
             && (self.string_value("iroriFpsLimiter") == "gamescope" || !game.enable_dxvk_fps_limit);
@@ -293,50 +282,80 @@ impl SettingsForm {
             .min_w_0()
             .max_w(rems(72.))
             .gap_4()
+            .when(self.gamescope_draft.is_some(), |d| {
+                d.child(self.draft_actions(cx))
+            })
             .child(self.master(enabled, has_reset, dependent, cx));
-        if !enabled {
-            root = root.child(status_banner(
-                "gs-off".into(),
-                IconName::MonitorOff,
+        let warning = |id: &'static str, icon, message, action: Option<Button>| {
+            status_banner(
+                id.into(),
+                icon,
                 PillTone::Warning,
-                t("settings.gamescope.dormant"),
-                Some(
-                    Button::new("gs-turn-on")
-                        .small()
-                        .outline()
-                        .label(t("settings.common.on"))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.write("gamescope.iroriEnabled", true.into(), w, cx)
-                        }))
-                        .into_any_element(),
-                ),
+                message,
+                action.map(|b| b.into_any_element()),
                 cx,
+            )
+        };
+        let action =
+            |id: &'static str, label: SharedString| Button::new(id).small().outline().label(label);
+        if irori_runtime::locations::is_gamescope_session() {
+            root = root.child(warning(
+                "gs-session",
+                IconName::Info,
+                t("settings.gamescope.running_session"),
+                None,
+            ));
+        } else if self.gamescope_probe.as_ref().is_some_and(|p| !p.installed) {
+            let message = if irori_runtime::locations::is_flatpak() {
+                t("settings.gamescope.missing_flatpak")
+            } else {
+                t("settings.gamescope.missing")
+            };
+            let refresh = action("gs-recheck", t("settings.common.refresh")).on_click(cx.listener(
+                |this, _, w, cx| {
+                    this.gamescope_probe = None;
+                    this.load_displays(w, cx);
+                    cx.notify();
+                },
+            ));
+            root = root.child(warning(
+                "gs-missing",
+                IconName::MonitorOff,
+                message,
+                Some(refresh),
+            ));
+        }
+        if !enabled {
+            let activate =
+                action("gs-turn-on", t("settings.gamescope.activate")).on_click(cx.listener(
+                    |this, _, w, cx| this.write("gamescope.iroriEnabled", true.into(), w, cx),
+                ));
+            root = root.child(warning(
+                "gs-off",
+                IconName::MonitorOff,
+                t("settings.gamescope.dormant"),
+                Some(activate),
             ));
             if dependent {
-                root = root.child(status_banner(
-                    "gs-cap-off".into(),
+                let fix = action("gs-fix-cap", t("settings.frame_rate.limiter_short")).on_click(
+                    cx.listener(move |this, _, w, cx| {
+                        editor::Editor::Cap(active_cap).open(this, w, cx)
+                    }),
+                );
+                root = root.child(warning(
+                    "gs-cap-off",
                     IconName::Gauge,
-                    PillTone::Warning,
                     t("settings.frame_rate.needs_gamescope"),
-                    self.studio_link(
-                        "gs-fix-cap",
-                        "panel.performance-hud",
-                        t("settings.frame_rate.limiter_short"),
-                        cx,
-                    )
-                    .map(|b| b.into_any_element()),
-                    cx,
+                    Some(fix),
                 ));
             }
         }
         if enabled && game.enable_wine_wayland {
-            root = root.child(status_banner(
-                "gs-wine-wayland".into(),
+            root = root.child(warning(
+                "gs-wine-wayland",
                 IconName::Info,
-                PillTone::Warning,
                 t("settings.gamescope.wine_wayland_note"),
                 None,
-                cx,
             ));
         }
         root = root.children(self.output_warnings(cx));
@@ -345,55 +364,29 @@ impl SettingsForm {
             && let Some(alt) = self.compatible_display(gs, display)
         {
             let connector = alt.connector.clone();
-            root = root.child(
-                h_flex().justify_end().child(
-                    Button::new("gs-match-compatible")
-                        .small()
-                        .outline()
-                        .label(t_args(
-                            "settings.gamescope.match_display",
-                            &[("display", &alt.label())],
-                        ))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.write_gamescope(
-                                "gamescope.preferOutput",
-                                connector.clone().into(),
-                                w,
-                                cx,
-                            )
-                        })),
-                ),
+            let text = t_args(
+                "settings.gamescope.match_display",
+                &[("display", &alt.label())],
             );
+            let switch =
+                action("gs-match-compatible", text).on_click(cx.listener(move |this, _, w, cx| {
+                    this.write_gamescope("gamescope.preferOutput", connector.clone().into(), w, cx)
+                }));
+            root = root.child(h_flex().justify_end().child(switch));
         }
         if let Some((out_width, height)) = preview.adjusted_output(gs.enable_upscaling) {
-            root = root.child(status_banner(
-                "gs-ratio-warning".into(),
+            let size = format!("{out_width} × {height}");
+            let text = t_args("settings.gamescope.adjust_output", &[("size", &size)]);
+            let fix = action("gs-ratio", text).on_click(cx.listener(move |this, _, w, cx| {
+                this.save_resolution(true, &out_width.to_string(), &height.to_string(), w, cx)
+            }));
+            root = root.child(warning(
+                "gs-ratio-warning",
                 IconName::Scaling,
-                PillTone::Warning,
                 t("settings.gamescope.ratio_warning"),
-                Some(
-                    Button::new("gs-ratio")
-                        .small()
-                        .outline()
-                        .label(t_args(
-                            "settings.gamescope.adjust_output",
-                            &[("size", &format!("{out_width} × {height}"))],
-                        ))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            editor::Editor::Output.save(
-                                this,
-                                &out_width.to_string(),
-                                &height.to_string(),
-                                w,
-                                cx,
-                            )
-                        }))
-                        .into_any_element(),
-                ),
-                cx,
+                Some(fix),
             ));
         }
-        let command = preview::command(gs, limit, game.show_mangohud);
         root = root.child(
             self.pipeline(gs, preview, display, command, width, cx)
                 .when(self.highlight_changed && has_reset, |panel| {
@@ -402,13 +395,19 @@ impl SettingsForm {
         );
         let left = self.render_gamescope_scaling_column(gs, display, window, cx);
         let right = self.render_gamescope_features_column(gs, display, active_cap, has_reset, cx);
-        if width >= 74. {
+        if width >= 58. {
             root.child(
                 h_flex()
                     .w_full()
                     .gap_4()
                     .items_start()
-                    .child(v_flex().flex_1().min_w_0().child(left))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .when(width >= 74., |d| d.flex_basis(rems(4.)))
+                            .child(left),
+                    )
                     .child(v_flex().flex_1().min_w_0().child(right)),
             )
         } else {

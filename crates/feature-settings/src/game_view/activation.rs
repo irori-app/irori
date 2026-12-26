@@ -51,6 +51,154 @@ impl GameSettingsView {
             .into_any_element()
     }
 
+    pub(crate) fn open(
+        &mut self,
+        section: GameSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_with_subtab(section, None, window, cx);
+    }
+
+    pub(crate) fn open_with_subtab(
+        &mut self,
+        section: GameSection,
+        subtab: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.section != section
+            && self.confirm_opti_exit(window, cx, move |this, w, cx| {
+                this.open_with_subtab(section, subtab, w, cx);
+            })
+        {
+            return;
+        }
+        let legacy_perf = subtab == Some("frame-rate");
+        let subtab = match subtab {
+            Some("frame-rate" | "performance") => Some("display-gpu"),
+            other => other,
+        };
+        let valid = self.sections(cx);
+        let section = if valid.contains(&section) {
+            section
+        } else if section == GameSection::DisplayPerformance
+            && legacy_perf
+            && valid.contains(&GameSection::PerformanceHud)
+        {
+            GameSection::PerformanceHud
+        } else {
+            self.default_section(cx)
+        };
+        if self.section == GameSection::Log && section != GameSection::Log {
+            self.log.update(cx, |l, _| l.stop());
+        }
+        if matches!(
+            section,
+            GameSection::OptiScaler
+                | GameSection::FrameGen
+                | GameSection::Upscaling
+                | GameSection::ShadersHdr
+        ) {
+            self.graphics_open = true;
+        }
+        self.section = section;
+        match section {
+            GameSection::Wine => {
+                let tabs = self.wine_tabs(cx);
+                if let Some(req) = subtab
+                    && tabs.iter().any(|t| t.id == req)
+                {
+                    self.wine_tab = req;
+                } else if !tabs.iter().any(|t| t.id == self.wine_tab)
+                    && let Some(first) = tabs.first()
+                {
+                    self.wine_tab = first.id;
+                }
+            }
+            GameSection::DisplayPerformance => {
+                let tabs = self.display_perf_tabs(cx);
+                if let Some(req) = subtab
+                    && tabs.iter().any(|t| t.id == req)
+                {
+                    self.display_perf_tab = req;
+                } else if !tabs.iter().any(|t| t.id == self.display_perf_tab)
+                    && let Some(first) = tabs.first()
+                {
+                    self.display_perf_tab = first.id;
+                }
+            }
+            _ => {}
+        }
+        if !self.query.is_empty() {
+            self.query.clear();
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.activate_section(window, cx);
+        self.apply_filter(window, cx);
+        if legacy_perf
+            && self.section == GameSection::DisplayPerformance
+            && let Some(spec) = crate::registry::find("enableDXVKFpsLimit")
+        {
+            self.form
+                .update(cx, |f, cx| f.reveal_field(spec, window, cx));
+        }
+    }
+
+    pub(crate) fn set_active_subtab(
+        &mut self,
+        tab_id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.section {
+            GameSection::Wine => self.wine_tab = tab_id,
+            GameSection::DisplayPerformance => self.display_perf_tab = tab_id,
+            GameSection::OptiScaler | GameSection::Upscaling => {
+                let section = if tab_id == "optiscaler" {
+                    GameSection::OptiScaler
+                } else {
+                    GameSection::Upscaling
+                };
+                self.open(section, window, cx);
+                return;
+            }
+            _ => return,
+        }
+        self.activate_section(window, cx);
+        self.apply_filter(window, cx);
+    }
+
+    pub(super) fn apply_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let q = self.query.trim().to_string();
+        let changed = self.section == GameSection::Changed;
+        let filter = self.resolved_form_filter();
+        let tools =
+            self.section == GameSection::Wine && self.wine_tabs(cx).iter().any(|t| t.id == "tools");
+        let shaders = tools && self.sections(cx).contains(&GameSection::ShadersHdr);
+        self.form.update(cx, |f, cx| {
+            if !q.is_empty() || !matches!(&filter, Some((_, Some("gamescope")))) {
+                f.end_gamescope_draft(false, window, cx);
+            }
+            f.prefix_actions = tools && self.id.runner != Runner::Steam;
+            f.prefix_shaders = shaders;
+            if !q.is_empty() {
+                f.set_query(&q, cx);
+                f.set_subtab(None, cx);
+            } else if changed {
+                f.set_changed_only(cx);
+                f.set_subtab(None, cx);
+            } else if let Some((sections, subtab)) = filter {
+                f.set_sections(sections, cx);
+                f.set_subtab(subtab, cx);
+            }
+        });
+        if !q.is_empty() {
+            self.activate_optiscaler(window, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn activate_section(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
             GameSection::Log => {

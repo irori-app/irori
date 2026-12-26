@@ -2512,23 +2512,34 @@ fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
     assert!(!paths_off.contains(&"panel.launchbox"));
     assert!(!paths_off.contains(&"allowInstallationBrokenAnticheat"));
 
-    for width in [960., 1920., 1440.] {
-        vcx.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(900.)));
+    for width in [1440., 960., 1920., 1440.] {
+        let height = if width == 960. { 600. } else { 900. };
+        vcx.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
         redraw(&mut vcx, &mut |_, _| {});
         let first = vcx.debug_bounds("media-roms").unwrap();
         let second = vcx.debug_bounds("media-grid").unwrap();
         let igdb = vcx.debug_bounds("media-igdb").unwrap();
         let local = vcx.debug_bounds("media-local").unwrap();
-        if width == 1920. {
-            assert!(igdb.origin.x >= second.right());
-            assert!(local.origin.x >= igdb.right());
-        }
+        assert!(second.origin.x >= first.right());
         if width < 1000. {
+            assert_eq!(second.origin.y, first.origin.y);
             assert!(igdb.origin.y >= second.bottom());
-            assert!(local.origin.y >= igdb.bottom());
-            assert!(second.origin.y >= first.bottom());
+            assert_eq!(local.origin.y, igdb.origin.y);
         } else {
-            assert!(second.origin.x >= first.right());
+            assert!(igdb.origin.x >= second.right());
+            assert_eq!(igdb.origin.y, first.origin.y);
+        }
+        assert!(local.origin.x >= igdb.right());
+        for (card, label) in [
+            (first, "media-roms-action"),
+            (second, "media-grid-action"),
+            (igdb, "media-igdb-action"),
+            (local, "media-local-action"),
+        ] {
+            let action = vcx.debug_bounds(label).expect("visible card action");
+            assert!(card.right() <= gpui_kit::px(width) && card.size.width > gpui_kit::px(160.));
+            assert!(card.contains(&action.origin) && action.right() <= card.right());
+            assert!(action.bottom() <= card.bottom());
         }
     }
     assert!(vcx.debug_bounds("row-steamGridDbApiKey").is_none());

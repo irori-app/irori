@@ -74,66 +74,69 @@ pub(super) fn presets(
     sizes
 }
 
+/// The monitor, resolution, sharpness and idle menus all edit the same form.
+pub(super) fn choice_menu<T: Clone + 'static>(
+    button: Button,
+    choices: impl IntoIterator<Item = (SharedString, T, bool)>,
+    apply: impl Fn(&mut SettingsForm, T, &mut Window, &mut Context<SettingsForm>) + Copy + 'static,
+    cx: &Context<SettingsForm>,
+) -> AnyElement {
+    let view = cx.weak_entity();
+    let choices: Vec<_> = choices.into_iter().collect();
+    button
+        .dropdown_menu(move |mut menu, _, _| {
+            for (label, value, checked) in &choices {
+                let view = view.clone();
+                let value = value.clone();
+                let item = PopupMenuItem::new(label.clone()).checked(*checked);
+                menu = menu.item(item.on_click(move |_, w, cx| {
+                    if let Some(view) = view.upgrade() {
+                        view.update(cx, |this, cx| apply(this, value.clone(), w, cx));
+                    }
+                }));
+            }
+            menu
+        })
+        .into_any_element()
+}
+
 impl SettingsForm {
     fn output_choice(&self, gs: &GamescopeSettings, cx: &Context<Self>) -> AnyElement {
-        let mut choices = vec![(t("settings.gamescope.auto_short"), String::new())];
-        if let Some(report) = self.displays.as_deref() {
-            choices.extend(
-                report
-                    .displays
-                    .iter()
-                    .filter(|d| d.enabled && !d.connector.is_empty())
-                    .map(|d| {
-                        let label = d
-                            .name
-                            .as_deref()
-                            .filter(|name| !name.trim().is_empty())
-                            .map(|name| format!("{name} ({})", d.connector))
-                            .unwrap_or_else(|| d.connector.clone());
-                        (label.into(), d.connector.clone())
-                    }),
-            );
+        let current = gs.prefer_output.trim();
+        let auto = t("settings.gamescope.auto_short");
+        let mut choices = vec![(auto.clone(), String::new(), current.is_empty())];
+        for d in self.displays.iter().flat_map(|r| &r.displays) {
+            if d.enabled && !d.connector.is_empty() {
+                let selected = d.connector.eq_ignore_ascii_case(current);
+                let label = match d.name.as_deref() {
+                    Some(name) if !name.trim().is_empty() => format!("{name} ({})", d.connector),
+                    _ => d.connector.clone(),
+                };
+                choices.push((label.into(), d.connector.clone(), selected));
+            }
         }
-        let current = gs.prefer_output.clone();
-        let selected = if current.is_empty() {
-            t("settings.gamescope.auto_short")
+        let label = if current.is_empty() {
+            auto
         } else {
-            current.clone().into()
+            gs.prefer_output.clone().into()
         };
-        let form = cx.entity().downgrade();
-        let popup = Button::new("gs-output-menu")
-            .small()
-            .outline()
-            .label(selected)
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (label, connector) in &choices {
-                    let form = form.clone();
-                    let conn = connector.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .checked(conn.eq_ignore_ascii_case(&current))
-                            .on_click(move |_, w, cx| {
-                                if let Some(form) = form.upgrade() {
-                                    form.update(cx, |view, cx| {
-                                        view.write_gamescope(
-                                            "gamescope.preferOutput",
-                                            conn.clone().into(),
-                                            w,
-                                            cx,
-                                        )
-                                    });
-                                }
-                            }),
-                    );
-                }
-                menu
-            });
+        let popup = choice_menu(
+            Button::new("gs-output-menu")
+                .small()
+                .outline()
+                .label(label)
+                .dropdown_caret(true),
+            choices,
+            |this, connector, w, cx| {
+                this.write_gamescope("gamescope.preferOutput", connector.into(), w, cx)
+            },
+            cx,
+        );
         row(
             t("settings.field.gamescope_prefer_output.label"),
             t("settings.field.gamescope_prefer_output.tip"),
             None,
-            popup.into_any_element(),
+            popup,
             cx,
         )
     }
@@ -165,60 +168,36 @@ impl SettingsForm {
             )
         };
         let auto = t("settings.gamescope.auto_short");
-        let label = if w.is_empty() && h.is_empty() {
+        let selected = (parse_dim(w), parse_dim(h));
+        let label = if selected == (None, None) {
             auto.clone()
         } else {
-            format!(
-                "{} × {}",
-                if w.is_empty() {
-                    auto.as_ref()
-                } else {
-                    w.as_str()
-                },
-                if h.is_empty() {
-                    auto.as_ref()
-                } else {
-                    h.as_str()
-                }
-            )
-            .into()
+            let dim = |n: Option<u32>| n.map_or_else(|| auto.to_string(), |n| n.to_string());
+            format!("{} × {}", dim(selected.0), dim(selected.1)).into()
         };
-        let selected = (parse_dim(w), parse_dim(h));
-        let choices = presets(output, gs, display);
-        let form = cx.entity().downgrade();
-        let menu = Button::new(id)
-            .small()
-            .outline()
-            .label(label)
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (label, w, h) in
-                    std::iter::once((auto.clone(), 0, 0)).chain(choices.iter().cloned())
-                {
-                    let form = form.clone();
-                    let active = if w == 0 {
-                        selected == (None, None)
-                    } else {
-                        selected == (Some(w), Some(h))
-                    };
-                    menu = menu.item(PopupMenuItem::new(label).checked(active).on_click(
-                        move |_, window, cx| {
-                            if let Some(form) = form.upgrade() {
-                                let dim =
-                                    |n: u32| if n == 0 { String::new() } else { n.to_string() };
-                                form.update(cx, |this, cx| {
-                                    editor.save(this, &dim(w), &dim(h), window, cx)
-                                });
-                            }
-                        },
-                    ));
-                }
-                menu
-            });
+        let choices = std::iter::once((auto, (0, 0), selected == (None, None))).chain(
+            presets(output, gs, display)
+                .into_iter()
+                .map(|(label, w, h)| (label, (w, h), selected == (Some(w), Some(h)))),
+        );
+        let menu = choice_menu(
+            Button::new(id)
+                .small()
+                .outline()
+                .label(label)
+                .dropdown_caret(true),
+            choices,
+            move |this, (w, h), window, cx| {
+                let dim = |n: u32| if n == 0 { String::new() } else { n.to_string() };
+                editor.save(this, &dim(w), &dim(h), window, cx)
+            },
+            cx,
+        );
         row(
             editor.title(),
             tip,
-            None,
+            (!output && !gs.enable_upscaling && (gs.sets_window() || !gs.is_enabled()))
+                .then(|| t("settings.gamescope.unfiltered_size")),
             h_flex()
                 .items_center()
                 .gap_1()
@@ -249,25 +228,11 @@ impl SettingsForm {
             "gamescope.windowType",
             &gs.window_type,
             [
-                (
-                    "fullscreen".into(),
-                    t("settings.option.window_type.fullscreen"),
-                    None,
-                    false,
-                ),
-                (
-                    "borderless".into(),
-                    t("settings.option.window_type.borderless"),
-                    None,
-                    false,
-                ),
-                (
-                    "windowed".into(),
-                    t("settings.option.window_type.windowed"),
-                    None,
-                    false,
-                ),
-            ],
+                ("fullscreen", t("settings.option.window_type.fullscreen")),
+                ("borderless", t("settings.option.window_type.borderless")),
+                ("windowed", t("settings.option.window_type.windowed")),
+            ]
+            .map(|(id, label)| (id.into(), label, None, false)),
             false,
             cx,
         );
@@ -400,48 +365,32 @@ impl SettingsForm {
         } else {
             current.to_string().into()
         };
-        let form = cx.entity().downgrade();
-        let presets = Button::new("gs-sharp-values")
-            .small()
-            .ghost()
-            .label(label)
-            .tooltip(descriptor)
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (label, val) in [
-                    (t("settings.gamescope.sharp_default"), None),
-                    (
-                        format!("−1 · {}", current.saturating_sub(1)).into(),
-                        Some(current.saturating_sub(1)),
-                    ),
-                    (
-                        format!("+1 · {}", (current + 1).min(20)).into(),
-                        Some((current + 1).min(20)),
-                    ),
-                    (t("settings.gamescope.chip_sharpest"), Some(0)),
-                    (t("settings.gamescope.chip_sharp"), Some(5)),
-                    (t("settings.gamescope.chip_balanced"), Some(10)),
-                    (t("settings.gamescope.chip_soft"), Some(15)),
-                    (t("settings.gamescope.chip_softest"), Some(20)),
-                ] {
-                    let form = form.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(saved == val).on_click(
-                        move |_, w, cx| {
-                            if let Some(form) = form.upgrade() {
-                                form.update(cx, |this, cx| {
-                                    this.write(
-                                        "gamescope.sharpness",
-                                        val.map(|n| n.to_string()).unwrap_or_default().into(),
-                                        w,
-                                        cx,
-                                    )
-                                });
-                            }
-                        },
-                    ));
-                }
-                menu
-            });
+        let lower = current.saturating_sub(1);
+        let upper = (current + 1).min(20);
+        let choices = [
+            (t("settings.gamescope.sharp_default"), None),
+            (format!("−1 · {lower}").into(), Some(lower)),
+            (format!("+1 · {upper}").into(), Some(upper)),
+            (t("settings.gamescope.chip_sharpest"), Some(0)),
+            (t("settings.gamescope.chip_sharp"), Some(5)),
+            (t("settings.gamescope.chip_balanced"), Some(10)),
+            (t("settings.gamescope.chip_soft"), Some(15)),
+            (t("settings.gamescope.chip_softest"), Some(20)),
+        ];
+        let presets = choice_menu(
+            Button::new("gs-sharp-values")
+                .small()
+                .ghost()
+                .label(label)
+                .tooltip(descriptor)
+                .dropdown_caret(true),
+            choices.map(|(label, val)| (label, val, saved == val)),
+            |this, val, w, cx| {
+                let value = val.map(|n| n.to_string()).unwrap_or_default();
+                this.write("gamescope.sharpness", value.into(), w, cx)
+            },
+            cx,
+        );
         row(
             t("settings.gamescope.sharp_short"),
             t("settings.field.gamescope_sharpness.tip"),

@@ -134,6 +134,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/feature-backups-ui` (`crates/feature-backups-ui/src/lib.rs`)
 - `crates/feature-bigpicture` (`crates/feature-bigpicture/src/lib.rs`)
 - `crates/feature-bp-store` (`crates/feature-bp-store/src/lib.rs`)
+- `crates/prefix-ui` (`crates/prefix-ui/src/lib.rs`)
 - `crates/feature-bp-tuning` (`crates/feature-bp-tuning/src/lib.rs`)
 - `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
 - `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)

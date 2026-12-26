@@ -135,7 +135,7 @@ impl SettingsForm {
         let raw = get_path(&self.defaults_json, spec.path);
         match spec.kind {
             FieldKind::Toggle => {
-                let shown = raw.and_then(Value::as_bool).unwrap_or(false) ^ spec.inverted;
+                let shown = crate::value::bool_at(&self.defaults_json, spec.path) ^ spec.inverted;
                 Some(if shown {
                     t("settings.common.on")
                 } else {
@@ -309,14 +309,29 @@ impl SettingsForm {
         let gs = &self.effective.gamescope;
         let mut parts: Vec<String> = Vec::new();
         if !gs.window_type.trim().is_empty() && gs.window_type != "fullscreen" {
-            parts.push(gs.window_type.clone());
+            parts.push(match gs.window_type.as_str() {
+                "borderless" => t("settings.option.window_type.borderless").to_string(),
+                "windowed" => t("settings.option.window_type.windowed").to_string(),
+                _ => gs.window_type.clone(),
+            });
         }
-        for (w, h) in [
-            (gs.upscale_width.trim(), gs.upscale_height.trim()),
-            (gs.game_width.trim(), gs.game_height.trim()),
+        for (name, w, h) in [
+            (
+                t("settings.gamescope.stage_game"),
+                gs.game_width.trim(),
+                gs.game_height.trim(),
+            ),
+            (
+                t("settings.gamescope.stage_output"),
+                gs.upscale_width.trim(),
+                gs.upscale_height.trim(),
+            ),
         ] {
             if !w.is_empty() || !h.is_empty() {
-                parts.push(format!("{w} × {h}"));
+                let auto = t("settings.gamescope.auto_short");
+                let w = if w.is_empty() { auto.as_ref() } else { w };
+                let h = if h.is_empty() { auto.as_ref() } else { h };
+                parts.push(format!("{name} · {w} × {h}"));
             }
         }
         if !gs.fps_limiter_no_focus.trim().is_empty() {

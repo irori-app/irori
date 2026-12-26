@@ -33,12 +33,31 @@ pub(crate) fn frame_limits(
     gamescope_session: bool,
     hud_plan: &hud::launch_env::HudLaunchPlan,
 ) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
+    resolve_frame_limits(
+        app,
+        settings,
+        platform,
+        deck_game_mode,
+        gamescope_session,
+        hud_plan,
+        || find_on_path("mangohud").is_some() || find_on_path("mangoapp").is_some(),
+    )
+}
+
+/// The settings preview supplies the binary probe from its background task.
+pub(crate) fn resolve_frame_limits(
+    app: &AppSettings,
+    settings: &GameSettings,
+    platform: InstallPlatform,
+    deck_game_mode: bool,
+    gamescope_session: bool,
+    hud_plan: &hud::launch_env::HudLaunchPlan,
+    has_mango: impl FnOnce() -> bool,
+) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
     let linux = cfg!(target_os = "linux") && !deck_game_mode;
     let shown = hud_plan.use_mangoapp || hud_plan.env_set.get("MANGOHUD").is_some_and(|v| v == "1");
     let disabled = hud_plan.env_set.contains_key("DISABLE_MANGOHUD");
-    let has_mangohud = linux
-        && !disabled
-        && (shown || find_on_path("mangohud").is_some() || find_on_path("mangoapp").is_some());
+    let has_mangohud = linux && !disabled && (shown || has_mango());
     let cx = frame_limit::LimitContext {
         linux: cfg!(target_os = "linux"),
         gamescope: linux && !gamescope_session && wrappers::gamescope_enabled(&settings.gamescope),

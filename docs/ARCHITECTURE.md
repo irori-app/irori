@@ -82,6 +82,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
 | `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
 | `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
+| `crates/prefix-ui` | `irori-prefix-ui` | Shared Wine and Proton prefix components, Winetricks catalog and profile editor |
 | `crates/settings-registry` | `irori-settings-registry` | Shared field definitions, availability, localized labels and search |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/` facade, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
 | `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
@@ -215,6 +216,7 @@ flowchart TD
         FeatBpTuning["irori-bp-tuning (crates/feature-bp-tuning)"]
         FeatBpStore["irori-bp-store (crates/feature-bp-store)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
+        PrefixUi["irori-prefix-ui (crates/prefix-ui)"]
         SettingsRegistry["irori-settings-registry (crates/settings-registry)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
         FeatHud["irori-hud (crates/feature-hud)"]
@@ -362,6 +364,11 @@ flowchart TD
     Services --> SettingsRegistry
     Domain --> SettingsRegistry
     Core --> SettingsRegistry
+    Core --> PrefixUi
+    Ui --> PrefixUi
+    Domain --> PrefixUi
+    Services --> PrefixUi
+    PrefixUi --> FeatSettings
     SettingsRegistry --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatHud

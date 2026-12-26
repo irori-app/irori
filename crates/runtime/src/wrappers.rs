@@ -19,18 +19,112 @@ pub async fn gamescope_version() -> Option<String> {
 }
 
 fn parse_gamescope_version(text: &str) -> Option<&str> {
+    let valid = |token: &&str| {
+        token.split_once('.').is_some_and(|(major, rest)| {
+            major.parse::<u32>().is_ok() && rest.starts_with(|c: char| c.is_ascii_digit())
+        })
+    };
     for line in text.lines() {
         if let Some((_, rest)) = line.split_once("gamescope version")
             && (rest.is_empty() || rest.starts_with(char::is_whitespace))
         {
-            return rest
-                .split_whitespace()
-                .next()
-                .filter(|token| !token.starts_with('('));
+            return rest.split_whitespace().next().filter(valid);
         }
     }
-    text.lines()
-        .find_map(|line| line.split_whitespace().next_back())
+    text.lines().find_map(|line| {
+        let short = line
+            .trim()
+            .strip_prefix("gamescope ")
+            .unwrap_or(line.trim());
+        short.split_whitespace().next().filter(valid)
+    })
+}
+
+/// The binary inside Irori's environment, including the matching Flatpak
+/// extension. The launcher uses this same PATH, not the host's PATH.
+#[derive(Clone, Debug)]
+pub struct GamescopeProbe {
+    pub installed: bool,
+    pub version: Option<String>,
+    pub new_cli: bool,
+    pub has_mango: bool,
+}
+
+impl GamescopeProbe {
+    pub async fn detect() -> Self {
+        let bin = which::which("gamescope").ok();
+        let (version, new_cli) = match bin.as_deref() {
+            Some(bin) => tokio::join!(gamescope_version(), crate::gamescope_new_cli(bin)),
+            None => (None, true),
+        };
+        Self {
+            installed: bin.is_some(),
+            version,
+            new_cli,
+            has_mango: which::which("mangohud").is_ok() || which::which("mangoapp").is_ok(),
+        }
+    }
+}
+
+/// Preview just the wrapper, including the HUD and unified cap. An inactive
+/// wrapper is previewed as if enabled, but existing implicit switches retain
+/// their legacy window semantics. This never probes, launches or writes.
+pub fn gamescope_preview(
+    app: &irori_core::AppSettings,
+    game: &GameSettings,
+    native: bool,
+    steam: bool,
+    probe: Option<&GamescopeProbe>,
+) -> (String, Option<crate::frame_limit::FrameLimit>) {
+    use crate::hud::launch_env::{HudLaunchInput, build_hud_launch_plan};
+    use irori_core::{HudBackend, InstallPlatform};
+    let activated;
+    let settings = if game.gamescope.is_enabled() {
+        game
+    } else {
+        activated = {
+            let mut next = game.clone();
+            next.gamescope.enabled = Some(true);
+            next
+        };
+        &activated
+    };
+    let resolved = irori_core::hud::resolve_effective_hud(
+        &app.hud,
+        &settings.game_hud,
+        settings.show_mangohud,
+        settings.show_fps,
+        HudBackend::MangoHud,
+    );
+    let hud = build_hud_launch_plan(&HudLaunchInput {
+        backend: HudBackend::MangoHud,
+        resolved: &resolved,
+        config_file: None,
+        presets_file: None,
+        mangohud_dir: None,
+        mangohud_bin_path: None,
+        gamescope_enabled: true,
+        deck_game_mode: false,
+    });
+    let platform = if native || settings.no_wine {
+        InstallPlatform::Linux
+    } else {
+        InstallPlatform::Windows
+    };
+    let (game, limit, mango) = crate::launch_prep::resolve_frame_limits(
+        app,
+        settings,
+        platform,
+        false,
+        false,
+        &hud,
+        || probe.is_some_and(|p| p.has_mango),
+    );
+    let new_cli = steam || probe.is_none_or(|p| p.new_cli);
+    let show = hud.use_mangoapp
+        || mango.limit_only && (!steam || game.vsync != irori_core::HudVsync::Default);
+    let args = gamescope_args(&game.gamescope, show, new_cli);
+    (format!("gamescope {}", shell_join(&args)), limit)
 }
 
 /// Whether games run inside gamescope.

@@ -163,7 +163,8 @@ impl SettingsForm {
                     {
                         return false;
                     }
-                    !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
+                    f.path.starts_with("iroriAmbientMedia.")
+                        || !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
                 FormFilter::Query(q) => self.matches_search_query(f, q),
                 FormFilter::Changed => self.is_overridden(f),
@@ -206,7 +207,10 @@ impl SettingsForm {
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
-                let overrides = b.settings.overrides(id);
+                let mut overrides = b.settings.overrides(id);
+                if let Some(draft) = &self.gamescope_draft {
+                    draft.apply_to(&mut overrides);
+                }
                 self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
@@ -277,6 +281,21 @@ impl SettingsForm {
     pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
         if self.can_disable_legacy_default(spec) {
             return None;
+        }
+        if spec.path.starts_with("iroriAmbientMedia.") && spec.path != "iroriAmbientMedia.scope" {
+            if self
+                .value("iroriAmbientMedia.scope")
+                .and_then(Value::as_str)
+                == Some("off")
+            {
+                return Some(t("settings.media.requires_scope"));
+            }
+            if spec.path == "iroriAmbientMedia.musicVolume"
+                && !self.bool_value("iroriAmbientMedia.collectionMusic")
+                && !self.bool_value("iroriAmbientMedia.themeMusic")
+            {
+                return Some(t("settings.media.requires_music"));
+            }
         }
         let need = self.need_context();
         if let Some(reason) = spec.needs.iter().find_map(|n| n.blocker(&need)) {

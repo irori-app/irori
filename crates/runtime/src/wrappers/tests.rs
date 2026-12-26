@@ -375,3 +375,60 @@ fn gamescope_vrr_sharpness_output_and_wayland_flags_deduplicate() {
     assert!(!dedup.contains(&"--prefer-output".to_string()));
     assert_eq!(dedup.iter().filter(|a| a.as_str() == "-e").count(), 1);
 }
+
+#[test]
+fn gamescope_version_does_not_present_an_error_as_an_installed_version() {
+    assert_eq!(
+        parse_gamescope_version("gamescope: unknown option --version"),
+        None
+    );
+    assert_eq!(parse_gamescope_version("gamescope version invalid"), None);
+    assert_eq!(
+        parse_gamescope_version("warning: unknown\ngamescope 3.11.1"),
+        Some("3.11.1")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn preview_selects_installed_cli_and_resolves_shared_hud_limits() {
+    let mut app = irori_core::AppSettings::default();
+    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mangohud.fps_limit = Some(72);
+    let mut game = GameSettings {
+        gamescope: GamescopeSettings {
+            enabled: Some(true),
+            enable_upscaling: true,
+            upscale_method: "nis".into(),
+            upscale_width: "1600".into(),
+            upscale_height: "900".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut probe = GamescopeProbe {
+        installed: true,
+        version: Some("3.11.1".into()),
+        new_cli: false,
+        has_mango: true,
+    };
+    let (legacy, limit) = gamescope_preview(&app, &game, true, false, Some(&probe));
+    assert_eq!(limit.map(|l| l.fps), Some(72));
+    assert_eq!(legacy, "gamescope -W 1600 -H 900 -Y -f -r 72 --mangoapp --");
+    probe.new_cli = true;
+    let (modern, _) = gamescope_preview(&app, &game, true, false, Some(&probe));
+    assert_eq!(
+        modern,
+        "gamescope -W 1600 -H 900 -F nis -f -r 72 --framerate-limit 72 --mangoapp --"
+    );
+    let (wine, limit) = gamescope_preview(&app, &game, false, false, Some(&probe));
+    assert_eq!(
+        limit.map(|l| l.limiter),
+        Some(crate::frame_limit::Limiter::Dxvk)
+    );
+    assert!(!wine.contains("--framerate-limit"));
+    game.gamescope.enabled = Some(false);
+    let (inactive, _) = gamescope_preview(&app, &game, true, false, Some(&probe));
+    assert_eq!(inactive, modern);
+    assert!(!gamescope_enabled(&game.gamescope));
+}

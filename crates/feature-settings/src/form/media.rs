@@ -1,52 +1,112 @@
-//! Media settings reuse the registry controls, including validation and reset.
+//! Media settings use the existing registry controls, credentials and download jobs.
+mod library;
 mod priority;
+
+use std::{cell::Cell, rc::Rc};
+
 use super::{SettingsForm, control_helpers::viewport_rem};
-use crate::launch_programs::CapsuleBtnExt as _;
 use crate::{
     launchbox::LaunchBoxPanel, registry::FieldSpec, screenscraper::ScreenScraperPanel,
     widgets::group_panel,
 };
-use gpui_kit::AppContext as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems,
 };
-use gpui_kit::{IntoElement, Render};
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::{
     backend,
-    components::{CapsuleBtn, GameCover},
+    components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, layout::grid_columns},
     i18n::{t, t_args},
     models,
-    style::KeyboardFocusable as _,
+    style::{KeyboardFocusable as _, TEXT_CONTRAST, legible},
+    surface::{hairline, icon_halo},
     theme::UiColors,
 };
 
+#[derive(Default)]
+pub(super) struct MediaPage {
+    provider: Option<Provider>,
+    display: bool,
+    priority: bool,
+    offer: bool,
+    saving: bool,
+    scroll: ScrollHandle,
+    reveal: Rc<Cell<Option<&'static str>>>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Area {
+enum Provider {
     Roms,
     Grid,
     Igdb,
     Local,
-    Sources,
-    Display,
 }
-pub(super) fn area(path: &str) -> Option<Area> {
-    Some(match path {
-        p if p.starts_with("iroriAmbientMedia.") => Area::Display,
-        "panel.screenscraper" => Area::Roms,
-        "steamGridDbApiKey" => Area::Grid,
-        "iroriIgdb" | "panel.igdb" => Area::Igdb,
-        "iroriLaunchBox" | "panel.launchbox" => Area::Local,
-        "iroriPhysicalMediaLogos" | "iroriUi.programIconArt" => Area::Display,
-        "iroriAutoFillArtwork" | "panel.artwork-backlog" | "panel.score-refresh" => return None,
-        _ => Area::Sources,
-    })
+
+impl Provider {
+    const ALL: [Self; 4] = [Self::Roms, Self::Grid, Self::Igdb, Self::Local];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Roms => "ScreenScraper",
+            Self::Grid => "SteamGridDB",
+            Self::Igdb => "IGDB",
+            Self::Local => "LaunchBox",
+        }
+    }
+
+    fn field(self) -> &'static str {
+        match self {
+            Self::Roms => "panel.screenscraper",
+            Self::Grid => "steamGridDbApiKey",
+            Self::Igdb => "panel.igdb",
+            Self::Local => "iroriLaunchBox",
+        }
+    }
+
+    fn contains(self, path: &str) -> bool {
+        self.field() == path
+            || matches!(
+                (self, path),
+                (Self::Igdb, "iroriIgdb") | (Self::Local, "panel.launchbox")
+            )
+    }
+
+    fn card(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, IconName, Hsla) {
+        let theme = cx.theme();
+        match self {
+            Self::Roms => (
+                "media-roms",
+                t("settings.media.roms"),
+                IconName::Gamepad2,
+                theme.magenta,
+            ),
+            Self::Grid => (
+                "media-grid",
+                t("settings.media.grid"),
+                IconName::Image,
+                theme.blue,
+            ),
+            Self::Igdb => (
+                "media-igdb",
+                t("settings.media.igdb"),
+                IconName::LibraryBig,
+                theme.primary,
+            ),
+            Self::Local => (
+                "media-local",
+                t("settings.media.local"),
+                IconName::DatabaseBackup,
+                theme.success,
+            ),
+        }
+    }
 }
+
 pub(super) const PROVIDERS: [&str; 5] = [
     "iroriGameDb",
     "iroriLutris",
@@ -55,555 +115,384 @@ pub(super) const PROVIDERS: [&str; 5] = [
     "iroriVndb",
 ];
 
-#[derive(Clone)]
-struct DragSource(&'static str);
-impl Render for DragSource {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .child(self.0)
-    }
-}
-fn path(key: &str) -> Option<&'static str> {
+fn source_path(key: &str) -> Option<&'static str> {
     Some(match key {
         "GameDB" => "iroriGameDb",
         "VNDB" => "iroriVndb",
         "Wikipedia" => "iroriWikipedia",
         "Lutris" => "iroriLutris",
-        "IGDB" => "iroriIgdb",
-        "LaunchBox" => "iroriLaunchBox",
         _ => return None,
     })
 }
-impl SettingsForm {
-    fn igdb_connected(&self, cx: &Context<Self>) -> bool {
-        self.panels
-            .get("panel.igdb")
-            .cloned()
-            .and_then(|v| v.downcast::<crate::igdb::IgdbPanel>().ok())
-            .is_some_and(|p| p.read(cx).connected())
-    }
 
-    fn scraper_connected(&self, cx: &Context<Self>) -> bool {
-        self.panels
-            .get("panel.screenscraper")
-            .cloned()
-            .and_then(|v| v.downcast::<ScreenScraperPanel>().ok())
-            .is_some_and(|p| p.read(cx).connected())
-    }
+const PLAYBACK: [&str; 4] = [
+    "iroriAmbientMedia.scope",
+    "iroriAmbientMedia.gamePreviews",
+    "iroriAmbientMedia.previewDelayMs",
+    "iroriAmbientMedia.storeTrailerFallback",
+];
+const IMAGES: [&str; 2] = ["iroriPhysicalMediaLogos", "iroriUi.programIconArt"];
+const AUDIO: [&str; 5] = [
+    "iroriAmbientMedia.previewSound",
+    "iroriAmbientMedia.previewVolume",
+    "iroriAmbientMedia.collectionMusic",
+    "iroriAmbientMedia.themeMusic",
+    "iroriAmbientMedia.musicVolume",
+];
 
-    fn setup_target(&self, key: &str, cx: &Context<Self>) -> Option<&'static str> {
-        match key {
-            "IGDB" if !self.igdb_connected(cx) || !self.bool_value("iroriIgdb") => {
-                Some("panel.igdb")
-            }
-            "SteamGridDB" if !backend(cx).steamgrid_key_saved_cached() => Some("steamGridDbApiKey"),
-            "ScreenScraper"
-                if !backend(cx).settings.app().screenscraper.enabled
-                    || !self.scraper_connected(cx)
-                    || backend(cx).screenscraper_progress().needs_login =>
+impl MediaPage {
+    pub(super) fn reveal(&mut self, path: &'static str) {
+        self.display = path.starts_with("iroriAmbientMedia.") || IMAGES.contains(&path);
+        if let Some(provider) = Provider::ALL.into_iter().find(|p| p.contains(path)) {
+            self.provider = Some(provider);
+            self.reveal.set(Some(provider.field()));
+        } else {
+            if !self.display
+                && !matches!(
+                    path,
+                    "iroriAutoFillArtwork" | "panel.artwork-backlog" | "panel.score-refresh"
+                )
             {
-                Some("panel.screenscraper")
+                self.priority = true;
             }
-            "LaunchBox"
-                if !self.bool_value("iroriLaunchBox")
-                    || self
-                        .panels
-                        .get("panel.launchbox")
-                        .cloned()
-                        .and_then(|v| v.downcast::<LaunchBoxPanel>().ok())
-                        .is_none_or(|p| p.read(cx).stored_size().flatten().is_none()) =>
-            {
-                Some("iroriLaunchBox")
-            }
-            _ => None,
+            self.reveal.set(Some(path));
         }
     }
 
-    fn media_status(&self, item: Area, cx: &Context<Self>) -> (SharedString, bool) {
-        let manage = t("settings.game_defaults.wine.manage");
-        let connect = t("settings.screenscraper.login");
-        match item {
-            Area::Roms => {
-                let progress = backend(cx).screenscraper_progress();
-                let linked = self.scraper_connected(cx);
-                let title = if progress.needs_login {
-                    connect.clone()
-                } else if progress.active && !backend(cx).is_online() {
-                    t("settings.media.wait_online")
-                } else if progress.quota_reached {
-                    t_args(
-                        "settings.screenscraper.quota",
-                        &[("remaining", "0"), ("max", "–")],
-                    )
-                } else if progress.paused {
-                    t("settings.screenscraper.paused")
-                } else if progress.active {
-                    t_args(
-                        "settings.screenscraper.progress",
-                        &[
-                            ("done", &progress.done.to_string()),
-                            ("total", &progress.total.to_string()),
-                        ],
-                    )
-                } else if linked && !backend(cx).settings.app().screenscraper.enabled {
-                    t("settings.hud.mode.disabled")
-                } else if linked {
-                    format!("{} · {manage}", t("settings.screenscraper.connected")).into()
-                } else {
-                    connect
-                };
-                (title, false)
+    // Reveal a newly opened, moved or searched item after layout. Use only the
+    // necessary offset, so a visible row stays put and the wheel remains free.
+    fn target(&self, name: &'static str, content: impl IntoElement) -> Div {
+        let wrapper = div().w_full().min_w_0().child(content);
+        if self.reveal.get() != Some(name) {
+            return wrapper;
+        }
+        let scroll = self.scroll.clone();
+        let pending = self.reveal.clone();
+        wrapper.on_children_prepainted(move |items, window, _| {
+            if pending.get() != Some(name) {
+                return;
             }
-            Area::Igdb => (
-                if !self.igdb_connected(cx) {
-                    connect
-                } else if self.bool_value("iroriIgdb") {
-                    t("settings.igdb.connected")
-                } else {
-                    t("settings.hud.mode.disabled")
-                },
-                false,
+            pending.set(None);
+            let Some(item) = items.first() else { return };
+            let frame = scroll.bounds();
+            let margin = window.rem_size() * 0.6;
+            let top = item.top() - frame.top() - margin;
+            let bottom = item.bottom() - frame.bottom() + margin;
+            let delta = if top < Pixels::ZERO || (bottom > Pixels::ZERO && top < bottom) {
+                top
+            } else {
+                bottom.max(Pixels::ZERO)
+            };
+            if delta != Pixels::ZERO {
+                let mut offset = scroll.offset();
+                offset.y -= delta;
+                scroll.set_offset(offset);
+                window.refresh();
+            }
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ProviderState {
+    linked: bool,
+    active: bool,
+    size: Option<u64>,
+}
+
+impl SettingsForm {
+    pub(crate) fn media_scroll(&self) -> &ScrollHandle {
+        &self.media.scroll
+    }
+
+    pub(crate) fn step_media_tab(&mut self, cx: &mut Context<Self>) {
+        self.media.display = !self.media.display;
+        self.media.scroll.set_offset(Default::default());
+        self.media.reveal.set(None);
+        cx.notify();
+    }
+
+    fn provider_state(&self, provider: Provider, cx: &Context<Self>) -> ProviderState {
+        let (linked, enabled) = match provider {
+            Provider::Roms => (
+                self.panels
+                    .get(provider.field())
+                    .cloned()
+                    .and_then(|v| v.downcast::<ScreenScraperPanel>().ok())
+                    .is_some_and(|panel| panel.read(cx).connected())
+                    && !backend(cx).screenscraper_progress().needs_login,
+                backend(cx).settings.app().screenscraper.enabled,
             ),
-            Area::Grid => (
-                if backend(cx).steamgrid_key_saved_cached() {
-                    manage
-                } else {
-                    connect
-                },
-                false,
+            Provider::Grid => (backend(cx).steamgrid_key_saved_cached(), true),
+            Provider::Igdb => (
+                self.panels
+                    .get(provider.field())
+                    .cloned()
+                    .and_then(|v| v.downcast::<crate::igdb::IgdbPanel>().ok())
+                    .is_some_and(|panel| panel.read(cx).connected()),
+                self.bool_value("iroriIgdb"),
             ),
-            Area::Local => {
+            Provider::Local => {
                 let size = self
                     .panels
                     .get("panel.launchbox")
                     .cloned()
                     .and_then(|v| v.downcast::<LaunchBoxPanel>().ok())
-                    .and_then(|p| p.read(cx).stored_size());
-                match size {
-                    Some(None) if self.bool_value("iroriLaunchBox") => {
-                        (t("settings.launchbox.download"), true)
-                    }
-                    Some(Some(_)) if !self.bool_value("iroriLaunchBox") => {
-                        (t("settings.hud.mode.disabled"), false)
-                    }
-                    Some(Some(n)) => (
-                        t_args(
-                            "settings.launchbox.stored_badge",
-                            &[("size", &irori_core::util::format_bytes(n))],
-                        ),
-                        false,
-                    ),
-                    _ => (manage, false),
-                }
+                    .and_then(|p| p.read(cx).stored_size())
+                    .flatten();
+                return ProviderState {
+                    linked: size.is_some(),
+                    active: size.is_some() && self.bool_value("iroriLaunchBox"),
+                    size,
+                };
             }
-            Area::Sources | Area::Display => (manage, false),
+        };
+        ProviderState {
+            linked,
+            active: linked && enabled,
+            size: None,
         }
     }
 
-    fn card_details(
+    fn provider_status(
         &self,
-        item: Area,
+        item: Provider,
+        state: ProviderState,
         cx: &Context<Self>,
-    ) -> (
-        &'static str,
-        SharedString,
-        SharedString,
-        IconName,
-        gpui_kit::Hsla,
-    ) {
-        let c = UiColors::of(cx);
-        match item {
-            Area::Roms => (
-                "media-roms",
-                "ScreenScraper".into(),
-                t("settings.media.roms"),
-                IconName::Gamepad2,
-                cx.theme().magenta,
-            ),
-            Area::Grid => (
-                "media-grid",
-                "SteamGridDB".into(),
-                t("settings.media.grid"),
-                IconName::Image,
-                cx.theme().blue,
-            ),
-            Area::Igdb => (
-                "media-igdb",
-                "IGDB".into(),
-                t("settings.field.igdb.tip"),
-                IconName::LibraryBig,
-                c.primary,
-            ),
-            Area::Local => (
-                "media-local",
-                "LaunchBox".into(),
-                t("settings.media.local"),
-                IconName::DatabaseBackup,
-                c.success,
-            ),
-            Area::Sources => (
-                "media-sources",
-                t("settings.media.sources"),
-                backend(cx)
-                    .settings
-                    .app()
-                    .ordered_sources()
-                    .iter()
-                    .filter(|k| {
-                        self.setup_target(k, cx).is_none()
-                            && path(k).is_none_or(|p| self.bool_value(p))
-                    })
-                    .take(4)
-                    .map(|k| {
-                        if *k == "Store" {
-                            t("settings.media.store").to_string()
-                        } else {
-                            k.to_string()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-                    .into(),
-                IconName::Layers,
-                c.primary,
-            ),
-            Area::Display => (
-                "media-display",
-                t("settings.media.playback"),
-                format!(
-                    "{} · {}",
-                    t("settings.field.game_previews.label"),
-                    t("settings.field.ui_program_icon_art.label")
-                )
-                .into(),
-                IconName::SlidersHorizontal,
-                c.muted,
-            ),
+    ) -> SharedString {
+        if item == Provider::Roms {
+            let progress = backend(cx).screenscraper_progress();
+            if progress.needs_login {
+                return t("settings.media.unlinked");
+            } else if progress.active && !backend(cx).is_online() {
+                return t("settings.media.wait_online");
+            } else if progress.quota_reached {
+                return t_args(
+                    "settings.screenscraper.quota",
+                    &[("remaining", "0"), ("max", "–")],
+                );
+            } else if progress.paused {
+                return t("settings.screenscraper.paused");
+            } else if progress.active {
+                return t_args(
+                    "settings.screenscraper.progress",
+                    &[
+                        ("done", &progress.done.to_string()),
+                        ("total", &progress.total.to_string()),
+                    ],
+                );
+            }
+        }
+        if !state.linked {
+            if item == Provider::Local {
+                t("settings.media.no_catalog")
+            } else {
+                t("settings.media.unlinked")
+            }
+        } else if !state.active {
+            t("settings.hud.mode.disabled")
+        } else if let Some(size) = state.size {
+            t_args(
+                "settings.launchbox.stored_badge",
+                &[("size", &irori_core::util::format_bytes(size))],
+            )
+        } else {
+            t("settings.screenscraper.connected")
         }
     }
-    fn media_card(
-        &self,
-        item: Area,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+
+    fn media_card(&self, item: Provider, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
-        let (id, title, description, icon, color) = self.card_details(item, cx);
-        let wide = matches!(item, Area::Sources | Area::Display);
-        let selected = self.media_open == Some(item);
-        let (status, download) = self.media_status(item, cx);
-        let linked = match item {
-            Area::Roms => {
-                self.scraper_connected(cx) && !backend(cx).screenscraper_progress().needs_login
-            }
-            Area::Grid => backend(cx).steamgrid_key_saved_cached(),
-            Area::Igdb => self.igdb_connected(cx),
-            Area::Local => self
-                .panels
-                .get("panel.launchbox")
-                .cloned()
-                .and_then(|v| v.downcast::<LaunchBoxPanel>().ok())
-                .and_then(|p| p.read(cx).stored_size())
-                .flatten()
-                .is_some(),
-            _ => false,
-        };
-        let arrow = if selected {
-            IconName::ChevronDown
+        let (id, description, icon, color) = item.card(cx);
+        let sel = self.media.provider == Some(item);
+        let state = self.provider_state(item, cx);
+        let status = self.provider_status(item, state, cx);
+        let action = if sel {
+            t("settings.media.close")
+        } else if state.linked || item == Provider::Local {
+            t("settings.game_defaults.wine.manage")
         } else {
-            IconName::ChevronRight
+            t("settings.screenscraper.login")
         };
-        let label = h_flex()
-            .gap_1()
-            .items_center()
-            .text_xs()
-            .child(if selected {
-                t("settings.media.close")
-            } else {
-                if linked && matches!(item, Area::Igdb) && self.bool_value("iroriIgdb") {
-                    t("settings.game_defaults.wine.manage")
-                } else {
-                    status
-                }
-            })
-            .child(Icon::new(arrow));
-        let copy = v_flex()
+        let tint = c
+            .secondary
+            .blend(color.opacity(if sel { 0.16 } else { 0.075 }));
+        let ink = legible(color, &[tint, c.secondary], TEXT_CONTRAST, cx);
+        let muted = legible(c.muted, &[tint, c.secondary], TEXT_CONTRAST, cx);
+        v_flex()
+            .id(id)
+            .role(gpui_kit::Role::Button)
+            .aria_label(item.name())
+            .aria_description(status.clone())
+            .aria_expanded(sel)
+            .debug_selector(move || id.into())
             .flex_1()
             .min_w_0()
-            .gap_1()
-            .child(div().font_semibold().child(title))
-            .child(div().text_xs().text_color(c.muted).child(description));
-        let badge = h_flex()
-            .flex_shrink_0()
-            .p_2()
-            .rounded(rems(0.7))
-            .bg(color.opacity(0.13))
-            .text_color(color)
-            .child(Icon::new(icon));
-        let action = if wide {
-            label.into_any_element()
-        } else if download && !selected {
-            label
-                .id("media-download-launchbox")
-                .rounded_full()
-                .px_3()
-                .py_1()
-                .bg(c.primary.opacity(0.12))
-                .border_1()
-                .border_color(c.primary)
-                .keyboard_focusable(cx)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(panel) = this
-                        .panels
-                        .get("panel.launchbox")
-                        .cloned()
-                        .and_then(|v| v.downcast::<LaunchBoxPanel>().ok())
-                    {
-                        panel.update(cx, |p, cx| p.download(window, cx));
-                        this.media_open = Some(Area::Local);
-                        cx.notify();
-                    }
-                }))
-                .into_any_element()
-        } else {
-            label
-                .rounded_full()
-                .px_3()
-                .py_1()
-                .bg(c.fg.opacity(0.055))
-                .border_1()
-                .border_color(c.hairline)
-                .into_any_element()
-        };
-        let card = if wide || narrow {
-            h_flex()
-                .items_center()
-                .w_full()
-                .child(badge)
-                .child(copy)
-                .child(action)
-        } else {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .items_start()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .child(badge)
-                        .when(linked, |r| {
-                            r.child(Icon::new(IconName::Check).text_color(c.success))
-                        }),
-                )
-                .child(copy)
-                .child(action)
-        };
-        card.id(id)
-            .debug_selector(move || id.into())
-            .p_3()
-            .gap_3()
+            .min_h(rems(10.2))
+            .gap_2()
+            .p_3p5()
             .rounded(rems(0.9))
             .border_1()
-            .border_color(if selected { c.primary } else { c.hairline })
-            .bg(if selected {
-                c.primary.opacity(0.1)
-            } else {
-                c.secondary
-            })
-            .when(!wide && !selected, |card| {
-                card.bg(gpui_kit::linear_gradient(
-                    125.,
-                    gpui_kit::linear_color_stop(color.opacity(0.085), 0.),
-                    gpui_kit::linear_color_stop(c.secondary, 1.),
-                ))
-            })
+            .border_color(if sel { color } else { c.hairline })
+            .bg(gpui_kit::linear_gradient(
+                135.,
+                gpui_kit::linear_color_stop(tint, 0.),
+                gpui_kit::linear_color_stop(c.secondary, 1.),
+            ))
             .cursor_pointer()
             .keyboard_focusable(cx)
-            .hover(move |d| d.border_color(c.primary.opacity(0.65)))
+            .hover(move |d| d.border_color(color.opacity(0.75)))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(icon_halo(icon, color, rems(1.95), cx).rounded(rems(0.65)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_right()
+                            .text_size(rems(0.67))
+                            .text_color(if state.active { c.success_fg } else { muted })
+                            .child(status),
+                    ),
+            )
+            .child(div().font_semibold().child(item.name()))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(description),
+            )
+            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .debug_selector(move || format!("{id}-action"))
+                    .items_center()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(ink)
+                    .gap_1()
+                    .child(action)
+                    .child(
+                        Icon::new(if sel {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .small(),
+                    ),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.media_open = (!selected).then_some(item);
+                this.media.provider = (!sel).then_some(item);
+                this.media.reveal.set((!sel).then_some(item.field()));
                 cx.notify();
             }))
     }
 
-    fn media_rows(
+    fn media_details(
         &self,
+        item: Provider,
         fields: &[&'static FieldSpec],
-        item: Option<Area>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let narrow = viewport_rem(window) < 62.;
-        let mut rows = group_panel(cx)
-            .rounded(rems(0.9))
-            .when(item.is_none(), |panel| {
-                panel.bg(gpui_kit::linear_gradient(
-                    110.,
-                    gpui_kit::linear_color_stop(cx.theme().blue.opacity(0.16), 0.),
-                    gpui_kit::linear_color_stop(cx.theme().magenta.opacity(0.10), 1.),
-                ))
-            });
-        let mut rows_to_show: Vec<_> = fields
-            .iter()
-            .copied()
-            .filter(|f| area(f.path) == item)
-            .filter(|f| f.path != "iroriIgdb" || self.igdb_connected(cx))
-            .collect();
-        if item == Some(Area::Sources) {
-            rows = rows.child(self.priority_rows(fields, window, cx));
-            rows_to_show.retain(|f| !PROVIDERS.contains(&f.path));
-            rows_to_show
-                .sort_by_key(|f| matches!(f.path, "iroriSteamTitleMatch" | "iroriSteamTagLimit"));
-        }
-        if item.is_none() {
-            let c = UiColors::of(cx);
-            let reviews = backend(cx).media_review().0;
-            let lib = models(cx).library.read(cx);
-            let (total, covers, backgrounds) = lib
-                .snapshot
-                .games
-                .iter()
-                .filter(|g| !g.is_dlc && !lib.user.hidden.contains(&g.id().key()))
-                .fold((0usize, 0usize, 0usize), |(n, a, d), g| {
-                    (
-                        n + 1,
-                        a + usize::from(g.cover_art().is_some()),
-                        d + usize::from(
-                            g.art_background
-                                .as_deref()
-                                .is_some_and(|s| !s.trim().is_empty()),
-                        ),
-                    )
-                });
-            let retry = !self.artwork_backlog_visible
-                && total > 0
-                && backend(cx).is_online()
-                && (covers < total || backgrounds < total);
-            rows_to_show.sort_by_key(|f| match f.path {
-                "panel.artwork-backlog" => 0,
-                "iroriAutoFillArtwork" => 1,
-                _ => 2,
-            });
-            rows = rows.child(
-                h_flex()
-                    .w_full()
-                    .px_4()
-                    .pt_3()
-                    .items_center()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(Icon::new(IconName::Sparkles).text_color(c.primary))
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_semibold()
-                            .child(t("settings.media.library_art")),
-                    )
-                    .child(div().flex_1())
-                    .when(total > 0, |row| {
-                        row.child(div().text_xs().text_color(c.muted).child(format!(
-                            "{} {covers}/{total}  ·  {} {backgrounds}/{total}",
-                            t("settings.art.cover"),
-                            t("settings.art.background")
-                        )))
-                    })
-                    .when(retry, |row| {
-                        row.child(
-                            CapsuleBtn::outline(
-                                "media-check-again",
-                                t("settings.saves.ludusavi_check_again"),
-                            )
-                            .on_press(|_, _, cx| {
-                                let lib = models(cx).library.read(cx);
-                                let ids = lib
-                                    .snapshot
-                                    .games
-                                    .iter()
-                                    .filter(|g| {
-                                        !g.is_dlc
-                                            && !lib.user.hidden.contains(&g.id().key())
-                                            && (g.cover_art().is_none()
-                                                || g.art_background
-                                                    .as_deref()
-                                                    .is_none_or(|s| s.trim().is_empty()))
-                                    })
-                                    .map(|g| g.id())
-                                    .collect::<Vec<_>>();
-                                if !ids.is_empty() {
-                                    backend(cx).start_artwork_fill(
-                                        ids,
-                                        irori_services::ArtworkFillKind::LibraryBacklog,
-                                        true,
-                                    );
-                                }
-                            }),
-                        )
-                    })
-                    .when(reviews > 0, |row| {
-                        row.child(
-                            CapsuleBtn::outline(
-                                "media-review",
-                                format!(
-                                    "ScreenScraper · {} ({reviews})",
-                                    t("manage.rom_sources.review")
-                                )
-                                .into(),
-                            )
-                            .on_press(|_, w, cx| {
-                                irori_ui::hooks::open_scrape_dialog(vec![], w, cx)
-                            }),
-                        )
-                    }),
-            );
-        }
-        for f in rows_to_show {
-            if f.path == "iroriSteamTitleMatch" {
-                rows = rows.child(div().px_4().pt_3().font_semibold().child("Steam"));
-            }
-            let row = self.render_next_row(&[f], &mut 0, (false, narrow, false), window, cx);
-            if f.path == "iroriAutoFillArtwork" && !narrow {
-                let lib = models(cx).library.read(cx);
-                let covers = lib
-                    .snapshot
-                    .games
-                    .iter()
-                    .filter(|g| g.cover_art().is_some() && !lib.user.hidden.contains(&g.id().key()))
-                    .take(3);
-                let art = h_flex()
-                    .items_center()
-                    .children(covers.enumerate().map(|(i, g)| {
-                        div()
-                            .when(i > 0, |el| el.ml(rems(-0.6)))
-                            .when(i != 1, |el| el.pt_2())
-                            .child(
-                                GameCover::new(g.clone())
-                                    .width(rems(3.9))
-                                    .height(rems(if i == 1 { 5.85 } else { 5.35 }))
-                                    .radius(gpui_kit::px(7.)),
-                            )
-                    }));
-                rows = rows.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .pr_4()
-                        .py_3()
-                        .child(div().flex_1().min_w_0().child(row))
-                        .child(art),
-                );
-            } else {
-                rows = rows.child(row);
+        let mut rows = group_panel(cx).rounded(rems(0.9));
+        for &field in fields {
+            if item.contains(field.path)
+                && (field.path != "iroriIgdb" || self.provider_state(item, cx).linked)
+            {
+                rows = rows.child(self.render_next_row(
+                    &[field],
+                    &mut 0,
+                    (false, true, false),
+                    window,
+                    cx,
+                ));
             }
         }
-        rows
+        self.media.target(item.field(), rows)
+    }
+
+    fn display_group(
+        &self,
+        title: SharedString,
+        icon: IconName,
+        paths: &[&'static str],
+        fields: &[&'static FieldSpec],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut panel = group_panel(cx).rounded(rems(0.9)).child(
+            h_flex()
+                .px_4()
+                .py_3()
+                .gap_2()
+                .font_semibold()
+                .child(Icon::new(icon).text_color(cx.theme().primary))
+                .child(title),
+        );
+        for path in paths {
+            if let Some(field) = fields.iter().copied().find(|f| f.path == *path) {
+                let row = self.render_field(field, true, window, cx);
+                panel = panel
+                    .child(hairline(cx))
+                    .child(self.media.target(path, row));
+            }
+        }
+        panel
+    }
+
+    fn display_page(
+        &self,
+        fields: &[&'static FieldSpec],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let playback = self.display_group(
+            t("settings.media.playback"),
+            IconName::Monitor,
+            &PLAYBACK,
+            fields,
+            window,
+            cx,
+        );
+        let images = self.display_group(
+            t("settings.media.images"),
+            IconName::Image,
+            &IMAGES,
+            fields,
+            window,
+            cx,
+        );
+        let sound = self.display_group(
+            t("settings.media.audio"),
+            IconName::Volume2,
+            &AUDIO,
+            fields,
+            window,
+            cx,
+        );
+        if viewport_rem(window) < 73. {
+            v_flex().gap_3().child(playback).child(images).child(sound)
+        } else {
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_start()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .child(playback)
+                        .child(images),
+                )
+                .child(div().flex_1().min_w_0().child(sound))
+        }
     }
 
     pub(super) fn media_page(
@@ -612,43 +501,42 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let narrow = viewport_rem(window) < 62.;
-        let mut body = v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_3()
-            .child(self.media_rows(fields, None, window, cx))
-            .child(
-                div()
-                    .pt_1()
-                    .font_semibold()
-                    .child(t("settings.group.artwork_sources")),
-            );
-        let columns = if narrow {
-            1
-        } else if viewport_rem(window) < 70. {
-            2
-        } else {
-            4
+        let tabs = CapsuleTabs::new("media-tabs")
+            .child(CapsuleTab::new(t("settings.group.library")).debug_selector("media-library"))
+            .child(CapsuleTab::new(t("settings.media.display")).debug_selector("media-display"))
+            .selected_index(usize::from(self.media.display))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                if (*ix == 1) != this.media.display {
+                    this.step_media_tab(cx);
+                }
+            }));
+        let mut body = v_flex().w_full().min_w_0().gap_3().child(tabs);
+        if self.media.display {
+            return body.child(self.display_page(fields, window, cx));
+        }
+        // Recompute from the current frame. A cached canvas measurement would
+        // leave the grid one frame behind on resize or interface scale changes.
+        let room = (viewport_rem(window) - 22.).min(61.5);
+        let cols = match grid_columns(room, 11.6, 0.75, 4) {
+            4 => 4,
+            2 | 3 => 2,
+            _ => 1,
         };
-        for group in [Area::Roms, Area::Grid, Area::Igdb, Area::Local].chunks(columns) {
+        body = body
+            .child(self.library_art(fields, window, cx))
+            .child(self.provider_heading());
+        for group in Provider::ALL.chunks(cols) {
             body = body.child(
                 h_flex().items_stretch().w_full().gap_3().children(
                     group
                         .iter()
-                        .map(|&item| self.media_card(item, narrow, cx).into_any_element()),
+                        .map(|&item| self.media_card(item, cx).into_any_element()),
                 ),
             );
-            if let Some(item) = self.media_open.filter(|a| group.contains(a)) {
-                body = body.child(self.media_rows(fields, Some(item), window, cx));
+            if let Some(selected) = self.media.provider.filter(|p| group.contains(p)) {
+                body = body.child(self.media_details(selected, fields, window, cx));
             }
         }
-        for item in [Area::Sources, Area::Display] {
-            body = body.child(self.media_card(item, narrow, cx));
-            if self.media_open == Some(item) {
-                body = body.child(self.media_rows(fields, Some(item), window, cx));
-            }
-        }
-        body
+        body.child(self.priority_rows(fields, window, cx))
     }
 }

@@ -1,8 +1,5 @@
 use super::{
-    FormTarget, SettingsForm,
-    editor::Editor,
-    features::recommendation,
-    preview::{self, Preview},
+    FormTarget, SettingsForm, editor::Editor, features::recommendation, preview::Preview,
     scaling::presets,
 };
 use gpui_kit::AppContext as _;
@@ -96,15 +93,21 @@ fn preview_routes_limit_and_does_not_repeat_flags() {
         ..Default::default()
     };
     let cmd = |game: &GameSettings, native| {
-        preview::command(&game.gamescope, preview::limit(game, native), false)
+        irori_runtime::wrappers::gamescope_preview(&Default::default(), game, native, false, None).0
     };
     let wine = cmd(&game, false);
     assert!(!wine.contains("-r 60"));
     assert!(wine.contains("-o 30"));
     assert_eq!(wine.matches("--sharpness").count(), 1);
-    assert!(cmd(&game, true).contains("-r 60"));
+    assert_eq!(
+        cmd(&game, true).contains("-r 60"),
+        cfg!(target_os = "linux")
+    );
     game.fps_limiter = FpsLimiter::Gamescope;
-    assert!(cmd(&game, false).contains("-r 60"));
+    assert_eq!(
+        cmd(&game, false).contains("-r 60"),
+        cfg!(target_os = "linux")
+    );
     game.enable_dxvk_fps_limit = false;
     game.dxvk_fps_cap = "0".into();
     game.gamescope.enable_limiter = true;
@@ -150,4 +153,159 @@ fn editing_while_off_keeps_the_master_off_and_group_reset_preserves_shared_cap(
         });
     })
     .expect("Gamescope test window");
+}
+
+#[gpui_kit::test]
+fn output_is_a_single_sparse_edit_and_survives_switches(cx: &mut gpui_kit::TestAppContext) {
+    let id = GameId::new(Runner::Sideload, "gs-atomic-output");
+    let target = FormTarget::Game(id.clone());
+    let (handle, form) = crate::ui_tests::open(cx, move |w, cx| SettingsForm::new(target, w, cx));
+    cx.update_window(handle, |_, w, cx| {
+        let b = irori_ui::backend(cx);
+        form.update(cx, |f, cx| {
+            let before = b.settings.game_settings_revision();
+            Editor::Output.save(f, "1600", "900", w, cx);
+            assert_eq!(b.settings.game_settings_revision(), before + 1);
+            let edits = b.settings.overrides(&id);
+            assert_eq!(
+                edits.0["gamescope"],
+                serde_json::json!({
+                    "upscaleWidth": "1600", "upscaleHeight": "900"
+                })
+            );
+            for enabled in [true, false, true] {
+                f.write("gamescope.iroriEnabled", enabled.into(), w, cx);
+                let game = b.settings.game(&id);
+                assert_eq!(game.gamescope.is_enabled(), enabled);
+                assert_eq!(game.gamescope.upscale_width, "1600");
+                assert_eq!(game.gamescope.upscale_height, "900");
+                let cmd = irori_runtime::wrappers::gamescope_args(&game.gamescope, false, true);
+                assert_eq!(cmd.join(" ").contains("-W 1600 -H 900"), enabled);
+            }
+            let mut inherited = GameSettings::default();
+            inherited.gamescope.window_type = "borderless".into();
+            assert_eq!(
+                b.settings
+                    .overrides(&id)
+                    .apply(&inherited)
+                    .gamescope
+                    .window_type,
+                "borderless"
+            );
+            f.reset_all(w, cx);
+        });
+    })
+    .expect("test window");
+}
+
+#[test]
+fn integer_fields_reject_signs_and_out_of_range_input() {
+    for value in ["+12", "-5", "0", "16385", "5.2"] {
+        assert!(!Editor::Output.valid(value));
+    }
+    assert!(!Editor::Idle.valid("+5"));
+}
+
+#[test]
+fn preview_uses_legacy_window_rules_and_handles_manually_set_dimensions() {
+    let legacy = GamescopeSettings {
+        enable_hdr: true,
+        upscale_width: "1920".into(),
+        upscale_height: "1080".into(),
+        ..Default::default()
+    };
+    assert!(legacy.is_enabled());
+    assert!(!legacy.sets_window());
+    let game = GameSettings {
+        gamescope: legacy,
+        ..Default::default()
+    };
+    assert_eq!(
+        irori_runtime::wrappers::gamescope_preview(&Default::default(), &game, false, false, None)
+            .0,
+        "gamescope --hdr-enabled --"
+    );
+}
+
+#[gpui_kit::test]
+fn changed_gamescope_cancel_apply_and_reset_keep_unrelated_overrides(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let id = GameId::new(Runner::Sideload, "gs-cancel-apply");
+    let target = FormTarget::Game(id.clone());
+    let (handle, form) = crate::ui_tests::open(cx, move |w, cx| SettingsForm::new(target, w, cx));
+    cx.update_window(handle, |_, w, cx| {
+        let b = irori_ui::backend(cx);
+        form.update(cx, |f, cx| {
+            f.write("gamescope.iroriEnabled", false.into(), w, cx);
+            Editor::Output.save(f, "1920", "1080", w, cx);
+            let initial = b.settings.overrides(&id);
+            f.begin_gamescope_draft(cx);
+            f.write("gamescope.iroriEnabled", true.into(), w, cx);
+            Editor::Output.save(f, "3840", "2160", w, cx);
+            Editor::Cap(None).save(f, "171", "", w, cx);
+            assert_eq!(f.effective.gamescope.upscale_width, "3840");
+            assert_eq!(f.selected_fps_cap(), Some(171));
+            assert!(f.effective.gamescope.is_enabled());
+            assert_eq!(b.settings.overrides(&id), initial);
+            f.end_gamescope_draft(false, w, cx);
+            assert_eq!(b.settings.overrides(&id), initial);
+            assert!(!f.effective.gamescope.is_enabled());
+            assert_eq!(f.effective.gamescope.upscale_width, "1920");
+
+            f.begin_gamescope_draft(cx);
+            f.write("gamescope.iroriEnabled", true.into(), w, cx);
+            Editor::Output.save(f, "1600", "900", w, cx);
+            Editor::Cap(None).save(f, "171", "", w, cx);
+            f.write("iroriFpsLimiter", "gamescope".into(), w, cx);
+            b.settings
+                .set_game_value(&id, "enableFsync", Some(true.into()));
+            f.reload(w, cx);
+            assert_eq!(f.effective.gamescope.upscale_width, "1600");
+            assert!(f.effective.enable_fsync);
+            let before = b.settings.game_settings_revision();
+            f.end_gamescope_draft(true, w, cx);
+            assert_eq!(b.settings.game_settings_revision(), before + 1);
+            let saved = b.settings.game(&id);
+            assert!(saved.gamescope.is_enabled());
+            assert!(saved.enable_fsync);
+            assert_eq!(saved.gamescope.upscale_height, "900");
+            assert_eq!(saved.dxvk_fps_cap, "171");
+            let (command, _) = irori_runtime::wrappers::gamescope_preview(
+                &b.settings.app(),
+                &saved,
+                false,
+                false,
+                None,
+            );
+            assert!(command.contains("-W 1600 -H 900"));
+            if cfg!(target_os = "linux") {
+                assert!(command.contains("--framerate-limit 171"));
+            }
+            f.begin_gamescope_draft(cx);
+            f.reset_gamescope_group(w, cx);
+            assert!(!f.overridden.contains("gamescope"));
+            assert!(b.settings.overrides(&id).is_overridden("gamescope"));
+            f.end_gamescope_draft(false, w, cx);
+            assert_eq!(b.settings.game(&id), saved);
+            f.begin_gamescope_draft(cx);
+            f.reset_gamescope_group(w, cx);
+            f.end_gamescope_draft(true, w, cx);
+            assert!(!b.settings.overrides(&id).is_overridden("gamescope"));
+            assert_eq!(b.settings.game(&id).dxvk_fps_cap, "171");
+            f.reset_all(w, cx);
+        });
+    })
+    .expect("Gamescope draft test");
+}
+
+#[test]
+fn common_fps_limit_accepts_zero_and_rejects_invalid_values() {
+    let editor = Editor::Cap(Some(60));
+    for value in ["", "1.5", "1000", "-1", "+42"] {
+        assert!(!editor.valid(value));
+    }
+    for value in ["0", "140", "999"] {
+        assert!(editor.valid(value));
+    }
 }

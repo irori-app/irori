@@ -13,8 +13,7 @@ use gpui_kit::{
     ClipboardItem, Context, Div, InteractiveElement as _, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, rems,
 };
-use irori_core::{GameSettings, GamescopeSettings};
-use irori_runtime::frame_limit::{self, FrameLimit, LimitContext, Limiter};
+use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
 use irori_ui::{
     backend,
@@ -23,31 +22,6 @@ use irori_ui::{
     theme::UiColors,
 };
 use std::sync::{Arc, LazyLock};
-
-pub(super) fn limit(game: &GameSettings, native: bool) -> Option<FrameLimit> {
-    frame_limit::resolve(
-        game,
-        LimitContext {
-            linux: true,
-            gamescope: true,
-            wine: !native,
-            ..Default::default()
-        },
-    )
-}
-
-pub(super) fn command(gs: &GamescopeSettings, limit: Option<FrameLimit>, hud: bool) -> String {
-    let mut gs = gs.clone();
-    gs.enabled = Some(true);
-    gs.fps_limiter = limit
-        .filter(|l| l.limiter == Limiter::Gamescope)
-        .map(|l| l.fps.to_string())
-        .unwrap_or_default();
-    gs.enable_limiter =
-        !gs.fps_limiter.is_empty() || frame_limit::parse_fps(&gs.fps_limiter_no_focus).is_some();
-    let args = irori_runtime::wrappers::gamescope_args(&gs, hud, true);
-    format!("gamescope {}", irori_runtime::wrappers::shell_join(&args))
-}
 
 pub(super) struct Preview {
     input: (u32, u32),
@@ -59,6 +33,12 @@ impl Preview {
             .and_then(|d| d.current)
             .map(|m| (m.width, m.height))
             .unwrap_or_default();
+        if gs.is_enabled() && !gs.sets_window() {
+            return Self {
+                input: native,
+                output: native,
+            };
+        }
         let output = (
             parse_dim(&gs.upscale_width).unwrap_or(native.0),
             parse_dim(&gs.upscale_height).unwrap_or(native.1),
@@ -175,7 +155,7 @@ impl SettingsForm {
             t("settings.gamescope.stage_game"),
             preview.input,
             if gs.enable_upscaling || preview.input != preview.output {
-                t("settings.pair.game_resolution")
+                t("settings.gamescope.internal")
             } else {
                 t("settings.gamescope.stage_native")
             },
@@ -209,7 +189,7 @@ impl SettingsForm {
         };
         let factor = scale_factor(&preview);
         let bridge = v_flex()
-            .w(rems(if compact { 5. } else { 10. }))
+            .w(rems(if compact { 7.5 } else { 10. }))
             .items_center()
             .text_sm()
             .child(
@@ -279,7 +259,8 @@ impl SettingsForm {
                             .id("gs-command")
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .whitespace_normal()
+                            .overflow_hidden()
                             .text_xs()
                             .text_color(c.muted)
                             .font_family(irori_ui::theme::MONO_FONT_FAMILY)
@@ -313,7 +294,14 @@ fn scale_factor(preview: &Preview) -> String {
         ) {
             n = n.replace('.', ",");
         }
-        format!("{}×", n.trim_end_matches('0').trim_end_matches(['.', ',']))
+        irori_ui::i18n::t_args(
+            "settings.gamescope.horizontal",
+            &[(
+                "scale",
+                n.trim_end_matches('0').trim_end_matches(['.', ',']),
+            )],
+        )
+        .to_string()
     } else {
         t("settings.gamescope.auto_short").to_string()
     }

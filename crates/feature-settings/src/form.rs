@@ -176,8 +176,7 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     pinned_fields: HashSet<String>,
-    media_open: Option<media::Area>,
-    media_offer: bool,
+    media: media::MediaPage,
     look_tab: &'static str,
     during_game: bool,
     pref_open: HashSet<&'static str>,
@@ -203,8 +202,8 @@ pub struct SettingsForm {
     /// The displays, for the HDR and gamescope hints (Linux, where those
     /// settings exist).
     displays: Option<Arc<irori_services::displays::DisplayReport>>,
-    /// Probed `gamescope --version` on Linux: `None` before probe, `Some(None)` if missing.
-    gamescope_version: Option<Option<String>>,
+    gamescope_probe: Option<irori_runtime::wrappers::GamescopeProbe>,
+    gamescope_draft: Option<gamescope::Draft>,
     /// Probed `gamemoderun` availability on Linux: `None` before probe.
     gamemode_available: Option<bool>,
     /// Probed Linux SC Controller daemon availability and profiles (game target only).
@@ -289,6 +288,9 @@ pub(crate) struct JumpToField(pub(crate) &'static FieldSpec);
 
 impl EventEmitter<JumpToField> for SettingsForm {}
 
+pub(crate) struct ReturnToChanged;
+impl EventEmitter<ReturnToChanged> for SettingsForm {}
+
 impl SettingsForm {
     /// Create a form for `target`, showing every section that applies to it.
     pub fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -350,8 +352,7 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             pinned_fields: HashSet::new(),
-            media_open: None,
-            media_offer: false,
+            media: media::MediaPage::default(),
             look_tab: "settings.group.theme",
             during_game: false,
             pref_open: HashSet::new(),
@@ -369,7 +370,8 @@ impl SettingsForm {
             graphics: None,
             hideable_gpus: None,
             displays: None,
-            gamescope_version: None,
+            gamescope_probe: None,
+            gamescope_draft: None,
             gamemode_available: None,
             sc_controller: irori_services::sc_controller::ScControllerStatus::default(),
             prefix_choices: None,
@@ -436,6 +438,14 @@ impl SettingsForm {
                 .any(|f| f.path == "iroriScControllerProfile")
         {
             this.load_sc_controller(window, cx);
+        }
+        if matches!(this.target, FormTarget::App) {
+            this._subscriptions
+                .push(cx.observe_window_bounds(window, |form, _, cx| {
+                    if form.subtab == Some("artwork") {
+                        cx.notify();
+                    }
+                }));
         }
         let settings_model = models(cx).settings.clone();
         this._subscriptions.push(
@@ -595,10 +605,11 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> bool {
         self.reveal_preference(spec);
-        if let Some(area) = media::area(spec.path) {
-            self.media_open = Some(area);
+        if crate::layout::subtab_of(spec) == Some("artwork") {
+            self.media.reveal(spec.path);
         }
         if self.compact
+            && !spec.path.starts_with("iroriAmbientMedia.")
             && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
                 || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))
         {

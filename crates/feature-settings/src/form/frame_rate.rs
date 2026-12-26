@@ -239,6 +239,12 @@ impl SettingsForm {
                 }
             }
         }
+        if self.gamescope_draft.is_none() {
+            self.mirror_fps_cap(cap, cx);
+        }
+    }
+
+    pub(super) fn mirror_fps_cap(&self, cap: Option<u32>, cx: &Context<Self>) {
         if cfg!(any(target_os = "linux", target_os = "windows")) {
             let b = backend(cx);
             match self.target.clone() {

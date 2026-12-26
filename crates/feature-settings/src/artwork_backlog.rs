@@ -319,7 +319,8 @@ impl Render for ArtworkBacklogPanel {
                             .small()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Sparkles)
-                            .label(t("settings.art_backlog.find_now"))
+                            .label(t("settings.media.find"))
+                            .tooltip(t("settings.art_backlog.find_now"))
                             .on_click(cx.listener(|this, _, _, cx| this.start_backlog(cx))),
                     )
             }
@@ -378,10 +379,10 @@ impl Render for ScoreRefresh {
         }
         row.child(
             Button::new("refresh-library-scores")
-                .outline()
+                .ghost()
                 .small()
                 .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Star)
+                .icon(IconName::RefreshCw)
                 .label(label)
                 .disabled(!b.is_online())
                 .on_click(cx.listener(|_, _, _, cx| backend(cx).queue_scores(true))),

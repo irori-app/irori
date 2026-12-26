@@ -193,15 +193,16 @@ impl SettingsForm {
         let reset = (overridden || (changed_from_default && !has_inline_default))
             .then(|| self.reset_path_btn(path, cx))
             .or_else(|| self.pin_menu(spec, cx));
-        let (label, tooltip) =
-            if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
-                (
-                    t("settings.game_defaults.wine.shared_prefix"),
-                    t("settings.game_defaults.wine.shared_prefix_tip"),
-                )
-            } else {
-                (spec.label_text(), spec.tooltip_text())
-            };
+        let (label, tooltip) = if path == "iroriAutoFillArtwork" {
+            (t("settings.media.fill"), t("settings.media.fill_hint"))
+        } else if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
+            (
+                t("settings.game_defaults.wine.shared_prefix"),
+                t("settings.game_defaults.wine.shared_prefix_tip"),
+            )
+        } else {
+            (spec.label_text(), spec.tooltip_text())
+        };
         let inline_help = (matches!(
             self.subtab,
             Some("display-perf" | "performance" | "upscalers")

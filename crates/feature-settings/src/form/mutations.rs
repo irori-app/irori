@@ -41,6 +41,12 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(draft) = &mut self.gamescope_draft
+            && draft.stage(path, &value)
+        {
+            self.reload(window, cx);
+            return;
+        }
         let b = backend(cx);
         if path == "winePrefix" && matches!(self.target, FormTarget::Defaults) {
             let trimmed = value.as_str().map(str::trim).unwrap_or("");

@@ -331,7 +331,7 @@ impl SettingsForm {
         let task = irori_ui::run(cx, async move {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
                 b.displays(false),
-                irori_runtime::wrappers::gamescope_version(),
+                irori_runtime::wrappers::GamescopeProbe::detect(),
                 irori_core::host::find_program("gamemoderun"),
             );
             Ok((displays, gs_ver, gamemode_bin.is_some()))
@@ -342,7 +342,7 @@ impl SettingsForm {
             };
             this.update(cx, |this, cx| {
                 this.displays.get_or_insert(displays);
-                this.gamescope_version = Some(gs_ver);
+                this.gamescope_probe = Some(gs_ver);
                 this.gamemode_available = Some(has_gamemode);
                 cx.notify();
             })

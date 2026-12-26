@@ -5,7 +5,6 @@ use crate::form::{frame_rate::vrr_fps_cap, render::divided_card, wave_card};
 use crate::widgets::{ConfirmDialogSpec, disclosure_row, muted};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -54,51 +53,33 @@ impl SettingsForm {
             || t("settings.gamescope.fps_uncapped"),
             |v| format!("{v} FPS").into(),
         );
-        let form = cx.entity().downgrade();
-        let menu = Button::new("gs-idle")
-            .small()
-            .outline()
-            .icon(IconName::Moon)
-            .label(label)
-            .dropdown_menu(move |mut menu, _, _| {
-                for choice in [None, Some(15), Some(30), Some(60)] {
-                    let target = form.clone();
-                    let label = choice.map_or_else(
-                        || t("settings.gamescope.off"),
-                        |v| format!("{v} FPS").into(),
-                    );
-                    menu = menu.item(PopupMenuItem::new(label).checked(idle == choice).on_click(
-                        move |_, w, cx| {
-                            if let Some(view) = target.upgrade() {
-                                view.update(cx, |this, cx| {
-                                    Editor::Idle.save(
-                                        this,
-                                        &choice.unwrap_or(0).to_string(),
-                                        "",
-                                        w,
-                                        cx,
-                                    )
-                                });
-                            }
-                        },
-                    ));
-                }
-                let target = form.clone();
-                menu.item(
-                    PopupMenuItem::new(t("settings.frame_rate.custom_limit"))
-                        .icon(IconName::Pencil)
-                        .on_click(move |_, w, cx| {
-                            if let Some(view) = target.upgrade() {
-                                view.update(cx, |this, cx| Editor::Idle.open(this, w, cx));
-                            }
-                        }),
-                )
-            });
+        let choices = [0, 15, 30, 60].map(|n| {
+            let name = if n == 0 {
+                t("settings.gamescope.off")
+            } else {
+                format!("{n} FPS").into()
+            };
+            (name, Some(n), n == idle.unwrap_or_default())
+        });
+        let custom = (t("settings.frame_rate.custom_limit"), None, false);
+        let menu = super::scaling::choice_menu(
+            Button::new("gs-idle")
+                .small()
+                .outline()
+                .icon(IconName::Moon)
+                .label(label),
+            choices.into_iter().chain([custom]),
+            |this, choice, w, cx| match choice {
+                Some(v) => Editor::Idle.save(this, &v.to_string(), "", w, cx),
+                None => Editor::Idle.open(this, w, cx),
+            },
+            cx,
+        );
         row(
             t("settings.gamescope.background"),
             t("settings.field.gamescope_fps_limiter_no_focus.tip"),
             Some(t("settings.gamescope.idle_hint")),
-            menu.into_any_element(),
+            menu,
             cx,
         )
     }
@@ -120,6 +101,16 @@ impl SettingsForm {
             }),
         )];
         if expanded {
+            if self.gamescope_draft.is_none()
+                && let Some(link) = self.studio_link(
+                    "gs-open-hud",
+                    "panel.performance-hud",
+                    t("settings.page.performance_hud"),
+                    cx,
+                )
+            {
+                rows.push(h_flex().px_4().py_2().child(link).into_any_element());
+            }
             rows.push(self.gamescope_switch(
                 "gamescope.exposeWayland",
                 "gs-wayland-switch",
@@ -186,13 +177,12 @@ impl SettingsForm {
                 t("settings.gamescope.active_fps_label"),
                 t("settings.gamescope.active_fps_tip"),
                 Some(t("settings.gamescope.shared_limit")),
-                h_flex()
-                    .children(self.studio_link(
-                        "gs-open-hud",
-                        "panel.performance-hud",
-                        active.clone(),
-                        cx,
-                    ))
+                Button::new("gs-cap")
+                    .small()
+                    .outline()
+                    .label(active.clone())
+                    .icon(IconName::ChevronRight)
+                    .on_click(cx.listener(move |this, _, w, cx| Editor::Cap(cap).open(this, w, cx)))
                     .into_any_element(),
                 cx,
             ),
