@@ -2,7 +2,7 @@ use super::tabs::tab;
 use gpui_kit::assets::IconName;
 use std::collections::HashSet;
 
-use crate::registry::{FIELDS, Scope, find};
+use crate::registry::{FIELDS, FieldSection, Scope, find};
 use crate::view::SettingsSection;
 
 use super::*;

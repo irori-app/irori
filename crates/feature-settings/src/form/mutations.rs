@@ -321,6 +321,18 @@ impl SettingsForm {
             if path == "iroriSessionTrackProcess" {
                 validate_session_track_process(s)?;
             }
+            if path == "iroriRecompsCatalogUrl" && !s.is_empty() {
+                let valid = s
+                    .split_once("://")
+                    .is_some_and(|(_, rest)| !rest.starts_with('/'))
+                    && !s.contains(char::is_whitespace)
+                    && url::Url::parse(s).is_ok_and(|url| {
+                        matches!(url.scheme(), "https" | "http") && url.has_host()
+                    });
+                if !valid {
+                    return Err(t("settings.pref.catalog_error").to_string());
+                }
+            }
             Ok(v)
         });
         match checked {

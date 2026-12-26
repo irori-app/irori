@@ -354,6 +354,7 @@ impl SettingsForm {
     }
 
     fn render_tray_icon(&self, row: &mut RowState, cx: &mut Context<Self>) -> AnyElement {
+        row.stacked = true;
         let host = HostPlatform::current();
         let current = TrayIconMode::from_flags(
             self.bool_value("noTrayIcon"),

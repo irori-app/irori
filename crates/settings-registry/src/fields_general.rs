@@ -385,6 +385,16 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .keywords(&[
         "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
     ]),
+    general(
+        "panel.removedGames",
+        "settings.field.panel_removed_games.label",
+        G_LIB,
+        Panel(PanelKind::RemovedGames),
+    )
+    .tooltip("settings.field.panel_removed_games.help")
+    .keywords(&[
+        "removed", "restore", "excluded", "store", "games", "library",
+    ]),
     // ---- General: Notifications & achievements ----
     general(
         "iroriNotificationEmoji",

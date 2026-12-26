@@ -9,6 +9,7 @@
 //!   silently replacing official definitions.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -466,6 +467,69 @@ pub fn export_user_catalog(include_all_installed: bool) -> EnginesCatalog {
         generated_at: util::now_rfc3339(),
         engines,
     }
+}
+
+/// Import from a path or exactly the bytes previously presented to the user.
+/// Both sources still pass through the same parser and collision policy.
+pub enum CatalogInput {
+    File(PathBuf),
+    Reviewed(String),
+}
+impl From<PathBuf> for CatalogInput {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
+}
+impl CatalogInput {
+    pub async fn read(self) -> Result<String> {
+        match self {
+            Self::File(path) => {
+                tokio::task::spawn_blocking(move || {
+                    read_catalog_json(&path).with_context(|| format!("reading {}", path.display()))
+                })
+                .await?
+            }
+            Self::Reviewed(raw) => Ok(raw),
+        }
+    }
+}
+
+/// Parse the local catalog without making any registry changes.
+pub async fn review_import(path: PathBuf) -> Result<(String, Vec<EngineManifest>)> {
+    tokio::task::spawn_blocking(move || {
+        let raw = read_catalog_json(&path)?;
+        let entries = parse_import_json(&raw)?;
+        Ok((raw, entries))
+    })
+    .await?
+}
+fn read_catalog_json(path: &Path) -> Result<String> {
+    let limit = MAX_CATALOG_BYTES;
+    let metadata = std::fs::metadata(path)?;
+    anyhow::ensure!(metadata.is_file(), "expected a catalog file");
+    anyhow::ensure!(
+        metadata.len() <= limit as u64,
+        "catalog exceeds {limit} bytes"
+    );
+    let mut raw = String::new();
+    std::fs::File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_string(&mut raw)?;
+    anyhow::ensure!(raw.len() <= limit, "catalog exceeds {limit} bytes");
+    Ok(raw)
+}
+
+#[test]
+fn reviewed_catalog_rejects_oversize_files_and_invalid_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.json");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_CATALOG_BYTES as u64 + 1)
+        .unwrap();
+    assert!(read_catalog_json(&path).is_err());
+    std::fs::write(&path, b"{").unwrap();
+    assert!(parse_import_json(&read_catalog_json(&path).unwrap()).is_err());
 }
 
 #[cfg(test)]

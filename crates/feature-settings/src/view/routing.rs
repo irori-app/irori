@@ -293,6 +293,16 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.query.is_empty()
+            && (self.section == SettingsSection::Appearance
+                || (self.section == SettingsSection::General && self.general_tab == "big-picture"))
+        {
+            let appearance = self.section == SettingsSection::Appearance;
+            self.app_form.update(cx, |form, cx| {
+                form.step_preference_tab(appearance, delta, cx)
+            });
+            return;
+        }
         if self.section == SettingsSection::Media && self.query.is_empty() {
             self.app_form.update(cx, |form, cx| form.step_media_tab(cx));
             return;

@@ -31,7 +31,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Styled as _, Subscription, Task, Window, px,
+    ParentElement as _, Pixels, Render, Styled as _, Subscription, Task, Window, px, rems,
 };
 use irori_engines::bios::{SystemBios, SystemState};
 use irori_engines::releases::Release;
@@ -404,10 +404,10 @@ impl Render for EmulatorsView {
             }));
 
         let (toolbar, body) = match self.active_tab {
-            EmulatorsTab::Platforms => (
-                self.render_filter_bar(metrics, window, cx),
-                self.render_grid_body(window, cx),
-            ),
+            EmulatorsTab::Platforms => {
+                let (body, matches) = self.render_grid_body(window, cx);
+                (self.render_filter_bar(metrics, matches, window, cx), body)
+            }
             EmulatorsTab::Catalog => (
                 self.render_catalog_toolbar(window, cx),
                 self.render_catalog_body(window, cx),
@@ -424,6 +424,7 @@ impl Render for EmulatorsView {
                     .id("emulators-content")
                     .debug_selector(|| "emulators-content".into())
                     .w_full()
+                    .max_w(rems(160.))
                     .px_6()
                     .py_6()
                     .gap_4()
@@ -436,11 +437,9 @@ impl Render for EmulatorsView {
                             .w_full()
                             .gap_2()
                             .flex_wrap()
-                            .justify_between()
+                            .items_center()
                             .child(mode_tabs)
-                            .when(self.active_tab == EmulatorsTab::Platforms, |r| {
-                                r.child(self.platform_search(window, cx))
-                            }),
+                            .children(self.tool_shortcuts(cx)),
                     )
                     .when_some(
                         crate::common::github_rate_limit_banner_for_reset(

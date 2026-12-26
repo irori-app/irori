@@ -5,8 +5,8 @@ use gpui_kit::assets::IconName;
 use irori_ui::i18n::t;
 use irori_ui::nav;
 
-use crate::i18n::english;
-use crate::registry::FieldSection;
+use crate::FieldSection;
+use crate::english;
 
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,6 +20,7 @@ pub enum SettingsSection {
     Appearance,
     Media,
     Storage,
+    Addons,
     Advanced,
     Backup,
     Logs,
@@ -27,7 +28,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 13] = [
+    pub const ALL: [SettingsSection; 14] = [
         SettingsSection::WineManager,
         SettingsSection::Emulators,
         SettingsSection::General,
@@ -37,6 +38,7 @@ impl SettingsSection {
         SettingsSection::Appearance,
         SettingsSection::Media,
         SettingsSection::Storage,
+        SettingsSection::Addons,
         SettingsSection::Advanced,
         SettingsSection::Backup,
         SettingsSection::Logs,
@@ -54,7 +56,7 @@ impl SettingsSection {
 
     /// Whether this section hosts an embedded management view that owns its
     /// own page header, layout width and scrolling.
-    pub(super) fn is_embedded(self) -> bool {
+    pub fn is_embedded(self) -> bool {
         matches!(
             self,
             SettingsSection::WineManager | SettingsSection::Emulators
@@ -73,6 +75,7 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Media => "media",
             SettingsSection::Storage => "storage",
+            SettingsSection::Addons => "addons",
             SettingsSection::Advanced => "advanced",
             SettingsSection::Backup => "backup",
             SettingsSection::Logs => "logs",
@@ -97,6 +100,7 @@ impl SettingsSection {
             | "appearance/accessibility"
             | "accessibility"
             | "theme" => SettingsSection::Appearance,
+            "addons" | "extensions" => SettingsSection::Addons,
             "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
             "media" | "advanced/artwork" | "advanced/media" => SettingsSection::Media,
             "advanced" | "advanced/system" | "advanced/compat" => SettingsSection::Advanced,
@@ -130,6 +134,7 @@ impl SettingsSection {
             SettingsSection::PerformanceHud => "settings.page.performance_hud",
             SettingsSection::Appearance => "settings.page.appearance",
             SettingsSection::Storage => "settings.page.storage",
+            SettingsSection::Addons => "settings.page.addons",
             SettingsSection::Media => "settings.subtab.advanced.artwork",
             SettingsSection::Advanced => "settings.page.advanced",
             SettingsSection::Backup => "settings.page.backup",
@@ -176,7 +181,7 @@ impl SettingsSection {
     /// Canonical home `(section, subtab)` for a registry [`FieldSpec`],
     /// accounting for fields whose UI lives on dedicated pages (`Logs`,
     /// `Storage`, `Wine & Proton`).
-    pub(crate) fn home_for_spec(spec: &crate::registry::FieldSpec) -> (Self, Option<&'static str>) {
+    pub fn home_for_spec(spec: &crate::FieldSpec) -> (Self, Option<&'static str>) {
         match spec.path {
             "disableLogs" | "iroriShowLogOnLaunch" => (SettingsSection::Logs, None),
             "iroriArtCacheLimit" => (SettingsSection::Storage, Some("cleanup")),
@@ -185,19 +190,16 @@ impl SettingsSection {
             | "iroriCrossoverBottlesPath"
             | "iroriProtonCpuLevel"
             | "showValveProton" => (SettingsSection::WineManager, Some("settings")),
-            _ if crate::layout::subtab_of(spec) == Some("artwork") => (Self::Media, None),
-            _ if spec.section == FieldSection::Advanced => {
-                let page = if crate::layout::subtab_of(spec) == Some("artwork") {
-                    Self::Media
+            _ => {
+                let tab = crate::layout::subtab_of(spec);
+                if tab == Some("artwork") {
+                    (Self::Media, None)
+                } else if spec.section == FieldSection::Advanced {
+                    (Self::General, tab)
                 } else {
-                    Self::General
-                };
-                (page, crate::layout::subtab_of(spec))
+                    (Self::from_field_section(spec.section), tab)
+                }
             }
-            _ => (
-                Self::from_field_section(spec.section),
-                crate::layout::subtab_of(spec),
-            ),
         }
     }
 
@@ -212,6 +214,7 @@ impl SettingsSection {
             SettingsSection::PerformanceHud => IconName::Activity,
             SettingsSection::Appearance => IconName::Palette,
             SettingsSection::Storage => IconName::HardDrive,
+            SettingsSection::Addons => IconName::Puzzle,
             SettingsSection::Media => IconName::Images,
             SettingsSection::Advanced => IconName::Wrench,
             SettingsSection::Backup => IconName::DatabaseBackup,
@@ -248,6 +251,9 @@ impl SettingsSection {
             SettingsSection::Media => {
                 "media artwork metadata screenscraper steamgriddb igdb vndb launchbox gamedb lutris wikipedia steam tags covers videos roms"
             }
+            SettingsSection::Addons => {
+                "addons extensions packs themes layouts complementos pacotes temas"
+            }
             SettingsSection::Storage => {
                 "storage disk drive space size free clean cleanup delete prefix cache clear artwork stores stale metadata"
             }
@@ -266,7 +272,7 @@ impl SettingsSection {
         }
     }
 
-    pub(super) fn field_section(self) -> Option<FieldSection> {
+    pub fn field_section(self) -> Option<FieldSection> {
         match self {
             SettingsSection::General => Some(FieldSection::General),
             SettingsSection::Controller => Some(FieldSection::Controller),
@@ -274,5 +280,12 @@ impl SettingsSection {
             SettingsSection::Media | SettingsSection::Advanced => Some(FieldSection::Advanced),
             _ => None,
         }
+    }
+}
+
+#[test]
+fn addons_routes_keep_their_identity() {
+    for route in ["addons", "extensions"] {
+        assert_eq!(SettingsSection::from_id(route).id(), "addons");
     }
 }

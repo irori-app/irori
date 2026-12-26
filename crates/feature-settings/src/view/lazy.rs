@@ -91,10 +91,13 @@ impl SettingsView {
             backup: None,
             about_system: None,
             preview: None,
+            addons: None,
             storage: None,
             storage_sub: None,
             wine_view: None,
             emulators_view: None,
+            nav_scroll: gpui_kit::ScrollHandle::new(),
+            last_revealed: None,
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
             images: irori_ui::art::LruImageCache::new(24, cx),
@@ -103,6 +106,10 @@ impl SettingsView {
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
             _subscriptions: vec![
+                cx.observe_window_bounds(window, |this, _, cx| {
+                    this.last_revealed = None;
+                    cx.notify();
+                }),
                 sub,
                 cx.subscribe_in(
                     &app_form,

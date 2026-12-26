@@ -341,12 +341,12 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestAppContext) {
+fn compact_installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|_| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Default::default(),
-            size(px(1400.), px(800.)),
+            size(px(620.), px(800.)),
         ))),
         ..Default::default()
     });
@@ -511,6 +511,22 @@ fn prefixes_overflow_chip_stays_visible_and_modals_open_cleanly(cx: &mut TestApp
         overflow_btn.right() <= px(900.) && overflow_btn.size.width >= rems(1.5).to_pixels(px(16.)),
         "+N overflow button must remain visible with long game titles: {overflow_btn:?}"
     );
+
+    click(&mut vcx, "prefix-details-0");
+    draw(&mut vcx);
+    for control in [
+        "prefix-details-snapshots",
+        "prefix-details-backup",
+        "prefix-details-restore",
+        "prefix-details-game-3",
+        "prefix-details-protected",
+    ] {
+        assert!(vcx.debug_bounds(control).is_some(), "missing {control}");
+    }
+    assert!(vcx.debug_bounds("prefix-trash-0").is_none());
+    click_settled(&mut vcx, "prefix-details-close");
+    draw(&mut vcx);
+    assert!(!vcx.update(|w, cx| w.has_active_dialog(cx)));
 
     // Clicking Trash on the unused prefix opens the confirmation dialog.
     click(&mut vcx, "prefix-trash-1");
@@ -725,4 +741,46 @@ fn wine_manager_highlight_changed_marks_settings_tab_and_resets_rows(cx: &mut Te
         });
     });
     wait_for_setting(&mut vcx, |a| !a.ui.highlight_changed_settings);
+}
+
+#[gpui_kit::test]
+fn desktop_installed_search_and_refresh_are_visible_with_one_build(cx: &mut TestAppContext) {
+    setup(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1100.), px(760.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| WineManagerView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.list_tasks.clear();
+            this.system_task = None;
+            this.split_view = false;
+            this.system = Some(SystemState::Loaded {
+                managed: Vec::new(),
+                detected: vec![(
+                    WineOrigin::System,
+                    vec![fake_detected("System Wine", "/usr/bin/wine")],
+                )],
+                all_installs: Vec::new(),
+                pinned_games: HashMap::new(),
+            });
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+    let search = vcx
+        .debug_bounds("wine-installed-search-box")
+        .expect("search remains visible");
+    let hero = vcx.debug_bounds("wine-controls").expect("version selector");
+    let refresh = vcx.debug_bounds("refresh-wine").expect("refresh action");
+    assert!(search.top() >= hero.bottom());
+    assert!(refresh.top() >= hero.top() && refresh.bottom() <= hero.bottom());
 }

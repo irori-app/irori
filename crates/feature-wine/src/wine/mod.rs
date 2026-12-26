@@ -14,6 +14,7 @@ mod modals;
 pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
 #[cfg(target_os = "linux")]
 mod next;
+mod prefix_detail;
 mod prefix_mode_bar;
 mod prefixes;
 mod release_card;
@@ -32,7 +33,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _, Subscription,
-    Task, Window, canvas, px,
+    Task, Window, canvas, px, rems,
 };
 use irori_core::{GameId, WineInstallation};
 use irori_runtime::manager::{Release, ReleaseKind};
@@ -630,7 +631,7 @@ impl Render for WineManagerView {
         let measure = canvas(
             move |bounds, window, _| {
                 if size_cell.replace(bounds.size) != bounds.size {
-                    window.refresh();
+                    window.request_animation_frame();
                 }
             },
             |_, _, _, _| {},
@@ -647,6 +648,7 @@ impl Render for WineManagerView {
             .on_action(cx.listener(|this, _: &NextTab, w, cx| this.step_tab(1, w, cx)))
             .relative()
             .size_full()
+            .max_w(rems(160.))
             .min_h_0()
             .child(measure)
             .child(header)

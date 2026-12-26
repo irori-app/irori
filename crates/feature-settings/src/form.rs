@@ -177,8 +177,8 @@ pub struct SettingsForm {
     effective: GameSettings,
     pinned_fields: HashSet<String>,
     media: media::MediaPage,
-    look_tab: &'static str,
-    during_game: bool,
+    look_tab: usize,
+    screen_tab: usize,
     pref_open: HashSet<&'static str>,
     pref_game: usize,
     overridden: HashSet<String>,
@@ -236,6 +236,8 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Whether the artwork backlog row has missing games or active fill state to show.
     artwork_backlog_visible: bool,
+    /// Whether any store game is on the removed list.
+    removed_games_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -353,8 +355,8 @@ impl SettingsForm {
             effective: GameSettings::default(),
             pinned_fields: HashSet::new(),
             media: media::MediaPage::default(),
-            look_tab: "settings.group.theme",
-            during_game: false,
+            look_tab: 0,
+            screen_tab: 0,
             pref_open: HashSet::new(),
             pref_game: 0,
             overridden: HashSet::new(),
@@ -390,6 +392,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             artwork_backlog_visible: false,
+            removed_games_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,
@@ -442,7 +445,10 @@ impl SettingsForm {
         if matches!(this.target, FormTarget::App) {
             this._subscriptions
                 .push(cx.observe_window_bounds(window, |form, _, cx| {
-                    if form.subtab == Some("artwork") {
+                    if matches!(
+                        form.subtab,
+                        Some("artwork" | "app" | "library" | "big-picture") | None
+                    ) {
                         cx.notify();
                     }
                 }));

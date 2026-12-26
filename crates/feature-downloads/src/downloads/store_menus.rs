@@ -61,11 +61,11 @@ impl DownloadsView {
                 .when_some(folder.clone(), |m, url| m.item(folder_action(url)))
                 .separator()
                 .item(
-                    PopupMenuItem::new(t(if install {
-                        "manage.downloads.web.cancel_keep"
+                    PopupMenuItem::new(if install {
+                        t("manage.downloads.web.cancel_keep")
                     } else {
-                        "manage.downloads.stop_update.stop"
-                    }))
+                        t("manage.downloads.stop_update.stop")
+                    })
                     .icon(IconName::Ban)
                     .on_click({
                         let view = view.clone();

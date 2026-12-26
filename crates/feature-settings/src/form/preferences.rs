@@ -1,6 +1,9 @@
 //! Page composition only. All controls still use the settings registry.
+mod banner;
+#[cfg(test)]
+mod tests;
+
 use super::{SettingsForm, control_helpers::viewport_rem};
-use crate::launch_programs::CapsuleBtnExt as _;
 use crate::{
     appearance::AppearancePreview,
     registry::{FieldSection, FieldSpec, PanelLayoutMode},
@@ -11,535 +14,465 @@ use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::settings::{CoverShape, LibraryBackground, LibraryLayout};
+use irori_core::settings::LibraryLayout;
 use irori_ui::{
-    components::{BackdropInk, GameCover, library_backdrop, library_backdrop_url},
+    Route,
+    components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, GameCover},
     i18n::t,
-    models,
+    models, navigate,
     style::KeyboardFocusable as _,
     surface::icon_halo,
     theme::UiColors,
 };
 
+const LOOK: [(&str, &str); 4] = [
+    ("look-tab-0", "settings.group.theme"),
+    ("look-tab-1", "settings.pref.background"),
+    ("look-tab-2", "settings.group.interface"),
+    ("look-tab-3", "settings.pref.game"),
+];
+const SCREEN: [(&str, &str); 4] = [
+    ("big-screen-start", "settings.pref.start_sound"),
+    ("big-screen-look", "settings.pref.visual"),
+    ("big-screen-nav", "settings.big_screen.navigation"),
+    ("big-screen-game", "settings.big_screen.during"),
+];
+
 fn area(f: &FieldSpec) -> &'static str {
     match f.path {
-        "iroriUi.translucency" => "settings.group.background",
-        "iroriUi.libraryQuickControls"
-        | "iroriUi.coverHover"
-        | "iroriUi.libraryFocusColumns"
-        | "iroriUi.libraryAutoLayout"
-        | "panel.library-look-shortcut" => "settings.group.interface",
-        "iroriBigPicture.sounds" | "iroriBigPicture.soundVolume" => {
-            "settings.field.nav_sounds.label"
+        "noTrayIcon" | "exitToTray" | "startInTray" | "minimizeOnLaunch" => "settings.pref.tray",
+        "panel.removedGames" => "settings.field.panel_removed_games.label",
+        "iroriUi.translucency" => "settings.field.ui_translucency.label",
+        "iroriUi.accentColor" => "settings.field.ui_accent_color.label",
+        "iroriUi.wallpaperColors" | "iroriUi.wallpaperColorsFile" => {
+            "settings.field.ui_wallpaper_colors.label"
         }
+        "iroriBigPicture.sounds"
+        | "iroriBigPicture.soundVolume"
+        | "iroriBigPicture.customSoundPack" => "settings.field.nav_sounds.label",
         "iroriBigPicture.idleMinutes" | "iroriBigPicture.idleScreen" => {
             "settings.field.idle_screen.label"
         }
         "iroriUi.bigPictureScale" | "iroriUi.bigPictureFullscreen" => "settings.group.display",
-        "panel.big-screen-navigation" | "panel.overlay" | "iroriOverlay.toggleTrigger" => {
-            "settings.big_screen.controls"
-        }
+        "panel.big-screen-navigation" => "settings.big_screen.navigation",
+        "panel.overlay" | "iroriOverlay.toggleTrigger" => "settings.big_screen.during",
         "iroriUi.bigPictureHoldButton"
         | "startInConsoleMode"
         | "iroriUi.bigPictureOnController"
-        | "iroriUi.bigPictureInGameMode" => "settings.group.tray_and_window",
+        | "iroriUi.bigPictureInGameMode" => "settings.big_screen.access",
         "iroriNews"
         | "iroriDeals"
         | "iroriRecomps"
         | "iroriRecompsCatalogUrl"
         | "iroriLaunchersRescan"
         | "disablePlaytimeSync"
-        | "iroriUi.trailerAutoplay" => "settings.group.storefront",
+        | "iroriUi.trailerAutoplay" => "settings.pref.stores",
         _ => f.group,
     }
 }
-const LOOK: [&str; 3] = [
-    "settings.group.theme",
-    "settings.group.background",
-    "settings.group.interface",
-];
+
+fn tab(key: &str) -> usize {
+    match key {
+        "settings.group.background"
+        | "settings.field.ui_translucency.label"
+        | "settings.group.big_picture" => 1,
+        "settings.group.interface"
+        | "settings.group.library_look"
+        | "settings.big_screen.navigation" => 2,
+        "settings.big_screen.during" => 3,
+        _ => 0,
+    }
+}
+
 fn folded(key: &str) -> bool {
     matches!(
         key,
         "settings.group.paths_system"
             | "settings.group.danger_zone"
             | "settings.group.new_installs"
-            | "settings.group.storefront"
-            | "settings.field.nav_sounds.label"
-            | "settings.field.idle_screen.label"
+            | "settings.pref.stores"
+            | "settings.field.panel_removed_games.label"
     )
 }
+
+/// Sort by row first, so small displays keep primary groups ahead of disclosures.
+fn position(key: &str) -> (u8, bool) {
+    match key {
+        "settings.pref.tray"
+        | "settings.group.library"
+        | "settings.field.nav_sounds.label"
+        | "settings.field.ui_accent_color.label"
+        | "settings.field.ui_translucency.label"
+        | "settings.group.library_look" => (0, true),
+        "settings.group.paths_system"
+        | "settings.group.new_installs"
+        | "settings.group.display" => (1, false),
+        "settings.group.quick_launch"
+        | "settings.field.ui_wallpaper_colors.label"
+        | "settings.field.idle_screen.label"
+        | "settings.pref.stores" => (1, true),
+        "settings.field.panel_removed_games.label" | "settings.group.danger_zone" => (2, false),
+        _ => (0, false),
+    }
+}
+
 impl SettingsForm {
     pub(super) fn reveal_preference(&mut self, f: &FieldSpec) {
         let key = area(f);
-        if key == "settings.big_screen.controls" {
-            self.during_game = f.path != "panel.big-screen-navigation";
-        }
         if f.section == FieldSection::Appearance {
-            self.look_tab = key;
+            self.look_tab = tab(key);
+        } else if crate::layout::subtab_of(f) == Some("big-picture") {
+            self.screen_tab = tab(key);
         }
         if folded(key) {
             self.pref_open.insert(key);
         }
     }
-    fn pref_banner(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let c = UiColors::of(cx);
-        let app = &models(cx).settings.read(cx).app;
-        let tv = self.subtab == Some("big-picture");
-        let mut prefs = app.ui.clone();
-        if self.subtab == Some("app") {
-            let launch = if app.start_in_tray && !app.no_tray_icon && app.exit_to_tray {
-                t("settings.field.start_in_tray.label")
-            } else if app.start_in_console_mode {
-                t("settings.group.big_picture")
-            } else if prefs.start_maximized {
-                t("settings.field.ui_start_maximized.label")
-            } else {
-                t("settings.group.library")
-            };
-            static SUNSET: std::sync::LazyLock<std::sync::Arc<gpui_kit::Image>> =
-                std::sync::LazyLock::new(|| {
-                    std::sync::Arc::new(gpui_kit::Image::from_bytes(
-                        gpui_kit::ImageFormat::Svg,
-                        include_bytes!("../../../../assets/brand/settings-sunset.svg").to_vec(),
-                    ))
-                });
-            return div()
-                .h(rems(8.5))
-                .flex_shrink_0()
-                .relative()
-                .overflow_hidden()
-                .w_full()
-                .gap_4()
-                .p_5()
-                .rounded(cx.theme().radius_lg)
-                .bg(c.primary.opacity(0.09))
-                .border_1()
-                .border_color(c.primary.opacity(0.18))
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .overflow_hidden()
-                        .rounded(cx.theme().radius_lg)
-                        .child(
-                            gpui_kit::img(SUNSET.clone())
-                                .size_full()
-                                .object_fit(gpui_kit::ObjectFit::Cover),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .absolute()
-                        .left_4()
-                        .top_4()
-                        .max_w(rems(18.))
-                        .p_3()
-                        .rounded_lg()
-                        .bg(c.bg.opacity(0.88))
-                        .min_w_0()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(c.muted)
-                                .child(t("settings.field.start_in_console_mode.label")),
-                        )
-                        .child(div().text_xl().font_semibold().child(launch)),
-                );
-        }
-        let zoom = if tv {
-            prefs.big_picture_zoom_for(f32::from(irori_ui::style::visible_size(window).height))
+
+    pub(crate) fn step_preference_tab(
+        &mut self,
+        appearance: bool,
+        delta: isize,
+        cx: &mut Context<Self>,
+    ) {
+        let (index, len) = if appearance {
+            (&mut self.look_tab, LOOK.len())
         } else {
-            1.
+            (&mut self.screen_tab, SCREEN.len())
         };
-        if tv {
-            prefs.library_background = LibraryBackground::GameArt;
-            prefs.library_background_strength = 85;
-        }
-        let games = AppearancePreview::games(cx);
-        let width = viewport_rem(window);
-        let count = if width < 60. {
-            2
-        } else if width < 74. {
-            3
+        *index = (*index as isize + delta).rem_euclid(len as isize) as usize;
+        cx.notify();
+    }
+
+    fn preference_tabs(&self, appearance: bool, cx: &mut Context<Self>) -> CapsuleTabs {
+        let (items, current) = if appearance {
+            (LOOK, self.look_tab)
         } else {
-            4
+            (SCREEN, self.screen_tab)
         };
-        let selected = self.pref_game.min(games.len().min(count).saturating_sub(1));
-        let game = games.get(selected);
-        let url = library_backdrop_url(&prefs, game.map(|g| g.as_ref()), cx);
-        let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
-        let title = game
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| t("settings.preview.subtitle_empty").to_string());
-        let label = if tv {
-            format!("{} · {:.0}%", t("settings.group.big_picture"), zoom * 100.)
-        } else {
-            t("settings.preview.library").to_string()
-        };
-        let mut covers = h_flex().flex_wrap().gap_2().min_w_0();
-        for (i, g) in games.iter().take(count).enumerate() {
-            let radius = match prefs.cover_corners {
-                irori_core::settings::CoverCorners::Square => gpui_kit::px(1.),
-                irori_core::settings::CoverCorners::Rounded => cx.theme().radius,
-                irori_core::settings::CoverCorners::Round => cx.theme().radius_lg,
-            };
-            let shape = if tv || prefs.library_layout == LibraryLayout::List {
-                CoverShape::Banner
-            } else {
-                prefs.cover_shape
-            };
-            let w = if tv {
-                5.4 + 0.8 * zoom.min(2.)
-            } else if prefs.library_layout == LibraryLayout::Focus && i == selected {
-                5.2
-            } else if shape == CoverShape::Portrait {
-                4.2
-            } else {
-                4.8
-            };
-            covers = covers.child(
-                div()
-                    .id(("preview-game", i))
-                    .rounded(radius)
-                    .cursor_pointer()
-                    .border_2()
-                    .border_color(if i == selected { c.primary } else { c.hairline })
-                    .hover(|d| d.border_color(c.primary))
-                    .keyboard_focusable(cx)
-                    .child(
-                        GameCover::new(g.clone())
-                            .shape(shape)
-                            .width(rems(w))
-                            .radius(radius),
+        CapsuleTabs::new("preference-tabs")
+            .children(items.map(|(id, key)| CapsuleTab::new(t(key)).debug_selector(id)))
+            .selected_index(current)
+            .on_click(cx.listener(move |this, index: &usize, _, cx| {
+                if appearance {
+                    this.look_tab = *index;
+                } else {
+                    this.screen_tab = *index;
+                }
+                cx.notify();
+            }))
+    }
+
+    fn library_modes(&self, cx: &mut Context<Self>) -> Div {
+        let current = models(cx).settings.read(cx).app.ui.library_layout;
+        let modes = [
+            (
+                LibraryLayout::Grid,
+                t("settings.option.library_layout.grid"),
+            ),
+            (
+                LibraryLayout::List,
+                t("settings.option.library_layout.list"),
+            ),
+            (
+                LibraryLayout::Focus,
+                t("settings.option.library_layout.focus"),
+            ),
+        ];
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .justify_between()
+            .child(
+                CapsuleTabs::new("pref-mode")
+                    .selected_index(
+                        modes
+                            .iter()
+                            .position(|(mode, _)| *mode == current)
+                            .unwrap_or(0),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pref_game = i;
+                    .children(
+                        modes
+                            .iter()
+                            .map(|(_, label)| CapsuleTab::new(label.clone())),
+                    )
+                    .on_click(cx.listener(move |_, ix: &usize, w, cx| {
+                        crate::appearance::set_ui(w, cx, |p| p.library_layout = modes[*ix].0);
                         cx.notify();
                     })),
-            );
-        }
-        let radius = cx.theme().radius_lg;
-        let heading = v_flex()
-            .min_w_0()
-            .flex_1()
-            .gap_1()
-            .child(div().text_sm().text_color(ink.muted).child(label))
+            )
             .child(
-                div()
-                    .text_size(rems(1.15 * zoom.min(1.6)))
-                    .font_semibold()
-                    .truncate()
-                    .text_color(ink.text)
-                    .child(title),
-            );
-        let inner = if tv {
-            v_flex().gap_3()
-        } else {
-            h_flex().flex_wrap().gap_3()
-        };
-        div()
-            .relative()
-            .w_full()
-            .rounded(radius)
-            .overflow_hidden()
-            .bg(c.secondary)
-            .border_1()
-            .border_color(c.hairline)
-            .child(library_backdrop(&prefs, url).radius(radius))
-            .child(inner.relative().p_4().w_full().child(heading).child(covers))
+                CapsuleBtn::outline("library-look-entry", t("settings.appearance.open_look"))
+                    .btn_icon(IconName::Palette)
+                    .on_press(|_, w, cx| irori_ui::hooks::open_library_look(w, cx)),
+            )
     }
-    fn preferences_header(
+
+    /// The game-page and artwork links work even on builds without the optional
+    /// detail-row and badge preferences.
+    fn game_pages(&self, cx: &mut Context<Self>) -> Div {
+        let games = AppearancePreview::games(cx);
+        let c = UiColors::of(cx);
+        group_panel(cx)
+            .debug_selector(|| "pref-game-pages".into())
+            .when(games.is_empty(), |d| {
+                d.child(
+                    div()
+                        .p_4()
+                        .text_color(c.muted)
+                        .child(t("settings.pref.no_games")),
+                )
+            })
+            .children(games.into_iter().enumerate().map(|(index, game)| {
+                let id = game.id();
+                let art = id.clone();
+                h_flex()
+                    .id(("pref-game", index))
+                    .w_full()
+                    .flex_wrap()
+                    .gap_3()
+                    .px_4()
+                    .py_3()
+                    .items_center()
+                    .when(index > 0, |d| d.border_t_1().border_color(c.hairline))
+                    .child(GameCover::new(game.clone()).width(rems(2.5)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(rems(8.))
+                            .text_sm()
+                            .font_semibold()
+                            .child(game.title.clone()),
+                    )
+                    .child(
+                        CapsuleBtn::ghost("pref-game-art", t("settings.game.section.artwork"))
+                            .btn_icon(IconName::Image)
+                            .on_press(move |_, _, cx| {
+                                navigate(Route::GameSettings(art.clone(), "art".into()), cx)
+                            }),
+                    )
+                    .child(
+                        CapsuleBtn::outline("pref-open-game", t("settings.pref.game"))
+                            .btn_icon(IconName::ChevronRight)
+                            .on_press(move |_, _, cx| navigate(Route::Game(id.clone()), cx)),
+                    )
+            }))
+    }
+
+    fn preference_group(
         &self,
+        key: &'static str,
         fields: &[&'static FieldSpec],
+        narrow: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = UiColors::of(cx);
-        let mut out = v_flex().w_full().min_w_0().gap_3();
-        let appearance = fields[0].section == FieldSection::Appearance;
-        if appearance {
-            let mut tabs = h_flex().gap_1().flex_wrap();
-            for (i, key) in LOOK.into_iter().enumerate() {
-                let active = self.look_tab == key;
-                tabs = tabs.child(
-                    h_flex()
-                        .id(("look-tab", i))
-                        .debug_selector(move || format!("look-tab-{i}"))
-                        .rounded_full()
-                        .px_3()
-                        .py_2()
-                        .gap_2()
-                        .text_sm()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .text_color(c.muted)
-                        .when(active, |d| {
-                            d.bg(c.primary.opacity(0.13))
-                                .text_color(c.fg)
-                                .font_semibold()
-                        })
-                        .hover(|d| d.bg(c.primary.opacity(0.09)))
-                        .child(
-                            Icon::new([IconName::Palette, IconName::Image, IconName::Settings][i])
-                                .text_color(if active { c.primary } else { c.muted }),
-                        )
-                        .child(t(key))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.look_tab = key;
-                            cx.notify();
-                        })),
-                );
+        let (icon, tone, label) = match key {
+            "settings.group.library" => (
+                IconName::LibraryBig,
+                c.info,
+                "settings.big_screen.navigation",
+            ),
+            "settings.big_screen.navigation" | "settings.big_screen.during" => {
+                (IconName::Gamepad2, c.primary, key)
             }
-            out = out.child(tabs);
-        } else {
-            out = out.child(self.pref_banner(window, cx));
-        }
-        if self.subtab == Some("library") {
-            let current = models(cx).settings.read(cx).app.ui.library_layout;
-            let mut rail = h_flex().gap_1().flex_wrap();
-            for (i, (layout, label)) in [
-                (
-                    LibraryLayout::Grid,
-                    t("settings.option.library_layout.grid"),
-                ),
-                (
-                    LibraryLayout::List,
-                    t("settings.option.library_layout.list"),
-                ),
-                (
-                    LibraryLayout::Focus,
-                    t("settings.option.library_layout.focus"),
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                rail = rail.child(
-                    div()
-                        .id(("pref-mode", i))
-                        .rounded_full()
-                        .px_3()
-                        .py_2()
-                        .text_sm()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .when(current == layout, |d| {
-                            d.bg(c.primary.opacity(0.15)).font_semibold()
-                        })
-                        .hover(|d| d.bg(c.secondary))
-                        .child(label)
-                        .on_click(cx.listener(move |_, _, w, cx| {
-                            crate::appearance::set_ui(w, cx, |p| p.library_layout = layout);
-                            cx.notify();
-                        })),
-                );
+            "settings.group.display" => (IconName::Monitor, c.success, key),
+            "settings.group.quick_launch" => (IconName::Keyboard, c.success, key),
+            "settings.group.danger_zone" => (IconName::RotateCcw, c.danger, key),
+            "settings.group.tray_and_window" | "settings.big_screen.access" => {
+                (IconName::AppWindow, c.primary, key)
             }
-            out = out.child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .justify_between()
-                    .child(rail)
+            "settings.pref.tray" => (IconName::Monitor, c.info, key),
+            "settings.field.nav_sounds.label" => (IconName::Volume2, c.info, key),
+            "settings.field.idle_screen.label" => (IconName::Moon, c.success, key),
+            "settings.group.theme" => (IconName::Palette, c.primary, "settings.pref.palettes"),
+            "settings.field.ui_wallpaper_colors.label" | "settings.group.background" => {
+                (IconName::Image, c.success, key)
+            }
+            "settings.field.ui_accent_color.label" => (IconName::Palette, c.info, key),
+            "settings.group.big_picture" => (IconName::Layers, c.primary, "settings.pref.visual"),
+            _ => (IconName::Folder, c.primary, key),
+        };
+        let head = h_flex()
+            .w_full()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .items_center()
+            .child(icon_halo(icon, tone, rems(1.8), cx).rounded(rems(0.6)))
+            .child(div().flex_1().min_w_0().font_semibold().child(t(label)))
+            .when(
+                matches!(
+                    key,
+                    "settings.big_screen.navigation" | "settings.big_screen.during"
+                ),
+                |d| {
+                    d.child(
+                        CapsuleBtn::ghost("go-controller", t("settings.big_screen.more_controls"))
+                            .xs()
+                            .btn_icon(IconName::ChevronRight)
+                            .on_press(|_, _, cx| {
+                                navigate(Route::Settings("controller/overview".into()), cx)
+                            }),
+                    )
+                },
+            );
+        let collapsed = folded(key) && !self.pref_open.contains(key);
+        let mut card = group_panel(cx)
+            .rounded(rems(0.9))
+            .min_w_0()
+            .debug_selector(move || format!("pref-{key}"));
+        if folded(key) {
+            card = card.child(
+                head.id(key)
+                    .debug_selector(move || format!("pref-open-{key}"))
+                    .role(gpui_kit::Role::Button)
+                    .aria_expanded(!collapsed)
+                    .aria_label(t(label))
+                    .cursor_pointer()
+                    .keyboard_focusable(cx)
+                    .bg(c.secondary)
+                    .hover(|d| d.bg(c.secondary.blend(c.primary.opacity(0.055))))
                     .child(
-                        div()
-                            .id("library-look-entry")
-                            .text_sm()
-                            .cursor_pointer()
-                            .keyboard_focusable(cx)
-                            .px_3()
-                            .py_2()
-                            .rounded_full()
-                            .bg(c.secondary)
-                            .child(t("settings.appearance.open_look"))
-                            .on_click(|_, w, cx| irori_ui::hooks::open_library_look(w, cx)),
+                        Icon::new(if collapsed {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .text_color(c.muted),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.pref_open.remove(key) {
+                            this.pref_open.insert(key);
+                        }
+                        cx.notify();
+                    })),
+            );
+        } else {
+            card = card.child(head);
+        }
+        if collapsed {
+            return card;
+        }
+        for &f in fields.iter().filter(|f| area(f) == key) {
+            let path = f.path;
+            // The overlay renders its own trigger selector and remapping actions.
+            if path == "iroriOverlay.toggleTrigger" {
+                continue;
+            }
+            let content = if matches!(
+                f.kind.panel_layout(),
+                Some(PanelLayoutMode::FullBleed | PanelLayoutMode::Standalone)
+            ) || matches!(path, "panel.big-screen-navigation" | "panel.overlay")
+            {
+                div()
+                    .id(gpui_kit::ElementId::Name(format!("row-{path}").into()))
+                    .debug_selector(move || format!("row-{path}"))
+                    .w_full()
+                    .min_w_0()
+                    .when(
+                        matches!(path, "panel.big-screen-navigation" | "panel.overlay"),
+                        |d| d.p_3(),
+                    )
+                    .children(self.panels.get(path).cloned())
+                    .into_any_element()
+            } else {
+                self.render_next_row(&[f], &mut 0, (false, narrow, false), window, cx)
+            };
+            card = card.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .border_t_1()
+                    .border_color(c.hairline)
+                    .child(content),
+            );
+        }
+        if self.subtab == Some("app") && key == "settings.group.tray_and_window" {
+            card = card.child(
+                h_flex()
+                    .px_4()
+                    .py_3()
+                    .justify_between()
+                    .border_t_1()
+                    .border_color(c.hairline)
+                    .child(div().text_sm().child(t("settings.pref.tv")))
+                    .child(
+                        CapsuleBtn::outline(
+                            "pref-open-big-screen",
+                            t("settings.group.big_picture"),
+                        )
+                        .btn_icon(IconName::Monitor)
+                        .debug("pref-open-big-screen")
+                        .on_press(|_, _, cx| {
+                            navigate(Route::Settings("general/big-picture".into()), cx)
+                        }),
                     ),
             );
         }
-        out
+        card
     }
+
     pub(super) fn preferences(
         &self,
         fields: &[&'static FieldSpec],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let c = UiColors::of(cx);
-        let mut out = self.preferences_header(fields, window, cx);
         let appearance = fields[0].section == FieldSection::Appearance;
+        let screen = self.subtab == Some("big-picture");
+        let mut out = v_flex().w_full().min_w_0().gap_3();
+        if !appearance {
+            out = out.child(self.pref_banner(window, cx));
+        }
+        if appearance || screen {
+            out = out.child(self.preference_tabs(appearance, cx));
+        } else if self.subtab == Some("library") {
+            out = out.child(self.library_modes(cx));
+        }
+        if appearance && self.look_tab == 3 {
+            return out.child(self.game_pages(cx));
+        }
         let mut keys = Vec::new();
         for f in fields {
-            let k = area(f);
-            if !keys.contains(&k) {
-                keys.push(k);
+            let key = area(f);
+            if !keys.contains(&key)
+                && (!appearance || tab(key) == self.look_tab)
+                && (!screen || tab(key) == self.screen_tab)
+            {
+                keys.push(key);
             }
         }
-        keys.sort_by_key(|k| match *k {
-            "settings.big_screen.controls" => 2,
-            "settings.group.display" => 0,
-            "settings.field.nav_sounds.label" | "settings.field.idle_screen.label" => 3,
-            "settings.group.library" => 0,
-            "settings.group.danger_zone" => 3,
-            "settings.group.paths_system" | "settings.group.storefront" => 2,
-            _ => 1,
-        });
+        keys.sort_by_key(|key| position(key));
+        let width = viewport_rem(window);
+        let split = width >= crate::appearance::APPEARANCE_SPLIT_REM
+            && keys.iter().any(|key| position(key).1)
+            && keys.iter().any(|key| !position(key).1);
+        let column = || v_flex().flex_1().min_w_0().gap_3();
+        let (mut left, mut right) = (column(), column());
         for key in keys {
-            if appearance && key != self.look_tab {
-                continue;
+            let card = self.preference_group(key, fields, split || width < 60., window, cx);
+            if !split {
+                out = out.child(card);
+            } else if position(key).1 {
+                right = right.child(card);
+            } else {
+                left = left.child(card);
             }
-            let collapsed = folded(key) && !self.pref_open.contains(key);
-            let mut card = group_panel(cx);
-            if !appearance {
-                let (icon, tone) = match key {
-                    "settings.group.library" => (IconName::LibraryBig, c.primary),
-                    "settings.big_screen.controls" => (IconName::Gamepad2, c.primary),
-                    "settings.group.display" => (IconName::Monitor, c.info),
-                    "settings.group.quick_launch" => (IconName::Search, c.success),
-                    "settings.group.danger_zone" => (IconName::RotateCcw, c.danger),
-                    "settings.group.tray_and_window" => (IconName::AppWindow, c.info),
-                    _ => (IconName::Folder, c.primary),
-                };
-                let head = h_flex()
+        }
+        if split {
+            out = out.child(
+                h_flex()
                     .w_full()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .child(icon_halo(icon, tone, rems(1.8), cx))
-                    .child(div().flex_1().min_w_0().font_semibold().child(t(
-                        if self.subtab == Some("big-picture")
-                            && key == "settings.group.tray_and_window"
-                        {
-                            "settings.big_screen.access"
-                        } else {
-                            key
-                        },
-                    )))
-                    .when(key == "settings.big_screen.controls", |h| {
-                        h.child(
-                            irori_ui::components::CapsuleBtn::ghost(
-                                "go-controller",
-                                t("settings.big_screen.more_controls"),
-                            )
-                            .xs()
-                            .with_icon(IconName::ChevronRight)
-                            .on_click_fn(|_, _, cx| {
-                                irori_ui::navigate(
-                                    irori_ui::Route::Settings("controller/overview".into()),
-                                    cx,
-                                )
-                            }),
-                        )
-                    });
-                if folded(key) {
-                    card = card.child(
-                        head.id(key)
-                            .cursor_pointer()
-                            .keyboard_focusable(cx)
-                            .hover(|d| d.bg(c.secondary))
-                            .child(
-                                Icon::new(if collapsed {
-                                    IconName::ChevronRight
-                                } else {
-                                    IconName::ChevronDown
-                                })
-                                .text_color(c.muted),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.pref_open.remove(key) {
-                                    this.pref_open.insert(key);
-                                }
-                                cx.notify();
-                            })),
-                    );
-                } else {
-                    card = card.child(head);
-                }
-            }
-            if key == "settings.big_screen.controls" {
-                let mut tabs = h_flex().gap_1().flex_wrap().px_3().pb_2();
-                for (during, label, id) in [
-                    (false, "settings.big_screen.navigation", "big-screen-nav"),
-                    (true, "settings.big_screen.during", "big-screen-game"),
-                ] {
-                    tabs = tabs.child(
-                        h_flex()
-                            .id(id)
-                            .debug_selector(move || id.into())
-                            .keyboard_focusable(cx)
-                            .cursor_pointer()
-                            .rounded_full()
-                            .px_3()
-                            .py_2()
-                            .text_sm()
-                            .text_color(c.muted)
-                            .hover(|d| d.bg(c.secondary))
-                            .when(self.during_game == during, |d| {
-                                d.bg(c.primary.opacity(0.13))
-                                    .text_color(c.primary)
-                                    .font_semibold()
-                            })
-                            .child(t(label))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.during_game = during;
-                                cx.notify();
-                            })),
-                    );
-                }
-                let path = if self.during_game {
-                    "panel.overlay"
-                } else {
-                    "panel.big-screen-navigation"
-                };
-                card = card.child(tabs).child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .px_3()
-                        .pb_3()
-                        .id(gpui_kit::ElementId::Name(format!("row-{path}").into()))
-                        .debug_selector(move || format!("row-{path}"))
-                        .children(self.panels.get(path).cloned()),
-                );
-            } else if !collapsed {
-                for (i, f) in fields
-                    .iter()
-                    .copied()
-                    .filter(|f| area(f) == key)
-                    .enumerate()
-                {
-                    let content = if matches!(
-                        f.kind.panel_layout(),
-                        Some(PanelLayoutMode::FullBleed | PanelLayoutMode::Standalone)
-                    ) {
-                        div()
-                            .id(gpui_kit::ElementId::Name(format!("row-{}", f.path).into()))
-                            .debug_selector(move || format!("row-{}", f.path))
-                            .w_full()
-                            .children(self.panels.get(f.path).cloned())
-                            .into_any_element()
-                    } else {
-                        self.render_next_row(
-                            &[f],
-                            &mut 0,
-                            (false, viewport_rem(window) < 60., false),
-                            window,
-                            cx,
-                        )
-                    };
-                    card = card.child(
-                        div()
-                            .w_full()
-                            .when(i > 0 || !appearance, |d| {
-                                d.border_t_1().border_color(c.hairline)
-                            })
-                            .child(content),
-                    );
-                }
-            }
-            out = out.child(card);
+                    .min_w_0()
+                    .items_start()
+                    .gap_3()
+                    .child(left)
+                    .child(right),
+            );
         }
         out
     }

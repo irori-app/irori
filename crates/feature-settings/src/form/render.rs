@@ -39,14 +39,6 @@ fn is_inline_panel(kind: FieldKind) -> bool {
 }
 
 impl SettingsForm {
-    pub(super) fn reset_path_btn(&self, path: &'static str, cx: &Context<Self>) -> AnyElement {
-        reset_icon_btn(
-            ElementId::Name(format!("reset-{path}").into()),
-            Some(format!("reset-{path}").into()),
-            Box::new(cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx))),
-        )
-    }
-
     pub(super) fn write_str_rail(
         &self,
         id_prefix: &'static str,
@@ -191,10 +183,20 @@ impl SettingsForm {
         );
         let path = spec.path;
         let reset = (overridden || (changed_from_default && !has_inline_default))
-            .then(|| self.reset_path_btn(path, cx))
+            .then(|| {
+                if !disabled && matches!(spec.kind, FieldKind::Toggle) {
+                    self.switch_reset_btn(path, window, cx)
+                } else {
+                    self.reset_path_btn(path, cx)
+                }
+            })
             .or_else(|| self.pin_menu(spec, cx));
         let (label, tooltip) = if path == "iroriAutoFillArtwork" {
             (t("settings.media.fill"), t("settings.media.fill_hint"))
+        } else if path == "iroriUi.accentColor" {
+            (t("settings.pref.customize"), spec.tooltip_text())
+        } else if path == "iroriUi.wallpaperColors" {
+            (t("settings.pref.load_palette"), spec.tooltip_text())
         } else if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
             (
                 t("settings.game_defaults.wine.shared_prefix"),

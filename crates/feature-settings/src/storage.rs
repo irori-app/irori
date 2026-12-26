@@ -40,9 +40,9 @@ const STORAGE_IMAGE_CACHE_CAPACITY: usize = 36;
 /// The treemap's width over its height, for the tiles' shapes.
 const TREEMAP_ASPECT: f64 = 3.1;
 /// Height of the treemap on desktop viewports, in rem.
-const TREEMAP_REM: f32 = 15.5;
+const TREEMAP_REM: f32 = 11.5;
 /// Compact height of the treemap on Steam Deck / narrow viewports, in rem.
-const TREEMAP_COMPACT_REM: f32 = 13.;
+const TREEMAP_COMPACT_REM: f32 = 10.;
 /// Viewport width threshold (in rem) below which compact layout adjustments apply.
 const COMPACT_VIEWPORT_REM: f32 = 72.;
 /// Tiles narrower or shorter than this share of the treemap carry no label.
@@ -406,6 +406,9 @@ impl Render for StoragePanel {
                 .when(self.loading, |v| {
                     v.child(muted(t("settings.storage.measuring"), cx))
                 })
+                .when(!self.loading, |v| {
+                    v.child(h_flex().child(self.rescan_action(cx)))
+                })
                 .into_any_element();
         };
         let refreshing = models(cx).library.read(cx).refreshing;
@@ -426,20 +429,15 @@ impl Render for StoragePanel {
                     v.child(muted(t("settings.storage.no_disks"), cx))
                 })
                 .when(!report.disks.is_empty(), |v| {
-                    v.child(self.render_drives(&report, cx))
-                        .children(self.render_treemap_card(&report, window, cx))
+                    v.child(self.render_capacity(&report, window, cx))
                 })
-                .when(
-                    (self.treemap_collapsed
-                        || report
-                            .disks
-                            .get(self.selected_drive.unwrap_or(self.treemap_drive))
-                            .is_some_and(|d| d.games.is_empty()))
-                        && report.disks.iter().any(|d| !d.games.is_empty()),
-                    |v| v.child(self.render_games(&report, window, cx)),
-                )
-                .when(!report.disks.is_empty(), |v| {
-                    v.child(self.storage_actions(&report, cx))
+                .when(report.disks.iter().any(|d| !d.games.is_empty()), |v| {
+                    v.child(
+                        gpui_kit::div()
+                            .w_full()
+                            .debug_selector(|| "storage-installed".into())
+                            .child(self.render_games(&report, window, cx)),
+                    )
                 })
                 .into_any_element(),
             StorageTab::Cleanup => self.render_cleanup_tab(&report, cx),
@@ -465,6 +463,7 @@ impl Render for StoragePanel {
                         .child(t("settings.storage.cleanup.refreshing_library")),
                 )
             })
+            .child(self.selection_summary(&report, cx))
             .child(self.render_tabs(&report, cx))
             .when(self.active_tab == StorageTab::Cleanup, |v| {
                 v.child(self.downloaded_media.clone())

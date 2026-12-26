@@ -15,6 +15,7 @@ pub mod layout;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
+pub mod restore_list_dialog;
 pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
@@ -58,6 +59,12 @@ pub use modal_shell::{
 };
 pub use page::{PageHeader, SectionTitle};
 pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use restore_list_dialog::{
+    RestoreAllFn, RestoreBatchFn, RestoreCountLabelFn, RestoreHintFn, RestoreLabelsFn,
+    RestoreListDialog, RestoreListDialogSpec, RestoreListLabels, RestoreListRow,
+    RestoreSuccessMsgFn, RestoreSummaryView, matching_restore_rows, open_restore_list_dialog,
+    restore_summary_row, restore_summary_view,
+};
 pub use section_card::{SectionCard, divided_stack};
 pub use setting_row::{
     DisclosureRow, PairedSettingRow, RowClickFn, SettingRow, capsule_input_shell,

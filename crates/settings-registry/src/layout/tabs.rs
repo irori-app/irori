@@ -3,20 +3,20 @@
 
 use gpui_kit::assets::IconName;
 
-use crate::registry::FieldSection;
-use crate::view::SettingsSection;
+use crate::FieldSection;
+use crate::sections::SettingsSection;
 
 use super::subtab_of;
 
 /// One labeled group of sections in the settings sidebar.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SidebarGroup {
+pub struct SidebarGroup {
     pub label_key: &'static str,
     pub sections: &'static [SettingsSection],
 }
 
 /// Sidebar sections grouped for quick scanning without changing route IDs.
-pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
+pub const SIDEBAR_GROUPS: &[SidebarGroup] = &[
     SidebarGroup {
         label_key: "settings.sidebar.preferences",
         sections: &[
@@ -29,7 +29,11 @@ pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
     },
     SidebarGroup {
         label_key: "settings.sidebar.setup",
-        sections: &[SettingsSection::WineManager, SettingsSection::Emulators],
+        sections: &[
+            SettingsSection::WineManager,
+            SettingsSection::Emulators,
+            SettingsSection::Addons,
+        ],
     },
     SidebarGroup {
         label_key: "settings.sidebar.data",
@@ -47,13 +51,13 @@ pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
 
 /// One horizontal sub-tab inside a settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SubTab {
+pub struct SubTab {
     pub id: &'static str,
     pub label_key: &'static str,
     pub icon: IconName,
 }
 
-pub(crate) const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTab {
+pub const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTab {
     SubTab {
         id,
         label_key,
@@ -62,7 +66,7 @@ pub(crate) const fn tab(id: &'static str, label_key: &'static str, icon: IconNam
 }
 
 /// Sub-tabs of Settings -> General.
-pub(crate) const GENERAL_TABS: &[SubTab] = &[
+pub const GENERAL_TABS: &[SubTab] = &[
     tab("app", "settings.page.general", IconName::AppWindow),
     tab(
         "library",
@@ -87,7 +91,7 @@ pub(crate) const GENERAL_TABS: &[SubTab] = &[
 ];
 
 /// Sub-tabs of Settings -> Controller.
-pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
+pub const CONTROLLER_TABS: &[SubTab] = &[
     tab(
         "overview",
         "settings.subtab.controller.overview",
@@ -102,7 +106,7 @@ pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
 ];
 
 /// Sub-tabs of Settings -> Game defaults (mirrors revamped Game Settings).
-pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
+pub const DEFAULTS_TABS: &[SubTab] = &[
     tab("wine", "settings.subtab.defaults.wine", IconName::Wine),
     tab(
         "launch",
@@ -123,7 +127,7 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
 ];
 
 /// Horizontal sub-tabs inside Game Settings -> Compatibility.
-pub(crate) const GAME_WINE_TABS: &[SubTab] = &[
+pub const GAME_WINE_TABS: &[SubTab] = &[
     tab(
         "compatibility",
         "settings.compat.environment",
@@ -138,7 +142,7 @@ pub(crate) const GAME_WINE_TABS: &[SubTab] = &[
 ];
 
 /// Horizontal sub-tabs inside Game Settings -> Display & Performance.
-pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
+pub const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
     tab(
         "display-gpu",
         "settings.game.section.display_gpu",
@@ -152,7 +156,7 @@ pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
 ];
 
 /// Sub-tabs of Settings -> Saves & backup.
-pub(crate) const BACKUP_TABS: &[SubTab] = &[
+pub const BACKUP_TABS: &[SubTab] = &[
     tab("saves", "settings.subtab.backup.saves", IconName::Save),
     tab(
         "library",
@@ -163,7 +167,7 @@ pub(crate) const BACKUP_TABS: &[SubTab] = &[
 ];
 
 /// Map a Game defaults sub-tab ID to its [`FieldSection`] list.
-pub(crate) fn defaults_sections_for_tab(tab: &str) -> &'static [FieldSection] {
+pub fn defaults_sections_for_tab(tab: &str) -> &'static [FieldSection] {
     match tab {
         "wine" => &[FieldSection::Wine],
         "performance" => &[FieldSection::Gpu, FieldSection::Performance],
@@ -175,7 +179,7 @@ pub(crate) fn defaults_sections_for_tab(tab: &str) -> &'static [FieldSection] {
 
 /// Sub-tabs of `Settings -> Game defaults` that have at least one supported
 /// shared field on the current host.
-pub(crate) fn supported_defaults_tabs() -> Vec<SubTab> {
+pub fn supported_defaults_tabs() -> Vec<SubTab> {
     DEFAULTS_TABS
         .iter()
         .copied()
@@ -186,9 +190,9 @@ pub(crate) fn supported_defaults_tabs() -> Vec<SubTab> {
                 return false;
             }
             let sections = defaults_sections_for_tab(tab.id);
-            crate::registry::FIELDS.iter().any(|f| {
+            crate::FIELDS.iter().any(|f| {
                 sections.contains(&f.section)
-                    && f.scope == crate::registry::Scope::Shared
+                    && f.scope == crate::Scope::Shared
                     && f.supported_on_host()
                     && subtab_of(f) == Some(tab.id)
             })

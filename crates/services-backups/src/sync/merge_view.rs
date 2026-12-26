@@ -9,7 +9,7 @@ use irori_core::game::{GameLink, GameOverrides};
 use irori_services::journal::LeftOff;
 use irori_services::play_status::PlayStatusRecord;
 use irori_services::smart_categories::{CategoryLook, SmartCategory};
-use irori_services::userdata::{MAX_RATING, UserData};
+use irori_services::userdata::{MAX_RATING, RemovedGame, UserData};
 
 use super::{Lww, Registers, SharedNote, note_key};
 
@@ -31,6 +31,7 @@ pub(super) struct View {
     pub(super) left_off: BTreeMap<String, Option<LeftOff>>,
     pub(super) news_followed: BTreeMap<String, bool>,
     pub(super) news_muted: BTreeMap<String, bool>,
+    pub(super) removed: BTreeMap<String, Option<RemovedGame>>,
 }
 
 fn on(keys: &BTreeSet<String>) -> BTreeMap<String, bool> {
@@ -127,6 +128,11 @@ impl View {
                 .collect(),
             news_followed: on(&d.news_followed),
             news_muted: on(&d.news_muted),
+            removed: d
+                .removed
+                .iter()
+                .map(|(k, r)| (k.clone(), Some(r.clone())))
+                .collect(),
         }
     }
 
@@ -170,6 +176,7 @@ impl View {
             left_off: values(&regs.left_off),
             news_followed: values(&regs.news_followed),
             news_muted: values(&regs.news_muted),
+            removed: values(&regs.removed),
         }
     }
 
@@ -199,6 +206,7 @@ impl View {
             + differing(&self.left_off, &other.left_off)
             + differing(&self.news_followed, &other.news_followed)
             + differing(&self.news_muted, &other.news_muted)
+            + differing(&self.removed, &other.removed)
     }
 
     /// Put these values into `d`, whose values were `before`. Consumes `self`
@@ -227,6 +235,11 @@ impl View {
         d.hidden = self.hidden.into_keys().collect();
         d.news_followed = self.news_followed.into_keys().collect();
         d.news_muted = self.news_muted.into_keys().collect();
+        d.removed = self
+            .removed
+            .into_iter()
+            .filter_map(|(k, r)| Some((k, r?)))
+            .collect();
         d.ratings = self
             .ratings
             .into_iter()

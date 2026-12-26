@@ -10,7 +10,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_engines::{EngineKind, EngineRef, Host, systems};
@@ -482,6 +482,66 @@ impl EmulatorsView {
             .into_any_element()
     }
 
+    /// Dialogs reuse the existing managers, preserving the current tab and search.
+    pub(super) fn tool_shortcuts(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let shortcut = |id: &'static str, label| {
+            btn(id, label)
+                .debug_selector(move || id.into())
+                .small()
+                .ghost()
+        };
+        let sources = shortcut("emulators-sources", t("manage.emulators.tab.sources"))
+            .dropdown_caret(true)
+            .dropdown_menu(|mut menu, _, _| {
+                menu = menu.item(
+                    PopupMenuItem::new(t("manage.emulators.catalog.catalogs_button"))
+                        .icon(IconName::Globe)
+                        .on_click(|_, w, cx| catalogs_dialog::open_catalogs_dialog(w, cx)),
+                );
+                for (tab, label) in [
+                    (
+                        SourceTab::Repository,
+                        "manage.emulators.source.tab.repository",
+                    ),
+                    (SourceTab::Portable, "manage.emulators.source.tab.portable"),
+                    (SourceTab::Local, "manage.emulators.source.tab.local"),
+                ] {
+                    menu = menu.item(
+                        PopupMenuItem::new(t(label))
+                            .on_click(move |_, w, cx| open_add_source_dialog(tab, None, w, cx)),
+                    );
+                }
+                menu
+            });
+        let owner = cx.weak_entity();
+        vec![
+            shortcut("emulators-cores", t("manage.emulators.tab.cores"))
+                .tooltip(t("manage.emulators.cores.dialog_title"))
+                .on_click(|_, w, cx| cores::open_cores_dialog(w, cx))
+                .into_any_element(),
+            shortcut("emulators-roms", "ROMs".into())
+                .tooltip(t("manage.emulators.rom_folders"))
+                .on_click(|_, w, cx| open_emulation_setup(w, cx))
+                .into_any_element(),
+            sources.into_any_element(),
+            shortcut("emulators-scummvm", "ScummVM".into())
+                .tooltip(t("manage.scummvm_import.title"))
+                .on_click(move |_, w, cx| {
+                    let owner = owner.clone();
+                    crate::start_scummvm_import_with_toast(
+                        Box::new(move |cx| {
+                            if let Some(view) = owner.upgrade() {
+                                view.update(cx, |_, cx| cx.notify());
+                            }
+                        }),
+                        w,
+                        cx,
+                    )
+                })
+                .into_any_element(),
+        ]
+    }
+
     pub(super) fn platform_search(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
         let search_icon = Icon::new(IconName::Search)
@@ -489,7 +549,8 @@ impl EmulatorsView {
             .text_color(c.muted)
             .into_any_element();
         div()
-            .w(rems(19.))
+            .flex_1()
+            .min_w(rems(17.))
             .max_w_full()
             .debug_selector(|| "emulators-search".into())
             .child(capsule_input(
@@ -506,7 +567,8 @@ impl EmulatorsView {
     pub(super) fn render_filter_bar(
         &self,
         metrics: HeaderMetrics,
-        _window: &Window,
+        matches: Option<usize>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -514,6 +576,35 @@ impl EmulatorsView {
             ops::attention_summary(metrics.missing_emulators.len(), metrics.missing_bios_count)
                 .into();
         let installed_active = self.installed_only && !self.attention_only;
+        let maker = self.maker_filter;
+        let owner = cx.weak_entity();
+        let menu = btn("emulators-maker", maker.label())
+            .debug_selector(|| "emulators-maker".into())
+            .outline()
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for filter in MakerFilter::ALL {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            div()
+                                .debug_selector(move || filter.id().into())
+                                .child(filter.label())
+                        })
+                        .checked(filter == maker)
+                        .on_click(move |_, _, cx| {
+                            if let Some(view) = owner.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.maker_filter = filter;
+                                    this.attention_only = false;
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                    );
+                }
+                menu
+            });
         gpui_kit::component::v_flex()
             .gap_2()
             .w_full()
@@ -524,6 +615,8 @@ impl EmulatorsView {
                     .gap_2()
                     .items_center()
                     .flex_wrap()
+                    .child(self.platform_search(window, cx))
+                    .child(menu)
                     .child(
                         tonal_pill_surface(
                             "maker-filter-installed",
@@ -616,24 +709,12 @@ impl EmulatorsView {
                             }),
                         )
                     })
-                    .children(MakerFilter::ALL.into_iter().map(|filter| {
-                        let active = self.maker_filter == filter && !self.attention_only;
-                        tonal_pill_surface(
-                            ElementId::Name(filter.id().into()),
-                            active,
-                            c.primary,
+                    .when_some(matches, |row, n| {
+                        row.child(super::ui::neutral_pill(
+                            format!("{} · {n}", t("manage.emulators.tab.platforms")),
                             cx,
-                        )
-                        .debug_selector(move || filter.id().into())
-                        .px_2p5()
-                        .py_1()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.maker_filter = filter;
-                            this.attention_only = false;
-                            cx.notify();
-                        }))
-                        .child(filter.label())
-                    })),
+                        ))
+                    }),
             )
             .into_any_element()
     }

@@ -41,6 +41,16 @@ impl PacksService {
         install_pack_archive(archive_path, &self.packs_root)
     }
 
+    /// Preview the pack identity without extracting files.
+    pub fn review_zip(&self, path: &Path) -> Result<PackManifest> {
+        archive::preview(path)
+    }
+
+    /// A user-approved install never updates or deletes an existing pack.
+    pub fn install_reviewed(&self, path: &Path, reviewed: &PackManifest) -> Result<InstalledPack> {
+        archive::extract_archive(path, &self.packs_root, Some(reviewed))
+    }
+
     /// List every valid installed pack under `packs_root`.
     pub fn list_installed(&self) -> Vec<InstalledPack> {
         let Ok(entries) = std::fs::read_dir(&self.packs_root) else {

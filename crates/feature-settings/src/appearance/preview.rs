@@ -2,9 +2,7 @@
 //!
 //! Draws from the user's real covers, theme, accent, font, density, cover
 //! shape, cover corners, overlays, view tabs strip, and library backdrop.
-//! Renders as a pinned right-hand rail on wide viewports (`>= 80 rem`: 16:9 /
-//! 21:9) and as a compact collapsible top strip on narrow screens and Steam
-//! Deck (`1280x800`) so it never steals half the vertical viewport height.
+//! A compact strip can expand into a detailed preview on narrow screens.
 
 use std::sync::Arc;
 
@@ -24,7 +22,7 @@ use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use super::{APPEARANCE_PREVIEW_RAIL_REM, ui_prefs, use_wide_split};
+use super::{APPEARANCE_PREVIEW_RAIL_REM, ui_prefs};
 
 /// Maximum covers fetched for the horizontal expanded preview.
 const PREVIEW_COVERS_WIDE: usize = 5;
@@ -78,8 +76,7 @@ fn cover_metrics(
     (visible_count, cover_w, cover_h, gap)
 }
 
-/// Live library preview: pinned side rail on wide screens, compact collapsible
-/// top strip on Steam Deck and narrow windows.
+/// Live library preview above the appearance controls.
 pub(crate) struct AppearancePreview {
     compact_expanded: bool,
     selected: usize,
@@ -115,6 +112,20 @@ impl AppearancePreview {
             }
             if !user.hidden.contains(&game.id().key())
                 && game.cover_art().is_some()
+                && !games.iter().any(|g| g.id() == game.id())
+            {
+                games.push(game.clone());
+            }
+        }
+        games.retain(|g| !g.is_dlc && !user.hidden.contains(&g.id().key()));
+        // Include local games without downloaded artwork. GameCover falls
+        // back to the executable icon or the game title for these entries.
+        for game in &snapshot.games {
+            if games.len() >= PREVIEW_COVERS_WIDE {
+                break;
+            }
+            if !game.is_dlc
+                && !user.hidden.contains(&game.id().key())
                 && !games.iter().any(|g| g.id() == game.id())
             {
                 games.push(game.clone());
@@ -401,7 +412,7 @@ impl AppearancePreview {
     fn banner(&self, cx: &mut Context<Self>) -> AnyElement {
         let games = Self::games(cx);
         let prefs = ui_prefs(cx);
-        let selected = self.selected.min(games.len().min(3).saturating_sub(1));
+        let selected = self.selected.min(games.len().min(4).saturating_sub(1));
         let game = games.get(selected);
         let url = library_backdrop_url(&prefs, game.map(|g| g.as_ref()), cx);
         let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
@@ -416,15 +427,19 @@ impl AppearancePreview {
             .map(|g| g.title.clone())
             .unwrap_or_else(|| t("settings.preview.subtitle_empty").to_string());
         let caption = format!(
-            "{} · {}",
+            "{} · {} · {:.0}%",
             active_font_label(&prefs),
-            density_label(prefs.density)
+            density_label(prefs.density),
+            prefs.font_size / 16. * 100.
         );
         let mut rail = h_flex().gap(rems(0.5 * prefs.density.spacing_scale()));
-        for (i, g) in games.iter().take(3).enumerate() {
+        for (i, g) in games.iter().take(4).enumerate() {
             rail = rail.child(
                 div()
                     .id(("appearance-cover", i))
+                    .debug_selector(move || format!("appearance-cover-{i}"))
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(g.title.clone())
                     .rounded(corner)
                     .border_2()
                     .border_color(if i == selected { c.primary } else { c.hairline })
@@ -446,14 +461,21 @@ impl AppearancePreview {
             .relative()
             .w_full()
             .rounded(r)
+            .id("appearance-banner")
+            .debug_selector(|| "appearance-banner".into())
+            .aria_label(t("settings.preview.live_heading"))
+            .border_1()
+            .border_color(c.hairline)
             .bg(c.secondary)
             .overflow_hidden()
             .child(library_backdrop(&prefs, url).radius(r))
             .child(
                 h_flex()
                     .relative()
-                    .p_3()
+                    .p_4()
                     .gap_3()
+                    .min_h(rems(8.5))
+                    .items_center()
                     .w_full()
                     .child(
                         v_flex()
@@ -465,7 +487,7 @@ impl AppearancePreview {
                                 div()
                                     .text_sm()
                                     .text_color(ink.muted)
-                                    .child(t("settings.preview.live_heading")),
+                                    .child(cx.theme().theme_name().clone()),
                             )
                             .child(div().text_lg().font_semibold().truncate().child(title))
                             .child(div().text_sm().truncate().child(caption)),
@@ -586,7 +608,7 @@ impl AppearancePreview {
                         .p_3()
                         .border_t_1()
                         .border_color(c.hairline)
-                        .child(self.render_preview_card(false, cx)),
+                        .child(self.render_preview_card(true, cx)),
                 )
             })
             .into_any_element()
@@ -595,25 +617,13 @@ impl AppearancePreview {
 
 impl Render for AppearancePreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if use_wide_split(window) {
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(irori_ui::style::caption(
-                    t("settings.preview.live_heading"),
-                    cx,
-                ))
-                .child(self.render_preview_card(true, cx))
-                .into_any_element()
+        if super::viewport_rem(window) >= 61.
+            && f32::from(irori_ui::style::visible_size(window).height)
+                > f32::from(window.rem_size()) * 38.
+        {
+            self.banner(cx)
         } else {
-            if super::viewport_rem(window) >= 61.
-                && f32::from(irori_ui::style::visible_size(window).height)
-                    > f32::from(window.rem_size()) * 38.
-            {
-                self.banner(cx)
-            } else {
-                self.render_compact_strip(cx)
-            }
+            self.render_compact_strip(cx)
         }
     }
 }

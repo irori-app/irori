@@ -113,6 +113,23 @@ pub struct UserData {
     /// Games the user muted from the unified News feed.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub news_muted: BTreeSet<String>,
+    /// Store games the user removed from the library, by game key. Each
+    /// copy has its own entry, so removing the Steam copy of a game keeps
+    /// its GOG copy (`irori_services_backups::removed_games`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: BTreeMap<String, RemovedGame>,
+}
+
+/// A store game removed from the library.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemovedGame {
+    /// Its title when it was removed, shown while its store is signed out
+    /// or the removal came from another computer.
+    pub title: String,
+    /// RFC 3339 time it was removed.
+    #[serde(alias = "removedAt")]
+    pub removed_at: String,
 }
 
 /// A playtime record's length in seconds.
@@ -626,3 +643,13 @@ impl UserData {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn removed_titles_accept_both_timestamp_spellings() {
+    for key in ["removed_at", "removedAt"] {
+        let day = "2026-02-10T12:30:00Z";
+        let removed: RemovedGame =
+            serde_json::from_value(serde_json::json!({(key):day})).expect("valid removal");
+        assert_eq!(removed.removed_at, day);
+    }
+}

@@ -67,7 +67,7 @@ use irori_services::journal::{JournalEntry, LeftOff};
 use irori_services::play_status::PlayStatusRecord;
 use irori_services::sessions::Session;
 use irori_services::smart_categories::{CategoryLook, SmartCategory};
-use irori_services::userdata::UserData;
+use irori_services::userdata::{RemovedGame, UserData};
 pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
 
 #[path = "merge_playtime.rs"]
@@ -84,6 +84,8 @@ use view::{View, adjust_view, differing, rules_from, rules_view, values};
 pub struct Registers {
     pub favourites: Lww<String, bool>,
     pub hidden: Lww<String, bool>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: Lww<String, Option<RemovedGame>>,
     pub ratings: Lww<String, Option<u8>>,
     pub play_status: Lww<String, Option<PlayStatusRecord>>,
     /// Whether each category exists (it may be empty).
@@ -159,6 +161,7 @@ impl Registers {
         [
             max(&self.favourites),
             max(&self.hidden),
+            max(&self.removed),
             max(&self.ratings),
             max(&self.play_status),
             max(&self.categories),
@@ -385,6 +388,7 @@ fn record_with_view(
     let mut changed = 0;
     changed += note(&mut regs.favourites, &view.favourites, me, |_| plain);
     changed += note(&mut regs.hidden, &view.hidden, me, |_| plain);
+    changed += note(&mut regs.removed, &view.removed, me, |_| plain);
     changed += note(&mut regs.ratings, &view.ratings, me, |_| plain);
     changed += note(
         &mut regs.play_status,
@@ -507,6 +511,7 @@ pub fn merge_with_artwork(
     }
     take_all!(favourites, ConflictField::Favourite);
     take_all!(hidden, ConflictField::Hidden);
+    take_all!(removed, ConflictField::Custom);
     take_all!(ratings, ConflictField::Rating);
     take_all!(play_status, ConflictField::PlayStatus);
     take_all!(categories, ConflictField::Category);

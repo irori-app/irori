@@ -29,18 +29,8 @@ use super::{
 };
 
 impl StoragePanel {
-    pub(super) fn storage_actions(
-        &self,
-        report: &StorageReport,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn storage_destination(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let (chosen, _, total) = self.cleanup_totals(report);
-        let mut review = CapsuleBtn::primary("storage-review", t("settings.storage.review"));
-        review.on_click =
-            Some(Box::new(cx.listener(|this, _, w, cx| {
-                this.open_cleanup_focus(None, w, cx)
-            })));
         let mut folders =
             CapsuleBtn::outline("storage-folders", t("settings.library_folders.change"));
         folders.on_click = Some(Box::new(|_, _, cx| {
@@ -52,76 +42,72 @@ impl StoragePanel {
             .app
             .default_install_path
             .clone();
-        let row = |icon, color: gpui_kit::Hsla, title: SharedString, detail: SharedString| {
-            h_flex()
-                .w_full()
-                .items_center()
-                .flex_wrap()
-                .gap_3()
-                .p_3()
-                .rounded(rems(0.9))
-                .bg(c.secondary)
-                .child(
-                    div()
-                        .p_2()
-                        .rounded(rems(0.65))
-                        .bg(color.opacity(0.12))
-                        .child(Icon::new(icon).text_color(color)),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(div().text_sm().font_semibold().child(title))
-                        .child(div().text_xs().text_color(c.muted).child(detail)),
-                )
-        };
-        v_flex()
-            .gap_2()
+        h_flex()
             .w_full()
-            .child(if total > 0 {
-                row(
-                    IconName::BrushCleaning,
-                    c.success,
-                    t_args(
-                        "settings.storage.cleanup.ready_title",
-                        &[("size", &format_bytes(total))],
+            .items_center()
+            .flex_wrap()
+            .gap_3()
+            .p_3()
+            .rounded(rems(0.9))
+            .bg(c.secondary)
+            .child(Icon::new(IconName::FolderOpen).text_color(cx.theme().blue))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(9.))
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(t("settings.storage.destination")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(if path.is_empty() {
+                                t("settings.field.panel_library_folders.label")
+                            } else {
+                                path.into()
+                            }),
                     ),
-                    if chosen < total {
-                        t_args(
-                            "settings.storage.cleanup.ready_desc_with_optional",
-                            &[
-                                ("chosen", &format_bytes(chosen)),
-                                ("optional", &format_bytes(total - chosen)),
-                            ],
-                        )
-                    } else {
-                        t("settings.storage.tab.cleanup")
-                    },
-                )
-                .child(review)
-            } else {
-                row(
-                    IconName::BrushCleaning,
-                    c.success,
-                    t("settings.storage.cleanup.all_clear_title"),
-                    t("settings.storage.cleanup.all_clear_desc"),
+            )
+            .child(folders)
+            .into_any_element()
+    }
+
+    pub(super) fn render_capacity(
+        &self,
+        report: &StorageReport,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let map = self.render_treemap_card(report, window, cx);
+        h_flex()
+            .w_full()
+            .gap_4()
+            .items_start()
+            .flex_wrap()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(24.))
+                    .max_w_full()
+                    .gap_2()
+                    .child(self.render_drives(report, cx))
+                    .child(self.storage_destination(cx)),
+            )
+            .when_some(map, |row, map| {
+                row.child(
+                    div()
+                        .debug_selector(|| "storage-map".into())
+                        .flex_1()
+                        .min_w(rems(24.))
+                        .max_w_full()
+                        .child(map),
                 )
             })
-            .child(
-                row(
-                    IconName::FolderOpen,
-                    cx.theme().blue,
-                    t("settings.storage.destination"),
-                    if path.is_empty() {
-                        t("settings.field.panel_library_folders.label")
-                    } else {
-                        path.into()
-                    },
-                )
-                .child(folders),
-            )
             .into_any_element()
     }
 
@@ -176,7 +162,6 @@ impl StoragePanel {
                 all_btn.size = Size::XSmall;
                 all_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
                     this.selected_drive = None;
-                    this.treemap_collapsed = true;
                     this.rebuild_game_rows(cx);
                     cx.notify();
                 })));
@@ -404,9 +389,6 @@ impl StoragePanel {
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected_drive = (this.selected_drive != Some(ix)).then_some(ix);
-                if this.selected_drive.is_none() {
-                    this.treemap_collapsed = true;
-                }
                 if this.selected_drive.is_some() {
                     this.treemap_drive = ix;
                 }
@@ -466,6 +448,13 @@ impl StoragePanel {
                             })
                             .when(selected, |row| {
                                 row.child(Icon::new(IconName::Check).small().text_color(primary_fg))
+                            })
+                            .when(report.disks.len() > 1, |row| {
+                                row.child(Pill::neutral(if selected {
+                                    t("settings.storage.clear_filters")
+                                } else {
+                                    t("settings.storage.filter_drive")
+                                }))
                             }),
                     ),
             )
@@ -500,6 +489,38 @@ impl StoragePanel {
             .min(report.disks.len().saturating_sub(1))
     }
 
+    fn map_summary(&self, report: &StorageReport, disk: &DiskUsage) -> SharedString {
+        let drive_label = disk.drive.label();
+        let games_sz = format_bytes(disk.games_bytes());
+        let cnt = disk.games.len().to_string();
+        if self.treemap_collapsed && self.selected_drive.is_none() && report.disks.len() > 1 {
+            t("settings.storage.tab.games")
+        } else {
+            match (report.disks.len() > 1, disk.games.len() == 1) {
+                (true, true) => t_args(
+                    "settings.storage.treemap_summary_one",
+                    &[("drive", &drive_label), ("size", &games_sz)],
+                ),
+                (true, false) => t_args(
+                    "settings.storage.treemap_summary",
+                    &[
+                        ("drive", &drive_label),
+                        ("size", &games_sz),
+                        ("count", &cnt),
+                    ],
+                ),
+                (false, true) => t_args(
+                    "settings.storage.treemap_summary_single_one",
+                    &[("size", &games_sz)],
+                ),
+                (false, false) => t_args(
+                    "settings.storage.treemap_summary_single",
+                    &[("size", &games_sz), ("count", &cnt)],
+                ),
+            }
+        }
+    }
+
     pub(super) fn render_treemap_card(
         &self,
         report: &StorageReport,
@@ -515,40 +536,14 @@ impl StoragePanel {
         let charts = chart_colors(cx);
         let radius = cx.theme().radius;
         let compact = visible_size(window).width < window.rem_size() * COMPACT_VIEWPORT_REM;
-        let drive_label = disk.drive.label();
-        let games_sz = format_bytes(disk.games_bytes());
-        let cnt = disk.games.len().to_string();
-        let summary =
-            if self.treemap_collapsed && self.selected_drive.is_none() && report.disks.len() > 1 {
-                t("settings.storage.tab.games")
-            } else {
-                match (report.disks.len() > 1, disk.games.len() == 1) {
-                    (true, true) => t_args(
-                        "settings.storage.treemap_summary_one",
-                        &[("drive", &drive_label), ("size", &games_sz)],
-                    ),
-                    (true, false) => t_args(
-                        "settings.storage.treemap_summary",
-                        &[
-                            ("drive", &drive_label),
-                            ("size", &games_sz),
-                            ("count", &cnt),
-                        ],
-                    ),
-                    (false, true) => t_args(
-                        "settings.storage.treemap_summary_single_one",
-                        &[("size", &games_sz)],
-                    ),
-                    (false, false) => t_args(
-                        "settings.storage.treemap_summary_single",
-                        &[("size", &games_sz), ("count", &cnt)],
-                    ),
-                }
-            };
+        let summary = self.map_summary(report, disk);
         let toggle_btn = CapsuleTabs::new("storage-toggle-treemap")
             .selected_index(usize::from(self.treemap_collapsed))
-            .child(CapsuleTab::new(t("settings.storage.map")))
-            .child(CapsuleTab::new(t("settings.option.library_layout.list")))
+            .child(CapsuleTab::new(t("settings.storage.map")).debug_selector("storage-toggle-map"))
+            .child(
+                CapsuleTab::new(t("settings.option.library_layout.list"))
+                    .debug_selector("storage-toggle-list"),
+            )
             .on_click(cx.listener(move |this, ix: &usize, _, cx| {
                 this.treemap_collapsed = *ix == 1;
                 if this.treemap_collapsed {

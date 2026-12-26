@@ -221,6 +221,7 @@ impl WineManagerView {
         let unused = entry.unused();
         let promote_default = !entry.is_launcher && !unused;
         let promote_snapshots = wide_actions && !unused;
+        let details = entry.clone();
         let open_path = entry.path.clone();
         let default_path = entry.path.clone();
         let is_default = entry.is_default;
@@ -262,14 +263,22 @@ impl WineManagerView {
                 )
             })
             .child(
-                pill_btn(
-                    eid("prefix-open", ix),
-                    t("manage.wine.prefixes.open_folder"),
-                )
-                .ghost()
-                .icon(IconName::FolderOpen)
-                .on_click(move |_, _, cx| cx.open_with_system(&open_path)),
+                pill_btn(eid("prefix-details", ix), t("manage.wine.prefixes.details"))
+                    .debug_selector(move || format!("prefix-details-{ix}"))
+                    .outline()
+                    .on_click(move |_, w, cx| super::prefix_detail::open(details.clone(), w, cx)),
             )
+            .when(wide_actions, |row| {
+                row.child(
+                    pill_btn(
+                        eid("prefix-open", ix),
+                        t("manage.wine.prefixes.open_folder"),
+                    )
+                    .ghost()
+                    .icon(IconName::FolderOpen)
+                    .on_click(move |_, _, cx| cx.open_with_system(&open_path)),
+                )
+            })
             .when(promote_snapshots, |row| {
                 row.child(
                     pill_btn(

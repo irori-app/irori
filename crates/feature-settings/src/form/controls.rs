@@ -25,16 +25,14 @@ use super::{ChoiceItem, FormFilter, FormTarget, PairEditor, SettingsForm, WinePi
 impl SettingsForm {
     pub(super) fn visible_fields(&self) -> impl Iterator<Item = &'static FieldSpec> + '_ {
         self.fields.iter().copied().filter(move |f| {
-            if matches!(f.kind, FieldKind::Panel(PanelKind::LaunchBox))
-                && self.compact
-                && !self.launchbox_visible
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Panel(PanelKind::ArtworkBacklog))
-                && self.compact
-                && !self.artwork_backlog_visible
-            {
+            if match f.kind {
+                FieldKind::Panel(PanelKind::LaunchBox) => self.compact && !self.launchbox_visible,
+                FieldKind::Panel(PanelKind::ArtworkBacklog) => {
+                    self.compact && !self.artwork_backlog_visible
+                }
+                FieldKind::Panel(PanelKind::RemovedGames) => !self.removed_games_visible,
+                _ => false,
+            } {
                 return false;
             }
             // Per-store sandbox defaults belong only on Settings -> Game defaults.

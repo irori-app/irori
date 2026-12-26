@@ -8,7 +8,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -61,15 +61,11 @@ impl SettingsView {
         self.changed_index.as_ref()
     }
 
-    fn navigation_items(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn navigation_items(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.query.trim().is_empty();
         let warning = cx.theme().warning;
-        let mut list = v_flex()
-            .id("settings-nav-list")
-            .flex_1()
-            .min_h_0()
-            .gap_0p5()
-            .overflow_y_scrollbar();
+        let mut rows = Vec::new();
+        let mut target = None;
         for (gx, group) in crate::layout::SIDEBAR_GROUPS.iter().enumerate() {
             let items: Vec<SettingsSection> = group
                 .sections
@@ -80,7 +76,7 @@ impl SettingsView {
             if items.is_empty() {
                 continue;
             }
-            list = list.child(sidebar_section_label(t(group.label_key), gx == 0, cx));
+            rows.push(sidebar_section_label(t(group.label_key), gx == 0, cx).into_any_element());
             for s in items {
                 let dot = self
                     .changed_index
@@ -98,22 +94,25 @@ impl SettingsView {
                 if matches!(s, SettingsSection::General | SettingsSection::GameDefaults) {
                     let defaults = s == SettingsSection::GameDefaults;
                     if defaults {
-                        list = list.child(nav_button_with_dot(
-                            ElementId::Name("settings-nav-defaults-toggle".into()),
-                            if self.defaults_expanded {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            },
-                            s.label(),
-                            false,
-                            dot,
-                            cx,
-                            cx.listener(|this, _, _, cx| {
-                                this.defaults_expanded = !this.defaults_expanded;
-                                cx.notify();
-                            }),
-                        ));
+                        rows.push(
+                            nav_button_with_dot(
+                                ElementId::Name("settings-nav-defaults-toggle".into()),
+                                if self.defaults_expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                },
+                                s.label(),
+                                false,
+                                dot,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.defaults_expanded = !this.defaults_expanded;
+                                    cx.notify();
+                                }),
+                            )
+                            .into_any_element(),
+                        );
                         if !self.defaults_expanded {
                             continue;
                         }
@@ -133,19 +132,25 @@ impl SettingsView {
                                         .as_ref()
                                         .filter(|i| i.has_section(dest))
                                         .map(|_| warning);
-                                    list = list.child(nav_button_with_dot(
-                                        ElementId::Name(
-                                            format!("settings-nav-{}", dest.id()).into(),
-                                        ),
-                                        dest.icon(),
-                                        dest.label(),
-                                        !searching && self.section == dest,
-                                        dot,
-                                        cx,
-                                        cx.listener(move |this, _, window, cx| {
-                                            this.open(dest, true, window, cx)
-                                        }),
-                                    ));
+                                    if self.section == dest {
+                                        target = Some(rows.len());
+                                    }
+                                    rows.push(
+                                        nav_button_with_dot(
+                                            ElementId::Name(
+                                                format!("settings-nav-{}", dest.id()).into(),
+                                            ),
+                                            dest.icon(),
+                                            dest.label(),
+                                            !searching && self.section == dest,
+                                            dot,
+                                            cx,
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.open(dest, true, window, cx)
+                                            }),
+                                        )
+                                        .into_any_element(),
+                                    );
                                 }
                             }
                         }
@@ -155,7 +160,10 @@ impl SettingsView {
                         if defaults && !hud_inserted && tab.id == "replay" {
                             hud_inserted = true;
                             if SettingsSection::PerformanceHud.supported_on_host() {
-                                list = list.child(self.hud_nav_item(searching, cx));
+                                if self.section == SettingsSection::PerformanceHud {
+                                    target = Some(rows.len());
+                                }
+                                rows.push(self.hud_nav_item(searching, cx).into_any_element());
                             }
                         }
                         let active = current == tab.id
@@ -181,7 +189,10 @@ impl SettingsView {
                                 this.open(s, true, window, cx)
                             }),
                         );
-                        list = list.child(
+                        if active && self.section == s {
+                            target = Some(rows.len());
+                        }
+                        rows.push(
                             div()
                                 .relative()
                                 .debug_selector(move || format!("page-{}", tab.id))
@@ -198,32 +209,86 @@ impl SettingsView {
                                         .debug_selector(move || {
                                             format!("subtab-changed-dot-{}", tab.id)
                                         })
-                                })),
+                                }))
+                                .into_any_element(),
                         );
                     }
                     if defaults
                         && !hud_inserted
                         && SettingsSection::PerformanceHud.supported_on_host()
                     {
-                        list = list.child(self.hud_nav_item(searching, cx));
+                        if self.section == SettingsSection::PerformanceHud {
+                            target = Some(rows.len());
+                        }
+                        rows.push(self.hud_nav_item(searching, cx).into_any_element());
                     }
                     continue;
                 }
-                list = list.child(nav_button_with_dot(
-                    ElementId::Name(format!("settings-nav-{}", s.id()).into()),
-                    s.icon(),
-                    s.label(),
-                    !searching && s == self.section,
-                    dot,
-                    cx,
-                    cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
-                ));
+                if self.section == s {
+                    target = Some(rows.len());
+                }
+                rows.push(
+                    nav_button_with_dot(
+                        ElementId::Name(format!("settings-nav-{}", s.id()).into()),
+                        s.icon(),
+                        s.label(),
+                        !searching && s == self.section,
+                        dot,
+                        cx,
+                        cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
+                    )
+                    .debug_selector(move || format!("settings-row-{}", s.id()))
+                    .into_any_element(),
+                );
             }
         }
-        list
+        self.nav_viewport(rows, target, searching, cx)
     }
 
-    pub(super) fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn nav_viewport(
+        &mut self,
+        rows: Vec<gpui_kit::AnyElement>,
+        target: Option<usize>,
+        searching: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let list = v_flex()
+            .id("settings-nav-list")
+            .flex_1()
+            .min_h_0()
+            .gap_0p5()
+            .overflow_y_scroll()
+            .track_scroll(&self.nav_scroll);
+        // Follow navigation and resizes, without fighting manual scrolling.
+        if target != self.last_revealed && !searching {
+            if let Some(index) = target {
+                // GPUI measures the viewport after the prepaint scroll pass.
+                // Reuse its new bounds on the next pass, including on first open.
+                let view = cx.weak_entity();
+                cx.defer(move |cx| {
+                    if let Err(error) = view.update(cx, |this, cx| {
+                        if this.last_revealed == Some(index) {
+                            this.nav_scroll.scroll_to_item(index);
+                            cx.notify();
+                        }
+                    }) {
+                        tracing::debug!(%error,"settings closed before navigation");
+                    }
+                });
+            }
+            self.last_revealed = target;
+        }
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(list.children(rows))
+            .flex()
+            .flex_col()
+            .vertical_scrollbar(&self.nav_scroll)
+    }
+
+    pub(super) fn render_nav(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let highlight_on = self.changed_index.is_some();
         let changed_count = self
             .changed_index

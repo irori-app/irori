@@ -148,6 +148,7 @@ impl EmulatorsView {
             .flatten();
 
         let (logo_w, logo_h) = platform_logo_box(&sys.id);
+        let logo_h = if badge.is_some() { rems(2.65) } else { logo_h };
         let logo = themed_system_logo(&sys.id, logo_w, logo_h, &sys.short, false, cx);
         let selector = format!("platform-card-{}", sys.id);
         let click_id = sys.id.clone();
@@ -215,10 +216,10 @@ impl EmulatorsView {
                 div()
                     .relative()
                     .w_full()
-                    .h(rems(6.2))
+                    .h(rems(5.6))
                     .px_4()
                     .when(badge.is_none(), |d| d.py_2p5())
-                    .when(badge.is_some(), |d| d.pt_6().pb_2())
+                    .when(badge.is_some(), |d| d.pt_9().pb_2())
                     .bg(gpui_kit::linear_gradient(
                         175.,
                         gpui_kit::linear_color_stop(accent.opacity(0.04), 0.),
@@ -237,6 +238,7 @@ impl EmulatorsView {
                     .w_full()
                     .px_3()
                     .py_2p5()
+                    .min_h(rems(4.6))
                     .gap_2()
                     .items_center()
                     .justify_between()
@@ -250,7 +252,7 @@ impl EmulatorsView {
                                     .text_sm()
                                     .font_semibold()
                                     .text_color(c.fg)
-                                    .truncate()
+                                    .whitespace_normal()
                                     .child(platform_display_name(sys)),
                             )
                             .child(
@@ -258,7 +260,7 @@ impl EmulatorsView {
                                     .text_xs()
                                     .text_color(if dl_pct.is_some() { c.primary } else { c.muted })
                                     .when(dl_pct.is_some(), |d| d.font_medium())
-                                    .truncate()
+                                    .whitespace_normal()
                                     .child(subtitle),
                             ),
                     )
@@ -303,9 +305,9 @@ impl EmulatorsView {
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, Option<usize>) {
         let Some(statuses) = self.statuses.clone() else {
-            return spinner_center().py_12().into_any_element();
+            return (spinner_center().py_12().into_any_element(), None);
         };
 
         let query = self.query(cx);
@@ -332,9 +334,13 @@ impl EmulatorsView {
             })
             .collect();
 
+        let matches = visible.len();
         if visible.is_empty() {
-            return EmptyState::new(IconName::SearchX, t("manage.emulators.platform.empty"))
-                .into_any_element();
+            return (
+                EmptyState::new(IconName::SearchX, t("manage.emulators.platform.empty"))
+                    .into_any_element(),
+                Some(0),
+            );
         }
 
         let should_split = self.maker_filter == MakerFilter::All
@@ -361,7 +367,7 @@ impl EmulatorsView {
                 .child(caption(title, cx))
                 .child(grid)
         };
-        if !yours.is_empty() && !rest.is_empty() {
+        let grid = if !yours.is_empty() && !rest.is_empty() {
             let yours_h = self
                 .card_handles
                 .get(..yours.len())
@@ -403,7 +409,8 @@ impl EmulatorsView {
                 .to_vec();
             self.build_card_grid(&all_sys, handles, &statuses, cols, window, cx)
                 .into_any_element()
-        }
+        };
+        (grid, Some(matches))
     }
 }
 

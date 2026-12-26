@@ -1,11 +1,12 @@
 //! Choice list, slider serialization, and shared UI widget helpers for the settings form.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Size, StyledExt as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, rems,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, rems,
 };
 use irori_core::settings::WineInstallation;
 use irori_core::{GameInfo, InstallPlatform, Runner};
@@ -68,6 +69,56 @@ pub(super) fn reset_icon_btn(
     btn.tooltip = Some(t("settings.field.use_default"));
     btn.debug_id = debug_id;
     btn.into_any_element()
+}
+
+impl super::SettingsForm {
+    pub(super) fn reset_path_btn(&self, path: &'static str, cx: &Context<Self>) -> AnyElement {
+        reset_icon_btn(
+            ElementId::Name(format!("reset-{path}").into()),
+            Some(format!("reset-{path}").into()),
+            Box::new(cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx))),
+        )
+    }
+
+    pub(super) fn switch_reset_btn(
+        &self,
+        path: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focus = window
+            .use_keyed_state(
+                ElementId::Name(format!("reset-focus-{path}").into()),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
+        let tip = t("settings.field.use_default");
+        let hover = irori_ui::surface::hover_wash(cx);
+        h_flex()
+            .id(ElementId::Name(format!("reset-{path}").into()))
+            .debug_selector(move || format!("reset-{path}"))
+            .role(gpui_kit::Role::Button)
+            .aria_label(tip.clone())
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
+            .track_focus(&focus)
+            .keyboard_focusable(cx)
+            .size(rems(1.5))
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(Icon::new(IconName::RotateCcw).xsmall())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Anchor traversal at this row even if the previous click focused
+                // another option. The reset disappears on the next frame.
+                focus.focus(window, cx);
+                window.focus_next(cx);
+                this.reset_field(path, window, cx);
+            }))
+            .into_any_element()
+    }
 }
 
 pub(super) fn divided_card(rows: Vec<AnyElement>, cx: &App) -> Div {

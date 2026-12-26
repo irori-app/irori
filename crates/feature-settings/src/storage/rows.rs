@@ -10,8 +10,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, div, relative, rems,
 };
-use irori_core::GameId;
 use irori_core::util::format_bytes;
+use irori_core::{GameId, Runner};
 use irori_services::storage::{CleanedUp, GameSize};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
@@ -82,12 +82,25 @@ pub(super) fn game_row(
         }
     }));
 
+    let origin = match id.runner {
+        Runner::Sideload => t("settings.storage.source_manual"),
+        Runner::Emulation => t("settings.storage.source_emulation"),
+        Runner::Launchers => t("settings.storage.source_launchers"),
+        store => SharedString::new_static(store.short_name()),
+    };
     let uninstall_tip = if row.can_uninstall {
         t("settings.storage.uninstall")
     } else {
         t_args(
             "settings.storage.managed_by",
-            &[("store", row.game.id.runner.store_name())],
+            &[(
+                "store",
+                if id.runner == Runner::Launchers {
+                    origin.as_ref()
+                } else {
+                    id.runner.store_name()
+                },
+            )],
         )
     };
     let mut uninstall_btn = CapsuleBtn::new(
@@ -155,12 +168,7 @@ pub(super) fn game_row(
                                         .text_color(played_color)
                                         .child(played_label(row.days)),
                                 )
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_color(c.muted)
-                                        .child(row.game.id.runner.short_name()),
-                                )
+                                .child(div().truncate().text_color(c.muted).child(origin))
                                 .when(show_drive_pill, |h| {
                                     h.child(
                                         div()

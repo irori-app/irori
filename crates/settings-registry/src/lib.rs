@@ -15,6 +15,7 @@
 //!
 //! The registry drives rendering order, grouping and the settings search.
 
+pub mod catalog;
 mod fields_app;
 mod fields_big_picture;
 mod fields_controller;
@@ -24,9 +25,12 @@ mod fields_gpu;
 mod fields_launch;
 mod fields_runtime;
 mod fields_wine;
+pub mod layout;
 mod options;
 mod primitives;
+pub mod sections;
 mod types;
+pub mod values;
 
 pub use options::NETWORK_MODE;
 pub use types::PanelLayoutMode;

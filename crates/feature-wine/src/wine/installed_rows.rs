@@ -162,6 +162,7 @@ impl WineManagerView {
                 })
                 .child(ellipsis_menu(
                     eid("managed-menu", &key),
+                    self.show_default_action(),
                     move |mut menu, _, _| {
                         let mut has_items = false;
                         if !is_default && let Some(w) = wine_def.clone() {
@@ -309,23 +310,27 @@ impl WineManagerView {
             .font_family(mono)
             .id(eid("sys-path", &suffix))
             .tooltip(move |win, cx| plain_tooltip(full_bin.clone(), win, cx));
-        let menu = ellipsis_menu(eid("sys-menu", &suffix), move |mut menu, _, _| {
-            if !is_default {
-                let wine = wine_def.clone();
-                menu = menu.item(view_menu_item(
-                    t("manage.wine.action.set_default"),
-                    IconName::Star,
-                    view.clone(),
-                    move |this, win, cx| this.set_default_wine(wine.clone(), win, cx),
-                ));
-            }
-            let rev = reveal.clone();
-            menu.item(
-                PopupMenuItem::new(t("manage.wine.open_folder"))
-                    .icon(IconName::FolderOpen)
-                    .on_click(move |_, _, cx| cx.reveal_path(&rev)),
-            )
-        });
+        let menu = ellipsis_menu(
+            eid("sys-menu", &suffix),
+            self.show_default_action(),
+            move |mut menu, _, _| {
+                if !is_default {
+                    let wine = wine_def.clone();
+                    menu = menu.item(view_menu_item(
+                        t("manage.wine.action.set_default"),
+                        IconName::Star,
+                        view.clone(),
+                        move |this, win, cx| this.set_default_wine(wine.clone(), win, cx),
+                    ));
+                }
+                let rev = reveal.clone();
+                menu.item(
+                    PopupMenuItem::new(t("manage.wine.open_folder"))
+                        .icon(IconName::FolderOpen)
+                        .on_click(move |_, _, cx| cx.reveal_path(&rev)),
+                )
+            },
+        );
         flat_list_row(is_default, ix == 0, cx)
             .child(
                 h_flex()
@@ -357,6 +362,7 @@ impl WineManagerView {
                                 t("manage.wine.action.set_default"),
                             )
                             .outline()
+                            .icon(IconName::Star)
                             .on_click(cx.listener(
                                 move |this, _, win, cx| {
                                     this.set_default_wine(wine.clone(), win, cx)

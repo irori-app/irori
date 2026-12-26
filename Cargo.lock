@@ -6775,6 +6775,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-emulation",
+ "irori-extensions",
  "irori-extras",
  "irori-prefix-ui",
  "irori-runtime",

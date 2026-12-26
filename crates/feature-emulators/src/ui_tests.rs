@@ -327,11 +327,12 @@ fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAp
         "emulators page fills wide viewports proportionally without a narrow max-width cap"
     );
     assert!(vcx.debug_bounds("emulators-search").is_some());
-    assert!(vcx.debug_bounds("maker-filter-sony").is_some());
+    assert!(vcx.debug_bounds("emulators-maker").is_some());
     assert!(vcx.debug_bounds("maker-filter-installed").is_some());
     assert!(vcx.debug_bounds("systems-attention-badge").is_none());
 
     // Filtering by Sony keeps PlayStation and hides Nintendo consoles.
+    click(&mut vcx, "emulators-maker");
     click(&mut vcx, "maker-filter-sony");
     assert!(vcx.debug_bounds("platform-card-psx").is_some());
     assert!(vcx.debug_bounds("platform-card-snes").is_none());

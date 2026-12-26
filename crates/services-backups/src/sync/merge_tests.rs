@@ -1151,3 +1151,40 @@ fn play_count_syncs_monotonically_and_with_playtime_only_scope() {
     round(&mut a, &mut b, t(60));
     assert_eq!(b.data.playtime["psn:PPSA01341_00"].play_count, Some(25));
 }
+
+#[test]
+fn removed_store_games_and_their_restore_reach_other_devices() {
+    let mut a = Device::new("a");
+    let mut b = Device::new("b");
+    let removed = irori_services::RemovedGame {
+        title: "Free Weekend".into(),
+        removed_at: rfc(t(-5)),
+    };
+    a.data.removed.insert("steam:10".into(), removed.clone());
+    round(&mut a, &mut b, t(0));
+    assert_eq!(b.data.removed.get("steam:10"), Some(&removed));
+
+    // Restored on the other computer: restored on both.
+    b.data.removed.remove("steam:10");
+    b.tick(t(10));
+    round(&mut b, &mut a, t(20));
+    round(&mut a, &mut b, t(30));
+    assert!(a.data.removed.is_empty());
+    assert!(b.data.removed.is_empty());
+}
+
+#[test]
+fn a_playtime_only_device_neither_sends_nor_takes_removed_games() {
+    let mut a = Device::new("a");
+    let mut deck = Device::new("deck");
+    deck.scope = Scope::PlaytimeOnly;
+    a.data
+        .removed
+        .insert("gog:7".into(), irori_services::RemovedGame::default());
+    deck.data
+        .removed
+        .insert("gog:8".into(), irori_services::RemovedGame::default());
+    round(&mut a, &mut deck, t(0));
+    assert!(!deck.data.removed.contains_key("gog:7"));
+    assert!(!a.data.removed.contains_key("gog:8"));
+}

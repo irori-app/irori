@@ -17,32 +17,22 @@ use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview, UiColors
 
 use crate::widgets::{SegmentedOption, capsule_choice};
 
-use super::{
-    APPEARANCE_COMPACT_MAX_W_REM, APPEARANCE_PREVIEW_RAIL_REM, APPEARANCE_SPLIT_MAX_W_REM,
-    APPEARANCE_SPLIT_REM, set_ui, ui_prefs, viewport_rem,
-};
+use super::{APPEARANCE_COMPACT_MAX_W_REM, APPEARANCE_SPLIT_REM, set_ui, ui_prefs, viewport_rem};
 
-/// Settings sidebar (`15 rem`) + collapsed outer app icon rail (`4.25 rem`).
-const SIDEBAR_CHROME_REM: f32 = 15.0 + 4.25;
-/// Split gap (`gap_5` = `1.25 rem`) between left controls and right preview rail.
-const SPLIT_GAP_REM: f32 = 1.25;
-/// Horizontal padding around the Appearance form (`px_5` container + `px_4` card).
-const FORM_CHROME_PADDING_REM: f32 = 4.5;
-
-/// Column count for the theme gallery derived from the actual content pane
-/// width (subtracting the Settings sidebar, collapsed app icon rail, padding,
-/// and the right-hand preview rail whenever the 2-column split is active).
+/// Leave room for the settings sidebar, icon rail and page padding. On wide
+/// pages the palette shares that space with the accent and wallpaper cards.
 pub(super) fn gallery_columns(window_rem: f32) -> u16 {
-    let pane_rem = (window_rem - SIDEBAR_CHROME_REM).max(0.0);
-    let form_rem = if window_rem >= APPEARANCE_SPLIT_REM {
-        let split_w = pane_rem.min(APPEARANCE_SPLIT_MAX_W_REM);
-        (split_w - APPEARANCE_PREVIEW_RAIL_REM - SPLIT_GAP_REM - FORM_CHROME_PADDING_REM).max(0.0)
+    let page = (window_rem - 19.25).min(APPEARANCE_COMPACT_MAX_W_REM) - 2.5;
+    let card = if window_rem >= APPEARANCE_SPLIT_REM {
+        (page - 0.75) * 0.5
     } else {
-        (pane_rem.min(APPEARANCE_COMPACT_MAX_W_REM) - FORM_CHROME_PADDING_REM).max(0.0)
+        page
     };
-    if form_rem < 36.0 {
+    if card < 20. {
+        1
+    } else if card < 28. {
         2
-    } else if form_rem < 50.0 {
+    } else if card < 40. {
         3
     } else {
         4

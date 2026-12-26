@@ -1,28 +1,28 @@
 //! The application settings page (`Route::Settings`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     rems,
 };
 use irori_ui::components::PageHeader;
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::{backend, models, nav};
 
+use gpui_kit::AppContext as _;
+mod addons;
 mod lazy;
 mod routing;
 mod search;
-mod sections;
 mod sidebar;
 mod subtabs;
+pub use irori_settings_registry::sections::SettingsSection;
 pub use lazy::SettingsMemory;
-pub use sections::SettingsSection;
 
 use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;
@@ -51,10 +51,13 @@ pub struct SettingsView {
     pub(super) backup: Option<Entity<BackupPanel>>,
     pub(super) about_system: Option<Entity<AboutSystemPanel>>,
     pub(super) preview: Option<Entity<AppearancePreview>>,
+    addons: Option<Entity<addons::Addons>>,
     pub(super) storage: Option<Entity<StoragePanel>>,
     pub(super) storage_sub: Option<Subscription>,
     pub(super) wine_view: Option<AnyView>,
     pub(super) emulators_view: Option<AnyView>,
+    nav_scroll: gpui_kit::ScrollHandle,
+    last_revealed: Option<usize>,
     pub(super) nav_focus: gpui_kit::FocusHandle,
     pub(super) content_focus: gpui_kit::FocusHandle,
     pub(super) images: Entity<irori_ui::art::LruImageCache>,
@@ -263,6 +266,11 @@ impl SettingsView {
                 let about = self.ensure_about_system(cx);
                 about.update(cx, |panel, cx| panel.ensure_loaded(window, cx));
             }
+            SettingsSection::Addons => {
+                self.addons
+                    .get_or_insert_with(|| cx.new(|_| addons::Addons::default()))
+                    .update(cx, |panel, cx| panel.refresh(window, cx));
+            }
             SettingsSection::Storage => {
                 let storage = self.ensure_storage(window, cx);
                 storage.update(cx, |s, cx| s.ensure_loaded(window, cx));
@@ -402,51 +410,6 @@ impl SettingsView {
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.section {
             SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
-            SettingsSection::Storage => {
-                let storage = self.storage.as_ref()?;
-                let s = storage.read(cx);
-                let freeable = s.selected_cleanup_bytes();
-                let show_free_up = freeable > 0 && !s.is_cleanup_tab();
-                let loading = s.loading();
-                let cleaning = s.cleaning();
-                Some(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("storage-rescan")
-                                .outline()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::RefreshCw)
-                                .label(t("settings.storage.rescan"))
-                                .loading(loading)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    let storage = this.ensure_storage(window, cx);
-                                    storage.update(cx, |s, cx| s.load(true, window, cx))
-                                })),
-                        )
-                        .when(show_free_up, |row| {
-                            row.child(
-                                Button::new("storage-header-free-up")
-                                    .primary()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::BrushCleaning)
-                                    .label(t_args(
-                                        "settings.storage.header_free_up",
-                                        &[("size", &irori_core::util::format_bytes(freeable))],
-                                    ))
-                                    .loading(cleaning)
-                                    .disabled(cleaning)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let storage = this.ensure_storage(window, cx);
-                                        storage.update(cx, |s, cx| {
-                                            s.confirm_selected_from_header(window, cx)
-                                        })
-                                    })),
-                            )
-                        })
-                        .into_any_element(),
-                )
-            }
             _ => None,
         }
     }
@@ -508,88 +471,6 @@ impl Render for SettingsView {
                     SettingsSection::Logs | SettingsSection::PerformanceHud
                 )) {
             self.embedded_content(section, cx)
-        } else if !searching && section == SettingsSection::Appearance {
-            let wide_split = crate::appearance::use_wide_split(window);
-            if wide_split {
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .w_full()
-                    .max_w(rems(crate::appearance::APPEARANCE_SPLIT_MAX_W_REM))
-                    .px_5()
-                    .pt_4()
-                    .gap_3()
-                    .child(PageHeader::new(section.label()))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .items_stretch()
-                            .gap_5()
-                            .child(
-                                div()
-                                    .id("settings-content")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .overflow_y_scrollbar()
-                                    .child(v_flex().w_full().pb_10().child(self.app_form.clone())),
-                            )
-                            .child(
-                                v_flex()
-                                    .w(rems(crate::appearance::APPEARANCE_PREVIEW_RAIL_REM))
-                                    .flex_shrink_0()
-                                    .pt_2()
-                                    .pb_6()
-                                    .children(self.preview.clone()),
-                            ),
-                    )
-                    .into_any_element()
-            } else {
-                let hairline = irori_ui::surface::hairline_color(cx);
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .w_full()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(hairline)
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(rems(crate::appearance::APPEARANCE_COMPACT_MAX_W_REM))
-                                    .px_5()
-                                    .pt_4()
-                                    .pb_3()
-                                    .gap_2()
-                                    .child(PageHeader::new(section.label()))
-                                    .children(self.preview.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("settings-content")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(rems(crate::appearance::APPEARANCE_COMPACT_MAX_W_REM))
-                                    .px_5()
-                                    .pt_2()
-                                    .pb_10()
-                                    .child(self.app_form.clone()),
-                            ),
-                    )
-                    .into_any_element()
-            }
         } else {
             let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
             let subtabs = (!searching
@@ -631,11 +512,19 @@ impl Render for SettingsView {
                 self.render_search(cx)
             } else {
                 match section {
+                    SettingsSection::Appearance => v_flex()
+                        .w_full()
+                        .gap_3()
+                        .children(self.preview.clone())
+                        .child(self.app_form.clone())
+                        .into_any_element(),
                     SettingsSection::General
-                    | SettingsSection::Appearance
                     | SettingsSection::Controller
                     | SettingsSection::Media
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
+                    SettingsSection::Addons => {
+                        opt_el(self.addons.clone().map(IntoElement::into_any_element))
+                    }
                     SettingsSection::Storage => {
                         opt_el(self.storage.clone().map(IntoElement::into_any_element))
                     }

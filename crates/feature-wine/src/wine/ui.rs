@@ -553,6 +553,7 @@ pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
 
 pub(super) fn ellipsis_menu(
     id: ElementId,
+    show_label: bool,
     build: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
     Button::new(id)
@@ -560,6 +561,9 @@ pub(super) fn ellipsis_menu(
         .small()
         .rounded_full()
         .icon(IconName::Ellipsis)
+        .when(show_label, |b| {
+            b.label(t("manage.wine.action.more")).outline()
+        })
         .accessibility_label(t("manage.wine.action.more"))
         .dropdown_menu(build)
         .into_any_element()

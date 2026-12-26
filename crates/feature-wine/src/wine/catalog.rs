@@ -421,7 +421,7 @@ impl WineManagerView {
         let c = UiColors::of(cx);
         let picker: AnyElement = if total_installed > 0 {
             div()
-                .w(if is_narrow { rems(16.5) } else { rems(22.5) })
+                .w(rems(15.))
                 .max_w_full()
                 .child(wine_capsule_select(&self.default_select, false, window, cx))
                 .into_any_element()
@@ -494,31 +494,30 @@ impl WineManagerView {
                             .min_w_0()
                             .gap_2()
                             .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .text_sm()
+                                div()
+                                    .text_lg()
                                     .font_semibold()
-                                    .text_color(c.primary)
-                                    .child(Icon::new(IconName::Star).small())
                                     .child(t("manage.wine.controls.default_label")),
                             )
+                            .when(total_installed > 0, |col| {
+                                col.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(muted_color(cx))
+                                        .child(t("manage.wine.installed.default_inherit_note")),
+                                )
+                            })
                             .child(
                                 h_flex()
                                     .items_center()
                                     .gap_2()
                                     .flex_wrap()
                                     .child(picker)
+                                    .child(self.build_actions(window, cx))
                                     .children(pinned),
                             )
                             .when_some(policy, |col, label| {
                                 col.child(div().text_xs().font_semibold().child(label))
-                            })
-                            .when(total_installed > 0, |col| {
-                                col.child(muted_xs(
-                                    t("manage.wine.installed.default_inherit_note"),
-                                    cx,
-                                ))
                             })
                             .when(
                                 total_installed == 0 && self.selected_source.is_some() && is_narrow,
@@ -552,8 +551,8 @@ impl WineManagerView {
                                     ))
                                 })
                                 .clone())
-                            .w(rems(15.))
-                            .h(rems(8.2)),
+                            .w(rems(12.))
+                            .h(rems(7.5)),
                         )
                     }),
             )

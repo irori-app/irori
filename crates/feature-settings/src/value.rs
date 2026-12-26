@@ -2,7 +2,6 @@
 //! conversion and validation, override planning and list-editor rules.
 
 use anyhow::{Context as _, Result};
-use irori_core::GamescopeSettings;
 use irori_core::settings::{GameSettings, GameSettingsOverrides};
 use irori_ui::i18n::{t, t_args};
 use serde::Serialize;
@@ -14,25 +13,7 @@ use crate::registry::TextKind;
 /// First segment of a dotted path: the key stored in a game's override map.
 pub use irori_settings_registry::override_key;
 
-/// The value at a dotted path.
-pub fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
-    path.split('.').try_fold(root, |v, seg| v.get(seg))
-}
-
-/// The boolean at a dotted path; false when it isn't one. Gamescope's switch
-/// has no stored value until it is first used, so it is read as Irori reads
-/// it at launch.
-pub fn bool_at(root: &Value, path: &str) -> bool {
-    if path == "gamescope.iroriEnabled" {
-        return root
-            .get("gamescope")
-            .and_then(|v| serde_json::from_value::<GamescopeSettings>(v.clone()).ok())
-            .is_some_and(|g| g.is_enabled());
-    }
-    get_path(root, path)
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-}
+pub use irori_settings_registry::values::{bool_at, get_path};
 
 /// Set the value at a dotted path, creating intermediate objects. Returns
 /// false when an intermediate value is not an object.
