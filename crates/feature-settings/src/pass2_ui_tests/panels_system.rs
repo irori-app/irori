@@ -403,6 +403,9 @@ fn crash_report_sheet_loads_synthetic_file_and_formats_metadata(cx: &mut TestApp
         draw_twice(&mut vcx);
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
+    for id in ["crash-upload", "crash-show-file", "crash-logs"] {
+        assert!(vcx.debug_bounds(id).is_some(), "missing {id} in the sheet");
+    }
 }
 
 #[gpui_kit::test]

@@ -12,8 +12,8 @@ use irori_core::process::CancellationToken;
 use irori_core::{GameId, HostPlatform, InstallPlatform, Runner, WineInstallation, WineKind};
 use irori_extras::anticheat::AntiCheatStatus;
 use irori_services::troubleshoot::{
-    Detail, Diagnosis, Finding, Fix, LaunchHint, MAP_COUNT_WANTED, map_count_commands,
-    ptrace_scope_commands,
+    Detail, Diagnosis, DiagnosticStep, Finding, Fix, LaunchHint, MAP_COUNT_WANTED,
+    map_count_commands, ptrace_scope_commands,
 };
 use serde_json::Value;
 
@@ -266,13 +266,22 @@ pub fn best_alternative_wine(
     candidates.first().map(|w| (*w).clone())
 }
 
-fn capture_undo(id: &GameId, keys: &[&str], cx: &App) -> Undo {
-    let overrides = backend(cx).settings.overrides(id);
-    let saved = keys
-        .iter()
-        .map(|k| ((*k).to_string(), overrides.0.get(*k).cloned()))
-        .collect();
-    Undo(saved)
+fn settings_changes(action: &CardAction) -> Vec<(&'static str, Option<Value>)> {
+    let yes = Some(Value::Bool(true));
+    match action {
+        CardAction::TryWine(w) => vec![("wineVersion", Some(serde_json::json!(w)))],
+        CardAction::Fix(fix) => match fix {
+            Fix::ClearTargetExe => vec![("targetExe", None)],
+            Fix::LaunchViaGogGalaxy => vec![("iroriGogLaunchMode", Some("galaxy".into()))],
+            Fix::AntiCheatRuntimes => vec![("eacRuntime", yes.clone()), ("battlEyeRuntime", yes)],
+            Fix::SteamRuntime => vec![("steamRuntime", Some("umu-scout".into()))],
+            Fix::EnableDxvk => vec![("autoInstallDxvk", yes)],
+            Fix::EnableVkd3d => vec![("autoInstallVkd3d", yes)],
+            Fix::UseFsync => vec![("enableEsync", Some(false.into())), ("enableFsync", yes)],
+            _ => vec![],
+        },
+        _ => vec![],
+    }
 }
 
 /// Restore per-game settings saved in `undo`.
@@ -315,195 +324,136 @@ pub fn run_fix(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<anyhow::Result<Option<Undo>>> {
-    let b = backend(cx);
-    match action {
-        CardAction::None => Task::ready(Ok(None)),
-        CardAction::CopyCommand(cmd) => {
-            cx.write_to_clipboard(ClipboardItem::new_string(cmd));
-            crate::toast::Toast::success(t("ui.logs.command_copied")).push(window, cx);
-            Task::ready(Ok(None))
-        }
-        CardAction::TryWine(wine) => {
-            let saved = capture_undo(&id, &["wineVersion"], cx);
-            if let Ok(value) = serde_json::to_value(&wine) {
-                b.settings.set_game_value(&id, "wineVersion", Some(value));
-            }
-            b.clear_crash_diagnosis(&id);
-            crate::hooks::play_game(id.clone(), window, cx);
-            push_undo_toast(id, saved.clone(), window, cx);
-            Task::ready(Ok(Some(saved)))
-        }
-        CardAction::BundledRedists(paths) => {
-            let gid = id.clone();
-            let handle = window.window_handle();
-            let task = crate::run(cx, async move {
-                b.install_bundled_redists(&gid, paths).await?;
-                Ok(())
-            });
-            cx.spawn(async move |cx| {
-                task.await?;
-                let _ = handle.update(cx, |_, window, cx| {
-                    backend(cx).clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id, window, cx);
-                });
-                Ok(None)
-            })
-        }
-        CardAction::Fix(fix) => {
-            b.mark_fix_tried(&id, &fix);
-            if let Some(cmd) = terminal_command(&fix) {
-                cx.write_to_clipboard(ClipboardItem::new_string(cmd));
-                crate::toast::Toast::success(t("ui.logs.command_copied")).push(window, cx);
-                return Task::ready(Ok(None));
-            }
-            match fix {
-                Fix::ClearTargetExe => {
-                    let saved = capture_undo(&id, &["targetExe"], cx);
-                    b.settings.set_game_value(&id, "targetExe", None);
-                    b.clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id.clone(), window, cx);
-                    push_undo_toast(id, saved.clone(), window, cx);
-                    Task::ready(Ok(Some(saved)))
-                }
-                Fix::LaunchViaGogGalaxy => {
-                    let saved = capture_undo(&id, &["iroriGogLaunchMode"], cx);
-                    b.settings.set_game_value(
-                        &id,
-                        "iroriGogLaunchMode",
-                        Some(Value::String("galaxy".into())),
-                    );
-                    b.clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id.clone(), window, cx);
-                    push_undo_toast(id, saved.clone(), window, cx);
-                    Task::ready(Ok(Some(saved)))
-                }
-                Fix::AntiCheatRuntimes => {
-                    let keys = ["eacRuntime", "battlEyeRuntime"];
-                    let saved = capture_undo(&id, &keys, cx);
-                    for key in keys {
-                        b.settings.set_game_value(&id, key, Some(Value::Bool(true)));
-                    }
-                    b.clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id.clone(), window, cx);
-                    push_undo_toast(id, saved.clone(), window, cx);
-                    Task::ready(Ok(Some(saved)))
-                }
-                Fix::SteamRuntime => {
-                    let saved = capture_undo(&id, &["steamRuntime"], cx);
-                    b.settings.set_game_value(
-                        &id,
-                        "steamRuntime",
-                        Some(Value::String("umu-scout".into())),
-                    );
-                    b.clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id.clone(), window, cx);
-                    push_undo_toast(id, saved.clone(), window, cx);
-                    Task::ready(Ok(Some(saved)))
-                }
-                Fix::EnableDxvk | Fix::EnableVkd3d | Fix::UseFsync => {
-                    let pairs: &[(&str, bool)] = match fix {
-                        Fix::EnableDxvk => &[("autoInstallDxvk", true)],
-                        Fix::EnableVkd3d => &[("autoInstallVkd3d", true)],
-                        _ => &[("enableEsync", false), ("enableFsync", true)],
-                    };
-                    let keys: Vec<&str> = pairs.iter().map(|(k, _)| *k).collect();
-                    let saved = capture_undo(&id, &keys, cx);
-                    for (key, value) in pairs {
-                        b.settings
-                            .set_game_value(&id, key, Some(Value::Bool(*value)));
-                    }
-                    b.clear_crash_diagnosis(&id);
-                    crate::hooks::play_game(id.clone(), window, cx);
-                    push_undo_toast(id, saved.clone(), window, cx);
-                    Task::ready(Ok(Some(saved)))
-                }
-                Fix::OpenRedistUrl { url, .. } => {
-                    if let Some(valid) = crate::web_url(url) {
-                        cx.open_url(&valid);
-                    }
-                    Task::ready(Ok(None))
-                }
-                Fix::ProgramSettings => {
-                    navigate(Route::GameSettings(id, "launch".into()), cx);
-                    Task::ready(Ok(None))
-                }
-                Fix::VerifyFiles => {
-                    let gid = id.clone();
-                    let task = crate::run(cx, async move {
-                        if !b.is_online() {
-                            anyhow::bail!("{}", t("ui.diagnostics.fix.verify_offline"));
-                        }
-                        b.repair(&gid).await
-                    });
-                    cx.spawn(async move |_| {
-                        task.await?;
-                        Ok(None)
-                    })
-                }
-                Fix::StopWineserver => {
-                    let gid = id.clone();
-                    let handle = window.window_handle();
-                    let task = crate::run(cx, async move { b.stop_prefix_wineserver(&gid).await });
-                    cx.spawn(async move |cx| {
-                        task.await?;
-                        let _ = handle.update(cx, |_, window, cx| {
-                            backend(cx).clear_crash_diagnosis(&id);
-                            crate::hooks::play_game(id, window, cx);
-                        });
-                        Ok(None)
-                    })
-                }
-                Fix::ApplyGamingProfile => {
-                    let gid = id.clone();
-                    let handle = window.window_handle();
-                    let task = crate::run(cx, async move {
-                        let report = Box::pin(b.apply_prefix_profile(
-                            &gid,
-                            PROFILE_GAMING_ID,
-                            CancellationToken::new(),
-                        ))
-                        .await?;
-                        if report.has_failures() && report.installed_count() == 0 {
-                            anyhow::bail!(
-                                "Failed to install Gaming profile components: {}",
-                                report.failed_verbs().join(", ")
-                            );
-                        }
-                        Ok(())
-                    });
-                    cx.spawn(async move |cx| {
-                        task.await?;
-                        let _ = handle.update(cx, |_, window, cx| {
-                            backend(cx).clear_crash_diagnosis(&id);
-                            crate::hooks::play_game(id, window, cx);
-                        });
-                        Ok(None)
-                    })
-                }
-                Fix::Winetricks(verbs) => {
-                    let verb_list: Vec<String> = verbs.iter().map(|v| (*v).to_string()).collect();
-                    let gid = id.clone();
-                    let handle = window.window_handle();
-                    let task = crate::run(cx, async move {
-                        Box::pin(b.install_prefix_verbs(&gid, verb_list)).await
-                    });
-                    cx.spawn(async move |cx| {
-                        task.await?;
-                        let _ = handle.update(cx, |_, window, cx| {
-                            backend(cx).clear_crash_diagnosis(&id);
-                            crate::hooks::play_game(id, window, cx);
-                        });
-                        Ok(None)
-                    })
-                }
-                Fix::MapCount
-                | Fix::PtraceScope(_)
-                | Fix::VulkanDriver(_)
-                | Fix::InstallProtontricks(_)
-                | Fix::NativeLibraryCommand(_) => Task::ready(Ok(None)),
-            }
-        }
+    run_cancellable_fix(id, action, CancellationToken::new(), window, cx)
+}
+
+pub(crate) fn command_note(cmd: &str) -> SharedString {
+    t(if cmd == ptrace_scope_commands(3).join("\n") {
+        "ui.diagnostics.debug_restart"
+    } else if cmd == ptrace_scope_commands(2).join("\n") {
+        "ui.diagnostics.debug_now"
+    } else {
+        "ui.diagnostics.command_note"
+    })
+}
+
+pub(crate) fn review_copy(text: String, command: bool, window: &mut Window, cx: &mut App) {
+    let (title, detail, toast) = if command {
+        (
+            t("ui.diagnostics.fix.copy_command"),
+            command_note(&text),
+            t("ui.logs.command_copied"),
+        )
+    } else {
+        (
+            t("ui.diagnostics.evidence"),
+            t("ui.logs.review"),
+            t("ui.logs.snippet_copied"),
+        )
+    };
+    irori_ui_kit::components::review_text::TextReview {
+        title,
+        detail,
+        accept: t("ui.logs.copy"),
+        cancel: t("ui.backups.cancel"),
+        previous: t("ui.collections.previous"),
+        next: t("ui.collections.next"),
     }
+    .open(text, window, cx, move |value, w, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+        crate::toast::Toast::success(toast.clone()).push(w, cx);
+    });
+}
+
+pub(crate) fn run_cancellable_fix(
+    id: GameId,
+    action: CardAction,
+    cancel: CancellationToken,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<anyhow::Result<Option<Undo>>> {
+    let b = backend(cx);
+    if cancel.is_cancelled() {
+        return Task::ready(Ok(None));
+    }
+    if let CardAction::Fix(fix) = &action {
+        if let Some(cmd) = terminal_command(fix) {
+            review_copy(cmd, true, window, cx);
+            return Task::ready(Ok(None));
+        }
+        b.mark_fix_tried(&id, fix);
+    }
+    let changes = settings_changes(&action);
+    if !changes.is_empty() {
+        let old = b.settings.overrides(&id);
+        let mut saved = Undo::default();
+        for (key, value) in changes {
+            saved.0.push((key.to_owned(), old.0.get(key).cloned()));
+            b.settings.set_game_value(&id, key, value);
+        }
+        b.clear_crash_diagnosis(&id);
+        crate::hooks::play_game(id.clone(), window, cx);
+        push_undo_toast(id, saved.clone(), window, cx);
+        return Task::ready(Ok(Some(saved)));
+    }
+    match action {
+        CardAction::None => return Task::ready(Ok(None)),
+        CardAction::CopyCommand(cmd) => {
+            review_copy(cmd, true, window, cx);
+            return Task::ready(Ok(None));
+        }
+        CardAction::Fix(Fix::OpenRedistUrl { url, .. }) => {
+            if let Some(valid) = crate::web_url(url) {
+                cx.open_url(&valid);
+            }
+            return Task::ready(Ok(None));
+        }
+        CardAction::Fix(Fix::ProgramSettings) => {
+            navigate(Route::GameSettings(id, "launch".into()), cx);
+            return Task::ready(Ok(None));
+        }
+        _ => {}
+    }
+    let gid = id.clone();
+    let retry = !matches!(action, CardAction::Fix(Fix::VerifyFiles));
+    let handle = window.window_handle();
+    let stop = cancel.clone();
+    let task = crate::run(cx, async move {
+        let step = match action {
+            CardAction::Fix(Fix::VerifyFiles) => {
+                anyhow::ensure!(b.is_online(), "{}", t("ui.diagnostics.fix.verify_offline"));
+                DiagnosticStep::VerifyFiles
+            }
+            CardAction::Fix(Fix::Winetricks(verbs)) => {
+                DiagnosticStep::PrefixVerbs(verbs.into_iter().map(str::to_owned).collect())
+            }
+            CardAction::BundledRedists(paths) => DiagnosticStep::Bundled(paths),
+            CardAction::Fix(Fix::StopWineserver) => return b.stop_prefix_wineserver(&gid).await,
+            CardAction::Fix(Fix::ApplyGamingProfile) => {
+                let report =
+                    Box::pin(b.apply_prefix_profile(&gid, PROFILE_GAMING_ID, stop)).await?;
+                anyhow::ensure!(
+                    !report.has_failures() || report.installed_count() > 0,
+                    "{} · {}",
+                    t("ui.logs.fix_failed"),
+                    report.failed_verbs().join(", ")
+                );
+                return Ok(());
+            }
+            _ => anyhow::bail!("{}", t("ui.logs.fix_failed")),
+        };
+        Box::pin(b.run_diagnostic_step(&gid, step, stop)).await
+    });
+    cx.spawn(async move |cx| {
+        task.await?;
+        if retry && !cancel.is_cancelled() {
+            handle.update(cx, |_, window, cx| {
+                backend(cx).clear_crash_diagnosis(&id);
+                crate::hooks::play_game(id, window, cx);
+            })?;
+        }
+        Ok(None)
+    })
 }
 
 #[cfg(test)]

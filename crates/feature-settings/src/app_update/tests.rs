@@ -192,3 +192,58 @@ fn notes_url_prefers_staged_or_rolled_back_version_when_available_is_missing() {
     let source = status(InstallKind::Source, SelfInstall::Unavailable);
     assert_eq!(notes_url(&source), None);
 }
+
+#[gpui_kit::test]
+fn about_update_install_restart_and_terminal_confirm_before_acting(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    let (window, _panel) = crate::ui_tests::open(cx, |_, cx| super::AppUpdatePanel::new(cx));
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    for (id, mut current) in [
+        (
+            "app-update-install",
+            status(InstallKind::Manual, SelfInstall::Idle),
+        ),
+        (
+            "app-update-restart",
+            status(
+                InstallKind::Manual,
+                SelfInstall::Ready {
+                    version: "1.4.0".into(),
+                },
+            ),
+        ),
+        (
+            "app-update-run-terminal",
+            status(
+                InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
+                SelfInstall::Unavailable,
+            ),
+        ),
+    ] {
+        current.can_run_in_terminal = true;
+        vcx.update(|w, cx| {
+            irori_ui::models(cx).app_update.clone().update(cx, |m, cx| {
+                m.status = current.clone();
+                cx.notify()
+            });
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        for action in [id, "about-update-cancel"] {
+            let b = vcx
+                .debug_bounds(action)
+                .unwrap_or_else(|| panic!("missing {action}"));
+            vcx.simulate_click(b.center(), Default::default());
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|w, cx| w.has_active_dialog(cx)), action == id);
+        }
+        assert_eq!(
+            vcx.read(|cx| irori_ui::models(cx).app_update.read(cx).status.clone()),
+            current
+        );
+    }
+}

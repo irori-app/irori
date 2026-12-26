@@ -66,14 +66,13 @@ fn check_edits(target: FormTarget, cx: &mut TestAppContext) {
                 if actual != before || form.value(path).cloned().unwrap_or_default() != before {
                     errors.push(format!("{path}: reset to {actual}, expected {before}"));
                 }
-                if let FormTarget::Game(id) = &form.target {
-                    if store
+                if let FormTarget::Game(id) = &form.target
+                    && store
                         .settings
                         .overrides(id)
                         .is_overridden(field.override_key())
-                    {
-                        errors.push(format!("{path}: retained override"));
-                    }
+                {
+                    errors.push(format!("{path}: retained override"));
                 }
                 checked += 1;
                 println!("roundtrip {:?} {path}", form.target);

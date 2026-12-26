@@ -465,7 +465,7 @@ impl LogViewer {
                         .xsmall()
                         .ghost()
                         .rounded(px(999.))
-                        .label(t("ui.logs.clear"))
+                        .label(t("ui.logs.reset_filters"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.reset_filters(window, cx);
                         })),

@@ -149,7 +149,13 @@ impl SettingsForm {
     /// hardware-blocked or runner/platform-inapplicable fields on per-game
     /// views while keeping dependent child toggles discoverable.
     pub(super) fn matches_search_query(&self, f: &FieldSpec, q: &str) -> bool {
-        if !f.matches(q) {
+        // Replay subkeys only exist in storage. Send matching searches to the
+        // one editable panel rather than exposing duplicate, disconnected rows.
+        let replay_match = f.path == "panel.replay"
+            && crate::registry::FIELDS
+                .iter()
+                .any(|key| key.path.starts_with("iroriReplay.") && key.matches(q));
+        if !replay_match && !f.matches(q) {
             return false;
         }
         if f.path.starts_with("iroriReplay.")

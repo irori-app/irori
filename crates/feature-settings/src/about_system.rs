@@ -2,6 +2,7 @@
 //! hardware/display/tool diagnostics, help and feedback, and collapsible
 //! third-party software notices.
 
+mod draft;
 mod sysinfo_cards;
 mod sysinfo_format;
 
@@ -62,6 +63,7 @@ pub(crate) struct AboutSystemPanel {
     pub(super) pci_expanded: bool,
     pub(super) modes_expanded: HashSet<usize>,
     credits_expanded: bool,
+    tools_expanded: bool,
     reporting: bool,
 }
 
@@ -77,6 +79,7 @@ impl AboutSystemPanel {
             pci_expanded: false,
             modes_expanded: HashSet::new(),
             credits_expanded: false,
+            tools_expanded: false,
             reporting: false,
         }
     }
@@ -136,7 +139,9 @@ impl AboutSystemPanel {
             self.reporting = true;
             cx.notify();
         }
-        let task = feedback::open(way, window, cx);
+        let task = feedback::prepare(way, window, cx, move |label, body, window, cx| {
+            draft::edit(way, label, body, window, cx);
+        });
         cx.spawn(async move |this, cx| {
             task.await;
             let _ = this.update(cx, |this, cx| {
@@ -161,6 +166,7 @@ impl AboutSystemPanel {
     #[cfg(test)]
     pub(crate) fn expand_disclosures_for_test(&mut self, cx: &mut Context<Self>) {
         (self.pci_expanded, self.credits_expanded) = (true, true);
+        self.tools_expanded = true;
         self.modes_expanded.insert(0);
         cx.notify();
     }
@@ -226,6 +232,7 @@ impl AboutSystemPanel {
                     .pl(rems(2.75))
                     .child(
                         Button::new("feedback-settings.about.feedback.report")
+                            .debug_selector(|| "about-report".into())
                             .outline()
                             .xsmall()
                             .rounded(CAPSULE_RADIUS)
@@ -238,6 +245,7 @@ impl AboutSystemPanel {
                     )
                     .child(
                         Button::new("about-open-logs")
+                            .debug_selector(|| "about-logs".into())
                             .ghost()
                             .xsmall()
                             .rounded(CAPSULE_RADIUS)
@@ -256,6 +264,7 @@ impl AboutSystemPanel {
                 div().min_w_0().flex().child(
                     h_flex()
                         .id(id)
+                        .debug_selector(move || way.label_key().into())
                         .keyboard_focusable(cx)
                         .size_full()
                         .min_w_0()
@@ -290,13 +299,13 @@ impl AboutSystemPanel {
                 t("settings.about.feedback.title"),
                 cx,
             ))
-            .child(onboarding)
             .child(bordered_two_col(
                 std::iter::once(report_tile).chain(other_tiles),
                 narrow,
                 c.hairline,
                 cx,
             ))
+            .child(onboarding)
             .into_any_element()
     }
 
@@ -351,7 +360,10 @@ impl AboutSystemPanel {
                     .children(chips),
             ));
         }
-        group_panel(cx).mt_1().child(box_).into_any_element()
+        group_panel(cx)
+            .debug_selector(|| "about-credits".into())
+            .child(box_)
+            .into_any_element()
     }
 }
 
@@ -365,8 +377,6 @@ impl Render for AboutSystemPanel {
             .gap_3()
             .child(self.app_update.clone())
             .child(self.render_system_section(narrow, cx))
-            .child(self.render_feedback_section(narrow, cx))
-            .child(self.render_credits_section(cx))
     }
 }
 
@@ -526,3 +536,6 @@ fn onboarding_item(
         .child(tile_lead(icon, TileTone::Info, title_key, help_key, cx))
         .child(div().flex_shrink_0().child(trailing))
 }
+
+#[cfg(test)]
+mod tests;

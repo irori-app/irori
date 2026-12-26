@@ -3910,3 +3910,75 @@ fn active_graphics_defaults_can_be_retired_independently(cx: &mut TestAppContext
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn logs_quick_controls_keep_the_launch_preference(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+    let (handle, _) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.disable_logs = false;
+            s.show_log_on_launch = false;
+        });
+        SettingsView::new("logs".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for (id, expected) in [
+        ("hub-launch-switch", (true, true)),
+        ("hub-record-switch", (false, true)),
+        ("hub-launch-switch", (false, true)),
+        ("hub-record-switch", (true, true)),
+    ] {
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        let pos = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        vcx.simulate_click(pos, Default::default());
+        vcx.run_until_parked();
+        let actual = vcx.read(|cx| {
+            let state = &irori_ui::models(cx).settings.read(cx).app;
+            (!state.disable_logs, state.show_log_on_launch)
+        });
+        assert_eq!(actual, expected, "after {id}");
+    }
+}
+
+#[gpui_kit::test]
+fn search_exact_keys_reveal_their_owning_controls(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, c| SettingsView::new("general".into(), w, c));
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let mut results = vec![];
+    let cases = [
+        ("iroriReplay.quality", "panel.replay"),
+        ("iroriUi.startMaximized", "iroriUi.startMaximized"),
+        ("panel.web-debrid", "panel.web-debrid"),
+        ("iroriNotificationEmoji", "iroriNotificationEmoji"),
+    ];
+    for (query, _) in cases {
+        vcx.update_window(handle, |_, w, cx| {
+            view.update(cx, |v, cx| v.set_section("general", w, cx));
+            view.read(cx)
+                .search_input()
+                .read(cx)
+                .focus_handle(cx)
+                .focus(w, cx);
+        })
+        .unwrap();
+        vcx.simulate_input(query);
+        vcx.run_until_parked();
+        results.push(vcx.read(|cx| {
+            let v = view.read(cx);
+            v.app_form
+                .read(cx)
+                .first_visible_field()
+                .or_else(|| v.defaults_form.as_ref()?.read(cx).first_visible_field())
+                .map(|spec| spec.path)
+        }));
+    }
+    assert_eq!(results, cases.map(|(_, p)| Some(p)));
+}

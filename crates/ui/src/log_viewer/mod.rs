@@ -4,11 +4,13 @@
 //! Features event-driven `notify` file tailing with automatic bottom-pinning,
 //! friendly source names, harmless-entry classification, inline row expansion
 //! (±2 lines of context), automatic home-path redaction (`~`), and a single
-//! 1-click Diagnostics card for games.
+//! Diagnostics card with a review step before making changes.
 
 mod actions;
 pub use actions::open_folder_async;
 mod diagnostic;
+#[cfg(test)]
+mod review_tests;
 mod rows;
 mod toolbar;
 
@@ -109,6 +111,7 @@ pub struct LogViewer {
     pending_bundled: Vec<PathBuf>,
     applying_fix: bool,
     fix_task: Option<Task<()>>,
+    fix_cancel: Option<irori_core::process::CancellationToken>,
     last_undo: Option<Undo>,
     list_state: ListState,
     list_width: Rc<Cell<Pixels>>,
@@ -180,6 +183,7 @@ impl LogViewer {
             pending_bundled: Vec::new(),
             applying_fix: false,
             fix_task: None,
+            fix_cancel: None,
             last_undo: None,
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
             list_width: Rc::new(Cell::new(px(0.))),
@@ -260,6 +264,7 @@ impl LogViewer {
         self.pending_bundled.clear();
         self.applying_fix = false;
         self.fix_task = None;
+        self.fix_cancel = None;
         self.last_undo = None;
         self.list_state.reset(0);
         self.state = LoadState::Idle;
@@ -420,6 +425,9 @@ impl LogViewer {
                 self.truncated = false;
                 self.lines = Arc::default();
                 self.verdict = Verdict::default();
+                self.diagnosis = None;
+                self.diagnostic_stamp = None;
+                self.launch_summary = LaunchSummary::default();
                 self.state = LoadState::Missing;
             }
             Ok(Some((stamp, Some(tail)))) => {
@@ -464,6 +472,7 @@ impl LogViewer {
             return;
         };
         self.diagnostic_stamp = self.stamp;
+        let source = (self.options.game_id.clone(), self.stamp);
         let b = backend(cx);
         let task = crate::run(
             cx,
@@ -474,19 +483,24 @@ impl LogViewer {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if diag.exit_code == Some(0) {
-                    this.last_undo = None;
+                if (this.options.game_id.clone(), this.stamp) != source {
+                    return;
                 }
-                let ev_line = diag.first_evidence_line();
                 this.diagnosis = Some(diag);
-                this.update_highlighted_row(ev_line);
+                this.update_highlighted_row();
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn update_highlighted_row(&mut self, evidence_line: Option<usize>) {
+    fn update_highlighted_row(&mut self) {
+        let evidence_line = self.diagnosis.as_ref().and_then(|diag| {
+            let text = diag.findings.iter().find_map(|f| f.line())?.trim();
+            diag.first_evidence_line()
+                .filter(|&i| self.lines.get(i).is_some_and(|l| l.raw.trim() == text))
+                .or_else(|| self.lines.iter().rposition(|l| l.raw.trim() == text))
+        });
         self.highlighted_row = evidence_line.and_then(|target| {
             self.rows
                 .iter()
@@ -509,11 +523,7 @@ impl LogViewer {
             self.expanded_row = None;
         }
         self.list_state.reset(self.rows.len());
-        let ev_line = self
-            .diagnosis
-            .as_ref()
-            .and_then(|d| d.first_evidence_line());
-        self.update_highlighted_row(ev_line);
+        self.update_highlighted_row();
         cx.notify();
     }
 

@@ -100,7 +100,7 @@ const IDEA_BODY: &str = "Kind: idea (enhancement)\n\n### What Irori could do\n\n
 const QUESTION_BODY: &str = "Kind: question\n\n### Your question\n\n\n\n\
                              ### What you tried\n\n";
 
-fn new_issue(label: &str, body: &str) -> String {
+pub fn new_issue(label: &str, body: &str) -> String {
     new_issue_with_title(label, None, body)
 }
 
@@ -301,8 +301,29 @@ pub fn crash_report_url(facts: &ReportFacts, crash: &CrashSummary) -> String {
 }
 
 pub fn open(feedback: Feedback, window: &mut Window, cx: &mut App) -> Task<()> {
-    if feedback != Feedback::Report {
+    prepare(feedback, window, cx, |label, body, _, cx| {
+        cx.open_url(&new_issue(label, &body))
+    })
+}
+
+/// Prepare editable issue text locally. Only the caller chooses to open a draft.
+pub fn prepare(
+    feedback: Feedback,
+    window: &mut Window,
+    cx: &mut App,
+    ready: impl FnOnce(&'static str, String, &mut Window, &mut App) + 'static,
+) -> Task<()> {
+    let Some(label) = feedback.label() else {
         cx.open_url(&feedback.url());
+        return Task::ready(());
+    };
+    if feedback != Feedback::Report {
+        let template = if feedback == Feedback::Idea {
+            IDEA_BODY
+        } else {
+            QUESTION_BODY
+        };
+        ready(label, template.into(), window, cx);
         return Task::ready(());
     }
     let task = crate::run(cx, async move {
@@ -311,12 +332,12 @@ pub fn open(feedback: Feedback, window: &mut Window, cx: &mut App) -> Task<()> {
             irori_core::task::spawn_blocking(|| DiagnosticEnv::current().install_format)
                 .await
                 .unwrap_or("manual install");
-        anyhow::Ok(report_url(&ReportFacts::new(&info, install_format)))
+        anyhow::Ok(report_body(&ReportFacts::new(&info, install_format)))
     });
     window.spawn(cx, async move |cx| {
-        let url = task.await;
-        if let Err(error) = cx.update(|window, cx| match url {
-            Ok(url) => cx.open_url(&url),
+        let body = task.await;
+        if let Err(error) = cx.update(|window, cx| match body {
+            Ok(body) => ready(label, body, window, cx),
             Err(e) => window.push_notification(
                 Notification::error(format!("{e:#}"))
                     .title(t("settings.about.feedback.report_failed")),

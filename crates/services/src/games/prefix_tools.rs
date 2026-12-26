@@ -401,6 +401,16 @@ impl Backend {
     }
 
     pub async fn winetricks(&self, id: &GameId, verbs: Vec<String>) -> Result<ExecResult> {
+        self.winetricks_with_cancel(id, verbs, CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn winetricks_with_cancel(
+        &self,
+        id: &GameId,
+        verbs: Vec<String>,
+        cancel: CancellationToken,
+    ) -> Result<ExecResult> {
         let game = self.game(id).context("unknown game")?;
         let app = self.settings.app();
         let settings = self.settings.game(id);
@@ -416,7 +426,8 @@ impl Backend {
             game: &game,
             platform: InstallPlatform::Windows,
         };
-        let ctx = self.op_context(id, CancellationToken::new());
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         Box::pin(irori_runtime::winetricks(
             &app, &settings, target, verbs, ctx,
         ))
@@ -427,6 +438,16 @@ impl Backend {
     /// Run protontricks on the Proton prefix Steam made for one of its games
     /// (Linux): its window when `verbs` is empty, else the verbs unattended.
     pub async fn protontricks(&self, id: &GameId, verbs: Vec<String>) -> Result<ExecResult> {
+        self.protontricks_with_cancel(id, verbs, CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn protontricks_with_cancel(
+        &self,
+        id: &GameId,
+        verbs: Vec<String>,
+        cancel: CancellationToken,
+    ) -> Result<ExecResult> {
         anyhow::ensure!(cfg!(target_os = "linux"), "Protontricks runs on Linux only");
         let game = self.installed_game(id)?;
         anyhow::ensure!(
@@ -445,7 +466,8 @@ impl Backend {
         self.before_prefix_tool_hook(&prefix, "protontricks")
             .await?;
         self.verify_component_target(id, &prefix)?;
-        let ctx = self.op_context(id, CancellationToken::new());
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         irori_runtime::protontricks::run(&steam_dir, &id.app_name, &verbs, &ctx)
             .await?
             .check()

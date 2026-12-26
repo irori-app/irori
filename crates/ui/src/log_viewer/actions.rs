@@ -130,41 +130,8 @@ impl LogViewer {
         if !self.can_upload() {
             return;
         }
-        let weak = cx.entity().downgrade();
-        let desc = t_args(
-            "ui.logs.upload_description_redacted",
-            &[("days", &log_uploads::EXPIRY_DAYS.to_string())],
-        );
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let weak = weak.clone();
-            alert
-                .title(t("ui.logs.upload_title"))
-                .description(desc.clone())
-                .show_cancel(true)
-                .cancel_text(t("ui.backups.cancel"))
-                .ok_text(t("ui.logs.upload_confirm"))
-                .on_ok(move |_, window, cx| {
-                    let weak = weak.clone();
-                    let handle = window.window_handle();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = weak.update(cx, |this, cx| this.upload(window, cx));
-                        });
-                    });
-                    true
-                })
-        });
-    }
-
-    fn upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.upload_name.clone() else {
-            return;
-        };
-        if self.uploading {
-            return;
-        }
-        self.uploading = true;
         let path = self.path.clone();
+        let source = path.clone();
         let home = self.home_dir.clone();
         let task = crate::run(cx, async move {
             let truncated = tokio::fs::metadata(&path)
@@ -172,8 +139,49 @@ impl LogViewer {
                 .is_ok_and(|m| m.len() > log_uploads::MAX_UPLOAD_BYTES);
             let raw = log_uploads::read_tail(&path, log_uploads::MAX_UPLOAD_BYTES).await?;
             let redacted = redact_home_paths(&raw, home.as_deref());
-            let content =
+            let mut content =
                 irori_services::DiagnosticEnv::current().ensure_upload_header(&redacted, truncated);
+            content.truncate(content.floor_char_boundary(log_uploads::MAX_UPLOAD_BYTES as usize));
+            Ok(content)
+        });
+        self.uploading = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update_in(cx, move |v, w, cx| {
+                v.uploading = false;
+                cx.notify();
+                if source != v.path {
+                    return;
+                }
+                let Ok(content) = result else {
+                    w.push_notification(Notification::error(t("ui.logs.upload_failed")), cx);
+                    return;
+                };
+                let entity = cx.entity();
+                review(true).open(content, w, cx, move |body, w, cx| {
+                    entity.update(cx, |v, cx| {
+                        if source == v.path {
+                            v.upload(body.to_owned(), w, cx);
+                        }
+                    });
+                });
+            }) {
+                tracing::debug!(?err, "log closed before upload review");
+            }
+        })
+        .detach();
+    }
+
+    fn upload(&mut self, content: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.upload_name.clone() else {
+            return;
+        };
+        if self.uploading {
+            return;
+        }
+        self.uploading = true;
+        let task = crate::run(cx, async move {
             log_uploads::upload_text(&content, name.as_ref()).await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -242,7 +250,7 @@ impl LogViewer {
     }
 
     /// Copy a sanitized, paste-ready diagnostic report (`Share` button).
-    pub fn copy_bug_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn review_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_copy() {
             return;
         }
@@ -275,7 +283,13 @@ impl LogViewer {
             &self.rows,
             self.home_dir.as_deref(),
         );
-        cx.write_to_clipboard(ClipboardItem::new_string(report));
+        let entity = cx.entity();
+        review(false).open(report, window, cx, move |value, w, cx| {
+            entity.update(cx, |v, cx| v.copy_reviewed_report(value, w, cx));
+        });
+    }
+    fn copy_reviewed_report(&mut self, report: &str, window: &mut Window, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(report.to_owned()));
         self.copied_report = true;
         window.push_notification(Notification::success(t("ui.logs.report_copied")), cx);
         cx.notify();
@@ -290,9 +304,10 @@ impl LogViewer {
     }
 
     pub(super) fn cancel_fix(&mut self, cx: &mut Context<Self>) {
-        self.fix_task = None;
-        self.applying_fix = false;
-        cx.notify();
+        if let Some(token) = &self.fix_cancel {
+            token.cancel();
+            cx.notify();
+        }
     }
 
     pub(super) fn run_card_action(
@@ -309,12 +324,25 @@ impl LogViewer {
         }
         self.applying_fix = true;
         cx.notify();
-        let task = fix::run_fix(id, action, window, cx);
+        use irori_services::troubleshoot::Fix;
+        let stop = irori_core::process::CancellationToken::new();
+        self.fix_cancel = matches!(
+            action,
+            CardAction::BundledRedists(_)
+                | CardAction::Fix(Fix::ApplyGamingProfile | Fix::VerifyFiles | Fix::Winetricks(_))
+        )
+        .then(|| stop.clone());
+        let task = fix::run_cancellable_fix(id, action, stop.clone(), window, cx);
         self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.applying_fix = false;
                 this.fix_task = None;
+                this.fix_cancel = None;
+                if stop.is_cancelled() {
+                    cx.notify();
+                    return;
+                }
                 match res {
                     Ok(saved) => {
                         if let Some(u) = saved
@@ -342,5 +370,31 @@ impl LogViewer {
         fix::undo(&id, saved, cx);
         window.push_notification(Notification::info(t("ui.diagnostics.undone_toast")), cx);
         cx.notify();
+    }
+}
+
+fn review(upload: bool) -> irori_ui_kit::components::review_text::TextReview {
+    irori_ui_kit::components::review_text::TextReview {
+        title: t(if upload {
+            "ui.logs.upload_title"
+        } else {
+            "ui.logs.review"
+        }),
+        detail: if upload {
+            t_args(
+                "ui.logs.upload_description_redacted",
+                &[("days", &log_uploads::EXPIRY_DAYS.to_string())],
+            )
+        } else {
+            t("ui.logs.copy_report_tooltip")
+        },
+        accept: t(if upload {
+            "ui.logs.upload_confirm"
+        } else {
+            "ui.logs.copy"
+        }),
+        cancel: t("ui.backups.cancel"),
+        previous: t("ui.collections.previous"),
+        next: t("ui.collections.next"),
     }
 }

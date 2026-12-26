@@ -17,6 +17,7 @@ pub mod modal_shell;
 pub mod page;
 pub mod pill;
 pub mod restore_list_dialog;
+pub mod review_text;
 pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
