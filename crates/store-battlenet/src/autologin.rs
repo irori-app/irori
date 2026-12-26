@@ -181,12 +181,34 @@ impl fmt::Debug for AutoLoginRequest {
 /// Format an absolute path for Windows execution: `Z:\...` when running inside
 /// Wine/Proton on Unix, or the native Windows path otherwise.
 pub(crate) fn format_windows_path(path: &Path, uses_wine: bool) -> String {
-    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = abs.to_string_lossy();
     if uses_wine {
-        format!("Z:{}", text.replace('/', "\\"))
+        let raw = path.to_string_lossy();
+        let normalized = if raw.starts_with('/')
+            || raw.starts_with(r"\\?\")
+            || matches!(
+                raw.as_bytes().get(..3),
+                Some([drive, b':', b'\\' | b'/']) if drive.is_ascii_alphabetic()
+            ) {
+            raw.replace('/', "\\")
+        } else {
+            let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            abs.to_string_lossy().replace('/', "\\")
+        };
+        let without_unc = normalized.strip_prefix(r"\\?\").unwrap_or(&normalized);
+        let rooted = match without_unc.as_bytes().get(..3) {
+            Some([drive, b':', b'\\']) if drive.is_ascii_alphabetic() => {
+                without_unc.get(2..).unwrap_or(without_unc)
+            }
+            _ => without_unc,
+        };
+        if rooted.starts_with('\\') {
+            format!("Z:{rooted}")
+        } else {
+            format!("Z:\\{rooted}")
+        }
     } else {
-        text.into_owned()
+        let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        abs.to_string_lossy().into_owned()
     }
 }
 

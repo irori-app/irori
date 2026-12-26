@@ -2274,7 +2274,7 @@ async fn scenario_execution_external_program_cancelled_conflict_and_local_instal
     .unwrap()
     .manifest;
     assert_eq!(installed.dll, "version.dll");
-    assert_eq!(installed.exe, exe);
+    assert_eq!(installed.exe, std::fs::canonicalize(&exe).unwrap());
     assert!(
         installed
             .optiscaler

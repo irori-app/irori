@@ -523,7 +523,20 @@ fn direct_replay_quality_opens_recorder_even_when_disabled(cx: &mut TestAppConte
             "unexpected fallback: {}",
             view.query()
         );
-        assert_eq!(view.defaults_tab, "replay");
+        if cfg!(target_os = "linux") {
+            assert_eq!(view.defaults_tab, "replay");
+        } else {
+            assert!(
+                !crate::registry::find("iroriReplay.quality")
+                    .expect("replay quality spec")
+                    .supported_on_host()
+            );
+            let expected_default = crate::registry::layout::supported_defaults_tabs()
+                .first()
+                .expect("at least one defaults tab")
+                .id;
+            assert_eq!(view.defaults_tab, expected_default);
+        }
     });
 }
 

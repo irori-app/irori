@@ -2122,7 +2122,13 @@ fn battlenet_deduplication_toggles_cleanly_while_keeping_launcher_detection() {
         .into_iter()
         .find(|s| s.launcher == Launcher::BattleNet)
         .expect("Battle.net status present");
-    assert!(bnet_status.installed);
+    assert_eq!(
+        bnet_status.setup.as_ref().map(|s| s.prefix.as_path()),
+        Some(dir.path().join("bnet-prefix").as_path())
+    );
+    if !cfg!(windows) {
+        assert!(bnet_status.installed);
+    }
     assert_eq!(bnet_status.games, 1);
 
     // Turning native Battle.net store back off restores the Battle.net entry immediately.

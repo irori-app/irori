@@ -26,8 +26,13 @@ pub fn adopt_external_portable(
     app: &AppSettings,
 ) -> Result<ExternalPortableInstall> {
     ensure_safe_portable_root(&dir, app)?;
+    let is_macos_app_bundle = cfg!(target_os = "macos")
+        && program.is_dir()
+        && program
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
     ensure!(
-        program.is_file(),
+        program.is_file() || is_macos_app_bundle,
         "{} is not a program file",
         program.display()
     );

@@ -467,10 +467,12 @@ async fn end_to_end_mock_bgs_hearthstone_linux_diablo4_windows_and_wow_macos_bot
         json["shared"]["BNA"]["CONNECTION_STRING_KR"],
         "kr.actual.battle.net"
     );
-    assert_eq!(
-        json["exe"],
-        format!("Z:{}", hs_exe.to_string_lossy().replace('/', "\\"))
+    let expected_exe = crate::autologin::format_windows_path(&hs_exe, true);
+    assert!(
+        expected_exe.starts_with("Z:\\") && expected_exe.ends_with("\\Hearthstone.exe"),
+        "expected Wine Z: path to Hearthstone.exe, got {expected_exe}"
     );
+    assert_eq!(json["exe"], expected_exe);
     assert_eq!(
         json["args"],
         serde_json::json!(["-win", "-uid", "hs_beta", "--windowed"])

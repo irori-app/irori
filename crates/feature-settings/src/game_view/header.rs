@@ -154,6 +154,7 @@ impl GameSettingsView {
                             .child(
                                 div()
                                     .debug_selector(|| "game-settings-header-title".into())
+                                    .flex_1()
                                     .min_w_0()
                                     .truncate()
                                     .when_else(wide, |v| v.text_2xl(), |v| v.text_base())

@@ -111,6 +111,22 @@ fn writes_private_complete_login_request_and_redacts_debug() {
 }
 
 #[test]
+fn format_windows_path_maps_posix_and_windows_paths_cleanly_for_wine() {
+    assert_eq!(
+        format_windows_path(Path::new("/games/Hearthstone/Hearthstone.exe"), true),
+        r"Z:\games\Hearthstone\Hearthstone.exe"
+    );
+    assert_eq!(
+        format_windows_path(Path::new(r"C:\Users\runner\login-hsb.json"), true),
+        r"Z:\Users\runner\login-hsb.json"
+    );
+    assert_eq!(
+        format_windows_path(Path::new(r"\\?\D:\Games\Hearthstone.exe"), true),
+        r"Z:\Games\Hearthstone.exe"
+    );
+}
+
+#[test]
 fn stages_helper_from_macos_app_resources() {
     let dir = tempfile::tempdir().expect("tempdir");
     let data_dir = dir.path().join("data");

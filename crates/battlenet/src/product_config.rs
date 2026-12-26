@@ -576,18 +576,22 @@ pub(crate) fn find_case_insensitive(root: &Path, rel: &Path) -> PathBuf {
     let mut current = root.to_owned();
     for seg in rel.components() {
         let exact = current.join(seg);
-        if exact.exists() {
-            current = exact;
-            continue;
+        let seg_os = seg.as_os_str();
+        let mut ci_match = None;
+        let mut exact_match = None;
+        if let Ok(entries) = std::fs::read_dir(&current) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == seg_os {
+                    exact_match = Some(entry.path());
+                    break;
+                }
+                if ci_match.is_none() && name.eq_ignore_ascii_case(seg_os) {
+                    ci_match = Some(entry.path());
+                }
+            }
         }
-        let matched = std::fs::read_dir(&current)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .find(|entry| entry.file_name().eq_ignore_ascii_case(seg.as_os_str()))
-            .map(|entry| entry.path());
-        current = matched.unwrap_or(exact);
+        current = exact_match.or(ci_match).unwrap_or(exact);
     }
     current
 }

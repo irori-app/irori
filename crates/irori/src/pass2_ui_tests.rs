@@ -650,8 +650,14 @@ fn global_shortcuts_survive_ctrl4_wine_manager_transition_from_focused_general_s
     });
     redraw(cx, handle);
 
-    let key =
-        |stroke: &str| Keystroke::parse(stroke).unwrap_or_else(|e| panic!("parse {stroke}: {e}"));
+    let key = |stroke: &str| {
+        let bound = if cfg!(target_os = "macos") {
+            stroke.replacen("ctrl-", "cmd-", 1)
+        } else {
+            stroke.to_owned()
+        };
+        Keystroke::parse(&bound).unwrap_or_else(|e| panic!("parse {bound}: {e}"))
+    };
 
     // Press Ctrl+4 (GoWine) to switch from focused General switch to WineManager.
     cx.update_window(handle, |_, window, cx| {

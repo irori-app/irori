@@ -167,8 +167,9 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         let general = app_form.read(cx).visible_count();
         app_form.update(cx, |f, cx| f.set_query("controller", cx));
         // Overview, In-game remaps, Test, connected controllers, Big Picture on
-        // controller connect, Big Screen trigger, and the unified Shortcuts panel surface under "controller".
-        assert_eq!(app_form.read(cx).visible_count(), 7);
+        // controller connect, Big Screen trigger, the unified Shortcuts panel,
+        // and the Steam Home button / overlay panel surface under "controller".
+        assert_eq!(app_form.read(cx).visible_count(), 8);
         assert!(general > 20);
     });
 }
@@ -4043,10 +4044,13 @@ fn search_exact_keys_reveal_their_owning_controls(cx: &mut TestAppContext) {
     let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
     let mut results = vec![];
     let cases = [
-        ("iroriReplay.quality", "panel.replay"),
-        ("iroriUi.startMaximized", "iroriUi.startMaximized"),
-        ("panel.web-debrid", "panel.web-debrid"),
-        ("iroriNotificationEmoji", "iroriNotificationEmoji"),
+        (
+            "iroriReplay.quality",
+            cfg!(target_os = "linux").then_some("panel.replay"),
+        ),
+        ("iroriUi.startMaximized", Some("iroriUi.startMaximized")),
+        ("panel.web-debrid", Some("panel.web-debrid")),
+        ("iroriNotificationEmoji", Some("iroriNotificationEmoji")),
     ];
     for (query, _) in cases {
         vcx.update_window(handle, |_, w, cx| {
@@ -4069,7 +4073,7 @@ fn search_exact_keys_reveal_their_owning_controls(cx: &mut TestAppContext) {
                 .map(|spec| spec.path)
         }));
     }
-    assert_eq!(results, cases.map(|(_, p)| Some(p)));
+    assert_eq!(results, cases.map(|(_, p)| p));
 }
 
 #[gpui_kit::test]
@@ -4405,22 +4409,27 @@ fn settings_sidebars_keep_widened_rail_and_single_line_italian_labels(cx: &mut T
     });
     game_vcx.run_until_parked();
 
+    let mut game_items = vec![
+        ("game-settings-row-launch", "game-settings-nav-launch-label"),
+        ("game-settings-row-saves", "game-settings-nav-saves-label"),
+        (
+            "game-settings-highlight-changed",
+            "game-settings-highlight-changed-label",
+        ),
+    ];
+    if cfg!(windows) {
+        game_items.push(("game-settings-row-hud", "game-settings-nav-hud-label"));
+    } else {
+        game_items.push((
+            "game-settings-row-display-performance",
+            "game-settings-nav-display-performance-label",
+        ));
+    }
     assert_sidebar_layout(
         &mut game_vcx,
         "game-settings-sidebar",
         game_rem,
-        &[
-            ("game-settings-row-launch", "game-settings-nav-launch-label"),
-            (
-                "game-settings-row-display-performance",
-                "game-settings-nav-display-performance-label",
-            ),
-            ("game-settings-row-saves", "game-settings-nav-saves-label"),
-            (
-                "game-settings-highlight-changed",
-                "game-settings-highlight-changed-label",
-            ),
-        ],
+        &game_items,
     );
 }
 
@@ -4603,11 +4612,11 @@ fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut T
     let title = vcx
         .debug_bounds("game-settings-header-title")
         .expect("game-settings-header-title rendered");
-    // "Tela e desempenho" must stay wide and untruncated at 1440x900 after
-    // tightening the inline search box from 19 rem to 13.5 rem.
+    // The header H1 title must retain a wide, single-line budget at 1440x900
+    // after tightening the inline search box from 19 rem to 13.5 rem.
     assert!(
-        title.size.width >= px(220.),
-        "GameSettings H1 title starved at 1440x900: {title:?}"
+        title.size.width >= px(220.) && title.size.height <= px(48.),
+        "GameSettings H1 title starved or wrapped at 1440x900: {title:?}"
     );
 }
 

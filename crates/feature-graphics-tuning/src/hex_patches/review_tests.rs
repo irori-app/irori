@@ -148,7 +148,7 @@ fn hex_review_preview_modes_and_cancelled_actions_preserve_bytes(cx: &mut TestAp
     let mut vcx = VisualTestContext::from_window(handle, cx);
     let root = root.path().join("hex-cancel");
     let req = target(&root, "Sample.exe");
-    let path = req.target.clone();
+    let path = fs::canonicalize(&req.target).unwrap();
     let b = vcx.read(backend);
     let status = HexGameStatus {
         game_root: root.clone(),

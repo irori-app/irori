@@ -188,6 +188,7 @@ impl FriendsDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        crate::i18n::register();
         // Xbox has a tab when Irori can sign in to it at all; Battle.net has
         // a tab only when opt-in Friends is enabled and authorized.
         let xbox = xbox.filter(|x| x.xbox_account_status().available);

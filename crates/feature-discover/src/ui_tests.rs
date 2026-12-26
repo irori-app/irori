@@ -78,6 +78,7 @@ pub(crate) fn setup_with(cx: &mut TestAppContext, stores: impl FnOnce() -> Vec<D
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
+        crate::i18n::register();
     });
 }
 

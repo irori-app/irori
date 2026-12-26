@@ -77,7 +77,29 @@ fn check_edits(target: FormTarget, cx: &mut TestAppContext) {
                 checked += 1;
                 println!("roundtrip {:?} {path}", form.target);
             }
-            assert!(checked > 10);
+            let expected = form
+                .fields
+                .iter()
+                .filter(|field| match field.kind {
+                    FieldKind::Toggle => true,
+                    FieldKind::Choice(options) => {
+                        let before = form.value(field.path).cloned().unwrap_or_default();
+                        options.iter().any(|o| !o.value.matches(&before))
+                    }
+                    _ => false,
+                })
+                .count();
+            let min_expected = if cfg!(windows) && form.target == FormTarget::Defaults {
+                10
+            } else {
+                11
+            };
+            assert_eq!(checked, expected);
+            assert!(
+                checked >= min_expected,
+                "expected at least {min_expected} roundtrip controls for {:?}, got {checked}",
+                form.target
+            );
             assert!(errors.is_empty(), "{}", errors.join("\n"));
         });
     })
