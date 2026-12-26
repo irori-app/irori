@@ -5,12 +5,12 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
-use irori_core::{Event, Paths, SessionExpired};
+use irori_core::{Event, Paths, SessionExpired, SyncMode};
 use irori_sync::{
     GDriveCredentials, GDriveEndpoints, GDriveOAuthApp, GDriveSignInPending, GoogleDrive,
     PersistCredentialsFn,
@@ -33,6 +33,10 @@ const OAUTH_UNCONFIGURED_MSG: &str = "Google Drive sign-in is not configured in 
 /// (`sync_status` -> `gdrive_target_key`) perform zero disk or keyring I/O.
 static CACHED_GDRIVE_ACCOUNT: RwLock<Option<String>> = RwLock::new(None);
 
+/// Whether [`CACHED_GDRIVE_ACCOUNT`] has been populated at least once in this
+/// process (by a read, sign-in, sign-out, or target build).
+static CACHED_GDRIVE_ACCOUNT_INIT: AtomicBool = AtomicBool::new(false);
+
 /// Monotonic generation bumped on every sign-out so an in-flight token refresh
 /// cannot resurrect a deleted `gdrive.json` or overwrite a newer sign-in.
 static GDRIVE_AUTH_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -46,6 +50,13 @@ fn set_cached_gdrive_account(email: Option<String>) {
         .map(|e| e.trim().to_string())
         .filter(|e| !e.is_empty());
     *CACHED_GDRIVE_ACCOUNT.write() = cleaned;
+    CACHED_GDRIVE_ACCOUNT_INIT.store(true, Ordering::Release);
+}
+
+#[cfg(test)]
+pub(super) fn reset_gdrive_account_cache_for_test() {
+    *CACHED_GDRIVE_ACCOUNT.write() = None;
+    CACHED_GDRIVE_ACCOUNT_INIT.store(false, Ordering::Release);
 }
 
 pub(super) fn current_auth_generation() -> u64 {
@@ -270,6 +281,20 @@ impl Svc {
             subfolder,
             Some(persist_cb),
         )))
+    }
+
+    /// Warm the in-memory Google Drive account cache once on cold start when
+    /// [`SyncMode::GoogleDrive`] is active, without blocking Tokio workers.
+    pub(crate) async fn ensure_gdrive_account_cached(&self) {
+        if self.settings.app().sync.mode != SyncMode::GoogleDrive
+            || CACHED_GDRIVE_ACCOUNT_INIT.load(Ordering::Acquire)
+        {
+            return;
+        }
+        let b = self.clone();
+        if let Err(e) = self.spawn_blocking(move || b.gdrive_account()).await {
+            tracing::warn!("Google Drive account cache warmup failed: {e}");
+        }
     }
 
     /// Compute the target cache key for Google Drive matching [`Target::key`]

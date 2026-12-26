@@ -565,3 +565,51 @@ fn stale_persist_cb_does_not_resurrect_or_overwrite_after_sign_out() {
     assert_eq!(on_disk.access_token, "new-acc");
     b.sign_out_gdrive().unwrap();
 }
+
+#[test]
+fn ensure_gdrive_account_cached_warms_once_only_in_google_drive_mode() {
+    let _guard = SYNC_TEST_LOCK.lock();
+    isolate_paths();
+    remove_secret_file(&gdrive_creds_file()).unwrap();
+    reset_gdrive_account_cache_for_test();
+
+    let b = Backend::start_for_tests(|_, _| vec![]).unwrap();
+    let creds = GDriveCredentials {
+        access_token: "acc".into(),
+        refresh_token: "ref".into(),
+        expires_at_unix: 9_999_999_999,
+        account_email: "cold@example.com".into(),
+    };
+    irori_secrets::write_json(&gdrive_creds_file(), &creds).unwrap();
+
+    // SyncMode::Off must not touch gdrive.json or mark the cache initialized.
+    b.settings.update_app(|a| a.sync.mode = SyncMode::Off);
+    b.runtime()
+        .block_on(Svc(b.clone()).ensure_gdrive_account_cached());
+    assert_eq!(
+        Svc(b.clone()).gdrive_target_key("Deck"),
+        "gdrive::Irori sync/Deck"
+    );
+
+    // Switching to GoogleDrive warms the cache once off-thread.
+    b.settings
+        .update_app(|a| a.sync.mode = SyncMode::GoogleDrive);
+    b.runtime()
+        .block_on(Svc(b.clone()).ensure_gdrive_account_cached());
+    assert_eq!(
+        Svc(b.clone()).gdrive_target_key("Deck"),
+        "gdrive:cold@example.com:Irori sync/Deck"
+    );
+
+    // Removing the file on disk does not re-read once the init flag is set.
+    remove_secret_file(&gdrive_creds_file()).unwrap();
+    b.runtime()
+        .block_on(Svc(b.clone()).ensure_gdrive_account_cached());
+    assert_eq!(
+        Svc(b.clone()).gdrive_target_key("Deck"),
+        "gdrive:cold@example.com:Irori sync/Deck"
+    );
+
+    b.settings.update_app(|a| a.sync.mode = SyncMode::Off);
+    b.sign_out_gdrive().unwrap();
+}
