@@ -133,7 +133,14 @@ impl YearReviewView {
                 color,
             )
         });
-        let average = c.r.seconds / u64::from(c.r.sessions.max(1));
+        let avg_tile = (c.r.sessions > 0).then(|| {
+            let average = c.r.tracked_seconds / u64::from(c.r.sessions);
+            tile(
+                text::duration(average),
+                t("library.year.word.average_session"),
+                c.ink,
+            )
+        });
         c.col(
             "library.year.numbers.eyebrow",
             Some((hours(c.r.seconds), 8.)),
@@ -150,11 +157,7 @@ impl YearReviewView {
                         .into_iter()
                         .map(|(v, cap)| tile(v, cap, c.ink)),
                 )
-                .child(tile(
-                    text::duration(average),
-                    t("library.year.word.average_session"),
-                    c.ink,
-                )),
+                .children(avg_tile),
         )
         .into_any_element()
     }

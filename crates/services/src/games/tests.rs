@@ -616,8 +616,7 @@ fn carrying_a_game_over_moves_its_sessions_with_its_playtime() {
         game: id.key(),
         started: started.into(),
         seconds: 600,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     for s in [
         session(&rom, "2026-12-01T10:00:00Z"),

@@ -19,8 +19,7 @@ fn session(game: &str, started: Millis, seconds: u64) -> Session {
         game: game.into(),
         started: rfc(started),
         seconds,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     }
 }
 

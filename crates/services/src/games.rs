@@ -392,8 +392,7 @@ impl Backend {
                     game: id.key(),
                     started: started.to_rfc3339(),
                     seconds: elapsed.as_secs(),
-                    crashed: false,
-                    exit_code: None,
+                    ..Default::default()
                 }
             })
             .collect()

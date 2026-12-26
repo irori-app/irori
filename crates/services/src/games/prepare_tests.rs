@@ -270,6 +270,7 @@ fn first_launch_offer_persists_after_crash_and_clears_after_clean_run() {
             seconds: 2,
             crashed: true,
             exit_code: Some(1),
+            ..Default::default()
         })
         .unwrap();
         let after_crash = backend.first_launch_offer(&id).await;
@@ -281,8 +282,7 @@ fn first_launch_offer_persists_after_crash_and_clears_after_clean_run() {
             game: id.key(),
             started: "2026-12-03T05:05:00Z".into(),
             seconds: 120,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         })
         .unwrap();
         let after_clean = backend.first_launch_offer(&id).await;

@@ -22,7 +22,7 @@ mod overview_view;
 pub(crate) mod period;
 pub(crate) mod sheet;
 mod sheet_view;
-mod text;
+pub(crate) mod text;
 pub(crate) mod year;
 mod year_card;
 mod year_primitives;
@@ -134,6 +134,7 @@ pub struct StatsView {
     years: Vec<i32>,
     achievements: Option<Arc<irori_services::AchievementIndex>>,
     achievements_scanning: bool,
+    sessions_rev: u64,
     seen: Option<(u64, Arc<UserData>)>,
     images: Entity<LruImageCache>,
     _subscriptions: Vec<Subscription>,
@@ -153,6 +154,10 @@ impl StatsView {
             }),
             cx.observe_in(&sessions, window, |this, _, _, cx| this.reload(cx)),
             cx.observe_in(&library, window, |this, library, _, cx| {
+                if irori_services::sessions::stats().revision != this.sessions_rev {
+                    this.reload(cx);
+                    return;
+                }
                 let l = library.read(cx);
                 let same = this.seen.as_ref().is_some_and(|(rev, user)| {
                     *rev == l.snapshot.revision && Arc::ptr_eq(user, &l.user)
@@ -199,6 +204,7 @@ impl StatsView {
             years: Vec::new(),
             achievements: None,
             achievements_scanning: false,
+            sessions_rev: irori_services::sessions::stats().revision,
             seen: None,
             images: LruImageCache::new(48, cx),
             _subscriptions: subscriptions,
@@ -226,6 +232,7 @@ impl StatsView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.sessions_rev = irori_services::sessions::stats().revision;
         self.reload_achievements(cx);
         spawn_blocking_load(
             cx,
