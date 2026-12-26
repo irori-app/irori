@@ -40,19 +40,54 @@ declare namespace irori {
     size: number;
   }
 
+  export type UiSlotTone =
+    | "default"
+    | "primary"
+    | "accent"
+    | "info"
+    | "success"
+    | "warning"
+    | "danger";
+
   export type UiSlotNode =
-    | { type: "text"; value: string; tone?: "default" | "muted" | "accent" | "warning" }
-    | { type: "badge"; label: string; tone?: "default" | "accent" | "success" | "warning" }
-    | { type: "key_value"; label: string; value: string }
-    | { type: "button"; label: string; action: string; payload?: unknown }
-    | { type: "row"; children: UiSlotNode[] }
-    | { type: "column"; children: UiSlotNode[] }
-    | { type: "shelf"; title: string; items: UiSlotShelfEntry[] };
+    | { type: "badge"; label: string; tone?: UiSlotTone }
+    | { type: "icon"; name: string }
+    | { type: "heading"; text: string }
+    | { type: "text"; text: string; muted?: boolean }
+    | { type: "metric"; label: string; value: string }
+    | { type: "progress"; label?: string; value: number }
+    | { type: "button"; label: string; action_id: string }
+    | { type: "link"; label: string; href: string }
+    | { type: "card"; title?: string; children?: UiSlotNode[] }
+    | { type: "row"; children?: UiSlotNode[] }
+    | { type: "column"; children?: UiSlotNode[] }
+    | { type: "shelf"; title: string; entries?: UiSlotShelfEntry[] };
 
   export interface UiSlotShelfEntry {
+    runner: string;
     app_name: string;
-    runner?: string;
     subtitle?: string;
+  }
+
+  export interface GamePageSlotPayload {
+    slot: UiSlotKind;
+    runner: string;
+    app_name: string;
+    title: string;
+    steam_app_id?: string;
+    os: string;
+  }
+
+  export interface UiActionPayload {
+    slot: UiSlotKind;
+    action_id: string;
+    game: GamePageSlotPayload;
+  }
+
+  export interface UiActionOutcome {
+    node?: UiSlotNode;
+    copy_text?: string;
+    notice?: string;
   }
 
   export interface HostCallMap {

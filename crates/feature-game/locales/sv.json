@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verifierat",
   "game.compat.empty": "Inga rapporter för det här spelet ännu.",
   "game.compat.engine": "Motor",
+  "game.compat.ext_action_failed": "Tilläggsåtgärden misslyckades",
+  "game.compat.ext_copied": "Kopierat till urklipp",
   "game.compat.failed": "Det gick inte att läsa in kompatibilitetsrapporter. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Handkontroll",
