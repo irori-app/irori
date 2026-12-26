@@ -207,7 +207,7 @@ fn run_windows_worker(
                     elapsed_us: started.elapsed().as_micros() as u64,
                     prev_mouse_btns: &mut prev_mouse_btns,
                 };
-                drop(apply_win_packet_or_inertia(&mut devices, None, &mut fctx));
+                apply_win_packet_or_inertia(&mut devices, None, &mut fctx);
             }
         }
     }
@@ -336,15 +336,6 @@ fn handle_win_command(
                 FocusEvent::GameFocusGained
             } else {
                 FocusEvent::GameFocusLost
-            };
-            let tr = policy.handle(ev);
-            apply_win_transition(tr, profile, devices, prev_mouse_btns);
-        }
-        DaemonCommand::OverlayLeaseChanged(active) => {
-            let ev = if active {
-                FocusEvent::OverlayLeaseAcquired
-            } else {
-                FocusEvent::OverlayLeaseReleased
             };
             let tr = policy.handle(ev);
             apply_win_transition(tr, profile, devices, prev_mouse_btns);

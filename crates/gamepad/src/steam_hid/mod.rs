@@ -59,12 +59,17 @@ impl Default for SteamHidStatus {
 #[derive(Debug, Clone)]
 pub(crate) enum DaemonCommand {
     UpdateConfig(SteamControllerConfig),
-    StartGame { game_key: String },
+    StartGame {
+        game_key: String,
+    },
     EndGame,
     GameFocusChanged(bool),
+    #[cfg(target_os = "linux")]
     OverlayLeaseChanged(bool),
     ToggleDesktopMode,
-    TriggerHaptic { left: bool },
+    TriggerHaptic {
+        left: bool,
+    },
     Reprobe,
 }
 

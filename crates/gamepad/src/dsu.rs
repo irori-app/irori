@@ -455,8 +455,6 @@ mod non_linux_loop {
         descs: Vec<ImuDeviceDesc>,
     ) {
         let server_id: u32 = 0x4952_4F52;
-        let mut ext_slots = external::snapshot_external_slots();
-        let mut slots = build_combined_slots(&descs, &ext_slots);
         let mut subs = SubscriptionTracker::default();
         let mut buf = [0u8; 512];
         while !stop_flag.load(Ordering::Acquire) {
@@ -466,8 +464,8 @@ mod non_linux_loop {
                         break;
                     }
                     let now = Instant::now();
-                    ext_slots = external::snapshot_external_slots();
-                    slots = build_combined_slots(&descs, &ext_slots);
+                    let ext_slots = external::snapshot_external_slots();
+                    let slots = build_combined_slots(&descs, &ext_slots);
                     update_status(&status, &descs, &ext_slots);
                     if n == 1 && buf[0] == 0 {
                         // Internal wakeup from external IMU slot registration or sample publish.

@@ -285,7 +285,7 @@ pub(super) fn enumerate_steam_devices() -> Vec<OpenWinSteamDevice> {
     out
 }
 
-pub(super) fn probe_windows_diagnostic() -> SteamHidDiagnostic {
+pub(in crate::steam_hid) fn probe_windows_diagnostic() -> SteamHidDiagnostic {
     let mut found = false;
     for_each_steam_hid_handle(|_handle, _transport, _vid, _pid| {
         found = true;

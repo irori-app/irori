@@ -243,15 +243,6 @@ fn handle_macos_command(
             let tr = policy.handle(ev);
             apply_macos_lizard(mgr, tr.enable_hardware_lizard, tr.disable_hardware_lizard);
         }
-        DaemonCommand::OverlayLeaseChanged(active) => {
-            let ev = if active {
-                FocusEvent::OverlayLeaseAcquired
-            } else {
-                FocusEvent::OverlayLeaseReleased
-            };
-            let tr = policy.handle(ev);
-            apply_macos_lizard(mgr, tr.enable_hardware_lizard, tr.disable_hardware_lizard);
-        }
         DaemonCommand::ToggleDesktopMode => {
             let tr = policy.handle(FocusEvent::UserChordToggle);
             apply_macos_lizard(mgr, tr.enable_hardware_lizard, tr.disable_hardware_lizard);
