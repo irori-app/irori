@@ -17,7 +17,7 @@ use crate::saves::{CloudSupport, open_cloud_saves_sheet};
 /// game uses them and is installed (natively or under Wine alike).
 pub fn offers_sync(game: &GameInfo, cx: &App) -> bool {
     let store_supports = backend(cx)
-        .store(game.runner())
+        .store(&game.runner())
         .is_some_and(|s| s.supports_cloud_saves());
     CloudSupport::of(game, store_supports) == CloudSupport::Supported
 }

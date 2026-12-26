@@ -573,7 +573,14 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.sunshine_big_picture.tip")
-    .keywords(&["sunshine", "apollo", "moonlight", "big picture", "couch"]),
+    .keywords(&[
+        "sunshine",
+        "apollo",
+        "moonlight",
+        "big screen",
+        "big picture",
+        "couch",
+    ]),
     sun(
         "iroriSunshine.address",
         "settings.field.sunshine_address.label",

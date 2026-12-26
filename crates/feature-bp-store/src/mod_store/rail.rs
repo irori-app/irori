@@ -32,7 +32,7 @@ pub(super) fn store_meta_row(runner: Runner, fg: Hsla) -> Div {
         .items_center()
         .text_xs()
         .text_color(fg)
-        .when_some(StoreLogo::of_runner(runner), |d, logo| {
+        .when_some(StoreLogo::of_runner(&runner), |d, logo| {
             d.child(logo.icon().xsmall().text_color(fg))
         })
         .child(div().min_w_0().truncate().child(store_name(runner)))

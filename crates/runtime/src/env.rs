@@ -281,7 +281,7 @@ pub fn apply_dll_overrides(env: &mut EnvMap, overrides: &[irori_core::DllOverrid
 }
 
 /// `HEROIC_APP_SOURCE` value of a runner.
-pub fn app_source(runner: Runner) -> &'static str {
+pub fn app_source(runner: &Runner) -> &str {
     match runner {
         Runner::Legendary => "epic",
         Runner::Nile => "amazon",
@@ -290,7 +290,7 @@ pub fn app_source(runner: Runner) -> &'static str {
 }
 
 /// `STORE` value understood by umu (none for sideloaded apps).
-pub fn umu_store(runner: Runner) -> Option<&'static str> {
+pub fn umu_store(runner: &Runner) -> Option<&'static str> {
     match runner {
         Runner::Gog => Some("gog"),
         Runner::Legendary => Some("egs"),
@@ -304,7 +304,8 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         | Runner::Emulation
         | Runner::Launchers
         | Runner::Recomp
-        | Runner::Psn => None,
+        | Runner::Psn
+        | Runner::Extension(_) => None,
     }
 }
 
@@ -321,8 +322,8 @@ pub fn wrapper_env(id: &GameId) -> EnvMap {
         format!("{}/{}", id.runner.id(), id.app_name),
     );
     env.insert("GAMEID".into(), "umu-0".into());
-    env.insert("HEROIC_APP_SOURCE".into(), app_source(id.runner).into());
-    if let Some(store) = umu_store(id.runner) {
+    env.insert("HEROIC_APP_SOURCE".into(), app_source(&id.runner).into());
+    if let Some(store) = umu_store(&id.runner) {
         env.insert("STORE".into(), store.into());
     }
     env

@@ -186,9 +186,9 @@ fn store_rows(
         *counts.entry(g.id().runner).or_insert(0) += 1;
     }
     let mut runners: Vec<Runner> = offered.to_vec();
-    for &r in &picked {
-        if !runners.contains(&r) {
-            runners.push(r);
+    for r in &picked {
+        if !runners.contains(r) {
+            runners.push(r.clone());
         }
     }
     irori_core::util::sort_by(&mut runners, |a, b| {
@@ -203,7 +203,7 @@ fn store_rows(
             let m = model.clone();
             let count = counts.get(&runner).copied().unwrap_or(0);
             let leading = Some(
-                irori_ui::components::runner_icon(runner, IconName::Store)
+                irori_ui::components::runner_icon(&runner, IconName::Store)
                     .xsmall()
                     .flex_shrink_0()
                     .into_any_element(),
@@ -214,7 +214,7 @@ fn store_rows(
                 count,
                 selected: picked.contains(&runner),
                 leading,
-                on_click: toggle_in(m, move |f| f.toggle_store(runner)),
+                on_click: toggle_in(m, move |f| f.toggle_store(runner.clone())),
             }
         })
         .collect()

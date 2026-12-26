@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Irori
-Comment=Start Irori directly in Big Picture mode
+Comment=Start Irori directly in Big Screen mode
 Exec=irori-session
 TryExec=irori-session
 Icon=app.irori.Irori

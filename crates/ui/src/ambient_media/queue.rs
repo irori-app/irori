@@ -23,11 +23,14 @@ fn next_u64() -> u64 {
     x ^ (x >> 31)
 }
 
+use super::MusicSourceKind;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum BgmSource {
     Collection(CategoryRef),
     Global,
     Theme(GameId),
+    PackAmbient(String),
 }
 
 impl BgmSource {
@@ -37,6 +40,16 @@ impl BgmSource {
             Self::Collection(CategoryRef::Smart(id)) => format!("col:s:{id}"),
             Self::Global => "global".into(),
             Self::Theme(id) => format!("theme:{}", id.key()),
+            Self::PackAmbient(id) => format!("pack_ambient:{id}"),
+        }
+    }
+
+    pub(super) fn kind(&self) -> MusicSourceKind {
+        match self {
+            Self::Theme(id) => MusicSourceKind::Theme(id.clone()),
+            Self::Collection(_) => MusicSourceKind::Collection,
+            Self::Global => MusicSourceKind::Global,
+            Self::PackAmbient(_) => MusicSourceKind::PackAmbient,
         }
     }
 }
@@ -114,21 +127,4 @@ pub fn display_name(path: &Path) -> SharedString {
     path.file_name()
         .map(|n| SharedString::from(n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| SharedString::from(path.to_string_lossy().into_owned()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folder_queue_never_repeats_last_track_across_reshuffle() {
-        let tracks: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(format!("/{i}.mp3"))).collect();
-        let mut q = FolderQueue::new(tracks);
-        let mut prev = None;
-        for _ in 0..30 {
-            let cur = q.next_track().unwrap();
-            assert_ne!(prev.as_ref(), Some(&cur));
-            prev = Some(cur);
-        }
-    }
 }

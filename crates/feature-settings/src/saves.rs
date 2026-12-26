@@ -149,7 +149,7 @@ impl SaveSyncPanel {
             return Some("settings.saves.unavailable.unknown_game");
         };
         let store_supports = b
-            .store(self.id.runner)
+            .store(&self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         if let Some(reason) = sync_unavailable_reason(
             game.is_installed,

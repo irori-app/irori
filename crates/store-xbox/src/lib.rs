@@ -227,8 +227,8 @@ impl XboxStore {
             bus,
             settings,
             Layout {
-                config: paths.store_config_dir(Runner::Xbox),
-                cache: paths.store_cache_dir(Runner::Xbox),
+                config: paths.store_config_dir(&Runner::Xbox),
+                cache: paths.store_cache_dir(&Runner::Xbox),
             },
         )
     }
@@ -677,7 +677,7 @@ impl XboxStore {
     fn install_dir(&self, request: &InstallRequest, title: &str) -> PathBuf {
         irori_core::store_helpers::resolve_install_dir(
             request,
-            Runner::Xbox,
+            &Runner::Xbox,
             title,
             title,
             &(self.settings)(),

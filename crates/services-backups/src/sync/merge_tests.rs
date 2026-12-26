@@ -1142,3 +1142,330 @@ fn play_count_syncs_monotonically_and_with_playtime_only_scope() {
     round(&mut a, &mut b, t(60));
     assert_eq!(b.data.playtime["psn:PPSA01341_00"].play_count, Some(25));
 }
+
+#[test]
+fn pack_slots_v1_backwards_compatible_and_camel_case_json_keys() {
+    // Older v1 snapshot without any `pack_slots` field deserializes cleanly.
+    let legacy_v1 = r#"{
+        "registers": {
+            "favourites": {},
+            "hidden": {},
+            "ratings": {},
+            "play_status": {},
+            "categories": {},
+            "category_games": {},
+            "overrides": {},
+            "backlog_goals": {},
+            "playtime_removed": {}
+        },
+        "playtime": {},
+        "sessions": []
+    }"#;
+    let parsed: Shared = serde_json::from_str(legacy_v1).unwrap();
+    assert!(parsed.registers.pack_slots.is_empty());
+
+    // Empty pack_slots is omitted from serialized v1 payloads.
+    let reserialized = serde_json::to_string(&parsed).unwrap();
+    assert!(!reserialized.contains("pack_slots"));
+
+    // SyncedPackSlots uses exact camelCase JSON keys matching PackSlotsPrefs.
+    let slots = SyncedPackSlots {
+        primary_pack: Some("community.ember-dusk".into()),
+        desktop_pack: Some("community.nord-desk".into()),
+        bigpicture_pack: Some("community.console-glow".into()),
+        icon_pack: Some("community.crisp-icons".into()),
+        glyph_pack: Some("community.ps5-glyphs".into()),
+        sound_pack: Some("community.deck-clicks".into()),
+    };
+    let json_val = serde_json::to_value(&slots).unwrap();
+    let obj = json_val.as_object().unwrap();
+    for key in PACK_SLOT_KEYS {
+        assert!(obj.contains_key(key), "missing camelCase key `{key}`");
+    }
+    let roundtrip: SyncedPackSlots = serde_json::from_value(json_val).unwrap();
+    assert_eq!(roundtrip, slots);
+}
+
+#[test]
+fn pack_slots_ignored_completely_under_playtime_only_scope() {
+    let pc1_slots = SyncedPackSlots {
+        primary_pack: Some("community.ember-dusk".into()),
+        sound_pack: Some("community.deck-clicks".into()),
+        ..Default::default()
+    };
+    let empty = Lww::new();
+    let pc1 = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc1",
+            slots: &pc1_slots,
+            registers: &empty,
+            now: t(10),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::Everything,
+        },
+        &[],
+    );
+    assert_eq!(
+        pc1.desired.primary_pack.as_deref(),
+        Some("community.ember-dusk")
+    );
+
+    let shared = Shared {
+        registers: Registers {
+            pack_slots: pc1.registers.clone(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let filtered = Scope::PlaytimeOnly.filter(&shared);
+    assert!(filtered.registers.pack_slots.is_empty());
+
+    // PlaytimeOnly device neither records nor merges nor applies pack slots.
+    let pc2_local = SyncedPackSlots {
+        primary_pack: Some("community.local-choice".into()),
+        ..Default::default()
+    };
+    let pc2_merged = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc2",
+            slots: &pc2_local,
+            registers: &empty,
+            now: t(20),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::PlaytimeOnly,
+        },
+        &[&pc1.registers],
+    );
+    assert!(pc2_merged.registers.is_empty());
+    assert_eq!(pc2_merged.desired, SyncedPackSlots::default());
+
+    let installed = BTreeSet::from(["community.ember-dusk".to_string()]);
+    let applied =
+        resolve_applied_pack_slots(&pc1.registers, &pc2_local, &installed, Scope::PlaytimeOnly);
+    assert_eq!(applied.effective, pc2_local);
+    assert!(applied.pending_downloads.is_empty());
+    assert_eq!(applied.changed, 0);
+}
+
+#[test]
+fn pack_slots_filter_local_packs_and_preserve_fallback_until_verified_download() {
+    // PC 1 has a synced Hub pack and a purely local draft pack.
+    let pc1_slots = SyncedPackSlots {
+        primary_pack: Some("community.ember-dusk".into()),
+        desktop_pack: Some("local.my-draft".into()),
+        sound_pack: Some("community.deck-clicks".into()),
+        ..Default::default()
+    };
+    let empty = Lww::new();
+    let pc1 = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc1",
+            slots: &pc1_slots,
+            registers: &empty,
+            now: t(10),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::Everything,
+        },
+        &[],
+    );
+    // `local.*` MUST be filtered out of sync registers.
+    assert!(!pc1.registers.contains_key("desktopPack"));
+    assert_eq!(
+        pc1.desired.primary_pack.as_deref(),
+        Some("community.ember-dusk")
+    );
+    assert_eq!(pc1.desired.desktop_pack, None);
+    assert_eq!(
+        pc1.desired.sound_pack.as_deref(),
+        Some("community.deck-clicks")
+    );
+
+    // PC 2 has `local.pc2-fallback` in primaryPack and `community.deck-clicks`
+    // already installed, but NOT `community.ember-dusk` yet.
+    let pc2_local = SyncedPackSlots {
+        primary_pack: Some("local.pc2-fallback".into()),
+        ..Default::default()
+    };
+    let pc2 = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc2",
+            slots: &pc2_local,
+            registers: &empty,
+            now: t(15),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::Everything,
+        },
+        &[&pc1.registers],
+    );
+    // PC 2's local.* fallback must NOT clobber PC 1's synced Hub pack register.
+    assert_eq!(
+        pc2.desired.primary_pack.as_deref(),
+        Some("community.ember-dusk")
+    );
+
+    let mut pc2_installed = BTreeSet::from(["community.deck-clicks".to_string()]);
+    let before_download = resolve_applied_pack_slots(
+        &pc2.registers,
+        &pc2_local,
+        &pc2_installed,
+        Scope::Everything,
+    );
+    // Local fallback preserved until `community.ember-dusk` is downloaded & verified.
+    assert_eq!(
+        before_download.effective.primary_pack.as_deref(),
+        Some("local.pc2-fallback")
+    );
+    assert_eq!(
+        before_download.effective.sound_pack.as_deref(),
+        Some("community.deck-clicks")
+    );
+    assert_eq!(
+        before_download.pending_downloads,
+        vec![PendingPackDownload {
+            slot: PackSlotKey::PrimaryPack,
+            pack_id: "community.ember-dusk".into(),
+        }]
+    );
+
+    // Once PC 2 goes online and downloads + verifies `community.ember-dusk`:
+    pc2_installed.insert("community.ember-dusk".into());
+    let after_download = resolve_applied_pack_slots(
+        &pc2.registers,
+        &before_download.effective,
+        &pc2_installed,
+        Scope::Everything,
+    );
+    assert_eq!(
+        after_download.effective.primary_pack.as_deref(),
+        Some("community.ember-dusk")
+    );
+    assert!(after_download.pending_downloads.is_empty());
+}
+
+#[test]
+fn pack_slots_strictly_exclude_extension_js_bundles_grants_and_secrets() {
+    for forbidden in [
+        "bundle.js",
+        "index.mjs",
+        "worker.cjs",
+        "extensions/community.store/index.js",
+        "ext.community-store",
+        "grants.json",
+        "secrets.json",
+        "community.ext/grants.json",
+        "community.ext/secrets.json",
+        "../secrets.json",
+    ] {
+        assert!(
+            is_excluded_sync_artifact(forbidden),
+            "expected `{forbidden}` to be flagged as excluded sync artifact"
+        );
+        assert!(
+            !is_syncable_pack_id(forbidden),
+            "expected `{forbidden}` to be rejected as syncable pack ID"
+        );
+    }
+
+    // Attempt to record forbidden values locally: none may enter sync registers.
+    let bad_local = SyncedPackSlots {
+        primary_pack: Some("extensions/bad/index.js".into()),
+        desktop_pack: Some("grants.json".into()),
+        bigpicture_pack: Some("secrets.json".into()),
+        icon_pack: Some("ext.store-adapter".into()),
+        glyph_pack: Some("worker.mjs".into()),
+        sound_pack: Some("local.draft".into()),
+    };
+    let empty = Lww::new();
+    let local_merged = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc1",
+            slots: &bad_local,
+            registers: &empty,
+            now: t(10),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::Everything,
+        },
+        &[],
+    );
+    assert!(local_merged.registers.is_empty());
+
+    // Hostile remote sync payload injecting JS bundles, grants.json, secrets.json,
+    // and unauthorized slot keys must be stripped completely during merge.
+    let mut hostile_remote: Lww<String, Option<String>> = Lww::new();
+    for (slot, value) in [
+        ("primaryPack", "bundle.js"),
+        ("desktopPack", "grants.json"),
+        ("bigpicturePack", "secrets.json"),
+        ("iconPack", "local.injected"),
+        ("extensions", "extensions/evil/index.js"),
+        ("grants", "grants.json"),
+        ("secrets", "secrets.json"),
+    ] {
+        hostile_remote.insert(
+            slot.into(),
+            Reg {
+                value: Some(value.into()),
+                at: t(99),
+                by: "evil".into(),
+                over: 0,
+            },
+        );
+    }
+    let default_slots = SyncedPackSlots::default();
+    let clean = merge_pack_slots(
+        LocalPackSlots {
+            device: "pc2",
+            slots: &default_slots,
+            registers: &empty,
+            now: t(20),
+            clock: 0,
+            synced: Some(t(5)),
+            scope: Scope::Everything,
+        },
+        &[&hostile_remote],
+    );
+    assert!(clean.registers.is_empty());
+    assert_eq!(clean.desired, SyncedPackSlots::default());
+}
+
+#[test]
+fn removed_store_games_and_their_restore_reach_other_devices() {
+    let mut a = Device::new("a");
+    let mut b = Device::new("b");
+    let removed = irori_services::RemovedGame {
+        title: "Free Weekend".into(),
+        removed_at: rfc(t(-5)),
+    };
+    a.data.removed.insert("steam:10".into(), removed.clone());
+    round(&mut a, &mut b, t(0));
+    assert_eq!(b.data.removed.get("steam:10"), Some(&removed));
+
+    // Restored on the other computer: restored on both.
+    b.data.removed.remove("steam:10");
+    b.tick(t(10));
+    round(&mut b, &mut a, t(20));
+    round(&mut a, &mut b, t(30));
+    assert!(a.data.removed.is_empty());
+    assert!(b.data.removed.is_empty());
+}
+
+#[test]
+fn a_playtime_only_device_neither_sends_nor_takes_removed_games() {
+    let mut a = Device::new("a");
+    let mut deck = Device::new("deck");
+    deck.scope = Scope::PlaytimeOnly;
+    a.data
+        .removed
+        .insert("gog:7".into(), irori_services::RemovedGame::default());
+    deck.data
+        .removed
+        .insert("gog:8".into(), irori_services::RemovedGame::default());
+    round(&mut a, &mut deck, t(0));
+    assert!(!deck.data.removed.contains_key("gog:7"));
+    assert!(!a.data.removed.contains_key("gog:8"));
+}

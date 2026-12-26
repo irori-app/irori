@@ -674,6 +674,14 @@ impl WaylandWindowState {
         if !self.surface_unconfigured {
             return true;
         }
+        if self
+            .renderer
+            .as_ref()
+            .is_some_and(WgpuRenderer::device_lost)
+        {
+            self.surface_unconfigured = false;
+            return true;
+        }
         let Some(backend) = self.surface.backend().upgrade() else {
             return false;
         };
@@ -777,7 +785,10 @@ impl PresentationState {
         )
     }
 
-    fn failed(self) -> Self {
+    fn after_draw(self, drawn: bool, device_lost: bool) -> Self {
+        if drawn && !device_lost {
+            return Self::Presented;
+        }
         match self {
             Self::Unpresented | Self::RetryBeforeFirstPresent => Self::RetryBeforeFirstPresent,
             Self::Presented | Self::RetryAfterPresent => Self::RetryAfterPresent,
@@ -792,20 +803,34 @@ mod presentation_state_tests {
     #[test]
     fn failure_tracks_whether_the_surface_has_presented() {
         assert_eq!(
-            PresentationState::Unpresented.failed(),
+            PresentationState::Unpresented.after_draw(false, false),
             PresentationState::RetryBeforeFirstPresent
         );
         assert_eq!(
-            PresentationState::RetryBeforeFirstPresent.failed(),
+            PresentationState::RetryBeforeFirstPresent.after_draw(false, false),
             PresentationState::RetryBeforeFirstPresent
         );
         assert_eq!(
-            PresentationState::Presented.failed(),
+            PresentationState::Presented.after_draw(false, false),
             PresentationState::RetryAfterPresent
         );
         assert_eq!(
-            PresentationState::RetryAfterPresent.failed(),
+            PresentationState::RetryAfterPresent.after_draw(false, false),
             PresentationState::RetryAfterPresent
+        );
+    }
+
+    #[test]
+    fn device_loss_during_draw_retries_even_when_draw_reports_success() {
+        let first = PresentationState::Unpresented;
+        let visible = first.after_draw(true, false);
+        assert_eq!(visible, PresentationState::Presented);
+        let retry = visible.after_draw(true, true);
+        assert_eq!(retry, PresentationState::RetryAfterPresent);
+        assert_eq!(retry.after_draw(true, false), PresentationState::Presented);
+        assert_eq!(
+            first.after_draw(true, true),
+            PresentationState::RetryBeforeFirstPresent
         );
     }
 
@@ -2222,14 +2247,14 @@ impl PlatformWindow for WaylandWindow {
         {
             presentation.feedback(&state.surface, &state.globals.qh, state.surface.id());
         }
-        if renderer.draw(scene) {
-            state.presentation = PresentationState::Presented;
+        let drawn = renderer.draw(scene);
+        state.presentation = state.presentation.after_draw(drawn, renderer.device_lost());
+        if state.presentation == PresentationState::Presented {
             if frame_callback_pending {
                 state.frame_callback = FrameCallback::PendingBehindNewerFrame;
             }
             self.0.frame_loop.set(FrameLoop::Presented);
         } else {
-            state.presentation = state.presentation.failed();
             self.0.frame_loop.set(FrameLoop::PresentationFailed);
         }
 

@@ -107,9 +107,7 @@ pub fn launch_params(i: &LaunchInput<'_>) -> Result<LaunchParams> {
     })
 }
 
-/// `link2ea://` URI that starts an EA app game for the account.
-pub fn origin_uri(
-    app_name: &str,
+fn third_party_query(
     exchange_code: Option<&str>,
     display_name: &str,
     account_id: &str,
@@ -122,12 +120,55 @@ pub fn origin_uri(
         .append_pair("epicusername", display_name)
         .append_pair("epicuserid", account_id)
         .append_pair("epiclocale", language);
-    if let Some(extra) = additional_command_line {
+    if let Some(extra) = additional_command_line
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         for (k, v) in url::form_urlencoded::parse(extra.as_bytes()) {
             q.append_pair(&k, &v);
         }
     }
-    format!("link2ea://launchgame/{app_name}?{}", q.finish())
+    q.finish()
+}
+
+/// `link2ea://` URI that starts an EA app game for the account.
+pub fn origin_uri(
+    app_name: &str,
+    exchange_code: Option<&str>,
+    display_name: &str,
+    account_id: &str,
+    language: &str,
+    additional_command_line: Option<&str>,
+) -> String {
+    let q = third_party_query(
+        exchange_code,
+        display_name,
+        account_id,
+        language,
+        additional_command_line,
+    );
+    format!("link2ea://launchgame/{app_name}?{q}")
+}
+
+/// `uplay://launch/` URI that hands an Epic-owned Ubisoft Connect game off to
+/// Ubisoft Connect for both first-time installation prompts and direct launch
+/// (matching Legendary PR #750).
+pub fn ubisoft_uri(
+    game_id: &str,
+    exchange_code: Option<&str>,
+    display_name: &str,
+    account_id: &str,
+    language: &str,
+    additional_command_line: Option<&str>,
+) -> String {
+    let q = third_party_query(
+        exchange_code,
+        display_name,
+        account_id,
+        language,
+        additional_command_line,
+    );
+    format!("uplay://launch/{game_id}?{q}")
 }
 
 #[cfg(test)]
@@ -196,6 +237,25 @@ mod tests {
         assert_eq!(
             origin_uri("Ea", None, "Player One", "acc", "en", Some("a=1&b=2")),
             "link2ea://launchgame/Ea?AUTH_PASSWORD=0&AUTH_TYPE=exchangecode&epicusername=Player+One&epicuserid=acc&epiclocale=en&a=1&b=2"
+        );
+    }
+
+    #[test]
+    fn builds_ubisoft_uri_online_offline_and_with_extra_args() {
+        assert_eq!(
+            ubisoft_uri(
+                "410",
+                Some("XCHG"),
+                "Player One",
+                "acc-1",
+                "en",
+                Some("uplay_opt=yes")
+            ),
+            "uplay://launch/410?AUTH_PASSWORD=XCHG&AUTH_TYPE=exchangecode&epicusername=Player+One&epicuserid=acc-1&epiclocale=en&uplay_opt=yes"
+        );
+        assert_eq!(
+            ubisoft_uri("635", None, "Player", "acc-2", "fr", Some("   ")),
+            "uplay://launch/635?AUTH_PASSWORD=0&AUTH_TYPE=exchangecode&epicusername=Player&epicuserid=acc-2&epiclocale=fr"
         );
     }
 }

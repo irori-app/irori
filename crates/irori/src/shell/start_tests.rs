@@ -117,7 +117,7 @@ fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
 
     for runner in [Runner::Legendary, Runner::Gog, Runner::Nile] {
         assert!(offers_installed_prepare_shortcut(
-            runner,
+            runner.clone(),
             Some(InstallPlatform::Windows),
             HostPlatform::Windows,
         ));
@@ -129,7 +129,7 @@ fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
     }
     for runner in [Runner::Itch, Runner::GameJolt, Runner::Zoom, Runner::Recomp] {
         assert!(!offers_installed_prepare_shortcut(
-            runner,
+            runner.clone(),
             Some(InstallPlatform::Windows),
             HostPlatform::Windows,
         ));

@@ -45,7 +45,7 @@ pub(super) fn ellipsize_caption(text: SharedString, max_chars: usize) -> SharedS
 /// Source pill leading icon (`StoreLogo::Steam` for Steam, bundled Lucide icons otherwise).
 pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElement {
     if source == ArtSource::Steam
-        && let Some(logo) = StoreLogo::of_runner(irori_core::Runner::Steam)
+        && let Some(logo) = StoreLogo::of_runner(&irori_core::Runner::Steam)
     {
         return logo.icon().xsmall().text_color(color).into_any_element();
     }

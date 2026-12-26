@@ -4,7 +4,7 @@
 //!
 //! Each device writes one file, `<device id>.json` in the `Irori sync`
 //! folder, with everything it knows, and reads the others'. What is merged
-//! and how is in [`merge`]. Synced: favourites, hidden games, ratings, play
+//! and how is in [`merge`]. Synced: favourites, hidden and removed games, ratings, play
 //! statuses, categories, custom titles and artwork, games' own links,
 //! yearly goals, sideloaded games, portable per-game settings, playtime and
 //! sessions. Install paths, local scripts, Wine builds, GPU choices, app

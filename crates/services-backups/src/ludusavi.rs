@@ -101,7 +101,7 @@ pub struct LudusaviInfo {
 }
 
 /// Who keeps a game's saves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavesKeeper {
     /// The store whose cloud saves the game uses, and whether they sync
     /// around every session.
@@ -303,9 +303,9 @@ impl Svc {
     pub fn saves_keeper(&self, id: &GameId) -> SavesKeeper {
         let settings = self.settings.game(id);
         let cloud = self.game(id).and_then(|game| {
-            let store = self.store(id.runner)?;
+            let store = self.store(&id.runner)?;
             (store.supports_cloud_saves() && game.cloud_save_enabled)
-                .then_some((id.runner, settings.auto_sync_saves))
+                .then_some((id.runner.clone(), settings.auto_sync_saves))
         });
         SavesKeeper {
             cloud,

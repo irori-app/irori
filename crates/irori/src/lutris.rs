@@ -141,7 +141,7 @@ impl<'a> ImportCtx<'a> {
             self.backend.refresh_all(false).await;
         } else if self.summary.imported > 0 {
             for runner in [Runner::Sideload, Runner::Emulation] {
-                if let Err(e) = self.backend.refresh_store(runner, false).await {
+                if let Err(e) = self.backend.refresh_store(&runner, false).await {
                     tracing::info!("refreshing after a launcher sync: {e:#}");
                 }
             }
@@ -488,7 +488,7 @@ async fn apply_game(
             service_id,
         } => match service_runner(service) {
             Some(runner) => {
-                let id = GameId::new(runner, service_id.as_str());
+                let id = GameId::new(runner.clone(), service_id.as_str());
                 if backend.library().get(&id).is_some() {
                     summary.matched += 1;
                     id

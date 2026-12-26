@@ -94,7 +94,7 @@ fn append_manage_submenu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    let (f, r) = (ctx.flags, ctx.id.runner);
+    let (f, r) = (ctx.flags, ctx.id.runner.clone());
     let busy = !f.idle;
     let host = irori_core::HostPlatform::current();
     let can_prep = helpers::can_prepare_install(&ctx.id, &ctx.game, host);
@@ -103,7 +103,7 @@ fn append_manage_submenu(
     } else {
         "game.menu.rerun_setup"
     };
-    let sm = helpers::store_managed_install(f.sideload, r, &ctx.game, f.manages_installs);
+    let sm = helpers::store_managed_install(f.sideload, r.clone(), &ctx.game, f.manages_installs);
     let mut items = IdItems::new(&ctx.id, busy);
     items.push_ref(can_prep, prep_key, IconName::Wrench, |id, w, cx| {
         ops::prepare_game(id, w, cx).detach()
@@ -189,7 +189,7 @@ fn append_troubleshoot_wine_shortcuts(
 ) -> PopupMenu {
     let (f, busy) = (ctx.flags, !ctx.flags.idle);
     let uses_wine = offers_wine_submenu(
-        ctx.id.runner,
+        ctx.id.runner.clone(),
         ctx.game.installed_platform(),
         irori_core::HostPlatform::current(),
     );
@@ -203,7 +203,7 @@ fn append_troubleshoot_wine_shortcuts(
     ts.push_owned(
         ctx.game.is_installed
             && ctx.game.browser_url.is_none()
-            && backend(cx).supports_executable_picker(ctx.id.runner),
+            && backend(cx).supports_executable_picker(&ctx.id.runner),
         "game.menu.change_executable",
         IconName::AppWindow,
         |id, w, cx| irori_ui::exe_picker::open(id, None, w, cx),

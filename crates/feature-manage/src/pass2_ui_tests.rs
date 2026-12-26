@@ -90,7 +90,7 @@ impl Pass2TestStore {
 #[async_trait]
 impl Store for Pass2TestStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -639,7 +639,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
             .filter(|r| *r != Runner::Steam)
             .map(|runner| {
                 Arc::new(Pass2TestStore {
-                    runner,
+                    runner: runner.clone(),
                     accounts: vec![StoreAccount {
                         slot: MAIN_ACCOUNT.into(),
                         account_id: runner.id().into(),
@@ -659,7 +659,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
         let old = settings.app();
         settings.update_app(|s| {
             for r in ACCOUNT_STORES {
-                set_store_enabled(s, r, true);
+                set_store_enabled(s, &r, true);
             }
         });
         crate::accounts::epic_tools::install_epic_store(Some(Arc::new(OfflineEpic)), cx);
@@ -672,7 +672,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
             for runner in ACCOUNT_STORES {
                 for index in 0..2 {
                     snapshot.games.push(Arc::new(GameInfo {
-                        runner: Some(runner),
+                        runner: Some(runner.clone()),
                         title: format!("Game {index}"),
                         app_name: index.to_string(),
                         is_installed: runner != Runner::Gog && index == 0,
@@ -708,7 +708,9 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
         ];
         assert_eq!(stores.len() + 1, ACCOUNT_STORES.len());
         for (runner, hero, account_panel, folder_panel) in stores {
-            vcx.update(|_, cx| view.update(cx, |this, cx| this.select_store_runner(runner, cx)));
+            vcx.update(|_, cx| {
+                view.update(cx, |this, cx| this.select_store_runner(runner.clone(), cx))
+            });
             draw(&mut vcx);
             assert_within_viewport(&mut vcx, hero, w, h);
             let accounts = vcx

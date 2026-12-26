@@ -116,7 +116,7 @@ pub(crate) fn build_scope_entries(
                 .unwrap_or_else(|| id.app_name.to_string());
             games.push(ScopePickerEntry {
                 is_running: running.contains(id),
-                runner: Some(id.runner),
+                runner: Some(id.runner.clone()),
                 game: found,
                 scope: PerfScope::Game(id.clone(), title),
             });
@@ -310,7 +310,7 @@ impl BpTuningView {
                 let store_badge = if entry.is_running {
                     Some(t("bigpicture.badge.playing"))
                 } else {
-                    entry.runner.map(store_name)
+                    entry.runner.clone().map(store_name)
                 };
                 let thumb_box = div()
                     .flex_shrink_0()
@@ -384,7 +384,7 @@ impl BpTuningView {
                                     c.muted_foreground
                                 };
                                 let logo = (!entry.is_running)
-                                    .then(|| entry.runner.and_then(StoreLogo::of_runner))
+                                    .then(|| entry.runner.as_ref().and_then(StoreLogo::of_runner))
                                     .flatten();
                                 d.child(
                                     h_flex()

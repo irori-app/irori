@@ -5,6 +5,27 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+/// Format a download count compactly for mod store cards (`12.4K`, `1.2M`).
+pub fn format_compact_count(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}K", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+/// Localization key for a [`irori_mods::DeployMethod`] badge/label.
+pub fn deploy_method_key(method: irori_mods::DeployMethod) -> &'static str {
+    match method {
+        irori_mods::DeployMethod::Auto => "ui.mod_deploy.auto",
+        irori_mods::DeployMethod::Vfs => "ui.mod_deploy.vfs",
+        irori_mods::DeployMethod::Hardlinks => "ui.mod_deploy.hardlinks",
+        irori_mods::DeployMethod::Symlinks => "ui.mod_deploy.symlinks",
+    }
+}
+
 /// Whether `path` has a supported local mod archive extension (`.zip`, `.7z`, `.rar`).
 pub fn is_archive_path(path: &Path) -> bool {
     path.extension().is_some_and(|e| {

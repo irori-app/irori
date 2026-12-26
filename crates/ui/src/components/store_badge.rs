@@ -89,7 +89,7 @@ pub struct StoreBadge {
 }
 
 impl StoreBadge {
-    pub fn new(runner: Runner) -> Self {
+    pub fn new(runner: &Runner) -> Self {
         match StoreLogo::of_runner(runner) {
             Some(logo) => Self::logo(logo),
             None => Self::text(runner.short_name()),
@@ -127,7 +127,7 @@ impl StoreBadge {
     /// The badge of `mark`.
     pub fn mark(mark: BadgeMark) -> Self {
         match mark {
-            BadgeMark::Store(runner) => Self::new(runner),
+            BadgeMark::Store(runner) => Self::new(&runner),
             BadgeMark::Launcher(id) => match StoreLogo::of_launcher(&id) {
                 Some(logo) => Self::logo(logo),
                 None => Self::text(launcher_label(&id)),
@@ -207,7 +207,7 @@ mod tests {
             Runner::Itch,
         ][..n]
             .iter()
-            .map(|r| BadgeMark::Store(*r))
+            .map(|r| BadgeMark::Store(r.clone()))
             .collect()
     }
 
@@ -224,10 +224,10 @@ mod tests {
 
     #[test]
     fn badges_show_a_mark_where_there_is_one_and_text_elsewhere() {
-        let steam = StoreBadge::new(Runner::Steam);
+        let steam = StoreBadge::new(&Runner::Steam);
         assert_eq!(steam.icon, Some(BadgeIcon::Logo(StoreLogo::Steam)));
         assert_eq!(steam.label, None);
-        let amazon = StoreBadge::new(Runner::Nile);
+        let amazon = StoreBadge::new(&Runner::Nile);
         assert_eq!((amazon.icon, amazon.label), (None, Some("Amazon".into())));
         let ubisoft = StoreBadge::mark(BadgeMark::Launcher("ubisoft".into()));
         assert_eq!(ubisoft.icon, Some(BadgeIcon::Logo(StoreLogo::Ubisoft)));

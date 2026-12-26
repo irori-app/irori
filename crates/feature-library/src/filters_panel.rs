@@ -453,7 +453,7 @@ impl FiltersPanel {
         let with_games = self
             .stores_with_games
             .get(&snapshot, filter::stores_with_games);
-        filter::offered_stores(with_games, &|r| accounts.is_logged_in(r))
+        filter::offered_stores(with_games, &|r| accounts.is_logged_in(&r))
     }
 
     /// Account switcher for the shown store, when it has two or more signed-in accounts.
@@ -467,7 +467,7 @@ impl FiltersPanel {
         let accounts: Vec<(String, String)> = models(cx)
             .accounts
             .read(cx)
-            .accounts(runner)
+            .accounts(&runner)
             .iter()
             .filter(|a| a.signed_in)
             .map(|a| (a.account_id.clone(), a.display_name.clone()))
@@ -485,7 +485,7 @@ impl FiltersPanel {
             .chain(accounts.iter().map(|(id, _)| Some(id.clone())))
             .enumerate()
             .map(|(ix, option)| {
-                let model = model.clone();
+                let (model, runner) = (model.clone(), runner.clone());
                 let label: SharedString = match &option {
                     Some(id) => accounts
                         .iter()
@@ -495,16 +495,16 @@ impl FiltersPanel {
                         .into(),
                     None => t("library.toolbar.all_accounts"),
                 };
-                let selected = option == current;
                 filter_chip(
                     SharedString::from(format!("filter-account-{ix}")),
                     None,
                     label,
-                    selected,
+                    option == current,
                     move |_, cx| {
-                        let account = option
-                            .clone()
-                            .map(|account_id| AccountFilter { runner, account_id });
+                        let account = option.clone().map(|account_id| AccountFilter {
+                            runner: runner.clone(),
+                            account_id,
+                        });
                         model.update(cx, |m, cx| m.update(move |f| f.account = account, cx));
                     },
                     cx,

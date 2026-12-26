@@ -365,10 +365,14 @@ type AccountsNow = (
 
 fn accounts_now(cx: &App) -> AccountsNow {
     let b = backend(cx);
-    let users = b.stores().map(|s| (s.runner(), s.user())).collect();
-    let accounts = b
-        .stores()
-        .filter(|s| s.runner().has_account() || s.runner().has_optional_account())
+    let stores = b.stores();
+    let users = stores.iter().map(|s| (s.runner(), s.user())).collect();
+    let accounts = stores
+        .iter()
+        .filter(|s| {
+            let caps = s.descriptor().capabilities;
+            caps.has_account || caps.optional_account
+        })
         .map(|s| (s.runner(), s.accounts()))
         .collect();
     (users, accounts)
@@ -564,7 +568,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             }
             Event::WineVersionsChanged | Event::EnginesChanged => settings = true,
             // The mods tab listens on the bus itself.
-            Event::ModsChanged(_) => {}
+            Event::ModsChanged(_) | Event::ModToolFinished { .. } => {}
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
             Event::AchievementsUnlocked(id) => {

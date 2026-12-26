@@ -12,8 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The store backend a game belongs to. Serialized with Heroic's runner names so
 /// Heroic config files import unchanged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Runner {
     /// Epic Games Store (`legendary` is its id in Heroic-compatible data).
     Legendary,
@@ -46,6 +45,8 @@ pub enum Runner {
     Recomp,
     /// PlayStation Network library (read-only: tracks console games and playtime).
     Psn,
+    /// Extension-provided store backend storing canonical `"ext.<id>"`.
+    Extension(Arc<str>),
 }
 
 impl Runner {
@@ -65,8 +66,29 @@ impl Runner {
         Runner::Psn,
     ];
 
-    /// Stable identifier used in paths, IDs and config keys.
-    pub fn id(self) -> &'static str {
+    /// Construct a validated extension runner storing canonical `"ext.<ext_id>"`.
+    ///
+    /// Enforces `^[a-z0-9][a-z0-9._-]{0,63}$` and rejects `..`, `:`, path
+    /// separators, and collisions with native runner IDs or aliases.
+    pub fn extension(ext_id: &str) -> Option<Self> {
+        let bytes = ext_id.as_bytes();
+        let (&first, _) = bytes.split_first()?;
+        if bytes.len() > 64 || !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+            return None;
+        }
+        if !bytes.iter().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        }) {
+            return None;
+        }
+        if ext_id.contains("..") || Self::from_native_id(ext_id).is_some() {
+            return None;
+        }
+        Some(Self::Extension(Arc::from(format!("ext.{ext_id}"))))
+    }
+
+    /// Stable identifier used in paths, IDs and config keys (zero-allocation).
+    pub fn id(&self) -> &str {
         match self {
             Runner::Legendary => "legendary",
             Runner::Gog => "gog",
@@ -81,11 +103,25 @@ impl Runner {
             Runner::Launchers => "launchers",
             Runner::Recomp => "recomp",
             Runner::Psn => "psn",
+            Runner::Extension(id) => id.as_ref(),
         }
     }
 
+    /// The raw extension identifier (`<id>` from `"ext.<id>"`), if this is an extension runner.
+    pub fn extension_id(&self) -> Option<&str> {
+        match self {
+            Runner::Extension(id) => id.strip_prefix("ext."),
+            _ => None,
+        }
+    }
+
+    /// Whether this runner belongs to a dynamic store extension.
+    pub fn is_extension(&self) -> bool {
+        matches!(self, Runner::Extension(_))
+    }
+
     /// Store name as users know it.
-    pub fn store_name(self) -> &'static str {
+    pub fn store_name(&self) -> &str {
         match self {
             Runner::Legendary => "Epic Games",
             Runner::Gog => "GOG",
@@ -100,11 +136,12 @@ impl Runner {
             Runner::Launchers => "Other launchers",
             Runner::Recomp => "Recomp",
             Runner::Psn => "PlayStation Network",
+            Runner::Extension(id) => id.strip_prefix("ext.").unwrap_or(id.as_ref()),
         }
     }
 
     /// Short store label for badges.
-    pub fn short_name(self) -> &'static str {
+    pub fn short_name(&self) -> &str {
         match self {
             Runner::Legendary => "Epic",
             Runner::Gog => "GOG",
@@ -119,10 +156,11 @@ impl Runner {
             Runner::Launchers => "Launchers",
             Runner::Recomp => "Recomp",
             Runner::Psn => "PSN",
+            Runner::Extension(id) => id.strip_prefix("ext.").unwrap_or(id.as_ref()),
         }
     }
 
-    pub fn from_id(id: &str) -> Option<Self> {
+    fn from_native_id(id: &str) -> Option<Self> {
         Some(match id {
             "legendary" | "epic" => Runner::Legendary,
             "gog" => Runner::Gog,
@@ -141,8 +179,15 @@ impl Runner {
         })
     }
 
+    pub fn from_id(id: &str) -> Option<Self> {
+        if let Some(native) = Self::from_native_id(id) {
+            return Some(native);
+        }
+        id.strip_prefix("ext.").and_then(Self::extension)
+    }
+
     /// Whether this store has an account to log in to.
-    pub fn has_account(self) -> bool {
+    pub fn has_account(&self) -> bool {
         !matches!(
             self,
             Runner::Sideload
@@ -150,39 +195,56 @@ impl Runner {
                 | Runner::Emulation
                 | Runner::Launchers
                 | Runner::Recomp
+                | Runner::Extension(_)
         )
     }
 
     /// Whether logging in is optional: the store lists what this computer
     /// has without an account and adds the account's games with one (Steam).
-    pub fn has_optional_account(self) -> bool {
+    pub fn has_optional_account(&self) -> bool {
         matches!(self, Runner::Steam)
     }
 
     /// Whether Irori installs, updates, repairs, moves and removes this
     /// store's games. Steam and third-party launchers own their installs;
     /// read-only sources (PlayStation Network) track library entries only.
-    pub fn manages_installs(self) -> bool {
-        !matches!(self, Runner::Steam | Runner::Launchers | Runner::Psn)
+    pub fn manages_installs(&self) -> bool {
+        !matches!(
+            self,
+            Runner::Steam | Runner::Launchers | Runner::Psn | Runner::Extension(_)
+        )
     }
 
     /// Whether this store is a read-only catalog source (no installs, launches,
     /// or external PC client actions).
-    pub fn is_read_only(self) -> bool {
+    pub fn is_read_only(&self) -> bool {
         matches!(self, Runner::Psn)
     }
 
     /// Whether an external PC client handles install/verify/uninstall actions
     /// for this store's games (`Steam`, third-party `Launchers`).
-    pub fn has_client(self) -> bool {
+    pub fn has_client(&self) -> bool {
         matches!(self, Runner::Steam | Runner::Launchers)
     }
 
     /// Whether this store implements native first-launch preparation steps
     /// (`Store::prepare`: prerequisites, setup commands, or post-install
     /// redistributables) independently of Wine prefix creation.
-    pub fn has_store_prepare(self) -> bool {
+    pub fn has_store_prepare(&self) -> bool {
         matches!(self, Runner::Legendary | Runner::Gog | Runner::Nile)
+    }
+}
+
+impl Serialize for Runner {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Runner {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Runner::from_id(&s).ok_or_else(|| serde::de::Error::custom(format!("unknown runner `{s}`")))
     }
 }
 
@@ -261,20 +323,20 @@ impl fmt::Display for InstallPlatform {
 
 /// Stack-backed `<runner>:<app_name>` key for zero-allocation lookups in
 /// `String`-keyed maps and sets; falls back to heap allocation only when the
-/// formatted key exceeds 96 UTF-8 bytes.
+/// formatted key exceeds 128 UTF-8 bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameKey {
-    Inline { buf: [u8; 96], len: u8 },
+    Inline { buf: [u8; 128], len: u8 },
     Heap(String),
 }
 
 impl GameKey {
-    pub fn from_parts(runner: Runner, app_name: &str) -> Self {
+    pub fn from_parts(runner: &Runner, app_name: &str) -> Self {
         let prefix = runner.id().as_bytes();
         let app = app_name.as_bytes();
         let total = prefix.len().saturating_add(1).saturating_add(app.len());
-        if total <= 96 {
-            let mut buf = [0u8; 96];
+        if total <= 128 {
+            let mut buf = [0u8; 128];
             if let Some(slot) = buf.get_mut(..prefix.len()) {
                 slot.copy_from_slice(prefix);
             }
@@ -345,7 +407,7 @@ impl GameId {
 
     /// Borrowable `runner:app_name` key without heap allocation for typical IDs.
     pub fn key_str(&self) -> GameKey {
-        GameKey::from_parts(self.runner, &self.app_name)
+        GameKey::from_parts(&self.runner, &self.app_name)
     }
 }
 
@@ -356,75 +418,5 @@ impl fmt::Display for GameId {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn platform_accepts_store_spellings() {
-        for (s, p) in [
-            ("Windows", InstallPlatform::Windows),
-            ("Win32", InstallPlatform::Windows),
-            ("linux", InstallPlatform::Linux),
-            ("osx", InstallPlatform::Mac),
-            ("Mac", InstallPlatform::Mac),
-            ("Browser", InstallPlatform::Browser),
-        ] {
-            let json = format!("\"{s}\"");
-            assert_eq!(serde_json::from_str::<InstallPlatform>(&json).unwrap(), p);
-        }
-    }
-
-    #[test]
-    fn runner_roundtrip() {
-        for r in Runner::ALL {
-            let json = serde_json::to_string(&r).unwrap();
-            assert_eq!(json, format!("\"{}\"", r.id()));
-            assert_eq!(serde_json::from_str::<Runner>(&json).unwrap(), r);
-        }
-    }
-
-    #[test]
-    fn psn_is_read_only_without_client_or_installs() {
-        assert_eq!(Runner::from_id("psn"), Some(Runner::Psn));
-        assert_eq!(Runner::from_id("playstation"), Some(Runner::Psn));
-        assert!(Runner::Psn.is_read_only());
-        assert!(!Runner::Psn.has_client());
-        assert!(!Runner::Psn.manages_installs());
-        assert!(Runner::Psn.has_account());
-        assert!(!Runner::Psn.has_optional_account());
-
-        assert!(!Runner::Steam.is_read_only());
-        assert!(Runner::Steam.has_client());
-        assert!(!Runner::Launchers.is_read_only());
-        assert!(Runner::Launchers.has_client());
-        assert!(!Runner::Gog.is_read_only());
-        assert!(!Runner::Gog.has_client());
-        assert!(Runner::Gog.manages_installs());
-    }
-
-    #[test]
-    fn game_key_inline_and_heap_match_key() {
-        let short = GameId::new(Runner::Legendary, "baldursgate3");
-        let k = short.key_str();
-        assert!(matches!(k, GameKey::Inline { .. }));
-        assert_eq!(k.as_str(), short.key());
-
-        let long_app = "a".repeat(120);
-        let long = GameId::new(Runner::Emulation, long_app.as_str());
-        let lk = long.key_str();
-        assert!(matches!(lk, GameKey::Heap(_)));
-        assert_eq!(lk.as_str(), long.key());
-    }
-
-    #[test]
-    fn only_manifested_stores_have_native_store_prepare() {
-        for runner in Runner::ALL {
-            let expected = matches!(runner, Runner::Legendary | Runner::Gog | Runner::Nile);
-            assert_eq!(
-                runner.has_store_prepare(),
-                expected,
-                "unexpected has_store_prepare for {runner:?}"
-            );
-        }
-    }
-}
+#[path = "runner_tests.rs"]
+mod tests;

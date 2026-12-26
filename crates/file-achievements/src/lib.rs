@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
 //! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies, plus local trophy sets written by PlayStation console
-//! emulators ([`emulators`]: RPCS3 and shadPS4).
+//! offline copies, plus local trophy and achievement sets written by console
+//! emulators ([`emulators`]: RPCS3, shadPS4, and Xenia).
 
 pub mod discover;
 pub mod emulators;
@@ -118,10 +118,10 @@ mod tests {
             Runner::Nile,
             Runner::Zoom,
         ] {
-            assert!(applies_to(r), "{r:?}");
+            assert!(applies_to(r.clone()), "{r:?}");
         }
         for r in [Runner::Steam, Runner::Emulation, Runner::Launchers] {
-            assert!(!applies_to(r), "{r:?}");
+            assert!(!applies_to(r.clone()), "{r:?}");
         }
     }
 

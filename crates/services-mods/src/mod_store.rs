@@ -18,13 +18,14 @@ use irori_mods::{
     StoreModAction, StoreModCard, StoreSearchPage,
 };
 
+pub use crate::mods::tools::ModToolPrefixStatus;
 pub use irori_mods::nexus::NexusUser as StoreNexusUser;
 pub use irori_mods::{
     ConfigDocument as ModConfigDocument, ConfigFileSummary as ModConfigFileSummary,
     ConfigValue as ModConfigValue, DeployMethod as ModDeployMethod, ModDependencyRef,
     ModEntry as StoreModEntry, ModProviderKind as StoreModProviderKind, ModSort as StoreModSort,
-    ModSource as StoreModSource, ModUpdateInfo as StoreModUpdateInfo, ModVersionEntry,
-    RichBodyFormat as ModRichBodyFormat, StoreModAction as ModStoreAction,
+    ModSource as StoreModSource, ModTool, ModToolPreset, ModUpdateInfo as StoreModUpdateInfo,
+    ModVersionEntry, RichBodyFormat as ModRichBodyFormat, StoreModAction as ModStoreAction,
     StoreModCard as ModStoreCard, StoreModDetail as ModStoreDetail,
     StoreSearchPage as ModStoreSearchPage,
 };
@@ -755,6 +756,8 @@ impl Svc<'_> {
             size: 0,
             files: 0,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         };
         let outcome = self
             .install_from_file(id, &archive_path, entry, Some(staging))
@@ -831,7 +834,9 @@ impl Svc<'_> {
                         });
                     }
                 }
-                ModSource::Archive { .. } | ModSource::SteamWorkshop { .. } => {}
+                ModSource::Archive { .. }
+                | ModSource::SteamWorkshop { .. }
+                | ModSource::ToolOutput { .. } => {}
             }
         }
         Ok(updates)
@@ -1019,13 +1024,4 @@ impl Svc<'_> {
     }
 }
 
-/// Format a download count compactly for mod store cards (`12.4K`, `1.2M`).
-pub fn format_compact_count(n: u64) -> String {
-    if n >= 1_000_000 {
-        format!("{:.1}M", n as f64 / 1_000_000.0)
-    } else if n >= 1_000 {
-        format!("{:.1}K", n as f64 / 1_000.0)
-    } else {
-        n.to_string()
-    }
-}
+pub use crate::mod_batch::format_compact_count;

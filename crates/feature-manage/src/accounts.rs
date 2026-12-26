@@ -278,7 +278,7 @@ impl AccountsView {
             .cards
             .iter()
             .filter(|card| classify_card(card) == AccountSection::Connected)
-            .map(|card| card.runner)
+            .map(|card| card.runner.clone())
             .collect();
         if runners.is_empty() {
             return actions;
@@ -480,13 +480,13 @@ impl Render for AccountsView {
                 ))
             });
 
-        let detail_content: AnyElement = match self.selected {
+        let detail_content: AnyElement = match &self.selected {
             Some(SourceSelection::Store(runner)) => snapshot
                 .iter()
-                .find(|c| c.runner == runner)
+                .find(|c| c.runner == *runner)
                 .map(|card_data| self.render_store_detail(card_data, window, cx))
                 .unwrap_or_else(|| div().into_any_element()),
-            Some(SourceSelection::Importer(launcher)) => self.render_importer_detail(launcher, cx),
+            Some(SourceSelection::Importer(launcher)) => self.render_importer_detail(*launcher, cx),
             Some(SourceSelection::WineLauncher(_) | SourceSelection::XboxApp) => self
                 .launchers
                 .clone()

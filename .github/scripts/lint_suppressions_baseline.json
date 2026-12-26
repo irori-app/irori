@@ -64,6 +64,8 @@
   "crates/platform/src/capture/macos.rs": 1,
   "crates/platform/src/capture/mod.rs": 6,
   "crates/platform/src/capture/windows.rs": 1,
+  "crates/platform/src/confined_fs/unix.rs": 1,
+  "crates/platform/src/confined_fs/windows.rs": 1,
   "crates/platform/src/displays/windows.rs": 1,
   "crates/platform/src/follow.rs": 3,
   "crates/platform/src/game_window/windows.rs": 1,
@@ -73,6 +75,7 @@
   "crates/platform/src/pipe.rs": 1,
   "crates/platform/src/power/mod.rs": 1,
   "crates/platform/src/power/windows.rs": 1,
+  "crates/platform/src/process_hardening.rs": 1,
   "crates/platform/src/screen.rs": 1,
   "crates/platform/src/sleep_watch.rs": 1,
   "crates/platform/src/text_inject/macos.rs": 1,
@@ -85,8 +88,6 @@
   "crates/romm/src/tls.rs": 2,
   "crates/rtss/src/hardware_windows.rs": 1,
   "crates/rtss/src/hotkeys.rs": 1,
-  "crates/rtss/src/installer_win.rs": 1,
-  "crates/rtss/src/lifecycle.rs": 1,
   "crates/rtss/src/shared_memory.rs": 1,
   "crates/rtss/src/telemetry.rs": 1,
   "crates/runtime/src/mangohud.rs": 1,
@@ -135,6 +136,7 @@
   "crates/windows-sandbox/src/lib.rs": 1,
   "crates/windows-sandbox/src/windows.rs": 1,
   "crates/windows-sandbox/src/windows_acl.rs": 1,
+  "crates/windows-sandbox/src/windows_ext_worker.rs": 1,
   "crates/windows-sandbox/src/windows_firewall.rs": 1,
   "crates/windows-sandbox/src/windows_spawn.rs": 1
 }

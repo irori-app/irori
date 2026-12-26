@@ -27,7 +27,7 @@ impl ZoomStore {
             .with_context(|| format!("{app_name} is not in your ZOOM Platform library"))?;
         let base = irori_core::store_helpers::resolve_install_base(
             request,
-            Runner::Zoom,
+            &Runner::Zoom,
             &(self.settings)(),
         );
         let folder = game

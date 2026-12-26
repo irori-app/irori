@@ -276,7 +276,7 @@ impl Store for EpicStore {
         }
         let base = irori_core::store_helpers::resolve_install_base(
             request,
-            Runner::Legendary,
+            &Runner::Legendary,
             &(self.settings)(),
         );
         let tags: Vec<String> = request

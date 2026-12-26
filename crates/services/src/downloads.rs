@@ -101,21 +101,23 @@ pub(crate) struct QueueState {
     finished: Vec<DownloadItem>,
     pub(crate) paused: bool,
     #[serde(skip)]
-    running: Option<Running>,
+    pub(crate) running: Option<Running>,
     /// Never written: a forgotten "power off" must not outlive the run.
     #[serde(skip)]
     pub(crate) when_done: WhenDone,
 }
 
-struct Running {
-    id: GameId,
-    cancel: CancellationToken,
+pub(crate) struct Running {
+    pub(crate) id: GameId,
+    pub(crate) cancel: CancellationToken,
     /// Why the run was interrupted.
-    stop: Option<StopReason>,
+    pub(crate) stop: Option<StopReason>,
+    /// Signaled once `run_download` finishes tearing down this download.
+    pub(crate) done: tokio::sync::watch::Sender<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StopReason {
+pub(crate) enum StopReason {
     Pause,
     Cancel { keep_files: bool },
 }
@@ -151,7 +153,7 @@ impl QueueState {
         s
     }
 
-    fn save(&self) {
+    pub(crate) fn save(&self) {
         if let Err(e) = json_store::write(&file(), self) {
             tracing::error!("saving download queue: {e:#}");
         }
@@ -167,7 +169,12 @@ impl QueueState {
         }
     }
 
-    fn finish(&mut self, mut item: DownloadItem, state: DownloadState, error: Option<String>) {
+    pub(crate) fn finish(
+        &mut self,
+        mut item: DownloadItem,
+        state: DownloadState,
+        error: Option<String>,
+    ) {
         item.state = state;
         item.error = error;
         item.finished_at = Some(util::unix_now());
@@ -332,7 +339,7 @@ impl Backend {
     /// GOG install keeps it as pending); a game the store has installed is
     /// never touched.
     async fn discard_partial_install(&self, id: &GameId) {
-        let Some(store) = self.store(id.runner) else {
+        let Some(store) = self.store(&id.runner) else {
             return;
         };
         if store.game(&id.app_name).is_some_and(|g| g.is_installed) {
@@ -447,33 +454,57 @@ impl Backend {
     }
 
     pub(crate) async fn download_worker(&self) {
+        if !self.stores_ready() {
+            let mut rx = self.stores_ready_tx.subscribe();
+            if rx.wait_for(|&ready| ready).await.is_err() {
+                tracing::debug!("stores_ready channel closed before download_worker started");
+                return;
+            }
+        }
         loop {
-            let next = {
+            let (next, paused_changed) = {
                 let mut q = self.downloads.lock();
                 // Working offline holds the queue; switching back wakes it.
                 if q.paused || q.running.is_some() || self.working_offline() {
-                    None
-                } else if let Some(item) = q
-                    .active
-                    .iter_mut()
-                    .find(|i| matches!(i.state, DownloadState::Queued | DownloadState::Paused))
-                {
-                    item.state = DownloadState::Running;
-                    item.progress = None;
-                    item.started_at.get_or_insert(util::unix_now());
-                    let item = item.clone();
-                    let cancel = CancellationToken::new();
-                    q.running = Some(Running {
-                        id: item.id.clone(),
-                        cancel: cancel.clone(),
-                        stop: None,
-                    });
-                    q.save();
-                    Some((item, cancel))
+                    (None, false)
                 } else {
-                    None
+                    let mut paused_changed = false;
+                    let mut chosen = None;
+                    for item in &mut q.active {
+                        if !matches!(item.state, DownloadState::Queued | DownloadState::Paused) {
+                            continue;
+                        }
+                        if self.is_extension_download_held(&item.id.runner) {
+                            if item.state != DownloadState::Paused {
+                                item.state = DownloadState::Paused;
+                                paused_changed = true;
+                            }
+                            continue;
+                        }
+                        item.state = DownloadState::Running;
+                        item.progress = None;
+                        item.started_at.get_or_insert(util::unix_now());
+                        let item = item.clone();
+                        let cancel = CancellationToken::new();
+                        let (done, _) = tokio::sync::watch::channel(false);
+                        q.running = Some(Running {
+                            id: item.id.clone(),
+                            cancel: cancel.clone(),
+                            stop: None,
+                            done,
+                        });
+                        chosen = Some((item, cancel));
+                        break;
+                    }
+                    if chosen.is_some() || paused_changed {
+                        q.save();
+                    }
+                    (chosen, paused_changed)
                 }
             };
+            if paused_changed && next.is_none() {
+                self.bus.emit(Event::DownloadQueueChanged);
+            }
             match next {
                 Some((item, cancel)) => {
                     self.bus.emit(Event::DownloadQueueChanged);
@@ -497,8 +528,13 @@ impl Backend {
 
         let ctx = self.op_context(&id, cancel.clone());
         let prefetch_ctx = ctx.clone();
+        let mut held_extension = false;
         let work = async {
-            let outcome = match self.store(id.runner) {
+            let outcome = match self.store(&id.runner) {
+                None if self.is_extension_download_held(&id.runner) => {
+                    held_extension = true;
+                    Ok(Outcome::Abort)
+                }
                 None => Err(anyhow::anyhow!("{} is not available", id.runner)),
                 Some(store) => match &item.kind {
                     DownloadKind::Install(_)
@@ -526,9 +562,10 @@ impl Backend {
             }
         };
 
-        let stop = {
-            let mut q = self.downloads.lock();
-            q.running.take().and_then(|r| r.stop)
+        let running = self.downloads.lock().running.take();
+        let (stop, done_tx) = match running {
+            Some(r) => (r.stop, Some(r.done)),
+            None => (None, None),
         };
         let outcome = match result {
             Ok(o) => o,
@@ -550,6 +587,7 @@ impl Backend {
             let mut q = self.downloads.lock();
             let pos = q.active.iter().position(|i| i.id == id);
             let (after, state, error) = match (stop, outcome) {
+                _ if held_extension => (After::Paused, DownloadState::Paused, None),
                 (Some(StopReason::Pause), _) => (After::Paused, DownloadState::Paused, None),
                 (Some(StopReason::Cancel { keep_files }), _) => (
                     After::Canceled {
@@ -597,7 +635,7 @@ impl Backend {
             After::Done => {
                 self.statuses.clear(&id);
                 self.forget_update(&id);
-                self.bus.emit(Event::LibraryChanged(id.runner));
+                self.bus.emit(Event::LibraryChanged(id.runner.clone()));
                 self.bus.notice(finished_notice(&item));
                 if matches!(item.kind, DownloadKind::Install(_)) {
                     self.after_install(&id).await;
@@ -618,6 +656,9 @@ impl Backend {
                         .game(id.clone()),
                 );
             }
+        }
+        if let Some(done) = done_tx {
+            done.send_replace(true);
         }
         self.bus.emit(Event::DownloadQueueChanged);
     }

@@ -160,32 +160,78 @@ impl Drop for Waiting<'_> {
     }
 }
 
-pub(super) fn decode(codec: &Codec, raw: Vec<u8>) -> Result<Vec<u8>> {
+fn read_bounded_decode<R: std::io::Read>(reader: R, expected_size: u64) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let limit = expected_size.saturating_add(1);
+    let mut out = Vec::new();
+    reader.take(limit).read_to_end(&mut out)?;
+    if out.len() as u64 > expected_size {
+        bail!("decoded stream exceeded expected size of {expected_size} bytes");
+    }
+    Ok(out)
+}
+
+pub(super) fn decode(codec: &Codec, raw: Vec<u8>, expected_size: u64) -> Result<Vec<u8>> {
     match codec {
         Codec::Raw => Ok(raw),
-        Codec::Zlib => {
-            use std::io::Read as _;
-            let mut out = Vec::new();
-            flate2::read::ZlibDecoder::new(raw.as_slice()).read_to_end(&mut out)?;
-            Ok(out)
-        }
-        Codec::Deflate => {
-            use std::io::Read as _;
-            let mut out = Vec::new();
-            flate2::read::DeflateDecoder::new(raw.as_slice()).read_to_end(&mut out)?;
-            Ok(out)
-        }
+        Codec::Zlib => read_bounded_decode(
+            flate2::read::ZlibDecoder::new(raw.as_slice()),
+            expected_size,
+        ),
+        Codec::Deflate => read_bounded_decode(
+            flate2::read::DeflateDecoder::new(raw.as_slice()),
+            expected_size,
+        ),
         Codec::Custom(d) => d.decode(raw),
     }
 }
 
-/// Inflate a raw-deflate file.
-pub(super) fn inflate_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+/// Inflate a raw-deflate file, refusing any stream that expands past `max_size`
+/// bytes so decompression bombs can never exceed `FileEntry::size` on disk.
+pub(super) fn inflate_file(src: &Path, dst: &Path, max_size: u64) -> std::io::Result<()> {
+    use std::io::Read as _;
     let input = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(src)?);
-    let mut decoder = flate2::read::DeflateDecoder::new(input);
+    let mut decoder = flate2::read::DeflateDecoder::new(input).take(max_size.saturating_add(1));
     let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(dst)?);
-    std::io::copy(&mut decoder, &mut out)?;
+    let mut buf = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        let n = decoder.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let next = written.saturating_add(n as u64);
+        if next > max_size {
+            drop(out);
+            if let Err(e) = std::fs::remove_file(dst)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("removing oversized inflated file {}: {e}", dst.display());
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("inflated stream exceeded expected size of {max_size} bytes"),
+            ));
+        }
+        std::io::Write::write_all(&mut out, &buf[..n])?;
+        written = next;
+    }
     std::io::Write::flush(&mut out)
+}
+
+/// Reject writing `rel` (or its staging siblings) if any existing path
+/// component under `root` is a symbolic link.
+pub(super) fn ensure_file_write_safe(root: &Path, rel: &str) -> Result<()> {
+    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(rel))?;
+    let part = format!("{rel}.irori-part");
+    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(&part))?;
+    let seg = format!("{rel}.irori-part.seg");
+    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(&seg))?;
+    let inflated = path::part_path(&path::join(root, rel)).with_extension("irori-inflate");
+    if let Ok(rel_inflated) = inflated.strip_prefix(root) {
+        irori_core::archive_guard::ensure_no_symlinks(root, rel_inflated)?;
+    }
+    Ok(())
 }
 
 /// `size` bytes of `path` from `offset`.
@@ -513,7 +559,50 @@ impl ChunkCache {
 
 #[cfg(test)]
 mod redact_tests {
-    use super::{Error, SharedRateLimiter, is_disk_full, redact};
+    use std::io::Write as _;
+
+    use super::{Codec, Error, SharedRateLimiter, decode, inflate_file, is_disk_full, redact};
+
+    #[test]
+    fn decode_and_inflate_reject_decompression_bombs() {
+        // 512 KiB of zeroes compresses to < 1 KiB, simulating a bomb when
+        // expected_size is 1024 bytes.
+        let bomb_plain = vec![0u8; 512 * 1024];
+
+        let mut z_enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        z_enc.write_all(&bomb_plain).unwrap();
+        let zlib_bomb = z_enc.finish().unwrap();
+        assert!(decode(&Codec::Zlib, zlib_bomb.clone(), 1024).is_err());
+        assert_eq!(
+            decode(&Codec::Zlib, zlib_bomb, bomb_plain.len() as u64)
+                .unwrap()
+                .len(),
+            bomb_plain.len()
+        );
+
+        let mut d_enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        d_enc.write_all(&bomb_plain).unwrap();
+        let deflate_bomb = d_enc.finish().unwrap();
+        assert!(decode(&Codec::Deflate, deflate_bomb.clone(), 1024).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("bomb.deflate");
+        let dst = dir.path().join("bomb.out");
+        std::fs::write(&src, &deflate_bomb).unwrap();
+        let err = inflate_file(&src, &dst, 1024).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            !dst.exists(),
+            "oversized inflated output must be removed and never exceed f.size"
+        );
+
+        // Exact size succeeds.
+        inflate_file(&src, &dst, bomb_plain.len() as u64).unwrap();
+        assert_eq!(
+            std::fs::metadata(&dst).unwrap().len(),
+            bomb_plain.len() as u64
+        );
+    }
 
     #[test]
     fn keeps_only_the_server() {

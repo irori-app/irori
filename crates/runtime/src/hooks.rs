@@ -79,7 +79,7 @@ pub async fn lookup_umu_id(id: &GameId) -> Option<String> {
     if id.runner == Runner::Sideload {
         return None;
     }
-    let store = umu_store(id.runner)?;
+    let store = umu_store(&id.runner)?;
     let key = format!("{}_{}", id.runner.id(), id.app_name);
     let file = umu_cache_file();
     let mut cache: BTreeMap<String, Option<String>> =

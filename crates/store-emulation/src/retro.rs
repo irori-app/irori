@@ -22,7 +22,7 @@ use irori_core::{
     GameSettingsOverrides, Paths, Runner, UserInfo, json_store, util,
 };
 use irori_engines::cheevos;
-use irori_file_achievements::emulators::{self as local_trophies, EmulatorRoots};
+use irori_file_achievements::emulators::EmulatorRoots;
 use irori_retroachievements_api::model::{hash_index, rfc3339};
 use irori_retroachievements_api::{
     Client, Credentials, Endpoints, GameProgress, badge_url, console_for, hash, locked_badge_url,
@@ -116,13 +116,14 @@ struct GameIndex {
     titles: BTreeMap<u64, String>,
 }
 
-/// RetroAchievements state of the ROM library store.
+/// RetroAchievements and local console achievement state of the ROM library store.
 pub(crate) struct Retro {
     client: Option<Client>,
     account_file: PathBuf,
     cache_dir: PathBuf,
     account: RwLock<Option<Account>>,
     progress: AchievementCache,
+    local_progress: AchievementCache,
 }
 
 impl Retro {
@@ -137,6 +138,10 @@ impl Retro {
             progress: AchievementCache::new(
                 cache_dir.join("retroachievements").join("progress.json"),
                 PROGRESS_MAX_AGE_SECS,
+            ),
+            local_progress: AchievementCache::new(
+                cache_dir.join("local-achievements").join("progress.json"),
+                0,
             ),
         }
     }
@@ -378,32 +383,32 @@ impl Retro {
         ranked.into_iter().map(|(_, c)| c).collect()
     }
 
-    /// Achievements of `entry`: checks local PS3/PS4 emulator trophy sets first,
-    /// then RetroAchievements via explicit `manual_ra_id`, RomM's `ra_id` (even
-    /// before local install), RomM's `md5_hash` (for whole-file systems), or
-    /// local file hashing.
+    /// Achievements of `entry`: checks local PS3/PS4/Xbox 360 emulator
+    /// achievement sets first, then RetroAchievements via explicit
+    /// `manual_ra_id`, RomM's `ra_id` (even before local install), RomM's
+    /// `md5_hash` (for whole-file systems), or local file hashing.
     pub async fn achievements_for(
         &self,
         entry: &RomEntry,
         manual_ra_id: Option<u64>,
     ) -> Result<Vec<Achievement>> {
-        let romm_uninstalled = entry.romm.as_ref().is_some_and(|r| !r.installed);
-        if !romm_uninstalled && matches!(entry.system.as_str(), "ps3" | "ps4") {
-            let system = entry.system.clone();
-            let path = entry.path.clone();
-            let title = entry.title.clone();
-            let local = irori_core::task::spawn_blocking(move || {
-                local_trophies::discover_for_game(&system, &path, &title, &EmulatorRoots::current())
-                    .map(|set| set.achievements)
-            })
+        self.achievements_for_with_roots(entry, manual_ra_id, None)
             .await
-            .ok()
-            .flatten();
-            if let Some(list) = local
-                && !list.is_empty()
-            {
-                return Ok(list);
-            }
+    }
+
+    pub(crate) async fn achievements_for_with_roots(
+        &self,
+        entry: &RomEntry,
+        manual_ra_id: Option<u64>,
+        roots: Option<EmulatorRoots>,
+    ) -> Result<Vec<Achievement>> {
+        let romm_uninstalled = entry.romm.as_ref().is_some_and(|r| !r.installed);
+        if !romm_uninstalled
+            && local::is_local_achievement_system(&entry.system)
+            && let Some(list) =
+                local::discover_local_achievements(&self.local_progress, entry, roots).await
+        {
+            return Ok(list);
         }
 
         let explicit_ra_id = manual_ra_id.filter(|&id| id > 0).or_else(|| {
@@ -579,26 +584,10 @@ pub(crate) async fn manual_ra_game_id(app_name: &str) -> Option<u64> {
     .flatten()
 }
 
-/// Watchable local trophy files for PS3/PS4 emulators (`AchievementSignal::Files`).
+/// Watchable local achievement/trophy files for PS3/PS4/Xbox 360 emulators
+/// (`AchievementSignal::Files`).
 pub(crate) async fn achievement_signal_for(entry: &RomEntry) -> AchievementSignal {
-    if entry.romm.as_ref().is_some_and(|r| !r.installed)
-        || !matches!(entry.system.as_str(), "ps3" | "ps4")
-    {
-        return AchievementSignal::None;
-    }
-    let system = entry.system.clone();
-    let path = entry.path.clone();
-    let title = entry.title.clone();
-    let files = irori_core::task::spawn_blocking(move || {
-        local_trophies::watch_files_for_game(&system, &path, &title, &EmulatorRoots::current())
-    })
-    .await
-    .unwrap_or_default();
-    if files.is_empty() {
-        AchievementSignal::None
-    } else {
-        AchievementSignal::Files(files)
-    }
+    local::achievement_signal_with_roots(entry, None).await
 }
 
 fn map_achievement_kind(raw: Option<&str>) -> Option<AchievementKind> {
@@ -761,6 +750,7 @@ fn resolve_chd_disc(path: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) mod batch;
+pub(crate) mod local;
 
 #[cfg(test)]
 mod tests;

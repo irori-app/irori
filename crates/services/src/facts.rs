@@ -43,7 +43,7 @@ pub struct FactsService {
 
 fn file() -> PathBuf {
     Paths::get()
-        .store_cache_dir(Runner::Legendary)
+        .store_cache_dir(&Runner::Legendary)
         .join("gamesdb-facts.json")
 }
 

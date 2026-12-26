@@ -13,6 +13,7 @@ use irori_core::{
 
 use crate::launch;
 use crate::state::{InstalledGame, real_prefix};
+use crate::ubisoft;
 
 use super::{EA_INSTALLER, EpicStore, SETUP_MARKER, UBISOFT_INSTALLER};
 
@@ -185,64 +186,8 @@ impl EpicStore {
             }
         }
 
-        if third_party {
-            let (installer, args, label): (_, &[&str], &str) = if game.is_ea_managed {
-                (
-                    EA_INSTALLER,
-                    &["EAX_LAUNCH_CLIENT=0", "IGNORE_INSTALLED=1"],
-                    "EA app",
-                )
-            } else {
-                (UBISOFT_INSTALLER, &["/S"], "Ubisoft Connect")
-            };
-            if input.mode == PrepareMode::Background {
-                report.push_interactive_skipped(
-                    label,
-                    "Third-party launcher setup is interactive and skipped in background mode",
-                );
-            } else {
-                match self.ensure_redist(installer, ctx).await {
-                    Ok(path) => {
-                        (ctx.step)(&format!("Running {}", installer.0));
-                        let mut argv = vec![path.to_string_lossy().into_owned()];
-                        argv.extend(args.iter().map(|s| s.to_string()));
-                        match self.run_windows(input, argv, None).await {
-                            Ok((r, false)) if r.aborted => bail!("aborted"),
-                            Ok((_, true)) => {
-                                let reason = format!(
-                                    "timed out after {} seconds",
-                                    input.step_timeout.as_secs()
-                                );
-                                tracing::warn!("running {}: {reason}", installer.0);
-                                report.push(label, PrepareStepOutcome::Failed { reason });
-                                return Ok(report);
-                            }
-                            Ok((r, false)) => {
-                                if let Some(outcome) = classify_installer_exit(r.code) {
-                                    report.push(label, outcome);
-                                } else {
-                                    let reason = r.error_summary();
-                                    tracing::warn!("running {}: {reason}", installer.0);
-                                    report.push(label, PrepareStepOutcome::Failed { reason });
-                                    return Ok(report);
-                                }
-                            }
-                            Err(e) => {
-                                let reason = format!("{e:#}");
-                                tracing::warn!("running {}: {reason}", installer.0);
-                                report.push(label, PrepareStepOutcome::Failed { reason });
-                                return Ok(report);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        let reason = format!("{e:#}");
-                        tracing::warn!("downloading {}: {reason}", installer.0);
-                        report.push(label, PrepareStepOutcome::Failed { reason });
-                        return Ok(report);
-                    }
-                }
-            }
+        if third_party && !self.setup_third_party_launcher(input, &mut report).await? {
+            return Ok(report);
         }
 
         if let Some(pfx) = wine.and_then(|w| real_prefix(&w.prefix)) {
@@ -272,5 +217,93 @@ impl EpicStore {
             }
         }
         Ok(report)
+    }
+
+    async fn setup_third_party_launcher(
+        &self,
+        input: &FirstLaunchInputs<'_>,
+        report: &mut PrepareReport,
+    ) -> Result<bool> {
+        let (installer, args, label): (_, &[&str], &str) = if input.game.is_ea_managed {
+            (
+                EA_INSTALLER,
+                &["EAX_LAUNCH_CLIENT=0", "IGNORE_INSTALLED=1"],
+                "EA app",
+            )
+        } else {
+            (UBISOFT_INSTALLER, &["/S"], "Ubisoft Connect")
+        };
+        if input.game.is_ubisoft_managed {
+            self.apply_ubisoft_wine_config(input.wine).await;
+        }
+        let already_installed = if input.game.is_ubisoft_managed {
+            let wine_prefix = input.wine.map(|w| w.prefix.clone());
+            Self::blocking(move || ubisoft::is_ubisoft_connect_installed(wine_prefix.as_deref()))
+                .await
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if already_installed {
+            report.push(label, PrepareStepOutcome::AlreadyDone);
+            return Ok(true);
+        }
+        if input.mode == PrepareMode::Background {
+            report.push_interactive_skipped(
+                label,
+                "Third-party launcher setup is interactive and skipped in background mode",
+            );
+            return Ok(true);
+        }
+        let path = match self.ensure_redist(installer, input.ctx).await {
+            Ok(path) => path,
+            Err(e) => {
+                let reason = format!("{e:#}");
+                tracing::warn!("downloading {}: {reason}", installer.0);
+                report.push(label, PrepareStepOutcome::Failed { reason });
+                return Ok(false);
+            }
+        };
+        (input.ctx.step)(&format!("Running {}", installer.0));
+        let mut argv = vec![path.to_string_lossy().into_owned()];
+        argv.extend(args.iter().map(|s| s.to_string()));
+        match self.run_windows(input, argv, None).await {
+            Ok((r, false)) if r.aborted => bail!("aborted"),
+            Ok((_, true)) => {
+                let reason = format!("timed out after {} seconds", input.step_timeout.as_secs());
+                tracing::warn!("running {}: {reason}", installer.0);
+                report.push(label, PrepareStepOutcome::Failed { reason });
+                return Ok(false);
+            }
+            Ok((r, false)) => {
+                if let Some(outcome) = classify_installer_exit(r.code) {
+                    report.push(label, outcome);
+                } else {
+                    let reason = r.error_summary();
+                    tracing::warn!("running {}: {reason}", installer.0);
+                    report.push(label, PrepareStepOutcome::Failed { reason });
+                    return Ok(false);
+                }
+            }
+            Err(e) => {
+                let reason = format!("{e:#}");
+                tracing::warn!("running {}: {reason}", installer.0);
+                report.push(label, PrepareStepOutcome::Failed { reason });
+                return Ok(false);
+            }
+        }
+        if input.game.is_ubisoft_managed {
+            self.apply_ubisoft_wine_config(input.wine).await;
+        }
+        Ok(true)
+    }
+
+    async fn apply_ubisoft_wine_config(&self, wine: Option<&WineLaunch>) {
+        let Some(wine) = wine else { return };
+        let prefix = wine.prefix.clone();
+        if let Err(e) = Self::blocking(move || ubisoft::prepare_ubisoft_wine_config(&prefix)).await
+        {
+            tracing::warn!("preparing Ubisoft Connect Wine config: {e:#}");
+        }
     }
 }

@@ -1,16 +1,33 @@
 //! Running tools, installers, winetricks, and protontricks inside a game's prefix.
 
-use std::path::Path;
-use std::time::Instant;
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    pin::Pin,
+    time::Instant,
+};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken, ExecResult};
-use irori_core::{GameId, GameInfo, GameSettings, InstallPlatform, Paths, StatusKind};
-use irori_runtime::{PreparedPrefixCommand, Target};
+use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult};
+use irori_core::{GameId, InstallPlatform, Paths, StatusKind, WineInstallation};
+use irori_runtime::Target;
 
 use super::RunningGame;
 use crate::Backend;
+
+pub type ToolAfterExit = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+
+pub trait TrackedToolHost {
+    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> irori_core::OpContext;
+    fn spawn_tracked_tool(
+        &self,
+        id: &GameId,
+        command: CommandSpec,
+        wine_prefix: Option<(WineInstallation, PathBuf)>,
+        after_exit: Option<ToolAfterExit>,
+    ) -> Result<ExecResult>;
+}
 
 #[cfg(windows)]
 use super::windows_elevate::run_windows_installer;
@@ -102,161 +119,150 @@ impl Backend {
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        let prepared = irori_runtime::prepare_in_prefix(&app, &settings, target, argv, ctx).await?;
-        self.spawn_in_prefix_tracked(id, &game, &settings, prepared)
+        let p = irori_runtime::prepare_in_prefix(&app, &settings, target, argv, ctx).await?;
+        self.spawn_tracked_tool(id, p.command, Some((p.wine, p.prefix)), None)
+    }
+}
+
+impl TrackedToolHost for Backend {
+    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> irori_core::OpContext {
+        self.op_context(id, cancel)
     }
 
-    /// Spawn a prepared Wine prefix command and, when the game is idle, track
-    /// it as running until the process, any handed-off children, and its
-    /// prefix `wineserver` exit. Does not record playtime, session history,
-    /// cloud saves, Discord presence, replay capture, or crash toasts.
-    pub(crate) fn spawn_in_prefix_tracked(
+    fn spawn_tracked_tool(
         &self,
         id: &GameId,
-        game: &GameInfo,
-        settings: &GameSettings,
-        prepared: PreparedPrefixCommand,
+        command: CommandSpec,
+        wine_prefix: Option<(WineInstallation, PathBuf)>,
+        after_exit: Option<ToolAfterExit>,
     ) -> Result<ExecResult> {
-        let app = self.settings.app();
-        let already_running = self.is_running(id);
+        let game = self.game(id).context("unknown game")?;
+        let (app, settings, already_running) = (
+            self.settings.app(),
+            self.settings.game(id),
+            self.is_running(id),
+        );
         let can_track = !already_running && !self.statuses.is_busy(id);
-
-        let (log_file, log_header, op_log_keep) = if app.disable_logs {
-            (None, 0, None)
-        } else if can_track {
-            let path = Paths::get().game_log_file(id);
-            let mut log_settings = settings.clone();
-            if !log_settings.wine_version.is_set() {
-                log_settings.wine_version = prepared.wine.clone();
-            }
-            if log_settings.wine_prefix.is_empty() {
-                log_settings.wine_prefix = prepared.prefix.to_string_lossy().into_owned();
-            }
-            super::write_log_header(&path, game, &log_settings, None)?;
-            super::append_log(&path, &format!("Launch command: {}\n\n", prepared.command));
-            let header = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            (Some(path), header, None)
-        } else if already_running {
-            let path = Paths::get().game_log_file(id);
-            super::append_log(
-                &path,
-                &format!("\nRunning in prefix: {}\n\n", prepared.command),
-            );
-            (Some(path), 0, None)
-        } else {
-            let path = Paths::get().operation_log_file(id);
-            let keep = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            (Some(path), 0, Some(keep))
-        };
-
-        let mut child = process::spawn(&prepared.command, log_file.as_deref())?;
-        let pid = child.id();
-
-        let (took_slot, handoff) = if can_track && let Some(pid) = pid {
-            let handoff = Some(crate::follow::Handoff::new(pid));
-            let mut running = self.running.lock();
-            if !running.contains_key(id) && !self.statuses.is_busy(id) {
-                running.insert(
-                    id.clone(),
-                    RunningGame {
-                        pid,
-                        started: Instant::now(),
-                        stopping: false,
-                        watch: None,
-                        sandbox: None,
-                        sandbox_job: None,
-                        elevated: false,
-                        handoff: handoff.clone(),
-                        wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
-                        background: Default::default(),
-                        auto_play_revert: None,
-                    },
-                );
-                (true, handoff)
+        let log_file = (!app.disable_logs).then(|| {
+            if can_track || already_running {
+                Paths::get().game_log_file(id)
             } else {
-                (false, None)
+                Paths::get().operation_log_file(id)
             }
-        } else {
-            (false, None)
-        };
-
-        if took_slot && let Some(pid) = pid {
-            self.statuses.set(id, StatusKind::Playing);
-            let open = crate::power::OpenSession::new(self);
-            let bound = log_file.as_ref().map(|log| {
-                self.spawn(log_cap::bound_log(
-                    log.clone(),
-                    log_header,
-                    log_cap::GAME_LOG_CAP,
-                ))
-            });
-            let b = self.clone();
-            let id = id.clone();
-            let wine = prepared.wine;
-            let prefix = prepared.prefix;
-            self.spawn(async move {
-                let _open = open;
-                let _ = child.wait().await;
-                if let Some(handoff) = handoff {
-                    let h = handoff.clone();
-                    let left = irori_core::task::spawn_blocking(move || h.running())
-                        .await
-                        .unwrap_or(false);
-                    if left {
-                        if let Some(log) = &log_file {
-                            super::append_log(
-                                log,
-                                "\nThe started program exited and left a process running; following it.\n",
-                            );
-                        }
-                        crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn()).await;
+        });
+        let (log_header, op_log_keep) = match &log_file {
+            Some(path) if can_track => {
+                let mut ls = settings.clone();
+                if let Some((w, p)) = &wine_prefix {
+                    if !ls.wine_version.is_set() {
+                        ls.wine_version = w.clone();
+                    }
+                    if ls.wine_prefix.is_empty() {
+                        ls.wine_prefix = p.to_string_lossy().into_owned();
                     }
                 }
-                let stopping = b.running.lock().get(&id).is_some_and(|r| r.stopping);
-                if !stopping {
+                super::write_log_header(path, &game, &ls, None)?;
+                super::append_log(path, &format!("Launch command: {command}\n\n"));
+                (std::fs::metadata(path).map(|m| m.len()).unwrap_or(0), None)
+            }
+            Some(path) if already_running => {
+                super::append_log(path, &format!("\nRunning in prefix: {command}\n\n"));
+                (0, None)
+            }
+            Some(path) => (
+                0,
+                Some(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)),
+            ),
+            None => (0, None),
+        };
+
+        let mut child = process::spawn(&command, log_file.as_deref())?;
+        let open = can_track.then(|| child.id()).flatten().and_then(|pid| {
+            let mut running = self.running.lock();
+            if running.contains_key(id) || self.statuses.is_busy(id) {
+                return None;
+            }
+            let handoff = crate::follow::Handoff::new(pid);
+            running.insert(
+                id.clone(),
+                RunningGame {
+                    pid,
+                    started: Instant::now(),
+                    stopping: false,
+                    watch: None,
+                    sandbox: None,
+                    sandbox_job: None,
+                    elevated: false,
+                    handoff: Some(handoff.clone()),
+                    wine_prefix: wine_prefix.clone(),
+                    background: Default::default(),
+                    auto_play_revert: None,
+                },
+            );
+            drop(running);
+            self.statuses.set(id, StatusKind::Playing);
+            Some((crate::power::OpenSession::new(self), pid, handoff))
+        });
+        let bound_cfg = open
+            .as_ref()
+            .map(|_| (log_header, log_cap::GAME_LOG_CAP))
+            .or_else(|| op_log_keep.map(|k| (k, log_cap::OPERATION_LOG_CAP)));
+        let bound = log_file
+            .as_ref()
+            .zip(bound_cfg)
+            .map(|(l, (k, c))| self.spawn(log_cap::bound_log(l.clone(), k, c)));
+        let (b, id) = (self.clone(), id.clone());
+        self.spawn(async move {
+            let _ = child.wait().await;
+            if let Some((_, _, handoff)) = &open {
+                let h = handoff.clone();
+                if irori_core::task::spawn_blocking(move || h.running())
+                    .await
+                    .unwrap_or(false)
+                {
+                    if let Some(log) = &log_file {
+                        super::append_log(
+                            log,
+                            "\nThe started program exited and left a process running; following it.\n",
+                        );
+                    }
+                    crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn()).await;
+                }
+                if !b.running.lock().get(&id).is_some_and(|r| r.stopping)
+                    && let Some((wine, prefix)) = wine_prefix
+                {
                     let _ = irori_runtime::wait_wine_prefix(&wine, &prefix).await;
                 }
-                if let Some(bound) = bound {
-                    bound.abort();
-                    if let Some(log) = &log_file {
-                        let _ = log_cap::cut_back(log, log_header, log_cap::GAME_LOG_CAP);
-                    }
+            }
+            if let Some(bound) = bound {
+                bound.abort();
+                if open.is_some()
+                    && let Some(log) = &log_file
+                {
+                    let _ = log_cap::cut_back(log, log_header, log_cap::GAME_LOG_CAP);
                 }
-                let mut running = b.running.lock();
-                let removed = if running.get(&id).is_some_and(|r| r.pid == pid) {
-                    running.remove(&id).is_some()
-                } else {
-                    false
-                };
-                drop(running);
+            }
+            if let Some(after_exit) = after_exit {
+                after_exit.await;
+            }
+            if let Some((_open, pid, _)) = open {
+                let mut r = b.running.lock();
+                let removed = r.get(&id).is_some_and(|g| g.pid == pid) && r.remove(&id).is_some();
+                drop(r);
                 if removed {
                     b.statuses.clear(&id);
                 }
-            });
-        } else {
-            let bound = op_log_keep.and_then(|keep| {
-                log_file.as_ref().map(|log| {
-                    self.spawn(log_cap::bound_log(
-                        log.clone(),
-                        keep,
-                        log_cap::OPERATION_LOG_CAP,
-                    ))
-                })
-            });
-            self.spawn(async move {
-                let _ = child.wait().await;
-                if let Some(bound) = bound {
-                    bound.abort();
-                }
-            });
-        }
+            }
+        });
 
         Ok(ExecResult {
             code: Some(0),
             ..Default::default()
         })
     }
+}
 
+impl Backend {
     /// Install Rosetta 2 ([`irori_core::RosettaMissing`], from a launch) with
     /// Apple's `softwareupdate`, which accepts Apple's licence for it. Only
     /// after the user agreed in the dialog that says so.
@@ -358,7 +364,7 @@ impl Backend {
             .filter(|f| f.to_ascii_lowercase().ends_with(".exe"))
             .unwrap_or_else(|| "launcher-setup.exe".to_string());
         let installer = Paths::get()
-            .store_cache_dir(irori_core::Runner::Launchers)
+            .store_cache_dir(&irori_core::Runner::Launchers)
             .join("installers")
             .join(file);
         ctx.step.as_ref()("Downloading");

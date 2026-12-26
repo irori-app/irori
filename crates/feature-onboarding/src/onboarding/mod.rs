@@ -175,7 +175,7 @@ pub(super) fn signed_in_display_name(card: &StoreCard) -> Option<String> {
 
 /// Names of stores with an actually signed-in account (used in tests).
 #[cfg(test)]
-pub(super) fn signed_in_store_names(stores: &[StoreCard]) -> Vec<&'static str> {
+pub(super) fn signed_in_store_names(stores: &[StoreCard]) -> Vec<&str> {
     stores
         .iter()
         .filter(|s| store_is_signed_in(s))
@@ -454,17 +454,21 @@ impl OnboardingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.disconnecting.insert(runner) {
+        if !self.disconnecting.insert(runner.clone()) {
             return;
         }
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.disconnect_store(runner).await });
-        let store = runner.store_name();
+        let store = runner.store_name().to_string();
+        let disconnect_runner = runner.clone();
+        let task = irori_ui::run(
+            cx,
+            async move { b.disconnect_store(&disconnect_runner).await },
+        );
         self.finish_disconnect(
             task,
-            t_args("manage.accounts.disconnected", &[("store", store)]),
-            t_args("manage.accounts.disconnect_failed", &[("store", store)]),
+            t_args("manage.accounts.disconnected", &[("store", &store)]),
+            t_args("manage.accounts.disconnect_failed", &[("store", &store)]),
             move |this| {
                 this.disconnecting.remove(&runner);
             },

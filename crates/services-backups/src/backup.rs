@@ -2,7 +2,7 @@
 //! the game list.
 //!
 //! A backup holds up to five parts: the app settings, per-game settings,
-//! library data (favourites, hidden games, categories, play statuses,
+//! library data (favourites, hidden and removed games, categories, play statuses,
 //! backlog goals, custom titles and art, journal notes), playtime with the
 //! session history, and where store games were installed. Store sign-ins
 //! are never included, nor are the backup and sync settings, which belong
@@ -16,7 +16,9 @@
 //! the installed games it finds again.
 
 pub mod bundle;
+mod merge;
 pub use bundle::LibraryPrefixesEstimate;
+use merge::{merge_library, merge_playtime, merge_sessions};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
@@ -30,7 +32,7 @@ use irori_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use irori_services::{CategoryLook, LeftOff, SmartCategory, StatusHistory, UserData};
+use irori_services::{CategoryLook, LeftOff, SmartCategory, StatusHistory};
 
 use crate::Svc;
 use irori_services::backup_paths::{self, BackupOrigin, Remap};
@@ -140,6 +142,9 @@ pub struct LibraryBackup {
     /// Genres and companies renamed, merged or removed across the library.
     #[serde(skip_serializing_if = "irori_services::field_rules::FieldRules::is_empty")]
     pub field_rules: irori_services::field_rules::FieldRules,
+    /// Store games removed from the library, with their title.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: BTreeMap<String, irori_services::RemovedGame>,
 }
 
 /// Playtime totals and the session history.
@@ -365,6 +370,7 @@ impl Svc {
             library: parts.library.then(|| LibraryBackup {
                 favourites: user.favourites.clone(),
                 hidden: user.hidden.clone(),
+                removed: user.removed.clone(),
                 categories: user.categories.clone(),
                 overrides: user.overrides.clone(),
                 play_status: user.play_status.clone(),
@@ -604,134 +610,6 @@ impl Svc {
             .with_context(|| format!("Cannot write {}", path.display()))?;
         Ok(games.len())
     }
-}
-
-/// Add a backup's library data: favourites, hidden games and category
-/// members are added to what is there; custom titles, art and ratings from
-/// the backup replace the current ones of the same game. A play status is
-/// taken when it was set later than the current one, and a goal only for a
-/// year without one. A journal note is taken when it was written later than
-/// the current one of its id. Smart categories and the looks of manual ones come
-/// back where none of that id or name is left; ones edited since are kept.
-fn merge_library(d: &mut UserData, lib: &LibraryBackup) {
-    d.favourites.extend(lib.favourites.iter().cloned());
-    d.hidden.extend(lib.hidden.iter().cloned());
-    for (name, games) in &lib.categories {
-        d.categories
-            .entry(name.clone())
-            .or_default()
-            .extend(games.iter().cloned());
-    }
-    for (key, o) in &lib.overrides {
-        if !o.is_empty() {
-            d.overrides.insert(key.clone(), o.clone());
-        }
-    }
-    for (key, record) in &lib.play_status {
-        let newer = d
-            .play_status
-            .get(key)
-            .is_none_or(|current| later(&record.since, &current.since));
-        if newer {
-            d.play_status.insert(key.clone(), record.clone());
-        }
-    }
-    irori_services::play_status::merge_history(&mut d.status_history, &lib.status_history);
-    for (year, goal) in &lib.backlog_goals {
-        d.backlog_goals.entry(*year).or_insert(*goal);
-    }
-    for (key, stars) in &lib.ratings {
-        if *stars > 0 {
-            d.ratings.insert(
-                key.clone(),
-                (*stars).min(irori_services::userdata::MAX_RATING),
-            );
-        }
-    }
-    let notes = irori_services::journal::read(lib.journal.clone(), lib.legacy_journal.clone());
-    irori_services::journal::merge(&mut d.journal, &notes);
-    for (key, left) in &lib.left_off {
-        let newer = d
-            .left_off
-            .get(key)
-            .is_none_or(|current| later(&left.updated, &current.updated));
-        if newer && !left.text.trim().is_empty() {
-            d.left_off.insert(key.clone(), left.clone());
-        }
-    }
-    for (id, smart) in &lib.smart_categories {
-        d.smart_categories
-            .entry(id.clone())
-            .or_insert_with(|| smart.clone());
-    }
-    for (name, look) in &lib.category_looks {
-        if d.categories.contains_key(name) {
-            d.category_looks
-                .entry(name.clone())
-                .or_insert_with(|| look.clone());
-        }
-    }
-    // A rule made since the backup stays as it is now.
-    d.field_rules.merge_missing(&lib.field_rules);
-}
-
-/// Whether RFC 3339 time `a` is after `b`; unreadable times are never later.
-pub(crate) fn later(a: &str, b: &str) -> bool {
-    let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
-    match (parse(a), parse(b)) {
-        (Some(a), Some(b)) => a > b,
-        (Some(_), None) => true,
-        _ => false,
-    }
-}
-
-/// Keep, per game, the larger counted time and the widest first/last
-/// played span. The user's own edit of a game's time stays as it is here,
-/// else the backup's comes back; it is applied to the counted time, so it
-/// never counts twice.
-fn merge_playtime(user: &mut irori_services::userdata::UserData, backup: &PlaytimeBackup) {
-    use irori_services::userdata::{adjusted, record_seconds};
-    for (key, b) in &backup.records {
-        let backup_adjust = backup.adjust.get(key).copied().unwrap_or(0);
-        let counted_backup = adjusted(record_seconds(b), -backup_adjust);
-        let counted = user.counted_seconds(key).max(counted_backup);
-        let adjust = *user
-            .playtime_adjust
-            .entry(key.clone())
-            .or_insert(backup_adjust);
-        if adjust == 0 {
-            user.playtime_adjust.remove(key);
-        }
-        let c = user.playtime.entry(key.clone()).or_default();
-        let seconds = adjusted(counted, adjust);
-        irori_services::playtime_sync::merge_backup_playtime_record(c, b, seconds);
-    }
-}
-
-/// Both histories without duplicates, oldest first.
-fn merge_sessions(mut current: Vec<Session>, backup: &[Session]) -> Vec<Session> {
-    let to_add: Vec<usize> = {
-        let mut seen: std::collections::HashSet<(&str, &str)> = current
-            .iter()
-            .map(|s| (s.game.as_str(), s.started.as_str()))
-            .collect();
-        backup
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, s)| {
-                seen.insert((s.game.as_str(), s.started.as_str()))
-                    .then_some(ix)
-            })
-            .collect()
-    };
-    current.reserve(to_add.len());
-    for ix in to_add {
-        if let Some(s) = backup.get(ix) {
-            current.push(s.clone());
-        }
-    }
-    irori_core::util::sort_by(&mut current, |a, b| a.started.cmp(&b.started));
-    current
 }
 
 /// The games as CSV with a header row (RFC 4180 quoting; categories joined

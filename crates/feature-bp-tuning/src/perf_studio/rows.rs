@@ -133,41 +133,104 @@ fn pct_stepper(pct: u32, fill: f32) -> RowControl {
     }
 }
 
-fn rtss_pacing_label(pacing: irori_core::RtssFramePacing) -> SharedString {
-    t(match pacing {
-        irori_core::RtssFramePacing::Async => "bigpicture.perf.rtss_pacing_default",
-        irori_core::RtssFramePacing::FrontEdge => "bigpicture.perf.rtss_pacing_smoother",
-        irori_core::RtssFramePacing::BackEdge => "bigpicture.perf.rtss_pacing_lower_latency",
-        irori_core::RtssFramePacing::Reflex => "bigpicture.perf.rtss_pacing_reflex",
-    })
+/// Localized `(title, description, action_label, is_healthy)` copy for the
+/// unified Big Screen external RTSS status card across all 5 states.
+pub(crate) fn rtss_status_card_copy(
+    st: &irori_services_media_tuning::rtss::RtssStatusSnapshot,
+) -> (SharedString, SharedString, SharedString, bool) {
+    use irori_services_media_tuning::rtss::RtssState;
+    let has_path = st.detected_path.is_some();
+    match st.state {
+        RtssState::NotInstalled => (
+            t("bigpicture.perf.rtss_status_not_installed"),
+            t("bigpicture.perf.rtss_desc_not_installed"),
+            t("bigpicture.perf.rtss_recheck"),
+            false,
+        ),
+        RtssState::InstalledNotRunning => (
+            t("bigpicture.perf.rtss_status_not_running"),
+            t("bigpicture.perf.rtss_desc_not_running"),
+            if has_path {
+                t("bigpicture.perf.rtss_open")
+            } else {
+                t("bigpicture.perf.rtss_recheck")
+            },
+            false,
+        ),
+        RtssState::RunningStandard => (
+            t("bigpicture.perf.rtss_status_running_standard"),
+            t("bigpicture.perf.rtss_desc_running_standard"),
+            if has_path {
+                t("bigpicture.perf.rtss_open")
+            } else {
+                t("bigpicture.perf.rtss_recheck")
+            },
+            true,
+        ),
+        RtssState::RunningElevated => (
+            t("bigpicture.perf.rtss_status_running_elevated"),
+            if st.osd_writable {
+                t("bigpicture.perf.rtss_desc_running_elevated_ready")
+            } else {
+                t("bigpicture.perf.rtss_desc_running_elevated_blocked")
+            },
+            if has_path {
+                t("bigpicture.perf.rtss_open")
+            } else {
+                t("bigpicture.perf.rtss_recheck")
+            },
+            st.osd_writable,
+        ),
+        RtssState::ElevationMismatchForGame => (
+            t("bigpicture.perf.rtss_status_elevation_mismatch"),
+            t("bigpicture.perf.rtss_desc_elevation_mismatch"),
+            if has_path {
+                t("bigpicture.perf.rtss_open")
+            } else {
+                t("bigpicture.perf.rtss_recheck")
+            },
+            false,
+        ),
+    }
 }
 
 impl BpTuningView {
     fn hud_enabled_row_control(&self, snap: &PerfSnapshot) -> RowControl {
+        use irori_services_media_tuning::rtss::RtssState;
         let rtss = self.perf_studio.as_ref().map(|s| &s.rtss_status);
         if cfg!(target_os = "windows")
             && !snap.hud_enabled
-            && rtss.is_some_and(|r| r.elevation_blocked)
+            && let Some(r) = rtss
         {
-            RowControl::DisabledToggle {
-                on: false,
-                reason: t("bigpicture.perf.rtss_uac_conflict"),
+            match r.state {
+                RtssState::NotInstalled => {
+                    return RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.rtss_status_not_installed"),
+                    };
+                }
+                RtssState::ElevationMismatchForGame => {
+                    return RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.rtss_status_elevation_mismatch"),
+                    };
+                }
+                RtssState::RunningElevated if r.elevation_blocked => {
+                    return RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.rtss_status_running_elevated"),
+                    };
+                }
+                RtssState::InstalledNotRunning
+                | RtssState::RunningStandard
+                | RtssState::RunningElevated => {}
             }
-        } else if cfg!(target_os = "windows")
-            && !snap.hud_enabled
-            && rtss.is_some_and(|r| !r.installed)
-        {
-            RowControl::DisabledToggle {
-                on: false,
-                reason: t("bigpicture.perf.rtss_missing"),
-            }
-        } else {
-            gated_toggle(
-                !cfg!(target_os = "linux") || has_mangohud_bin(),
-                snap.hud_enabled,
-                "bigpicture.perf.mangohud_missing",
-            )
         }
+        gated_toggle(
+            !cfg!(target_os = "linux") || has_mangohud_bin(),
+            snap.hud_enabled,
+            "bigpicture.perf.mangohud_missing",
+        )
     }
 
     fn opti_install_row_meta(&self) -> (SharedString, RowControl) {
@@ -262,13 +325,18 @@ impl BpTuningView {
                     installed: false,
                 },
             ),
-            PerfRow::RtssInstall => (
-                t("bigpicture.perf.rtss_install"),
-                RowControl::Action {
-                    label: t("bigpicture.perf.install"),
-                    installed: st.is_some_and(|s| s.rtss_status.installed),
-                },
-            ),
+            PerfRow::RtssStatus => {
+                let default_st = irori_services_media_tuning::rtss::RtssStatusSnapshot::default();
+                let r = st.map(|s| &s.rtss_status).unwrap_or(&default_st);
+                let (title, _, action, healthy) = rtss_status_card_copy(r);
+                (
+                    title,
+                    RowControl::Action {
+                        label: action,
+                        installed: healthy,
+                    },
+                )
+            }
             PerfRow::HudEnabled => (t("bigpicture.perf.hud"), self.hud_enabled_row_control(snap)),
             PerfRow::HudCustomize => {
                 let count = super::hud_customizer::active_hud_metric_count(p);
@@ -308,14 +376,6 @@ impl BpTuningView {
                     irori_core::FpsLimitMethod::Early => "bigpicture.perf.fps_method_early",
                     irori_core::FpsLimitMethod::Late => "bigpicture.perf.fps_method_late",
                 })),
-            ),
-            PerfRow::RtssFramePacing => (
-                t("bigpicture.perf.fps_method"),
-                stepper(rtss_pacing_label(snap.rtss_frame_pacing)),
-            ),
-            PerfRow::RtssMaxPrecision => (
-                t("bigpicture.perf.rtss_max_precision"),
-                RowControl::Toggle(snap.rtss_max_precision),
             ),
             PerfRow::Vsync => ("VSync".into(), stepper(vsync_label(p.vsync))),
             PerfRow::FontScale => (

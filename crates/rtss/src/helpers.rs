@@ -3,27 +3,41 @@
 use std::path::PathBuf;
 
 use irori_core::hud::sanitize_game_id_for_filename;
-use irori_core::{
-    AppSettings, GameId, MangoHudProfile, Paths, RtssLimiterOptions, ThemeHudColors, json_store,
-};
-use irori_runtime::hud::mangohud_conf::resolve_palette_colors;
-use irori_runtime::hud::rtss_cfg::{
-    DEFAULT_RTSS_FONT_FACE, DEFAULT_RTSS_FONT_WEIGHT, font_scale_to_font_height,
-    font_scale_to_zoom_ratio, parse_rtss_argb_u32, resolve_rtss_position,
-};
+use irori_core::{AppSettings, GameId, Paths, RtssLimiterOptions, json_store};
 use irori_runtime::hud::rtss_csv::{BenchmarkHeader, render_benchmark_csv};
 
 use crate::hardware_windows::detect_windows_hud_env;
-use crate::installer::{load_local_state, resolve_active_rtss_dir};
-use crate::shared_memory::RtssLiveProfileProps;
-use crate::{BenchmarkSession, RtssService};
+use crate::shared_memory::{RtssAccessState, probe_process_elevated, probe_rtss_process_elevated};
+use crate::{BenchmarkSession, RtssService, RtssSessionNotice};
 
 impl RtssService {
-    /// Update the active game's process ID once known.
-    pub fn set_session_pid(&self, id: &GameId, pid: u32) {
-        if let Some(sess) = self.inner.lock().sessions.get_mut(id) {
-            sess.pid = pid;
+    /// Update the active game's process ID once known and check whether an
+    /// elevated game cannot be hooked by a standard-privilege external RTSS.
+    pub fn set_session_pid(&self, id: &GameId, pid: u32) -> Option<RtssSessionNotice> {
+        let elevated = probe_process_elevated(pid).unwrap_or(false);
+        self.set_session_pid_with_elevation(id, pid, elevated)
+    }
+
+    /// Update the active game's process ID with an explicit elevation flag
+    /// (used both on Windows after probing and in deterministic offline tests).
+    pub fn set_session_pid_with_elevation(
+        &self,
+        id: &GameId,
+        pid: u32,
+        elevated: bool,
+    ) -> Option<RtssSessionNotice> {
+        let mut st = self.inner.lock();
+        let sess = st.sessions.get_mut(id)?;
+        sess.pid = pid;
+        sess.elevated = elevated;
+        if elevated {
+            let rtss_elevated = probe_rtss_process_elevated() == Some(true)
+                || st.last_access == RtssAccessState::ElevationBlocked;
+            if !rtss_elevated && st.last_access != RtssAccessState::NotRunning {
+                return Some(RtssSessionNotice::GameElevationMismatch);
+            }
         }
+        None
     }
 
     /// Whether any RTSS session is currently active.
@@ -31,77 +45,29 @@ impl RtssService {
         !self.inner.lock().sessions.is_empty()
     }
 
-    /// Push updated RTSS frame pacing and wait-precision options live.
+    /// Record updated RTSS frame pacing and wait-precision options in memory.
+    ///
+    /// Irori never writes `Profiles/Global` or mutates user-managed RTSS
+    /// profile files.
     pub fn update_limiter_live(
         &self,
         id: Option<&GameId>,
-        app: &AppSettings,
+        _app: &AppSettings,
         limiter: RtssLimiterOptions,
     ) {
-        let (dir, profile, fps, hidden, viewport) = {
-            let mut st = self.inner.lock();
-            let mut target = None;
-            match id {
-                Some(gid) => {
-                    if let Some(sess) = st.sessions.get_mut(gid) {
-                        sess.limiter = limiter;
-                        target = Some((sess.profile.clone(), sess.fps_limit, sess.hidden));
-                    }
-                }
-                None => {
-                    for sess in st.sessions.values_mut() {
-                        sess.limiter = limiter;
-                        target = Some((sess.profile.clone(), sess.fps_limit, sess.hidden));
-                    }
+        let mut st = self.inner.lock();
+        match id {
+            Some(gid) => {
+                if let Some(sess) = st.sessions.get_mut(gid) {
+                    sess.limiter = limiter;
                 }
             }
-            let (p, f, h) = target.unwrap_or_else(|| {
-                let cap = Self::effective_fps_cap(&app.game, &app.hud.mangohud);
-                (app.hud.mangohud.clone(), cap, app.hud.mangohud.no_display)
-            });
-            let dir = st.active_rtss_dir.clone().or_else(|| {
-                resolve_active_rtss_dir(&app.hud.rtss, &load_local_state()).map(|(d, _)| d)
-            });
-            (dir, p, f, h, st.last_viewport)
-        };
-        if let Some(dir) = dir.as_deref() {
-            self.apply_profile_props_now(dir, &profile, fps, limiter, hidden, viewport);
+            None => {
+                for sess in st.sessions.values_mut() {
+                    sess.limiter = limiter;
+                }
+            }
         }
-    }
-}
-
-pub(crate) fn build_live_props(
-    profile: &MangoHudProfile,
-    theme: Option<&ThemeHudColors>,
-    fps_limit: Option<u32>,
-    limiter: RtssLimiterOptions,
-    hidden: bool,
-    viewport: (u32, u32),
-) -> RtssLiveProfileProps {
-    let pos = resolve_rtss_position(
-        profile.position,
-        profile.hud_no_margin,
-        viewport.0,
-        viewport.1,
-        260,
-        140,
-    );
-    let colors = resolve_palette_colors(profile, theme).unwrap_or_default();
-    let has_fill = profile.background_alpha > 0.01;
-    RtssLiveProfileProps {
-        fps_limit: fps_limit.unwrap_or(0),
-        sync_limiter: limiter.pacing.as_rtss_value(),
-        position_x: pos.x,
-        position_y: pos.y,
-        zoom_ratio: font_scale_to_zoom_ratio(profile.font_scale),
-        enable_osd: !hidden,
-        enable_fill: has_fill,
-        fill_color: parse_rtss_argb_u32(&colors.background_color, profile.background_alpha),
-        base_color: parse_rtss_argb_u32(&colors.text_color, profile.alpha),
-        enable_bgnd: !has_fill,
-        font_height: font_scale_to_font_height(profile.font_scale),
-        font_weight: DEFAULT_RTSS_FONT_WEIGHT,
-        font_face: DEFAULT_RTSS_FONT_FACE,
     }
 }
 

@@ -129,6 +129,8 @@ mod tests {
                 size: 0,
                 files: 0,
                 dependencies: Vec::new(),
+                deploy_to_root: false,
+                root_strip_prefix: None,
             };
             lib.add(
                 list,

@@ -1,5 +1,5 @@
 //! Activity hub in four tabs (Overview, Journeys, Backlog, Memories), plus the
-//! Year in review route (`year_view`) and game breakdown sheet (`sheet_view`).
+//! Year in review route (`year/view.rs`) and game breakdown sheet (`sheet_view`).
 
 mod achievements_view;
 pub(crate) mod album;
@@ -24,10 +24,6 @@ pub(crate) mod sheet;
 mod sheet_view;
 mod text;
 pub(crate) mod year;
-mod year_card;
-mod year_primitives;
-mod year_stories;
-pub(crate) mod year_view;
 
 use std::rc::Rc;
 use std::sync::Arc;

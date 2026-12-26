@@ -600,7 +600,7 @@ pub async fn preview_launch(
         .await?;
         vars.insert(planned.var.0, planned.var.1);
     }
-    let sandboxed = facts.settings.sandbox.is_enabled() && sandbox::applies_to(target.id.runner);
+    let sandboxed = facts.settings.sandbox.is_enabled() && sandbox::applies_to(&target.id.runner);
     if sandboxed {
         facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }

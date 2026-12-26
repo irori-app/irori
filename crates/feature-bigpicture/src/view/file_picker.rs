@@ -494,6 +494,9 @@ impl BigPictureView {
                 self.overlay = None;
                 self.handle_store_file_picker_result(target, chosen, window, cx);
             }
+            FilePickerTarget::TexturePack(id) => {
+                self.install_bp_local_texture_pack(id, chosen, window, cx);
+            }
             target @ (FilePickerTarget::PreviewVideo(_)
             | FilePickerTarget::ThemeMusic(_)
             | FilePickerTarget::CollectionMusic(_)

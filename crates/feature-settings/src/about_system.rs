@@ -57,7 +57,9 @@ pub(crate) struct AboutSystemPanel {
     pub(super) info: Option<Arc<SystemInfo>>,
     pub(super) displays: Option<Arc<DisplayReport>>,
     pub(super) loading: bool,
-    pub(super) copied_sysinfo: bool,
+    probing_vulkan: bool,
+    load_gen: u64,
+    pub(crate) copied_sysinfo: bool,
     copy_reset: Option<Task<()>>,
     pub(super) pci_expanded: bool,
     pub(super) modes_expanded: HashSet<usize>,
@@ -72,6 +74,8 @@ impl AboutSystemPanel {
             info: None,
             displays: None,
             loading: false,
+            probing_vulkan: false,
+            load_gen: 0,
             copied_sysinfo: false,
             copy_reset: None,
             pci_expanded: false,
@@ -84,18 +88,24 @@ impl AboutSystemPanel {
     /// Load system and display facts the first time the section opens.
     pub(crate) fn ensure_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.info.is_none() && !self.loading {
-            self.load_sysinfo(window, cx);
+            self.load_sysinfo(false, window, cx);
         }
     }
 
-    pub(super) fn load_sysinfo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load_sysinfo(
+        &mut self,
+        refresh: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.loading {
             return;
         }
         self.loading = true;
+        self.load_gen = self.load_gen.wrapping_add(1);
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::join!(sysinfo::get(true), b.displays(true)))
+            Ok(tokio::join!(sysinfo::get(refresh), b.displays(refresh)))
         });
         cx.spawn_in(window, async move |this, cx| {
             let (info, displays) = task.await.ok().unzip();
@@ -108,15 +118,12 @@ impl AboutSystemPanel {
         cx.notify();
     }
 
-    pub(super) fn copy_sysinfo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn copy_sysinfo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(info) = &self.info else { return };
-        let mut text = sysinfo::format(info);
-        irori_services::DiagnosticEnv::current().annotate_sysinfo(&mut text, &info.software.irori);
-        if let Some(displays) = &self.displays {
-            text.push('\n');
-            text.push_str(&irori_services::displays::format(displays));
-        }
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let initial_text = format_sysinfo_report(info, self.displays.as_deref());
+        // Write synchronously inside the click handler so Wayland compositors
+        // always receive a live input-gesture serial for clipboard ownership.
+        cx.write_to_clipboard(ClipboardItem::new_string(initial_text.clone()));
         self.copied_sysinfo = true;
         cx.notify();
         self.copy_reset = Some(cx.spawn_in(window, async move |this, cx| {
@@ -126,6 +133,44 @@ impl AboutSystemPanel {
                 cx.notify();
             });
         }));
+
+        if cfg!(target_os = "linux")
+            && info.vulkan.available()
+            && !sysinfo::has_probed_vulkan_details()
+            && !self.probing_vulkan
+        {
+            self.probing_vulkan = true;
+            let load_gen = self.load_gen;
+            let task = irori_ui::run(cx, async move { Ok(sysinfo::probe_vulkan_details().await) });
+            cx.spawn_in(window, async move |this, cx| {
+                let res = task.await;
+                if let Err(e) = this.update_in(cx, |this, window, cx| {
+                    this.probing_vulkan = false;
+                    if this.load_gen == load_gen
+                        && let Ok(enriched) = res
+                    {
+                        this.info = Some(enriched.clone());
+                        if window.is_window_active()
+                            && cx
+                                .read_from_clipboard()
+                                .and_then(|item| item.text())
+                                .as_deref()
+                                == Some(initial_text.as_str())
+                        {
+                            let enriched_text =
+                                format_sysinfo_report(&enriched, this.displays.as_deref());
+                            if enriched_text != initial_text {
+                                cx.write_to_clipboard(ClipboardItem::new_string(enriched_text));
+                            }
+                        }
+                        cx.notify();
+                    }
+                }) {
+                    tracing::debug!("AboutSystemPanel dropped before Vulkan detail probe: {e:#}");
+                }
+            })
+            .detach();
+        }
     }
 
     fn open_feedback(&mut self, way: Feedback, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,6 +413,16 @@ impl Render for AboutSystemPanel {
             .child(self.render_feedback_section(narrow, cx))
             .child(self.render_credits_section(cx))
     }
+}
+
+pub(crate) fn format_sysinfo_report(info: &SystemInfo, displays: Option<&DisplayReport>) -> String {
+    let mut text = sysinfo::format(info);
+    irori_services::DiagnosticEnv::current().annotate_sysinfo(&mut text, &info.software.irori);
+    if let Some(displays) = displays {
+        text.push('\n');
+        text.push_str(&irori_services::displays::format(displays));
+    }
+    text
 }
 
 pub(super) fn inset_bg(cx: &App) -> Hsla {

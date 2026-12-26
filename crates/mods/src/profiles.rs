@@ -329,6 +329,8 @@ mod tests {
             size: 0,
             files: 1,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         }
     }
 

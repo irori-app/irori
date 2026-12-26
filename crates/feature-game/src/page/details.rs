@@ -255,7 +255,7 @@ impl GamePage {
         let mut rows = self.install_rows(game, muted, &shows, cx);
         if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
             && shows(DetailRow::Account)
-            && let Some(store) = backend(cx).store(self.id.runner)
+            && let Some(store) = backend(cx).store(&self.id.runner)
             && let Some(acc) = store.game_account(&self.id.app_name)
         {
             let value = self.render_account_value(game, &store, &acc, cx);
@@ -538,7 +538,7 @@ impl GamePage {
     fn render_links_block(&self, game: &GameInfo, muted: Hsla, cx: &Context<Self>) -> AnyElement {
         let mut buttons: Vec<AnyElement> = Vec::new();
         if let Some(url) = self.details_store_url(game) {
-            let runner = self.id.runner;
+            let runner = self.id.runner.clone();
             buttons.push(
                 chip_btn(
                     "link-store-page",
@@ -546,7 +546,7 @@ impl GamePage {
                     t("game.menu.store_page"),
                 )
                 .on_click(move |_, window, cx| {
-                    irori_ui::hooks::open_store_page(runner, url.clone(), window, cx)
+                    irori_ui::hooks::open_store_page(runner.clone(), url.clone(), window, cx)
                 })
                 .into_any_element(),
             );
@@ -752,7 +752,7 @@ impl GamePage {
             return rows;
         }
         let store_supports = b
-            .store(self.id.runner)
+            .store(&self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         let (saves_tag, saves_lbl) = match CloudSupport::of(game, store_supports) {
             CloudSupport::Supported => {

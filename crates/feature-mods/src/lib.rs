@@ -14,6 +14,7 @@ pub mod fomod_dialog;
 pub mod game_mods;
 mod i18n;
 mod mod_store;
+pub mod mod_tools_modal;
 #[cfg(test)]
 mod ui_tests;
 
@@ -23,6 +24,7 @@ pub use collection_modal::{CollectionModalStart, open_collection_modal};
 pub use fomod_dialog::{open_fomod_dialog, open_fomod_dialog_any};
 pub use game_mods::{ModsPanel, open_mods_sheet, open_nxm_dialog, open_thunderstore_link_dialog};
 pub use mod_store::open_nexus_companion;
+pub use mod_tools_modal::open_mod_tools_modal;
 
 /// Register `manage.` translations for the PC Mod Store.
 pub fn init(_cx: &mut App) {
@@ -40,6 +42,7 @@ pub fn with_hooks(mut hooks: Hooks, open_collection: ModColFn) -> Hooks {
         })),
         sheet: Some(Arc::new(open_mods_sheet)),
         open_collection: Some(open_collection),
+        open_tools: Some(Arc::new(open_mod_tools_modal)),
     };
     hooks
 }

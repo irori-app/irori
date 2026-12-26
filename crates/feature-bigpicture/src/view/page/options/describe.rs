@@ -273,7 +273,9 @@ impl BigPictureView {
                 badge: Some((label, installed)),
             },
         };
-        let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
+        let subtitle = if matches!(perf_row, PerfRow::RtssStatus) {
+            page_snap.as_ref().and_then(|s| s.rtss_status_desc.clone())
+        } else if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
             if page_snap
                 .as_ref()
                 .is_some_and(|s| s.snap.gamescope.is_enabled())
@@ -511,6 +513,13 @@ impl BigPictureView {
             | OptionItem::CheatToggle(_) => self
                 .describe_cheat_item(item)
                 .unwrap_or_else(|| plain(IconName::Zap, "bigpicture.options.tab.cheats", ACT)),
+            OptionItem::TextureCancel
+            | OptionItem::TextureRefresh
+            | OptionItem::TextureInstallLocal
+            | OptionItem::TextureRemove
+            | OptionItem::TextureInstallRemote(_) => self
+                .describe_texture_item(item)
+                .unwrap_or_else(|| plain(IconName::Images, "bigpicture.options.tab.textures", ACT)),
             OptionItem::Perf(perf_row) => self.describe_perf_option(perf_row, prev, tab, cx),
         }
     }

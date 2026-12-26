@@ -314,7 +314,7 @@ impl DownloadsView {
                                                                     ),
                                                             )
                                                             .child(
-                                                                StoreBadge::new(id.runner).large(),
+                                                                StoreBadge::new(&id.runner).large(),
                                                             ),
                                                     )
                                                     .child(

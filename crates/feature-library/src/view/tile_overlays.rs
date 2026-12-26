@@ -58,7 +58,7 @@ pub(super) fn tag_chips_overlay(
 /// marks (`Amazon`, `ZOOM`, emulators) keep a compact pill.
 pub(super) fn cover_store_mark(mark: BadgeMark, scrim: Hsla) -> AnyElement {
     let logo = match &mark {
-        BadgeMark::Store(runner) => StoreLogo::of_runner(*runner),
+        BadgeMark::Store(runner) => StoreLogo::of_runner(runner),
         BadgeMark::Launcher(id) => StoreLogo::of_launcher(id),
         BadgeMark::Emulator { .. } => None,
     };

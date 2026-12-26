@@ -165,8 +165,8 @@ impl LaunchersStore {
     pub fn new(bus: EventBus, settings: SettingsFn) -> Arc<Self> {
         let paths = Paths::get();
         let (config, cache) = (
-            paths.store_config_dir(Runner::Launchers),
-            paths.store_cache_dir(Runner::Launchers),
+            paths.store_config_dir(&Runner::Launchers),
+            paths.store_cache_dir(&Runner::Launchers),
         );
         let xbox = XboxAccount::new(&config, &cache, Default::default());
         Self::build(bus, settings, config, cache, paths.logs_dir(), xbox)

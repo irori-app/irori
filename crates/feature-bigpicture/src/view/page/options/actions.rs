@@ -116,7 +116,7 @@ impl BigPictureView {
                 .settings
                 .read(cx)
                 .app
-                .install_folder(runner),
+                .install_folder(&runner),
         )
     }
 
@@ -164,14 +164,14 @@ impl BigPictureView {
             }
             OptionItem::Mods => self.open_mod_store(Some(id), cx),
             OptionItem::VerifyRepair => {
-                if irori_ui::backend(cx).store_manages_installs(id.runner) {
+                if irori_ui::backend(cx).store_manages_installs(&id.runner) {
                     self.repair_game(id, window, cx);
                 } else {
                     self.run_client_action(id, ClientAction::Verify, window, cx);
                 }
             }
             OptionItem::MoveInstall | OptionItem::ImportExisting => {
-                let initial = Self::default_install_dir(id.runner, cx);
+                let initial = Self::default_install_dir(id.runner.clone(), cx);
                 let (title_key, target) = if item == OptionItem::MoveInstall {
                     ("bigpicture.manage.move", FilePickerTarget::MoveInstall(id))
                 } else {
@@ -256,6 +256,13 @@ impl BigPictureView {
             | OptionItem::CheatUpdateOfficial
             | OptionItem::CheatToggle(_) => {
                 self.activate_cheat_item(&item, id, window, cx);
+            }
+            OptionItem::TextureCancel
+            | OptionItem::TextureRefresh
+            | OptionItem::TextureInstallLocal
+            | OptionItem::TextureRemove
+            | OptionItem::TextureInstallRemote(_) => {
+                self.activate_texture_item(&item, id, window, cx);
             }
             OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
             OptionItem::Perf(PerfRow::FpsLimit) => {

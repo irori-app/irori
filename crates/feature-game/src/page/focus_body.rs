@@ -462,7 +462,7 @@ impl GamePage {
         let prefix = if !show_prefix {
             None
         } else if super::menu::offers_wine_submenu(
-            self.id.runner,
+            self.id.runner.clone(),
             game.installed_platform(),
             irori_core::HostPlatform::current(),
         ) {

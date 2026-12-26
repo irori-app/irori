@@ -19,8 +19,25 @@ pub const STANDARD: Duration = Duration::from_millis(240);
 pub const HOVER_SPRING: SpringConfig = SpringConfig::new(1200.0, 69.3, 1.0);
 
 /// Fast start, gentle stop: the curve for things entering.
-fn enter_curve() -> impl Fn(f32) -> f32 {
+pub fn enter_curve() -> impl Fn(f32) -> f32 {
     gpui_kit::ease_out_quint()
+}
+
+/// Easing curve that holds at `0.0` until `delay_fraction` of the total
+/// duration has elapsed, then runs `ease_out_quint` to `1.0`. At `t >= 1.0`
+/// (including `reduce_motion`) it always returns `1.0`.
+pub fn delayed_ease_out(delay_fraction: f32) -> impl Fn(f32) -> f32 {
+    let split = delay_fraction.clamp(0.0, 0.95);
+    let ease = gpui_kit::ease_out_quint();
+    move |raw| {
+        if raw >= 1.0 {
+            1.0
+        } else if raw <= split {
+            0.0
+        } else {
+            ease(((raw - split) / (1.0 - split)).clamp(0.0, 1.0))
+        }
+    }
 }
 
 /// Fades `element` in over [`STANDARD`] the first time it renders under `id`.
@@ -38,6 +55,21 @@ where
         .into_any_element()
 }
 
+/// Fades `element` out from `1.0` to `0.0` over `duration` (one-shot). Under
+/// `reduce_motion`, resolves immediately to `0.0` opacity.
+pub fn fade_out<E>(id: impl Into<ElementId>, element: E, duration: Duration) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    element
+        .with_animation(
+            id,
+            Animation::new(duration).with_easing(enter_curve()),
+            |el, t| el.opacity((1.0 - t).clamp(0.0, 1.0)),
+        )
+        .into_any_element()
+}
+
 /// Fades `element` in while it settles `rise` pixels upward into place. For
 /// elements in normal flow (it offsets them with relative positioning).
 pub fn rise_in<E>(id: impl Into<ElementId>, element: E, rise: f32) -> AnyElement
@@ -48,6 +80,32 @@ where
         .with_animation(
             id,
             Animation::new(STANDARD).with_easing(enter_curve()),
+            move |el, t| el.opacity(t).relative().top(px(rise * (1.0 - t))),
+        )
+        .into_any_element()
+}
+
+/// Staggered one-shot fade + rise after `delay`. Resolves immediately to its
+/// final static state when `App::reduce_motion` is enabled.
+pub fn stagger_rise_in<E>(
+    id: impl Into<ElementId>,
+    element: E,
+    rise: f32,
+    delay: Duration,
+    duration: Duration,
+) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    let total = delay.saturating_add(duration);
+    if total.is_zero() {
+        return element.into_any_element();
+    }
+    let split = (delay.as_secs_f32() / total.as_secs_f32()).clamp(0.0, 0.95);
+    element
+        .with_animation(
+            id,
+            Animation::new(total).with_easing(delayed_ease_out(split)),
             move |el, t| el.opacity(t).relative().top(px(rise * (1.0 - t))),
         )
         .into_any_element()
@@ -102,5 +160,24 @@ pub fn gliding_progress(id: impl Into<ElementId>, percent: Option<f32>) -> AnyEl
             )
             .into_any_element(),
         None => bar.into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_ease_out_holds_zero_then_reaches_one() {
+        let curve = delayed_ease_out(0.25);
+        assert_eq!(curve(0.0), 0.0);
+        assert_eq!(curve(0.25), 0.0);
+        let mid = curve(0.625);
+        assert!(
+            mid > 0.5 && mid < 1.0,
+            "expected ease-out progress, got {mid}"
+        );
+        assert_eq!(curve(1.0), 1.0);
+        assert_eq!(curve(1.5), 1.0);
     }
 }

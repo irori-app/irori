@@ -30,7 +30,7 @@ jobs:
     outputs:
       version: ${{ steps.read.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: read
@@ -62,7 +62,7 @@ jobs:
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
       IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Linux system libraries and fast linker
@@ -79,15 +79,15 @@ jobs:
           # builds (`-C force-unwind-tables=no`, ~6 MiB smaller); `[profile.profiling]`
           # keeps unwind tables for DWARF profiling.
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C force-unwind-tables=no" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install llvm-tools for pinned rust-toolchain.toml toolchain
         run: rustup component add llvm-tools
       # Intentionally skip rust-cache on release builds so tag cuts never evict
       # the PR CI caches under GitHub's 10 GiB repo cache limit (aria2c cache stays).
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deb,cargo-generate-rpm
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
@@ -150,26 +150,36 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
+          sharun_ver="v0.8.1"
+          uruntime_ver="v0.8.5"
+          cld_ver="v0.2.13"
           case "$ARCH" in
             x86_64)
-              tool_sum=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-              runtime_sum=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+              sharun_sum=fa6d5313f18a0ee5b24c78312f1033159d7638b58430a1cebe2315b8471818d1
+              uruntime_sum=95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5
+              cld_sum=db39a88e2a6f2cb645fa0ea285b180d8004d84705677a0d2ab40bb6cd8f02c80 ;;
             aarch64)
-              tool_sum=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
-              runtime_sum=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+              sharun_sum=eef0893194378a032b77ad57f010b6299affcc6960b2353ea99d4d49dd2e4493
+              uruntime_sum=48dbb5d7ff4bdfdbfbfaf675e6ab21fa6646df693915c066a7443576967045e1
+              cld_sum=04895630159478ab11814b4c13e789083ed90b1a77ce2c9dbe9e31ce75db9695 ;;
           esac
           tools="$RUNNER_TEMP/appimage"
           mkdir -p "$tools"
-          curl -fsSLo "$tools/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
-          curl -fsSLo "$tools/runtime-$ARCH" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$ARCH"
-          printf '%s  %s\n' "$tool_sum" "$tools/appimagetool" "$runtime_sum" "$tools/runtime-$ARCH" | sha256sum -c
-          chmod +x "$tools/appimagetool"
-          sudo apt-get install -y zsync desktop-file-utils patchelf
-          echo "IRORI_APPIMAGETOOL=$tools/appimagetool" >> "$GITHUB_ENV"
-          echo "IRORI_APPIMAGE_RUNTIME=$tools/runtime-$ARCH" >> "$GITHUB_ENV"
+          curl -fsSLo "$tools/sharun-$ARCH-lite" "https://github.com/VHSgunzo/sharun/releases/download/$sharun_ver/sharun-$ARCH-lite"
+          curl -fsSLo "$tools/uruntime-appimage-squashfs-lite-$ARCH" "https://github.com/VHSgunzo/uruntime/releases/download/$uruntime_ver/uruntime-appimage-squashfs-lite-$ARCH"
+          curl -fsSLo "$tools/$ARCH-cross-libc-dlopen.so" "https://github.com/pkgforge-dev/cross-libc-dlopen/releases/download/$cld_ver/$ARCH-cross-libc-dlopen.so"
+          printf '%s  %s\n' \
+            "$sharun_sum" "$tools/sharun-$ARCH-lite" \
+            "$uruntime_sum" "$tools/uruntime-appimage-squashfs-lite-$ARCH" \
+            "$cld_sum" "$tools/$ARCH-cross-libc-dlopen.so" | sha256sum -c
+          chmod +x "$tools/sharun-$ARCH-lite" "$tools/uruntime-appimage-squashfs-lite-$ARCH"
+          sudo apt-get install -y zsync desktop-file-utils squashfs-tools
+          echo "IRORI_SHARUN=$tools/sharun-$ARCH-lite" >> "$GITHUB_ENV"
+          echo "IRORI_URUNTIME=$tools/uruntime-appimage-squashfs-lite-$ARCH" >> "$GITHUB_ENV"
+          echo "IRORI_CROSS_LIBC_DLOPEN=$tools/$ARCH-cross-libc-dlopen.so" >> "$GITHUB_ENV"
       - name: Restore cached aria2c binary
         id: aria2-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/irori-aria2c/1.37.0
           key: aria2c-1.37.0-${{ matrix.runner }}-${{ matrix.arch }}
@@ -217,11 +227,18 @@ jobs:
       - name: The AppImage starts
         run: |
           appimage=$(echo "$PWD"/dist/*.AppImage)
-          if command -v fusermount3 || command -v fusermount; then "$appimage" --version; fi
-          export APPIMAGE_EXTRACT_AND_RUN=1
+          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
+          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
+          unset APPIMAGE_EXTRACT_AND_RUN
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
+          mkdir -p "$RUNNER_TEMP/icon-extract"
+          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -x squashfs-root/usr/bin/irori-ext-host
+          squashfs-root/usr/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -241,7 +258,7 @@ jobs:
           cargo generate-rpm -p crates/irori --output dist/
           cargo generate-rpm -p crates/sign-in --output dist/
           cargo generate-rpm -p crates/session --output dist/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -269,7 +286,7 @@ jobs:
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
       # Irori alone first, as a system without WebKitGTK gets it: it must start
@@ -303,16 +320,17 @@ jobs:
           cat error.txt
           [ "$status" -eq 1 ] && grep -q 'unknown argument --unsupported' error.txt
 
-  # The AppImage where only the libraries AppImage's excludelist expects are
-  # installed (no xkbcommon or udev, which it bundles), and no WebKitGTK:
-  # Irori must start, and its sign-in window must fail to load (so Irori
-  # signs in through the browser) rather than take Irori down with it.
+  # The sharun + uruntime AppImage across glibc distributions and musl
+  # (Alpine Linux), without FUSE and without setting APPIMAGE_EXTRACT_AND_RUN=1,
+  # and without WebKitGTK installed: Irori, irori-ext-host, and bundled aria2c
+  # must run via sharun's bundled dynamic linker while irori-sign-in stays on
+  # host WebKitGTK (failing to load so Irori falls back to the browser).
   appimage-run:
     needs: linux
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:22.04', 'debian:12', 'fedora:42', 'opensuse/tumbleweed', 'archlinux:latest']
+        image: ['ubuntu:22.04', 'debian:12', 'fedora:42', 'opensuse/tumbleweed', 'archlinux:latest', 'alpine:latest']
         arch: [x86_64]
         # Arch Linux has no arm64 image.
         include:
@@ -320,41 +338,37 @@ jobs:
             arch: aarch64
           - image: 'fedora:42'
             arch: aarch64
+          - image: 'alpine:latest'
+            arch: aarch64
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
-      - name: The excludelist's libraries, without WebKitGTK
-        shell: bash
+      - name: Verify host environment (minimal libraries, no WebKitGTK)
+        shell: sh
         run: |
-          case "${{ matrix.image }}" in
-            ubuntu*|debian*)
-              apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfontconfig1 \
-                libfreetype6 libxcb1 libx11-xcb1 libwayland-client0 libvulkan1 ;;
-            fedora*)
-              dnf install -y --setopt=install_weak_deps=False fontconfig freetype libxcb \
-                libX11-xcb libwayland-client vulkan-loader ;;
-            opensuse*)
-              zypper --non-interactive install --no-recommends fontconfig libfreetype6 libxcb1 \
-                libX11-xcb1 libwayland-client0 libvulkan1 ;;
-            archlinux*)
-              pacman -Syu --noconfirm fontconfig freetype2 libxcb libx11 wayland vulkan-icd-loader ;;
-          esac
-          if ldconfig -p | grep -q libwebkit2gtk; then echo "::error::WebKitGTK is installed"; exit 1; fi
-      - name: Irori starts from the AppImage
-        shell: bash
-        env:
-          # Containers have no FUSE.
-          APPIMAGE_EXTRACT_AND_RUN: '1'
+          if command -v ldconfig >/dev/null 2>&1 && ldconfig -p | grep -q libwebkit2gtk; then
+            echo "::error::WebKitGTK is installed"
+            exit 1
+          fi
+      - name: Irori starts from the AppImage without FUSE
+        shell: sh
         run: |
           appimage=$(echo "$PWD"/Irori-*-${{ matrix.arch }}.AppImage)
           chmod +x "$appimage"
+          unset APPIMAGE_EXTRACT_AND_RUN
+          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
+          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
+          mkdir -p "$RUNNER_TEMP/icon-extract"
+          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          test -x squashfs-root/usr/bin/irori-ext-host
+          squashfs-root/usr/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
@@ -362,7 +376,12 @@ jobs:
           status=$?
           set -e
           cat error.txt
-          [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt
+          case "${{ matrix.image }}" in
+            alpine*)
+              [ "$status" -ne 0 ] ;;
+            *)
+              [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt ;;
+          esac
 
   # The Flatpak builds offline, so every crate is listed as a source first.
   # This runs outside the builder image, which has no package manager.
@@ -370,10 +389,10 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Generate cargo-sources.json
@@ -382,7 +401,7 @@ jobs:
           curl -fsSLo "$RUNNER_TEMP/flatpak-cargo-generator.py" \
             https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py
           python "$RUNNER_TEMP/flatpak-cargo-generator.py" Cargo.lock -o cargo-sources.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cargo-sources
           path: cargo-sources.json
@@ -394,16 +413,16 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux
           path: dist
       - name: Build, then install from a local pacman repository
         run: bash packaging/arch/build.sh "${{ needs.version.outputs.version }}" dist dist-arch "$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch
           path: dist-arch/*.pkg.tar.zst
@@ -416,10 +435,10 @@ jobs:
     runs-on: ubuntu-24.04
     container: fedora:42
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: '{linux,linux-arm64}'
           path: dist
@@ -432,10 +451,10 @@ jobs:
     runs-on: ubuntu-24.04
     container: ghcr.io/flathub/flatpak-builder-lint:latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cargo-sources
           path: packaging/flatpak
@@ -467,7 +486,7 @@ jobs:
       # plain file system instead.
       options: --privileged -v /var/lib/flatpak
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Safety margin for the arm64 runner during fat-LTO linking inside the
@@ -494,11 +513,11 @@ jobs:
           if libc.swapon(path.encode(), 0) != 0:
               raise OSError(ctypes.get_errno(), "swapon failed", path)
           print(open("/proc/swaps").read())
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cargo-sources
           path: packaging/flatpak
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           manifest-path: packaging/flatpak/app.irori.Irori.yml
           bundle: Irori-${{ needs.version.outputs.version }}-linux${{ matrix.suffix }}.flatpak
@@ -510,7 +529,7 @@ jobs:
           flatpak install --user --noninteractive --no-deps "./Irori-${{ needs.version.outputs.version }}-linux${{ matrix.suffix }}.flatpak"
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'BitTorrent'
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'HTTPS'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak${{ matrix.suffix }}
           path: '*.flatpak'
@@ -529,20 +548,20 @@ jobs:
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
       IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # Intentionally skip rust-cache on release builds so tag cuts never evict
       # the PR CI caches under GitHub's 10 GiB repo cache limit (aria2c cache stays).
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Build release binaries
         run: cargo build --locked --release -p irori -p irori-sign-in -p irori-ext-host
       - name: Restore cached aria2c binary
         id: aria2-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/irori-aria2c/1.37.0
           key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
@@ -651,7 +670,7 @@ jobs:
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'BitTorrent'
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'HTTPS'
           hdiutil detach "$RUNNER_TEMP/irori"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
           path: |
@@ -678,7 +697,7 @@ jobs:
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
       IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Rust and clang on Windows on Arm
@@ -693,7 +712,7 @@ jobs:
           } catch {
             Write-Host "Skipping Defender exclusions: $_"
           }
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Configure rust-lld fast linker on Windows
         shell: pwsh
         run: |
@@ -705,7 +724,7 @@ jobs:
             "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "Configured fast Windows linker: $envVar=$lld"
           }
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Build release binaries
@@ -713,7 +732,7 @@ jobs:
       - name: Upload the executables for signing
         if: env.SIGNED == 'true'
         id: unsigned
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}-unsigned
           path: |
@@ -786,7 +805,7 @@ jobs:
       - name: Upload the installer for signing
         if: env.SIGNED == 'true'
         id: unsigned-setup
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}-unsigned-setup
           path: dist/*-setup.exe
@@ -875,7 +894,7 @@ jobs:
           if (!(Test-Path $key)) { throw "winget's ProductCode does not match the uninstall key" }
           $process = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Uninstall failed' }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -892,10 +911,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           pattern: '{linux,linux-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'

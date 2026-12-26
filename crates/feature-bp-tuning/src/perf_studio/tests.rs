@@ -137,3 +137,104 @@ fn frame_gen_method_switching_and_row_filtering() {
             .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
     );
 }
+
+#[test]
+fn rtss_status_card_copy_covers_all_five_states_without_install_action() {
+    use irori_services_media_tuning::rtss::shared_memory::RtssAccessState;
+    use irori_services_media_tuning::rtss::{RtssState, RtssStatusSnapshot};
+    use std::path::PathBuf;
+
+    let ext = Some(PathBuf::from(
+        r"C:\Program Files (x86)\RivaTuner Statistics Server",
+    ));
+
+    let cases = [
+        (
+            RtssStatusSnapshot::from_probes(
+                None,
+                String::new(),
+                RtssAccessState::NotRunning,
+                None,
+                false,
+                false,
+                false,
+            ),
+            RtssState::NotInstalled,
+            false,
+        ),
+        (
+            RtssStatusSnapshot::from_probes(
+                ext.clone(),
+                String::new(),
+                RtssAccessState::NotRunning,
+                None,
+                false,
+                false,
+                false,
+            ),
+            RtssState::InstalledNotRunning,
+            false,
+        ),
+        (
+            RtssStatusSnapshot::from_probes(
+                ext.clone(),
+                String::new(),
+                RtssAccessState::Connected,
+                Some(false),
+                false,
+                false,
+                false,
+            ),
+            RtssState::RunningStandard,
+            true,
+        ),
+        (
+            RtssStatusSnapshot::from_probes(
+                ext.clone(),
+                String::new(),
+                RtssAccessState::ElevationBlocked,
+                Some(true),
+                false,
+                false,
+                false,
+            ),
+            RtssState::RunningElevated,
+            false,
+        ),
+        (
+            RtssStatusSnapshot::from_probes(
+                ext.clone(),
+                String::new(),
+                RtssAccessState::Connected,
+                Some(true),
+                true,
+                false,
+                false,
+            ),
+            RtssState::RunningElevated,
+            true,
+        ),
+        (
+            RtssStatusSnapshot::from_probes(
+                ext,
+                String::new(),
+                RtssAccessState::Connected,
+                Some(false),
+                true,
+                false,
+                false,
+            ),
+            RtssState::ElevationMismatchForGame,
+            false,
+        ),
+    ];
+
+    for (snap, expected_state, expected_healthy) in cases {
+        assert_eq!(snap.state, expected_state);
+        let (title, desc, action, healthy) = rows::rtss_status_card_copy(&snap);
+        assert!(!title.is_empty());
+        assert!(!desc.is_empty());
+        assert!(!action.is_empty());
+        assert_eq!(healthy, expected_healthy);
+    }
+}

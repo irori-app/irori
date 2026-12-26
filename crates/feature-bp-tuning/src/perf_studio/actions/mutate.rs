@@ -47,17 +47,6 @@ impl BpTuningView {
         self.finish_perf_mutation(false, cx);
     }
 
-    pub(crate) fn set_rtss_limiter(
-        &mut self,
-        limiter: irori_core::RtssLimiterOptions,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_perf_scope(false, |scope, gs| {
-            irori_ui::perf::set_rtss_limiter(scope, gs, limiter, cx);
-        });
-        cx.notify();
-    }
-
     pub(crate) fn mutate_hud_enabled(&mut self, enable: bool, cx: &mut Context<Self>) {
         self.with_perf_scope(true, |scope, gs| {
             irori_ui::perf::mutate_hud_enabled(scope, gs, enable, cx);

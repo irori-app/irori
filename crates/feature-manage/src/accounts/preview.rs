@@ -33,9 +33,9 @@ pub(crate) struct Session {
 }
 
 impl SourceSelection {
-    fn includes(self, game: &GameInfo) -> bool {
+    fn includes(&self, game: &GameInfo) -> bool {
         match self {
-            Self::Store(runner) => game.runner() == runner,
+            Self::Store(runner) => game.runner_ref() == runner,
             Self::WineLauncher(kind) => {
                 game.runner() == Runner::Launchers
                     && game
@@ -52,7 +52,7 @@ impl SourceSelection {
 
 impl Preview {
     fn collect<'a>(
-        source: SourceSelection,
+        source: &SourceSelection,
         games: impl Iterator<Item = &'a Arc<GameInfo>>,
         user: &UserData,
         now: i64,
@@ -64,7 +64,7 @@ impl Preview {
                 continue;
             }
             if let SourceSelection::Store(runner) = source {
-                if runner != Runner::Steam {
+                if *runner != Runner::Steam {
                     result.library.push(game.clone());
                 }
                 if game.is_installed && !runner.is_read_only() {
@@ -107,7 +107,7 @@ const MAX_COVERS: u16 = 12;
 
 impl AccountsView {
     pub(super) fn sync_preview(&mut self, cx: &mut Context<Self>) {
-        self.preview = match self.selected {
+        self.preview = match &self.selected {
             Some(source) if !matches!(source, SourceSelection::Importer(_)) => {
                 let lib = models(cx).library.read(cx);
                 Preview::collect(
@@ -347,7 +347,7 @@ mod tests {
         }
         let preview = |r| {
             Preview::collect(
-                SourceSelection::Store(r),
+                &SourceSelection::Store(r),
                 games.iter(),
                 &user,
                 1_800_000_000,
@@ -395,7 +395,7 @@ mod tests {
                 .last_played = Some(date.into());
         }
         let preview = Preview::collect(
-            SourceSelection::Store(Runner::Steam),
+            &SourceSelection::Store(Runner::Steam),
             games.iter(),
             &user,
             1_800_000_000,

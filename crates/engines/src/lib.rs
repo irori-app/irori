@@ -54,6 +54,7 @@ pub mod rom_sources;
 pub mod sfo;
 pub mod state;
 pub mod systems;
+pub mod textures;
 
 use std::ops::Deref;
 use std::path::PathBuf;

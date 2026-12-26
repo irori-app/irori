@@ -228,9 +228,100 @@ pub enum ClientAction {
     Show,
 }
 
+/// Icon hint for a store backend in UI surfaces.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StoreIconHint {
+    /// Built-in logo resolved from [`Runner`] (native stores).
+    #[default]
+    Builtin,
+    /// Path to an SVG/PNG icon file on disk (extension stores).
+    File(PathBuf),
+    /// Named Lucide or store icon identifier.
+    Named(String),
+}
+
+/// Runtime capability flags describing what a [`Store`] supports.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StoreCapabilities {
+    pub manages_installs: bool,
+    pub read_only: bool,
+    pub has_client: bool,
+    pub has_account: bool,
+    pub optional_account: bool,
+    pub multi_account: bool,
+    pub refreshes_offline: bool,
+    pub auto_group_copies: bool,
+    pub cloud_saves: bool,
+    pub executable_picker: bool,
+    pub store_prepare: bool,
+}
+
+/// Self-describing metadata for a registered [`Store`] backend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreDescriptor {
+    pub runner: Runner,
+    pub display_name: String,
+    pub short_name: String,
+    pub icon: StoreIconHint,
+    pub capabilities: StoreCapabilities,
+}
+
+impl StoreDescriptor {
+    /// Default descriptor derived from a native [`Runner`] and dynamic store flags.
+    pub fn native(
+        runner: Runner,
+        manages_installs: bool,
+        multi_account: bool,
+        cloud_saves: bool,
+        executable_picker: bool,
+    ) -> Self {
+        let display_name = runner.store_name().to_string();
+        let short_name = runner.short_name().to_string();
+        let capabilities = StoreCapabilities {
+            manages_installs,
+            read_only: runner.is_read_only(),
+            has_client: runner.has_client(),
+            has_account: runner.has_account(),
+            optional_account: runner.has_optional_account(),
+            multi_account,
+            refreshes_offline: matches!(
+                runner,
+                Runner::Steam
+                    | Runner::Launchers
+                    | Runner::Emulation
+                    | Runner::Sideload
+                    | Runner::Recomp
+            ),
+            auto_group_copies: !matches!(runner, Runner::Sideload | Runner::Emulation),
+            cloud_saves,
+            executable_picker,
+            store_prepare: runner.has_store_prepare(),
+        };
+        Self {
+            runner,
+            display_name,
+            short_name,
+            icon: StoreIconHint::Builtin,
+            capabilities,
+        }
+    }
+}
+
 #[async_trait]
 pub trait Store: Send + Sync + 'static {
     fn runner(&self) -> Runner;
+
+    /// Self-describing store metadata and capabilities. Native adapters inherit
+    /// sensible defaults automatically; dynamic extension stores override this.
+    fn descriptor(&self) -> StoreDescriptor {
+        StoreDescriptor::native(
+            self.runner(),
+            self.manages_installs(),
+            self.can_add_account(),
+            self.supports_cloud_saves(),
+            self.supports_executable_picker(),
+        )
+    }
 
     /// Whether this store installs, updates, repairs, and removes games itself
     /// right now. Defaults to `self.runner().manages_installs()`, and may
@@ -652,28 +743,5 @@ pub type DynStore = Arc<dyn Store>;
 pub type SettingsFn = Arc<dyn Fn() -> Arc<crate::settings::AppSettings> + Send + Sync>;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use anyhow::Context as _;
-
-    #[test]
-    fn finds_an_expired_login_under_context() {
-        let e = anyhow::Error::new(SessionExpired::new(Runner::Gog, "GOG answered 401"))
-            .context("Could not refresh the GOG library");
-        let found = SessionExpired::of(&e).expect("still visible under context");
-        assert_eq!(found.runner, Runner::Gog);
-        let other: anyhow::Result<()> = Err(anyhow::anyhow!("timed out")).context("refreshing");
-        assert!(SessionExpired::of(&other.unwrap_err()).is_none());
-    }
-
-    #[test]
-    fn finds_an_approval_under_context_and_keeps_its_url_out_of_debug() {
-        let url = "https://login.live.com/ppsecure/InlineConnect.srf?token=secret";
-        let e = anyhow::Error::new(LoginApproval::new(url)).context("Signing in to Xbox");
-        let found = LoginApproval::of(&e).expect("still visible under context");
-        assert_eq!(found.url, url);
-        assert!(!format!("{found:?}").contains("secret"));
-        assert!(!format!("{e:#}").contains("secret"));
-        assert!(LoginApproval::of(&anyhow::anyhow!("timed out")).is_none());
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

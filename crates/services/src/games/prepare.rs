@@ -77,7 +77,7 @@ impl Backend {
     /// Whether `id` still has un-run prefix or store preparation (purely local,
     /// no network or subprocesses).
     pub async fn needs_prepare(&self, id: &GameId) -> bool {
-        if !id.runner.manages_installs() {
+        if !self.store_manages_installs_directly(&id.runner) {
             return false;
         }
         let Ok(game) = self.installed_game(id) else {
@@ -103,7 +103,7 @@ impl Backend {
         let prefix = platform
             .needs_wine()
             .then(|| irori_runtime::prefix_path(&app, &settings, &game));
-        let Some(store) = self.store(id.runner) else {
+        let Some(store) = self.store(&id.runner) else {
             return false;
         };
         store.needs_prepare(&id.app_name, prefix.as_deref()).await
@@ -122,7 +122,7 @@ impl Backend {
     ///   prepare has run since.
     pub async fn first_launch_offer(&self, id: &GameId) -> FirstLaunchOffer {
         if self.is_preparing(id)
-            || !id.runner.manages_installs()
+            || !self.store_manages_installs_directly(&id.runner)
             || matches!(
                 id.runner,
                 irori_core::Runner::Emulation | irori_core::Runner::Recomp
@@ -190,7 +190,7 @@ impl Backend {
     /// games). Never executes anything: surfaced for an explicit 1-click user
     /// action in `Prepare`, `Troubleshooter`, or the game menu.
     pub async fn bundled_redists(&self, id: &GameId) -> Vec<BundledRedist> {
-        if !id.runner.manages_installs() {
+        if !self.store_manages_installs_directly(&id.runner) {
             return Vec::new();
         }
         let Ok(game) = self.installed_game(id) else {
@@ -284,7 +284,7 @@ impl Backend {
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
         settings.sandbox = launch_sandbox(
-            id.runner,
+            &id.runner,
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
@@ -293,7 +293,7 @@ impl Backend {
             None,
         );
         settings.steam_runtime = launch_steam_runtime(
-            id.runner,
+            &id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),
             settings.steam_runtime.take(),
         );
@@ -452,7 +452,7 @@ impl Backend {
         }
         let game = self.installed_game(id)?;
         let store = self
-            .store(id.runner)
+            .store(&id.runner)
             .with_context(|| format!("{} is not available", id.runner))?;
         let platform = Self::target_platform(&game);
         if platform == InstallPlatform::Browser {
@@ -485,7 +485,7 @@ impl Backend {
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
         settings.sandbox = launch_sandbox(
-            id.runner,
+            &id.runner,
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
@@ -494,7 +494,7 @@ impl Backend {
             None,
         );
         settings.steam_runtime = launch_steam_runtime(
-            id.runner,
+            &id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),
             settings.steam_runtime.take(),
         );
@@ -560,7 +560,7 @@ impl Backend {
         check_launch(&cancel)?;
 
         let sandbox = (settings.sandbox.is_enabled()
-            && irori_runtime::sandbox::applies_to(id.runner)
+            && irori_runtime::sandbox::applies_to(&id.runner)
             && platform != InstallPlatform::Browser)
             .then_some(settings.sandbox);
         let log_file = if app.disable_logs {
@@ -608,7 +608,7 @@ impl Backend {
         let Some(game) = self.game(id) else {
             return;
         };
-        if let Some(store) = self.store(id.runner)
+        if let Some(store) = self.store(&id.runner)
             && let Err(e) = store.prefetch_dependencies(&id.app_name, ctx.clone()).await
         {
             tracing::warn!("prefetching store dependencies for {id}: {e:#}");

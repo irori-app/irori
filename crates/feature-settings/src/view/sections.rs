@@ -216,7 +216,7 @@ impl SettingsSection {
                 "emulators emulation rom roms bios retroarch cores retroachievements console systems"
             }
             SettingsSection::General => {
-                "general app language folder install updates tray window autostart startup big picture console tv quick launch stores shortcuts downloads network discord sunshine library achievements notifications news deals recomp"
+                "general app language folder install updates tray window autostart startup big screen big picture console tv quick launch stores shortcuts downloads network discord sunshine library achievements notifications news deals recomp"
             }
             SettingsSection::Controller => {
                 "controller controllers gamepad buttons mapping pointer overlay guide chord remap calibrate test"

@@ -31,8 +31,8 @@ use irori_ui::art::LruImageCache;
 use irori_ui::backend;
 use irori_ui::components::{ArtBackdrop, EmptyState};
 use irori_ui::hooks::{
-    ActivatableViewHandle, CloseFn, FrameGenHandle, OptiLane, RenodxHandle, ReshadeHandle,
-    VkBasaltHandle, emu_cheats_panel, frame_gen_panel, hex_patches_panel, mods_quick_panel,
+    ActivatableViewHandle, CloseFn, EmuPanelKind, FrameGenHandle, OptiLane, RenodxHandle,
+    ReshadeHandle, VkBasaltHandle, emu_panel, frame_gen_panel, hex_patches_panel, mods_quick_panel,
     renodx_panel, reshade_panel, vkbasalt_panel,
 };
 use irori_ui::i18n::t;
@@ -72,6 +72,7 @@ pub struct GameSettingsView {
     pub(super) vkbasalt: Option<VkBasaltHandle>,
     pub(super) hex_patches: Option<ActivatableViewHandle>,
     pub(super) emu_cheats: Option<ActivatableViewHandle>,
+    pub(super) emu_textures: Option<ActivatableViewHandle>,
     pub(super) mods_quick: Option<ActivatableViewHandle>,
     running: HashSet<Tool>,
     image_cache: Entity<LruImageCache>,
@@ -148,7 +149,8 @@ impl GameSettingsView {
         let gfx = Self::build_graphics_panels(&id, optiscaler, window, cx);
         let mods_quick = mods_quick_panel(id.clone(), window, cx);
         let hex_patches = hex_patches_panel(id.clone(), window, cx);
-        let emu_cheats = emu_cheats_panel(id.clone(), window, cx);
+        let emu_cheats = emu_panel(EmuPanelKind::Cheats, id.clone(), window, cx);
+        let emu_textures = emu_panel(EmuPanelKind::Textures, id.clone(), window, cx);
         let mut this = Self {
             id,
             section: GameSection::Launch,
@@ -165,6 +167,7 @@ impl GameSettingsView {
             vkbasalt: gfx.vkbasalt,
             hex_patches,
             emu_cheats,
+            emu_textures,
             mods_quick,
             running: HashSet::new(),
             image_cache: LruImageCache::new(16, cx),
@@ -513,6 +516,11 @@ impl GameSettingsView {
                     (c.activate)(window, cx);
                 }
             }
+            GameSection::Textures => {
+                if let Some(t) = &self.emu_textures {
+                    (t.activate)(window, cx);
+                }
+            }
             GameSection::OptiScaler => {
                 self.activate_optiscaler(window, cx);
             }
@@ -633,7 +641,7 @@ impl Render for GameSettingsView {
                     .then(|| info_alert("native-note", t("settings.game.native_note")));
             let steam_note = (!searching
                 && steam_sync::show_steam_note(
-                    self.id.runner,
+                    self.id.runner.clone(),
                     self.section,
                     irori_core::HudBackend::current().is_supported(),
                 ))

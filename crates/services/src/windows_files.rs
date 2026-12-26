@@ -92,10 +92,10 @@ impl Backend {
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        let prepared =
-            irori_runtime::prepare_uri_in_prefix(&app, &settings, target, uri, ctx).await?;
-        self.spawn_in_prefix_tracked(id, &game, &settings, prepared)
-            .map(|_| ())
+        use crate::games::TrackedToolHost as _;
+        let p = irori_runtime::prepare_uri_in_prefix(&app, &settings, target, uri, ctx).await?;
+        self.spawn_tracked_tool(id, p.command, Some((p.wine, p.prefix)), None)?;
+        Ok(())
     }
 
     /// Every Wine prefix a Windows file or forwarded URI can open in: the same
@@ -221,7 +221,7 @@ impl Backend {
         let recent = self.userdata.snapshot().recent.clone();
         let requested = prefix.to_path_buf();
         let launchers_state = Paths::get()
-            .store_config_dir(Runner::Launchers)
+            .store_config_dir(&Runner::Launchers)
             .join("launchers.json");
         irori_core::task::spawn_blocking(move || {
             let target = resolve(&requested);
@@ -386,7 +386,7 @@ mod tests {
             Runner::Nile,
             Runner::Sideload,
         ] {
-            assert!(opens(&game(runner, windows)), "{runner:?}");
+            assert!(opens(&game(runner.clone(), windows)), "{runner:?}");
         }
         assert!(opens_windows_files_on(
             HostPlatform::Mac,

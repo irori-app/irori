@@ -56,6 +56,8 @@ mod welcome;
 mod pass2_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod third_party_tests;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -448,6 +450,8 @@ pub struct BigPictureView {
     ambient_sync_key: Option<ambient::AmbientSyncKey>,
     /// Loaded emulation cheats & patches state for `OptionsTab::Cheats`.
     pub(crate) bp_cheats: page::cheats::BpCheatsState,
+    /// Loaded emulation HD texture pack state for `OptionsTab::Textures`.
+    pub(crate) bp_textures: page::textures::BpTexturesState,
     language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -681,16 +685,11 @@ impl BigPictureView {
             in_gamepad_input: false,
             explicit_cue: None,
             bp_cheats: page::cheats::BpCheatsState::default(),
+            bp_textures: page::textures::BpTexturesState::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
-        if this.welcome.is_some() || m.library.read(cx).snapshot.games.is_empty() {
-            this.probe_rom_folders(window, cx);
-        }
-        this.load_user_themes(window, cx);
-        this.init_ambient(window, cx);
-        this.refresh_power(cx);
-        this.refresh_outputs(cx);
+        this.finish_new(window, cx);
         // Warm cached achievements off the UI thread so Library badges populate without blocking.
         let ach_backend = irori_ui::backend(cx);
         let ach_task = irori_ui::state::run_infallible(cx, async move {
@@ -737,6 +736,17 @@ impl BigPictureView {
         {
             self.open_page(page_id, cx);
         }
+    }
+
+    fn finish_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let m = models(cx);
+        if self.welcome.is_some() || m.library.read(cx).snapshot.games.is_empty() {
+            self.probe_rom_folders(window, cx);
+        }
+        self.load_user_themes(window, cx);
+        self.init_ambient(window, cx);
+        self.refresh_power(cx);
+        self.refresh_outputs(cx);
     }
 
     /// Release cover, hero backdrop, and theme picture textures from the active

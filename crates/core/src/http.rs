@@ -5,6 +5,7 @@
 //! leaves this computer while Irori works offline, and take their timeouts
 //! from `iroriNetworkTimeout`.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -118,12 +119,98 @@ impl reqwest::cookie::CookieStore for DynCookieStore {
     }
 }
 
+struct DynResolver(Arc<dyn reqwest::dns::Resolve>);
+
+impl reqwest::dns::Resolve for DynResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        self.0.resolve(name)
+    }
+}
+
+/// Whether `ip` is a globally routable unicast address (rejects loopback,
+/// RFC1918 private, link-local, CGNAT, multicast, unspecified, broadcast,
+/// documentation/benchmark ranges, ULA, and IPv4-mapped non-global IPv6).
+pub fn is_global_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_global_ipv4(v4),
+        IpAddr::V6(v6) => is_global_ipv6(v6),
+    }
+}
+
+fn is_global_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(a == 0 // 0.0.0.0/8 "this network"
+        || ip.is_private() // 10/8, 172.16/12, 192.168/16
+        || (a == 100 && (b & 0b1100_0000) == 64) // 100.64.0.0/10 CGNAT
+        || ip.is_loopback() // 127.0.0.0/8
+        || ip.is_link_local() // 169.254.0.0/16
+        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24 IETF protocol assignments
+        || ip.is_documentation() // 192.0.2/24, 198.51.100/24, 203.0.113/24
+        || (a == 198 && (b == 18 || b == 19)) // 198.18.0.0/15 benchmarking
+        || ip.is_multicast() // 224.0.0.0/4
+        || a >= 240 // 240.0.0.0/4 reserved + 255.255.255.255 broadcast
+        || ip.is_broadcast())
+}
+
+fn is_global_ipv6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_global_ipv4(v4);
+    }
+    let segs = ip.segments();
+    !(ip.is_unspecified()
+        || ip.is_loopback()
+        || ip.is_multicast()
+        || (segs[0] & 0xfe00) == 0xfc00 // fc00::/7 ULA
+        || (segs[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
+        || (segs[0] & 0xffc0) == 0xfec0 // fec0::/10 deprecated site-local
+        || (segs[0] == 0x2001 && segs[1] == 0x0db8) // 2001:db8::/32 documentation
+        || (segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0 && segs[3] == 0)) // NAT64
+}
+
+/// DNS resolver that enforces Irori's offline mode and rejects any host
+/// resolving to loopback, link-local, private (RFC1918/ULA), or otherwise
+/// non-globally-routable IP addresses (SSRF defense for extension clients).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GlobalIpResolver;
+
+impl reqwest::dns::Resolve for GlobalIpResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            if net::working_offline() {
+                return Err(
+                    Box::new(net::WorkingOffline) as Box<dyn std::error::Error + Send + Sync>
+                );
+            }
+            let addrs: Vec<_> =
+                crate::task::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs())
+                    .await
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??
+                    .collect();
+            if addrs.is_empty() || addrs.iter().any(|a| !is_global_ip(a.ip())) {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "resolved address is not a globally routable IP",
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Shared [`GlobalIpResolver`] instance for [`HttpClientBuilder::dns_resolver`].
+pub fn global_ip_resolver() -> Arc<dyn reqwest::dns::Resolve> {
+    Arc::new(GlobalIpResolver)
+}
+
 /// Shared `reqwest::Client` builder enforcing Irori's offline-aware DNS policy,
 /// platform TLS verifier, timeouts, and connection-pool defaults.
 pub struct HttpClientBuilder {
     user_agent: Option<String>,
     tls: TlsMode,
     offline_aware: bool,
+    dns_resolver: Option<Arc<dyn reqwest::dns::Resolve>>,
     redirect: reqwest::redirect::Policy,
     connect_timeout: Option<Duration>,
     timeout: Option<Duration>,
@@ -149,6 +236,14 @@ impl HttpClientBuilder {
 
     pub fn offline_aware(mut self, enabled: bool) -> Self {
         self.offline_aware = enabled;
+        self
+    }
+
+    /// Override the DNS resolver used by this client (for example
+    /// [`global_ip_resolver`] to block SSRF to loopback/RFC1918 targets).
+    /// Takes precedence over [`Self::offline_aware`].
+    pub fn dns_resolver(mut self, resolver: Arc<dyn reqwest::dns::Resolve>) -> Self {
+        self.dns_resolver = Some(resolver);
         self
     }
 
@@ -207,7 +302,9 @@ impl HttpClientBuilder {
         if let Some(ua) = self.user_agent {
             b = b.user_agent(ua);
         }
-        if self.offline_aware {
+        if let Some(resolver) = self.dns_resolver {
+            b = b.dns_resolver(Arc::new(DynResolver(resolver)));
+        } else if self.offline_aware {
             b = b.dns_resolver(net::resolver());
         }
         match self.tls {
@@ -260,6 +357,7 @@ pub fn builder() -> HttpClientBuilder {
         user_agent: Some(USER_AGENT.to_string()),
         tls: TlsMode::Platform,
         offline_aware: true,
+        dns_resolver: None,
         redirect: reqwest::redirect::Policy::default(),
         connect_timeout: Some(net::connect_timeout()),
         timeout: Some(net::request_timeout()),
@@ -280,6 +378,7 @@ pub fn download_builder() -> HttpClientBuilder {
         user_agent: Some(USER_AGENT.to_string()),
         tls: TlsMode::Platform,
         offline_aware: true,
+        dns_resolver: None,
         redirect: reqwest::redirect::Policy::default(),
         connect_timeout: Some(net::connect_timeout().max(Duration::from_secs(15))),
         timeout: None,
@@ -413,115 +512,5 @@ pub fn download_client() -> reqwest::Client {
 }
 
 #[cfg(test)]
-mod tests {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    use tokio::net::TcpListener;
-
-    use super::*;
-
-    #[test]
-    fn platform_tls_config_initializes() {
-        assert!(
-            platform_tls_config().is_some(),
-            "platform TLS verifier should initialize on desktop hosts"
-        );
-    }
-
-    #[tokio::test]
-    async fn no_redirect_client_returns_location_without_following() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 1024];
-            let _ = sock.read(&mut buf).await;
-            let resp = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://example.invalid/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            sock.write_all(resp.as_bytes()).await.unwrap();
-        });
-
-        let resp = no_redirect_client()
-            .head(format!("http://{addr}/open/demo"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), reqwest::StatusCode::MOVED_PERMANENTLY);
-        assert_eq!(
-            resp.headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok()),
-            Some("https://example.invalid/target")
-        );
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn download_client_passes_through_encoded_bodies_untouched() {
-        // gzip("A" * 1000): 29 bytes on the wire, 1000 once decoded.
-        // A misconfigured host may label game files Content-Encoding: gzip
-        // even when `Accept-Encoding: identity` was asked for; the depot
-        // budgets raw bytes, so decoding here would corrupt every plan.
-        const GZIPPED: &[u8] = &[
-            31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 115, 116, 28, 5, 163, 96, 20, 12, 119, 0, 0, 1, 46,
-            160, 81, 232, 3, 0, 0,
-        ];
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 2048];
-            let _ = sock.read(&mut buf).await;
-            let mut resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                GZIPPED.len()
-            )
-            .into_bytes();
-            resp.extend_from_slice(GZIPPED);
-            sock.write_all(&resp).await.unwrap();
-        });
-
-        let body = download_client()
-            .get(format!("http://{addr}/votv-a09n.zip"))
-            .header(reqwest::header::ACCEPT_ENCODING, "identity")
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .bytes()
-            .await
-            .unwrap();
-        assert_eq!(
-            body.as_ref(),
-            GZIPPED,
-            "downloaded bytes must stay exactly as served"
-        );
-        server.await.unwrap();
-    }
-
-    #[test]
-    fn custom_builder_supports_tls_modes_headers_cookies_and_timeouts() {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::REFERER,
-            reqwest::header::HeaderValue::from_static("https://example.invalid/"),
-        );
-        let client = builder()
-            .user_agent(Some("CustomAgent/1.0"))
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
-            .timeout(Some(Duration::from_secs(15)))
-            .cookie_store(true)
-            .default_headers(headers)
-            .offline_aware(false)
-            .tls(TlsMode::DangerAcceptInvalidCerts)
-            .build();
-        assert!(client.is_ok());
-
-        let dl = download_builder()
-            .read_timeout(Some(Duration::from_secs(30)))
-            .build();
-        assert!(dl.is_ok());
-
-        let _ = client_with_timeout(Duration::from_secs(90));
-    }
-}
+#[path = "http_tests.rs"]
+mod tests;

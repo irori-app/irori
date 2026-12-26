@@ -57,9 +57,6 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
         (SettingsSection::PerformanceHud, "appearance") => {
             return Some("settings.hud.tab.appearance");
         }
-        (SettingsSection::PerformanceHud, "rtss") => {
-            return Some("settings.hud.tab.rtss");
-        }
         _ => {}
     }
     let tabs: &[SubTab] = match section {
@@ -288,7 +285,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/app",
         SettingsSection::General,
         "settings.subtab.general.app",
-        "app basics language window tray minimize autostart startup quick launch big picture console tv couch fullscreen scale sounds idle screensaver",
+        "app basics language window tray minimize autostart startup quick launch big screen big picture console tv couch fullscreen scale sounds idle screensaver",
     );
     push(
         "general/library",
@@ -326,14 +323,6 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "settings.hud.tab.appearance",
         "fps overlay mangohud rtss appearance colors palette opacity alpha font size corners hardware",
     );
-    if irori_core::HudBackend::current() == irori_core::HudBackend::Rtss {
-        push(
-            "hud/rtss",
-            SettingsSection::PerformanceHud,
-            "settings.hud.tab.rtss",
-            "rtss rivatuner overlay fps cap limiter stealth detection install update windows",
-        );
-    }
     push(
         "storage/cleanup",
         SettingsSection::Storage,
@@ -362,7 +351,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "controller/overlay",
         SettingsSection::Controller,
         "settings.subtab.controller.overlay",
-        "shortcuts in-game overlay big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
+        "shortcuts in-game overlay big screen big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
     );
     push(
         "backup/saves",

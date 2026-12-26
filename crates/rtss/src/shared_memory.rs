@@ -1,24 +1,28 @@
-//! Audited Windows FFI for RTSS Shared Memory V2 (`RTSSSharedMemoryV2`) and
-//! live profile property updates via `RTSSHooks64.dll`.
+//! Audited Windows FFI for RTSS Shared Memory V2 (`RTSSSharedMemoryV2`),
+//! process elevation inspection, and explicit user-triggered RTSS UI opening.
 //!
 //! References the official `RTSSSharedMemory.h` v2.x ABI shipped in the RTSS SDK.
+//! Irori never writes `Profiles/Global`, never invokes `RTSSHooks64.dll` to
+//! mutate user profiles, and never spawns `RTSS.exe` automatically.
 
 #![cfg_attr(
     windows,
     expect(
         unsafe_code,
-        reason = "Win32 RTSSSharedMemoryV2 and RTSSHooks64.dll FFI"
+        reason = "Win32 RTSSSharedMemoryV2, process elevation, and ShellExecuteW FFI"
     )
 )]
 
 use std::path::Path;
 
+use anyhow::{Result, bail};
 use irori_runtime::hud::rtss_osd::FormattedOsd;
 
 /// Connection state to `RTSSSharedMemoryV2`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RtssAccessState {
     Connected,
+    #[default]
     NotRunning,
     /// `OpenFileMappingW` failed with `ERROR_ACCESS_DENIED` (for example an
     /// elevated external RTSS opened by MSI Afterburner as Administrator).
@@ -215,6 +219,154 @@ pub fn probe_rtss_shared_memory() -> RtssAccessState {
 #[cfg(not(target_os = "windows"))]
 pub fn probe_rtss_shared_memory() -> RtssAccessState {
     RtssAccessState::NotRunning
+}
+
+/// Query whether the Windows process `pid` is running elevated (Administrator).
+///
+/// When called from a standard (non-elevated) Irori process, `OpenProcessToken`
+/// returns `ERROR_ACCESS_DENIED` on elevated targets, which unambiguously
+/// indicates an elevated process.
+#[cfg(target_os = "windows")]
+pub fn probe_process_elevated(pid: u32) -> Option<bool> {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, HANDLE};
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: `PROCESS_QUERY_LIMITED_INFORMATION` is read-only and valid for any PID.
+    let proc_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if proc_handle.is_null() {
+        // SAFETY: thread-local Win32 error query.
+        let err = unsafe { GetLastError() };
+        return (err == ERROR_ACCESS_DENIED).then_some(true);
+    }
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: `proc_handle` is valid; `token` is a stack out-parameter.
+    let open_ok = unsafe { OpenProcessToken(proc_handle, TOKEN_QUERY, &mut token) };
+    if open_ok == 0 {
+        // SAFETY: thread-local Win32 error query.
+        let err = unsafe { GetLastError() };
+        // SAFETY: `proc_handle` was successfully opened above and is owned here.
+        unsafe { CloseHandle(proc_handle) };
+        return (err == ERROR_ACCESS_DENIED).then_some(true);
+    }
+
+    let mut elev = TOKEN_ELEVATION { TokenIsElevated: 0 };
+    let mut returned = 0u32;
+    // SAFETY: `token` is valid; `elev` matches `TokenElevation` output struct size.
+    let info_ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            (&mut elev as *mut TOKEN_ELEVATION).cast(),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned,
+        )
+    };
+    // SAFETY: close both handles unconditionally.
+    unsafe {
+        CloseHandle(token);
+        CloseHandle(proc_handle);
+    }
+    (info_ok != 0).then_some(elev.TokenIsElevated != 0)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn probe_process_elevated(_pid: u32) -> Option<bool> {
+    None
+}
+
+/// Probe whether a running `RTSS.exe` process exists and whether it is elevated.
+///
+/// Returns `None` when no `RTSS.exe` process is running, `Some(true)` when
+/// elevated, and `Some(false)` when running at standard user privileges.
+#[cfg(target_os = "windows")]
+pub fn probe_rtss_process_elevated() -> Option<bool> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    for proc in sys.processes().values() {
+        if proc
+            .name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("RTSS.exe")
+        {
+            let pid = proc.pid().as_u32();
+            return Some(probe_process_elevated(pid).unwrap_or(false));
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn probe_rtss_process_elevated() -> Option<bool> {
+    None
+}
+
+/// Open the external RTSS UI explicitly when the user clicks "Open RTSS".
+///
+/// Uses `ShellExecuteW` with the `"open"` verb so Windows handles RTSS's native
+/// manifest and single-instance window activation without ever forcing
+/// `RunAsInvoker`. Never invoked automatically during startup or game launch.
+#[cfg(target_os = "windows")]
+pub fn open_rtss_ui_executable(rtss_dir: &Path) -> Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let exe = rtss_dir.join("RTSS.exe");
+    if !exe.is_file() {
+        bail!("RTSS.exe not found at {}", exe.display());
+    }
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let file: Vec<u16> = exe
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let dir: Vec<u16> = rtss_dir
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    // SAFETY: `verb`, `file`, and `dir` are valid null-terminated UTF-16 buffers.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            dir.as_ptr(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result as isize) <= 32 {
+        bail!(
+            "Windows could not open {} (ShellExecuteW code {})",
+            exe.display(),
+            result as isize
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_rtss_ui_executable(rtss_dir: &Path) -> Result<()> {
+    let exe = rtss_dir.join("RTSS.exe");
+    if !exe.is_file() {
+        bail!("RTSS.exe not found at {}", exe.display());
+    }
+    bail!("Opening RTSS UI is only supported on Windows")
 }
 
 #[cfg(target_os = "windows")]
@@ -531,181 +683,6 @@ pub fn clear_osd_slot(owner: &str) {
 
 #[cfg(not(target_os = "windows"))]
 pub fn clear_osd_slot(_owner: &str) {}
-
-/// Live profile update payload applied via `RTSSHooks64.dll` (and persisted to
-/// `Profiles/Global` on disk).
-#[derive(Debug, Clone, Copy)]
-pub struct RtssLiveProfileProps {
-    pub fps_limit: u32,
-    pub sync_limiter: u32,
-    pub position_x: i32,
-    pub position_y: i32,
-    pub zoom_ratio: u32,
-    pub enable_osd: bool,
-    pub enable_fill: bool,
-    pub fill_color: u32,
-    pub base_color: u32,
-    pub enable_bgnd: bool,
-    pub font_height: i32,
-    pub font_weight: u32,
-    pub font_face: &'static str,
-}
-
-/// Apply live profile properties to RTSS's Global profile via `RTSSHooks64.dll`
-/// (`LoadProfile`, `SetProfileProperty`, `SaveProfile`, `UpdateProfiles`).
-/// Returns `true` when `RTSSHooks64.dll` accepted and refreshed the profile.
-#[cfg(target_os = "windows")]
-pub fn apply_live_profile_via_hooks(rtss_dir: &Path, props: RtssLiveProfileProps) -> bool {
-    use std::ffi::CString;
-    use windows_sys::Win32::Foundation::FreeLibrary;
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-
-    type LoadProfileFn = unsafe extern "C" fn(*const i8);
-    type SaveProfileFn = unsafe extern "C" fn(*const i8);
-    type SetProfilePropFn = unsafe extern "C" fn(*const i8, *const u8, u32) -> i32;
-    type UpdateProfilesFn = unsafe extern "C" fn();
-
-    let dll_path = rtss_dir.join("RTSSHooks64.dll");
-    if !dll_path.is_file() {
-        return false;
-    }
-    let wide: Vec<u16> = dll_path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    // SAFETY: `wide` is null-terminated UTF-16 pointing to an existing DLL in `rtss_dir`.
-    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-    if module.is_null() {
-        return false;
-    }
-
-    let ok = (|| -> Option<()> {
-        // SAFETY: `LoadProfile` matches the RTSSHooks64.dll C export signature.
-        let load_fn: LoadProfileFn =
-            unsafe { std::mem::transmute(GetProcAddress(module, c"LoadProfile".as_ptr().cast())?) };
-        // SAFETY: `SaveProfile` matches the RTSSHooks64.dll C export signature.
-        let save_fn: SaveProfileFn =
-            unsafe { std::mem::transmute(GetProcAddress(module, c"SaveProfile".as_ptr().cast())?) };
-        // SAFETY: `SetProfileProperty` matches the RTSSHooks64.dll C export signature.
-        let set_fn: SetProfilePropFn = unsafe {
-            std::mem::transmute(GetProcAddress(
-                module,
-                c"SetProfileProperty".as_ptr().cast(),
-            )?)
-        };
-        // SAFETY: `UpdateProfiles` matches the RTSSHooks64.dll C export signature.
-        let update_fn: UpdateProfilesFn = unsafe {
-            std::mem::transmute(GetProcAddress(module, c"UpdateProfiles".as_ptr().cast())?)
-        };
-
-        let global = CString::new("").ok()?;
-        let face_cstr = CString::new(props.font_face).ok()?;
-        // SAFETY: calling RTSSHooks64 profile APIs with valid pointers and exact scalar sizes.
-        unsafe {
-            load_fn(global.as_ptr());
-            let limit = props.fps_limit;
-            let sync_limiter = props.sync_limiter;
-            let px = props.position_x;
-            let py = props.position_y;
-            let zoom = props.zoom_ratio;
-            let osd: u32 = u32::from(props.enable_osd);
-            let fill: u32 = u32::from(props.enable_fill);
-            let fill_color = props.fill_color;
-            let base_color = props.base_color;
-            let bgnd: u32 = u32::from(props.enable_bgnd);
-            let font_height = props.font_height;
-            let font_weight = props.font_weight;
-            let limit_ok = set_fn(
-                c"FramerateLimit".as_ptr(),
-                (&limit as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"SyncLimiter".as_ptr(),
-                (&sync_limiter as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"PositionX".as_ptr(),
-                (&px as *const i32).cast(),
-                std::mem::size_of::<i32>() as u32,
-            );
-            set_fn(
-                c"PositionY".as_ptr(),
-                (&py as *const i32).cast(),
-                std::mem::size_of::<i32>() as u32,
-            );
-            set_fn(
-                c"ZoomRatio".as_ptr(),
-                (&zoom as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"EnableOSD".as_ptr(),
-                (&osd as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"EnableFill".as_ptr(),
-                (&fill as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"FillColor".as_ptr(),
-                (&fill_color as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"BaseColor".as_ptr(),
-                (&base_color as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"EnableBgnd".as_ptr(),
-                (&bgnd as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            set_fn(
-                c"FontFace".as_ptr(),
-                face_cstr.as_bytes().as_ptr(),
-                face_cstr.as_bytes().len() as u32,
-            );
-            set_fn(
-                c"FontHeight".as_ptr(),
-                (&font_height as *const i32).cast(),
-                std::mem::size_of::<i32>() as u32,
-            );
-            set_fn(
-                c"FontWeight".as_ptr(),
-                (&font_weight as *const u32).cast(),
-                std::mem::size_of::<u32>() as u32,
-            );
-            save_fn(global.as_ptr());
-            update_fn();
-            if limit_ok == 0 {
-                tracing::warn!(
-                    limit,
-                    "RTSSHooks64 SetProfileProperty(FramerateLimit) returned 0"
-                );
-            } else {
-                tracing::debug!(limit, "applied RTSS live profile via RTSSHooks64");
-            }
-        }
-        Some(())
-    })()
-    .is_some();
-
-    // SAFETY: `module` was returned by `LoadLibraryW`.
-    unsafe { FreeLibrary(module) };
-    ok
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn apply_live_profile_via_hooks(_rtss_dir: &Path, _props: RtssLiveProfileProps) -> bool {
-    false
-}
 
 /// Return the PID of the current Windows foreground window, if any.
 #[cfg(target_os = "windows")]

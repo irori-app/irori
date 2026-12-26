@@ -61,10 +61,10 @@ impl Backend {
             skip_save_download,
             sandbox: sandbox_override,
         } = params;
-        if id.runner.is_read_only() {
+        if self.store_capabilities(&id.runner).read_only {
             bail!(
                 "{} is a read-only library source; its games cannot be launched from Irori.",
-                id.runner.store_name()
+                self.store_display_name(&id.runner)
             );
         }
         if self.is_running(id) {
@@ -92,8 +92,10 @@ impl Backend {
         }
         let game = self.installed_game(id)?;
         let store = self
-            .store(id.runner)
+            .store(&id.runner)
             .with_context(|| format!("{} is not available", id.runner))?;
+        let store_caps = store.descriptor().capabilities;
+        let irori_managed = store_caps.manages_installs && !store_caps.has_client;
         // Cancelling fires `cancel`: the steps below pass it on to what they
         // start, and none starts once it fired.
         let (guard, cancel) = self.statuses.launch_guard(id);
@@ -123,7 +125,7 @@ impl Backend {
         settings.sandbox =
             self.effective_launch_sandbox(id, &game, &settings, &app, sandbox_override);
         settings.steam_runtime = launch_steam_runtime(
-            id.runner,
+            &id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),
             settings.steam_runtime.take(),
         );
@@ -135,7 +137,7 @@ impl Backend {
         }
         // After the stream, which may turn gamescope on.
         if let Some(steam) = &steam
-            && let Err(skipped) = steam.apply(id.runner, &mut settings)
+            && let Err(skipped) = steam.apply(&id.runner, &mut settings)
             && skipped != crate::steam_overlay::Skipped::Off
         {
             tracing::info!("{id} starts without Steam's overlay: {skipped:?}");
@@ -213,24 +215,18 @@ impl Backend {
         // Aurelia launches Steam games directly without Wine/umu setup here, so
         // prepare Linux HUD, Gamescope, FPS limit, and GameMode wrappers only.
         let aurelia_direct = id.runner == irori_core::Runner::Steam
-            && store.manages_installs()
+            && store_caps.manages_installs
             && app.steam_aurelia_launch;
-        let mut environment = if id.runner.manages_installs() {
-            Box::pin(launch_step(
-                &cancel,
-                irori_runtime::prepare_launch(&app, &settings, target, &ctx),
-            ))
-            .await?
+        let mut environment = if irori_managed {
+            let fut = irori_runtime::prepare_launch(&app, &settings, target, &ctx);
+            Box::pin(launch_step(&cancel, fut)).await?
         } else if aurelia_direct {
             let native_target = irori_runtime::Target {
                 platform: irori_core::HostPlatform::current().native(),
                 ..target
             };
-            Box::pin(launch_step(
-                &cancel,
-                irori_runtime::prepare_launch(&app, &settings, native_target, &ctx),
-            ))
-            .await?
+            let fut = irori_runtime::prepare_launch(&app, &settings, native_target, &ctx);
+            Box::pin(launch_step(&cancel, fut)).await?
         } else {
             Default::default()
         };
@@ -241,7 +237,7 @@ impl Backend {
             self.run_apply_wine_env_hooks(id, &game, &mut environment.env)
                 .await;
         }
-        if id.runner.manages_installs()
+        if irori_managed
             && let Some(sdl_cfg) = app
                 .controller
                 .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
@@ -255,7 +251,7 @@ impl Backend {
         // prepare_launch refuses rather than leaving the sandbox out, so a
         // game set to run sandboxed that got this far is in one.
         let sandbox = (settings.sandbox.is_enabled()
-            && irori_runtime::sandbox::applies_to(id.runner)
+            && irori_runtime::sandbox::applies_to(&id.runner)
             && target.platform != InstallPlatform::Browser)
             .then_some(settings.sandbox);
         preflight_windows_sandbox(self, sandbox).await?;
@@ -308,6 +304,7 @@ impl Backend {
                 .entry(crate::programs::UMU_NSENTER.into())
                 .or_insert_with(|| "1".into());
         }
+        let running_wine_prefix = running_wine_prefix_from(&environment, &settings);
         let request = LaunchRequest {
             option,
             extra_args,
@@ -371,7 +368,7 @@ impl Backend {
         propagate_env_remove(&mut plan.command, &request.environment.env_remove);
         append_log(&log_file, &format!("Launch command: {}\n\n", plan.command));
         // Windows' own graphics preference, for a program Irori starts.
-        if id.runner.manages_installs()
+        if irori_managed
             && plan.watch.is_none()
             && target.platform != InstallPlatform::Browser
             && let Some(note) = self
@@ -419,7 +416,7 @@ impl Backend {
         }
         // Start RTSS (Windows) and optional Linux `/dev/uinput` virtual Xbox 360 pad
         // before spawning so Direct3D/Vulkan/input enumeration see them at startup.
-        self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox.is_some())
+        self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox)
             .await;
         let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
         let SpawnedGame {
@@ -490,7 +487,7 @@ impl Backend {
                 sandbox_job,
                 elevated,
                 handoff: handoff.clone(),
-                wine_prefix: None,
+                wine_prefix: running_wine_prefix,
                 background: Default::default(),
                 auto_play_revert: None,
             },
@@ -632,6 +629,7 @@ impl Backend {
             b.finish_session(SessionEnd {
                 id,
                 game: Some(game),
+                store: Some(store),
                 settings,
                 started,
                 started_at,
@@ -653,6 +651,7 @@ impl Backend {
         let SessionEnd {
             id,
             game,
+            store,
             settings,
             started,
             started_at,
@@ -710,7 +709,8 @@ impl Backend {
         {
             self.userdata.revert_auto_playing(&id, &revert);
         }
-        if let Some(store) = self.store(id.runner)
+        let retained_store = store.or_else(|| self.store(&id.runner));
+        if let Some(store) = &retained_store
             && let Err(e) = store.after_exit(&id.app_name, seconds).await
         {
             tracing::warn!("after-exit hook of {id}: {e:#}");
@@ -723,7 +723,8 @@ impl Backend {
                 let _ = run_script(&settings.after_launch_script_path, game, &log_file, None).await;
             }
             if settings.auto_sync_saves && !delegated_launch && self.is_online() {
-                self.upload_after_session(&id, game).await;
+                self.upload_after_session(&id, game, retained_store.as_ref())
+                    .await;
             }
         }
         // After the cloud upload, so post-session save backups copy the saves
@@ -770,4 +771,23 @@ impl Backend {
             elevated,
         });
     }
+}
+
+pub(crate) fn running_wine_prefix_from(
+    environment: &irori_core::LaunchEnvironment,
+    settings: &irori_core::GameSettings,
+) -> Option<(irori_core::WineInstallation, PathBuf)> {
+    environment.wine.as_ref().map(|w| {
+        (
+            irori_core::WineInstallation {
+                bin: w.build_bin.to_string_lossy().into_owned(),
+                name: settings.wine_version.name.clone(),
+                kind: w.kind,
+                lib: settings.wine_version.lib.clone(),
+                lib32: settings.wine_version.lib32.clone(),
+                wineserver: settings.wine_version.wineserver.clone(),
+            },
+            w.prefix.clone(),
+        )
+    })
 }

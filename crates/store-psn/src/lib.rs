@@ -171,8 +171,8 @@ impl PsnStore {
             bus,
             settings,
             Layout {
-                config: paths.store_config_dir(Runner::Psn),
-                cache: paths.store_cache_dir(Runner::Psn),
+                config: paths.store_config_dir(&Runner::Psn),
+                cache: paths.store_cache_dir(&Runner::Psn),
             },
             Endpoints::default(),
         )

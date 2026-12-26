@@ -75,7 +75,7 @@ impl BigPictureView {
     }
 
     pub(crate) fn uninstall_options_for(&self, id: &GameId, cx: &App) -> Vec<UninstallOption> {
-        if !irori_ui::backend(cx).store_manages_installs(id.runner)
+        if !irori_ui::backend(cx).store_manages_installs(&id.runner)
             || id.runner == Runner::Emulation
         {
             return Vec::new();
@@ -151,7 +151,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let title = self.game_title_or_id(&id);
         let loading = self.pending.contains(&id);
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
+        let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let opts = self.uninstall_options_for(&id, cx);
 
         let desc = if crate::model::is_romm_game(&id) {
@@ -161,7 +161,7 @@ impl BigPictureView {
         } else if !managed {
             t_args(
                 "bigpicture.uninstall.external_note",
-                &[("store", crate::text::store_name(id.runner).as_ref())],
+                &[("store", crate::text::store_name(id.runner.clone()).as_ref())],
             )
         } else {
             t("bigpicture.uninstall.description")

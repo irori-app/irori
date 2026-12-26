@@ -69,7 +69,7 @@ struct Pass2Store {
 #[async_trait]
 impl Store for Pass2Store {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -435,6 +435,8 @@ fn sample_local_installed_mod(id: &str, name: &str) -> InstalledModEntry {
             size: 1024 * 1024,
             files: 4,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         }),
         icon: None,
     }
@@ -637,56 +639,119 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     });
     let hud_on = cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_enabled);
     if !hud_on {
+        let hud_ix = cx.read(|cx| {
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio_rows(cx)
+                .iter()
+                .position(|r| *r == PerfRow::HudEnabled)
+                .expect("HudEnabled row present on Hud tab")
+        });
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = hud_ix;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
         cx.dispatch_action(handle, gamepad::Confirm);
     }
     wait_for(cx, |cx| view.read(cx).perf_snapshot(cx).hud_enabled);
     draw_window(cx, handle);
 
-    // Stepper/Choice picker: select FpsLimit row -> Confirm opens PerfChoice -> pick next -> apply.
-    let fps_ix = cx.read(|cx| {
-        view.read(cx)
-            .tuning_view()
-            .read(cx)
-            .perf_studio_rows(cx)
+    // Stepper/Choice picker: select FpsLimit (Linux/macOS) or HudOrientation
+    // (Windows, where Irori does not mutate external RTSS profiles for FPS
+    // limits) -> Confirm opens PerfChoice -> pick next -> apply.
+    if cfg!(target_os = "windows") {
+        let rows = cx.read(|cx| view.read(cx).tuning_view().read(cx).perf_studio_rows(cx));
+        assert!(rows.contains(&PerfRow::RtssStatus));
+        assert!(!rows.contains(&PerfRow::FpsLimit));
+        let initial_orientation =
+            cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_profile.orientation);
+        let orient_ix = rows
             .iter()
-            .position(|r| *r == PerfRow::FpsLimit)
-            .expect("FpsLimit row present")
-    });
-    view.update(cx, |v, cx| {
-        v.tuning_view().update(cx, |t, cx| {
-            if let Some(st) = t.perf_studio.as_mut() {
-                st.ix = fps_ix;
-            }
+            .position(|r| *r == PerfRow::HudOrientation)
+            .expect("HudOrientation row present");
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = orient_ix;
+                }
+                cx.notify();
+            });
             cx.notify();
         });
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Confirm);
-    draw_window(cx, handle);
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
-        assert!(matches!(
+        cx.dispatch_action(handle, gamepad::Confirm);
+        draw_window(cx, handle);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert!(matches!(
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| &p.kind),
+                Some(PickerKind::PerfChoice {
+                    row: PerfChoiceRow::HudOrientation
+                })
+            ));
+        });
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+        wait_for(cx, |cx| {
+            view.read(cx).perf_snapshot(cx).hud_profile.orientation != initial_orientation
+        });
+    } else {
+        let fps_ix = cx.read(|cx| {
             view.read(cx)
                 .tuning_view()
                 .read(cx)
-                .picker
-                .as_ref()
-                .map(|p| &p.kind),
-            Some(PickerKind::PerfChoice {
-                row: PerfChoiceRow::FpsLimit
-            })
-        ));
-    });
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
-    wait_for(cx, |cx| {
-        view.read(cx)
-            .perf_snapshot(cx)
-            .hud_profile
-            .fps_limit
-            .is_some()
-    });
+                .perf_studio_rows(cx)
+                .iter()
+                .position(|r| *r == PerfRow::FpsLimit)
+                .expect("FpsLimit row present")
+        });
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = fps_ix;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        draw_window(cx, handle);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert!(matches!(
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| &p.kind),
+                Some(PickerKind::PerfChoice {
+                    row: PerfChoiceRow::FpsLimit
+                })
+            ));
+        });
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+        wait_for(cx, |cx| {
+            view.read(cx)
+                .perf_snapshot(cx)
+                .hud_profile
+                .fps_limit
+                .is_some()
+        });
+    }
 
     // Slider modal: open FontScale slider, step coarse (+5 / -5) and fine (+1 / -1), then Confirm.
     let initial_font_scale =
@@ -2129,4 +2194,187 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
     });
     assert_f24_inert(cx, Some(Overlay::Picker), false, "picker");
     cx.dispatch_action(handle, gamepad::Back);
+}
+
+#[gpui_kit::test]
+fn mod_store_advanced_tools_and_collections_across_four_aspect_ratios(cx: &mut TestAppContext) {
+    use irori_services_mods::{
+        CollectionSummary, ModTool, ModToolPrefixStatus, ModToolPreset, ModsView,
+    };
+
+    let sample_tool = ModTool {
+        id: "pandora-1".into(),
+        name: "Pandora".into(),
+        preset: ModToolPreset::Pandora,
+        executable: "Pandora/Pandora Behaviour Engine+.exe".into(),
+        args: Vec::new(),
+        working_dir: None,
+        required_verbs: Vec::new(),
+    };
+    let sample_coll = CollectionSummary {
+        slug: "gate-to-sovngarde".into(),
+        domain: "skyrimspecialedition".into(),
+        name: "Gate to Sovngarde".into(),
+        author: "JaySerpa".into(),
+        summary: "Immersive Skyrim collection".into(),
+        mods: 1200,
+        endorsements: 42_000,
+        downloads: 180_000,
+        image: None,
+        revision: 12,
+        size_bytes: 0,
+        adult: false,
+    };
+
+    for (vw, vh) in [
+        (1280.0_f32, 800.0_f32),  // 16:10
+        (1920.0_f32, 1080.0_f32), // 16:9
+        (2560.0_f32, 1080.0_f32), // 21:9 ultrawide
+        (3840.0_f32, 1080.0_f32), // 32:9 super-ultrawide
+    ] {
+        let (_dir, _power, handle, view) = open_at_size(cx, vw, vh, vec![]);
+        let games: Vec<Arc<GameInfo>> = cx.read(|cx| {
+            models(cx)
+                .library
+                .read(cx)
+                .snapshot
+                .games
+                .iter()
+                .filter(|g| g.is_installed)
+                .cloned()
+                .collect()
+        });
+
+        let mut mv = ModsView {
+            plugins_sorted: Some(true),
+            overlay_available: true,
+            written_files: 3,
+            ..Default::default()
+        };
+        mv.list.tools.push(sample_tool.clone());
+
+        let mut prefix_map = std::collections::HashMap::new();
+        prefix_map.insert(
+            sample_tool.id.clone(),
+            ModToolPrefixStatus {
+                prefix_exists: true,
+                is_steam: false,
+                required_verbs: vec!["dotnetdesktop8".into(), "vcrun2022".into()],
+                missing_verbs: vec!["dotnetdesktop8".into()],
+                protontricks_missing: false,
+            },
+        );
+
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, cx| {
+                let mut ms = ModStoreState::default();
+                ms.games = games.clone();
+                ms.game_ix = 0;
+                ms.focus = ModStoreFocus::Mods;
+                ms.tab = ModSourceTab::Installed;
+                ms.installed_items = vec![sample_local_installed_mod("local_1", "SkyUI")];
+                ms.mods_view = Some(mv);
+                ms.collections = vec![sample_coll.clone()];
+                ms.nexus_is_premium = false;
+                ms.tool_prefix_status = prefix_map;
+                ms.tool_output = Some(("Pandora".into(), 3));
+                ms.ix = 0;
+                ms.loading = false;
+                s.mod_store = Some(ms);
+                cx.notify();
+            });
+            v.overlay = Some(Overlay::ModStore);
+            cx.notify();
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+
+        let check_bounds = |vcx: &mut VisualTestContext, sel: &'static str| {
+            let b = vcx
+                .debug_bounds(sel)
+                .unwrap_or_else(|| panic!("{sel} rendered at {vw}x{vh}"));
+            assert!(
+                b.size.width > px(0.) && b.size.height > px(0.),
+                "{sel} empty at {vw}x{vh}: {b:?}"
+            );
+            assert!(
+                b.right() <= px(vw + 2.0) && b.bottom() <= px(vh + 2.0),
+                "{sel} overflows {vw}x{vh}: {b:?}"
+            );
+        };
+
+        check_bounds(&mut vcx, "bp-mod-store");
+        check_bounds(&mut vcx, "bp-mods-installed-bar");
+
+        // Gamepad-only: Up from mod row 0 enters InstalledBar(0), Right x2 -> Advanced, Confirm opens Advanced sheet.
+        cx.dispatch_action(handle, gamepad::Up);
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx)
+                    .store_view()
+                    .read(cx)
+                    .mod_store
+                    .as_ref()
+                    .map(|m| m.focus),
+                Some(ModStoreFocus::InstalledBar(0))
+            );
+        });
+        cx.dispatch_action(handle, gamepad::Right); // LootSort
+        cx.dispatch_action(handle, gamepad::Right); // Advanced
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-advanced-sheet");
+
+        // Close Advanced sheet via Back, move Right to Mod Tools, open Tools sheet.
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.dispatch_action(handle, gamepad::Right);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-tools-sheet");
+        check_bounds(&mut vcx, "bp-tool-promote-row");
+
+        // Down to tool row, Confirm opens launch confirmation dialog, Back dismisses.
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-tool-confirm");
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.dispatch_action(handle, gamepad::Back);
+
+        // Switch to Collections tab and open Collection sheet (Free account -> Desktop notice).
+        view.update(cx, |v, cx| {
+            v.store_view().update(cx, |s, cx| {
+                if let Some(ms) = s.mod_store.as_mut() {
+                    ms.tab = ModSourceTab::Collections;
+                    ms.focus = ModStoreFocus::Mods;
+                    ms.ix = 0;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        check_bounds(&mut vcx, "bp-mod-collection-sheet");
+        cx.dispatch_action(handle, gamepad::Back);
+    }
 }

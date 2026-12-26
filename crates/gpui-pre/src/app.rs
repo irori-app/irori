@@ -1309,6 +1309,16 @@ impl App {
         self.pending_effects.push_back(Effect::RefreshWindows);
     }
 
+    /// Evicts every cached SVG sprite whose asset path starts with `prefix`
+    /// across all open windows' sprite atlases, returning the total evicted count.
+    pub fn evict_svg_prefix(&mut self, prefix: &str) -> usize {
+        let mut evicted = 0;
+        for window in self.windows.values_mut().flatten() {
+            evicted += window.evict_svg_prefix(prefix);
+        }
+        evicted
+    }
+
     #[inline(always)]
     pub(crate) fn update<R>(&mut self, update: impl FnOnce(&mut Self) -> R) -> R {
         self.start_update();

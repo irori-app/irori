@@ -11,6 +11,8 @@ use crate::ndjson::read_ndjson_line;
 
 /// Default maximum JSON-RPC 2.0 frame payload size (2 MiB).
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum JSON-RPC 2.0 frame payload size for `irori-ext-host` (8 MiB).
+pub const EXT_HOST_MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum byte length of a single frame header line (4 KiB).
 pub const MAX_HEADER_LINE_BYTES: usize = 4 * 1024;
 /// Maximum number of header lines before the blank separator.
@@ -18,6 +20,64 @@ pub const MAX_HEADER_LINES: usize = 16;
 
 /// JSON-RPC 2.0 version tag.
 pub const JSONRPC_VERSION: &str = "2.0";
+
+/// Endpoint role in a bidirectional multiplexed RPC channel.
+///
+/// Host and worker originate requests with disjoint string ID prefixes
+/// (`"h:<n>"` vs `"w:<n>"`) so concurrent bidirectional requests can never
+/// collide on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RpcRole {
+    Host,
+    Worker,
+}
+
+impl RpcRole {
+    /// Disjoint ID prefix emitted by this endpoint (`"h:"` or `"w:"`).
+    pub const fn id_prefix(self) -> &'static str {
+        match self {
+            Self::Host => "h:",
+            Self::Worker => "w:",
+        }
+    }
+
+    /// Format a locally originated request ID (`"h:<seq>"` or `"w:<seq>"`).
+    pub fn format_id(self, seq: u64) -> String {
+        format!("{}{seq}", self.id_prefix())
+    }
+
+    /// Validate that an incoming peer request ID belongs to the peer's
+    /// namespace and cannot collide with IDs originated by `self`.
+    pub fn validate_incoming_request_id(self, id: &Value) -> Result<()> {
+        match self {
+            Self::Host => match id.as_str() {
+                Some(s) if is_prefixed_seq(s, "w:") => Ok(()),
+                _ => bail!("worker request id must use disjoint 'w:<n>' namespace, got {id}"),
+            },
+            Self::Worker => match id {
+                Value::String(s) if is_prefixed_seq(s, "h:") => Ok(()),
+                Value::Number(n) if n.is_u64() => Ok(()),
+                _ => bail!(
+                    "host request id must use 'h:<n>' (or unsigned integer) namespace, got {id}"
+                ),
+            },
+        }
+    }
+}
+
+fn is_prefixed_seq(id: &str, prefix: &str) -> bool {
+    id.strip_prefix(prefix)
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Canonical string lookup key for matching JSON-RPC request/response IDs.
+pub fn rpc_id_key(id: &Value) -> Option<String> {
+    match id {
+        Value::String(s) => Some(format!("s:{s}")),
+        Value::Number(n) => Some(format!("n:{n}")),
+        _ => None,
+    }
+}
 
 /// JSON-RPC 2.0 request envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,9 +92,22 @@ pub struct RpcRequest {
 
 impl RpcRequest {
     pub fn new(id: u64, method: impl Into<String>, params: Value) -> Self {
+        Self::new_with_id(Value::from(id), method, params)
+    }
+
+    pub fn new_with_id(id: impl Into<Value>, method: impl Into<String>, params: Value) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_owned(),
-            id: Some(Value::from(id)),
+            id: Some(id.into()),
+            method: method.into(),
+            params,
+        }
+    }
+
+    pub fn notification(method: impl Into<String>, params: Value) -> Self {
+        Self {
+            jsonrpc: JSONRPC_VERSION.to_owned(),
+            id: None,
             method: method.into(),
             params,
         }
@@ -83,6 +156,59 @@ impl RpcResponse {
             }),
         }
     }
+}
+
+/// Multiplexed bidirectional JSON-RPC 2.0 envelope carried on a shared stdio pipe.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RpcMessage {
+    Request(RpcRequest),
+    Response(RpcResponse),
+}
+
+impl<'de> Deserialize<'de> for RpcMessage {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = Value::deserialize(deserializer)?;
+        parse_rpc_message_value(value).map_err(serde::de::Error::custom)
+    }
+}
+
+/// Parse a serialized JSON-RPC 2.0 frame body into a multiplexed [`RpcMessage`].
+pub fn parse_rpc_message(bytes: &[u8]) -> Result<RpcMessage> {
+    let value: Value = serde_json::from_slice(bytes).context("parsing JSON-RPC message")?;
+    parse_rpc_message_value(value)
+}
+
+fn parse_rpc_message_value(value: Value) -> Result<RpcMessage> {
+    let Some(obj) = value.as_object() else {
+        bail!("JSON-RPC message must be a JSON object");
+    };
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some(JSONRPC_VERSION) {
+        bail!("JSON-RPC message missing valid jsonrpc=\"2.0\" field");
+    }
+    let has_method = obj.contains_key("method");
+    let has_result = obj.contains_key("result");
+    let has_error = obj.contains_key("error");
+
+    if has_method {
+        if has_result || has_error {
+            bail!("JSON-RPC request cannot contain result or error fields");
+        }
+        let req: RpcRequest = serde_json::from_value(value).context("decoding JSON-RPC request")?;
+        return Ok(RpcMessage::Request(req));
+    }
+
+    if !obj.contains_key("id") {
+        bail!("JSON-RPC response missing id field");
+    }
+    if has_result == has_error {
+        bail!("JSON-RPC response must contain exactly one of result or error");
+    }
+    let resp: RpcResponse = serde_json::from_value(value).context("decoding JSON-RPC response")?;
+    Ok(RpcMessage::Response(resp))
 }
 
 fn parse_content_length_header(line: &str) -> Result<Option<usize>> {

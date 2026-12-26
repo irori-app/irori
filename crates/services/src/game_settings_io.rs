@@ -424,7 +424,7 @@ impl Backend {
             .filter_map(|id| {
                 let game = self.game(id)?;
                 let mut defaults = app.game.clone();
-                defaults.sandbox = app.store_sandbox_for(id.runner);
+                defaults.sandbox = app.store_sandbox_for(&id.runner);
                 let current = self.settings.overrides(id);
                 let target_info = SettingTransferTarget {
                     same_game: source_id.as_ref() == Some(id),

@@ -423,7 +423,7 @@ pub const ICON_CATALOG: [IconEntry; 64] = [
     IconEntry {
         slug: "tv",
         icon: IconName::Tv,
-        keywords: "television couch console emulator retro big picture",
+        keywords: "television couch console emulator retro big screen big picture",
     },
     IconEntry {
         slug: "car",

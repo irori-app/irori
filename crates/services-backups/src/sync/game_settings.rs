@@ -150,7 +150,7 @@ pub struct AppliedGameSettings {
 pub fn compute_applied_game_settings(
     regs: &GameSettingsRegisters,
     local: &BTreeMap<GameId, GameSettingsOverrides>,
-    defaults_for: impl Fn(Runner) -> GameSettings,
+    defaults_for: impl Fn(&Runner) -> GameSettings,
 ) -> Vec<AppliedGameSettings> {
     let mut defaults_cache: BTreeMap<Runner, Map<String, Value>> = BTreeMap::new();
     let mut updates = Vec::new();
@@ -158,8 +158,8 @@ pub fn compute_applied_game_settings(
         let Some(id) = crate::backup::game_id(game_key) else {
             continue;
         };
-        let defaults_obj = defaults_cache.entry(id.runner).or_insert_with(|| {
-            serde_json::to_value(defaults_for(id.runner))
+        let defaults_obj = defaults_cache.entry(id.runner.clone()).or_insert_with(|| {
+            serde_json::to_value(defaults_for(&id.runner))
                 .ok()
                 .and_then(|v| v.as_object().cloned())
                 .unwrap_or_default()

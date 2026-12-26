@@ -33,17 +33,8 @@ pub struct PreviewTarget {
 }
 
 pub(super) enum PreviewStop {
-    Local(LocalMediaStop),
-    Remote(TrailerStop),
-}
-
-impl Drop for PreviewStop {
-    fn drop(&mut self) {
-        match self {
-            Self::Local(_s) => {}
-            Self::Remote(_s) => {}
-        }
-    }
+    Local { _s: LocalMediaStop },
+    Remote { _s: TrailerStop },
 }
 
 pub(super) struct ActivePreview {
@@ -416,7 +407,7 @@ impl AmbientMediaController {
                         if let Some(p) = &mut this.preview
                             && p.generation == generation
                         {
-                            p._stop = Some(PreviewStop::Remote(stop));
+                            p._stop = Some(PreviewStop::Remote { _s: stop });
                             return true;
                         }
                         false
@@ -473,7 +464,7 @@ impl AmbientMediaController {
                     if let Some(p) = &mut this.preview
                         && p.generation == generation
                     {
-                        p._stop = Some(PreviewStop::Local(stop));
+                        p._stop = Some(PreviewStop::Local { _s: stop });
                         p.gain = Some(gain);
                         return true;
                     }

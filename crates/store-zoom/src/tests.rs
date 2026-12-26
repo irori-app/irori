@@ -440,7 +440,7 @@ async fn expired_token_logs_out() {
     assert!(store.is_logged_in());
     let e = store.refresh(false).await.unwrap_err();
     assert_eq!(
-        irori_core::SessionExpired::of(&e).map(|s| s.runner),
+        irori_core::SessionExpired::of(&e).map(|s| s.runner.clone()),
         Some(Runner::Zoom)
     );
     assert!(!store.is_logged_in());

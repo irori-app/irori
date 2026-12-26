@@ -487,9 +487,8 @@ pub(crate) fn format_check_error(err: &anyhow::Error) -> String {
 /// accountless managed stores (such as PC Recompilations) whose `user()` is
 /// always `None`. Stores with optional accounts (Steam) stay gated on login.
 fn checks_updates(store: &DynStore) -> bool {
-    let runner = store.runner();
-    store.is_logged_in()
-        || (!runner.has_account() && !runner.has_optional_account() && store.manages_installs())
+    let caps = store.descriptor().capabilities;
+    store.is_logged_in() || (!caps.has_account && !caps.optional_account && caps.manages_installs)
 }
 
 /// The update set after a check. `answers` holds each store's games, or
@@ -512,26 +511,27 @@ pub(crate) fn merge_game_updates(
 impl Backend {
     /// Ask every active store which installed games have updates.
     pub async fn refresh_updates(&self) {
-        let jobs = self.stores.values().filter(|s| checks_updates(s)).map(|s| {
-            let s = s.clone();
+        let stores = self.stores();
+        let jobs = stores.into_iter().filter(checks_updates).map(|s| {
             let b = self.clone();
             async move {
+                let runner = s.runner();
                 match s.updatable_games().await {
                     Ok(apps) => {
-                        if s.runner() == Runner::Steam {
+                        if runner == Runner::Steam {
                             b.aurelia_auth_notified.store(false, Ordering::Relaxed);
                         }
                         (
-                            s.runner(),
+                            runner.clone(),
                             Some(
                                 apps.into_iter()
-                                    .map(|a| GameId::new(s.runner(), a))
+                                    .map(|a| GameId::new(runner.clone(), a))
                                     .collect::<Vec<_>>(),
                             ),
                         )
                     }
                     Err(e) => {
-                        tracing::warn!("update check for {}: {e:#}", s.runner().store_name());
+                        tracing::warn!("update check for {}: {e:#}", s.descriptor().display_name);
                         if AureliaAuthRequired::of(&e).is_some() {
                             if !b.aurelia_auth_notified.swap(true, Ordering::Relaxed) {
                                 b.bus.notice(
@@ -549,9 +549,9 @@ impl Backend {
                                 );
                             }
                         } else if SessionExpired::of(&e).is_some() {
-                            b.note_login(s.runner(), Some(&e));
+                            b.note_login(&runner, Some(&e));
                         }
-                        (s.runner(), None)
+                        (runner, None)
                     }
                 }
             }
@@ -560,7 +560,7 @@ impl Backend {
         *self.update_check_failed.write() = answers
             .iter()
             .filter(|(_, apps)| apps.is_none())
-            .map(|(runner, _)| *runner)
+            .map(|(runner, _)| runner.clone())
             .collect();
         let all: HashSet<_> = merge_game_updates(&self.updates(), answers)
             .into_iter()

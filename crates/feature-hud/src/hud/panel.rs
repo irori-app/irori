@@ -9,13 +9,11 @@ mod helpers;
 mod missing_banner;
 mod position_grid;
 mod render;
-mod rtss_banner;
+mod rtss_card;
 mod sections;
 mod sections_colors;
-mod sections_fps_cap;
 mod sections_layout;
 mod sections_metrics;
-mod sections_rtss;
 mod sections_steam;
 mod state;
 #[cfg(test)]
@@ -59,11 +57,11 @@ use self::helpers::{
     legacy_hud_toggle, parse_gpu_selection_key, read_hud_settings,
 };
 use self::missing_banner::MangoHudInstallState;
-use self::rtss_banner::{RtssPanelState, windows_env_to_hud_env};
+use self::rtss_card::{RtssPanelState, windows_env_to_hud_env};
 pub(super) use self::state::mangohud_conf_ctx;
 use self::state::{
-    cpu_placeholder, detect_env_and_plan, init_color_inputs, init_fps_cap_input,
-    init_fps_threshold_input, init_label_input, init_sliders, make_shortcut_recorder,
+    cpu_placeholder, detect_env_and_plan, init_color_inputs, init_fps_threshold_input,
+    init_label_input, init_sliders, make_shortcut_recorder,
 };
 
 fn color_wheel_args(slot: ColorSlot, colors: &ThemeHudColors) -> (String, Option<String>) {
@@ -116,7 +114,6 @@ enum HudTab {
     Metrics,
     Layout,
     Appearance,
-    Rtss,
 }
 
 /// Complete Performance HUD configuration panel for Global or Per-Game settings.
@@ -150,7 +147,6 @@ pub struct HudPanel {
     gpu_select: Entity<SelectState<Vec<HudOption>>>,
     gpu_label_input: Entity<InputState>,
     cpu_label_input: Entity<InputState>,
-    fps_cap_input: Entity<InputState>,
     fps_threshold_low_input: Entity<InputState>,
     fps_threshold_high_input: Entity<InputState>,
     /// Sliders ordered: `[round_corners, font_scale, background_alpha, alpha]`.
@@ -270,7 +266,6 @@ impl HudPanel {
             window,
             cx,
         );
-        let fps_cap_input = init_fps_cap_input(&scope, &mut subscriptions, window, cx);
 
         let (fps_low, fps_high) = p.effective_fps_color_thresholds();
         let fps_threshold_low_input = init_fps_threshold_input(
@@ -336,7 +331,6 @@ impl HudPanel {
             gpu_select,
             gpu_label_input,
             cpu_label_input,
-            fps_cap_input,
             fps_threshold_low_input,
             fps_threshold_high_input,
             sliders,
@@ -477,12 +471,6 @@ impl HudPanel {
         let next = match id {
             "layout" => HudTab::Layout,
             "appearance" | "colors" => HudTab::Appearance,
-            "rtss"
-                if self.backend == HudBackend::Rtss
-                    && matches!(self.scope, HudPanelScope::Global) =>
-            {
-                HudTab::Rtss
-            }
             _ => HudTab::Metrics,
         };
         if next != HudTab::Appearance {

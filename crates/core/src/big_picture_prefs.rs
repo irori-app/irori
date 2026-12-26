@@ -59,6 +59,15 @@ pub struct BigPicturePrefs {
     /// (supports both Irori cue names and Steam Deck AudioLoader packs).
     #[serde(default)]
     pub custom_sound_pack: Option<String>,
+    /// Play a declarative pack's bundled `sounds/ambient.*` background music
+    /// as the lowest-priority ambient BGM slot (`packAmbientEnabled`, on by
+    /// default).
+    #[serde(default = "default_true")]
+    pub pack_ambient_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for BigPicturePrefs {
@@ -80,6 +89,7 @@ impl Default for BigPicturePrefs {
             auto_accent: false,
             expand_focused_cover: false,
             custom_sound_pack: None,
+            pack_ambient_enabled: true,
         }
     }
 }

@@ -35,6 +35,7 @@ libloot = "0.29"
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
 irori-extensions = { path = "crates/extensions" }
+irori-packs = { path = "crates/packs" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
@@ -45,6 +46,7 @@ irori-gog = { path = "crates/store-gog" }
 irori-amazon = { path = "crates/store-amazon" }
 irori-zoom = { path = "crates/store-zoom" }
 irori-sideload = { path = "crates/store-sideload" }
+irori-store-extension = { path = "crates/store-extension" }
 irori-emulation = { path = "crates/store-emulation" }
 irori-launchers = { path = "crates/store-launchers" }
 irori-steam = { path = "crates/store-steam" }

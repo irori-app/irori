@@ -109,3 +109,142 @@ fn big_picture_direct_appearance_prefs_round_trip() {
         Some(vec!["continue_playing".into(), "installed".into()])
     );
 }
+
+#[test]
+fn effective_store_priority_preserves_extension_runners() {
+    let ext_a = crate::Runner::extension("community.alpha").unwrap();
+    let ext_b = crate::Runner::extension("community.beta").unwrap();
+    let mut ui = UiPrefs::default();
+    ui.set_store_priority(vec![ext_a.clone(), crate::Runner::Gog, ext_b.clone()]);
+    let effective = ui.effective_store_priority();
+    assert_eq!(effective[0], ext_a);
+    assert_eq!(effective[1], crate::Runner::Gog);
+    assert_eq!(effective[2], ext_b);
+    assert_eq!(ui.primary_store, Some(ext_a.clone()));
+    for native in crate::Runner::ALL {
+        assert!(effective.contains(&native));
+    }
+
+    // Legacy primary_store holding an extension runner is also preserved.
+    let legacy = UiPrefs {
+        primary_store: Some(ext_b.clone()),
+        store_priority: vec![crate::Runner::Steam],
+        ..UiPrefs::default()
+    };
+    let legacy_effective = legacy.effective_store_priority();
+    assert_eq!(legacy_effective[0], ext_b);
+    assert_eq!(legacy_effective[1], crate::Runner::Steam);
+}
+
+#[test]
+fn pack_slots_prefs_camel_case_roundtrip_defaults_and_fallbacks() {
+    use super::PackSlotsPrefs;
+
+    // Missing `packSlots` in older configs deserializes to empty defaults.
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.pack_slots, PackSlotsPrefs::default());
+    assert!(ui.pack_slots.is_empty());
+    assert_eq!(ui.pack_slots.effective_desktop_pack(), None);
+    assert_eq!(ui.pack_slots.effective_bigpicture_pack(), None);
+    assert_eq!(ui.pack_slots.effective_icon_pack(), None);
+    assert_eq!(ui.pack_slots.effective_glyph_pack(), None);
+    assert_eq!(ui.pack_slots.effective_sound_pack(), None);
+
+    // Explicit camelCase roundtrip across all 6 slots.
+    let custom = PackSlotsPrefs {
+        primary_pack: Some("community.ember-dusk".into()),
+        desktop_pack: Some("community.nord-desk".into()),
+        bigpicture_pack: Some("community.deck-glow".into()),
+        icon_pack: Some("community.pixel-icons".into()),
+        glyph_pack: Some("community.ps5-glyphs".into()),
+        sound_pack: Some("community.deck-clicks".into()),
+    };
+    let json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(
+        json["primaryPack"],
+        Value::String("community.ember-dusk".into())
+    );
+    assert_eq!(
+        json["desktopPack"],
+        Value::String("community.nord-desk".into())
+    );
+    assert_eq!(
+        json["bigpicturePack"],
+        Value::String("community.deck-glow".into())
+    );
+    assert_eq!(
+        json["iconPack"],
+        Value::String("community.pixel-icons".into())
+    );
+    assert_eq!(
+        json["glyphPack"],
+        Value::String("community.ps5-glyphs".into())
+    );
+    assert_eq!(
+        json["soundPack"],
+        Value::String("community.deck-clicks".into())
+    );
+    let back: PackSlotsPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(back, custom);
+    assert!(!back.is_empty());
+
+    // Specific slot overrides `primary_pack`; missing/blank slot falls back to `primary_pack`.
+    let primary_only = PackSlotsPrefs {
+        primary_pack: Some("community.ember-dusk".into()),
+        desktop_pack: Some("   ".into()),
+        ..PackSlotsPrefs::default()
+    };
+    assert_eq!(
+        primary_only.effective_desktop_pack(),
+        Some("community.ember-dusk")
+    );
+    assert_eq!(
+        primary_only.effective_bigpicture_pack(),
+        Some("community.ember-dusk")
+    );
+    assert_eq!(
+        primary_only.effective_icon_pack(),
+        Some("community.ember-dusk")
+    );
+    assert_eq!(
+        primary_only.effective_glyph_pack(),
+        Some("community.ember-dusk")
+    );
+    assert_eq!(
+        primary_only.effective_sound_pack(),
+        Some("community.ember-dusk")
+    );
+
+    // Embedded in `AppSettings` alongside legacy `themeName` / `bigPictureTheme`.
+    let app: AppSettings = serde_json::from_str(
+        r##"{
+            "iroriUi": {
+                "themeName": "Catppuccin Mocha",
+                "bigPictureTheme": "builtin:irori",
+                "accentColor": "#ff6b2c",
+                "fontFamily": "Inter",
+                "packSlots": {
+                    "primaryPack": "community.ember-dusk",
+                    "desktopPack": "community.nord-desk"
+                }
+            }
+        }"##,
+    )
+    .unwrap();
+    assert_eq!(app.ui.theme_name, "Catppuccin Mocha");
+    assert_eq!(app.ui.big_picture_theme, "builtin:irori");
+    assert_eq!(app.ui.accent_color, "#ff6b2c");
+    assert_eq!(app.ui.font_family, "Inter");
+    assert_eq!(
+        app.ui.pack_slots.effective_desktop_pack(),
+        Some("community.nord-desk")
+    );
+    assert_eq!(
+        app.ui.pack_slots.effective_bigpicture_pack(),
+        Some("community.ember-dusk")
+    );
+
+    let mut cleared = app.ui.pack_slots.clone();
+    cleared.clear();
+    assert!(cleared.is_empty());
+}

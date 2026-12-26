@@ -25,13 +25,14 @@ pub enum GameSection {
     Mods,
     HexPatches,
     Cheats,
+    Textures,
     CloudSaves,
     Artwork,
     Log,
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 15] = [
+    pub const ALL: [GameSection; 16] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -44,6 +45,7 @@ impl GameSection {
         GameSection::Mods,
         GameSection::HexPatches,
         GameSection::Cheats,
+        GameSection::Textures,
         GameSection::CloudSaves,
         GameSection::Artwork,
         GameSection::Log,
@@ -64,6 +66,7 @@ impl GameSection {
             GameSection::Mods => "mods",
             GameSection::HexPatches => "hex-patches",
             GameSection::Cheats => "cheats",
+            GameSection::Textures => "textures",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
             GameSection::Log => "log",
@@ -102,6 +105,7 @@ impl GameSection {
             "cheats" | "patches" | "enhancements" | "60fps" | "widescreen" => {
                 (GameSection::Cheats, None)
             }
+            "textures" | "texture-packs" | "hd-textures" => (GameSection::Textures, None),
             "saves" | "sync" | "cloud" => (GameSection::CloudSaves, None),
             "art" | "artwork" | "metadata" => (GameSection::Artwork, None),
             "log" | "logs" => (GameSection::Log, None),
@@ -134,6 +138,7 @@ impl GameSection {
             GameSection::Mods => "settings.game.section.mods",
             GameSection::HexPatches => "settings.game.section.hex_patches",
             GameSection::Cheats => "settings.game.section.cheats",
+            GameSection::Textures => "settings.game.section.textures",
             GameSection::CloudSaves => "settings.game.section.saves",
             GameSection::Artwork => "settings.game.section.artwork",
             GameSection::Log => "settings.game.section.log",
@@ -159,6 +164,7 @@ impl GameSection {
             GameSection::Mods => IconName::Puzzle,
             GameSection::HexPatches => IconName::FileBraces,
             GameSection::Cheats => IconName::Zap,
+            GameSection::Textures => IconName::Layers,
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Artwork => IconName::Images,
             GameSection::Log => IconName::Stethoscope,

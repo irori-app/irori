@@ -68,6 +68,12 @@ pub(crate) enum OptionItem {
     CheatFilter,
     CheatUpdateOfficial,
     CheatToggle(String),
+    // HD Texture Packs (emulation)
+    TextureCancel,
+    TextureRefresh,
+    TextureInstallLocal,
+    TextureRemove,
+    TextureInstallRemote(String),
     // Performance (reuses perf_studio rows for PerfScope::Game)
     Perf(PerfRow),
 }
@@ -133,8 +139,8 @@ pub(super) fn options_perf_section(
             {
                 Some(t("bigpicture.perf.tab.system"))
             }
-            PerfRow::RtssInstall | PerfRow::HudEnabled
-                if !matches!(prev, Some(PerfRow::RtssInstall)) =>
+            PerfRow::RtssStatus | PerfRow::HudEnabled
+                if !matches!(prev, Some(PerfRow::RtssStatus)) =>
             {
                 Some(t("bigpicture.options.section.overlay"))
             }
@@ -169,7 +175,8 @@ pub(super) fn options_perf_section(
         | OptionsTab::Compatibility
         | OptionsTab::Saves
         | OptionsTab::Controller
-        | OptionsTab::Cheats => None,
+        | OptionsTab::Cheats
+        | OptionsTab::Textures => None,
     }
 }
 
@@ -187,11 +194,7 @@ pub(super) fn perf_row_icon(row: &PerfRow) -> IconName {
         PerfRow::SteamApply => IconName::RefreshCw,
         PerfRow::HudEnabled | PerfRow::MetricFps | PerfRow::MetricFps1Low => IconName::Gauge,
         PerfRow::MetricFrametimeGraph => IconName::ChartColumn,
-        PerfRow::FpsLimit
-        | PerfRow::FpsLimitMethod
-        | PerfRow::RtssFramePacing
-        | PerfRow::RtssMaxPrecision
-        | PerfRow::BgFpsCap => IconName::Timer,
+        PerfRow::FpsLimit | PerfRow::FpsLimitMethod | PerfRow::BgFpsCap => IconName::Timer,
         PerfRow::Vsync => IconName::RefreshCw,
         PerfRow::MetricGpu => IconName::Gpu,
         PerfRow::MetricCpu => IconName::Cpu,
@@ -222,10 +225,8 @@ pub(super) fn perf_row_icon(row: &PerfRow) -> IconName {
         | PerfRow::OptiFgInput
         | PerfRow::OptiFgOutput
         | PerfRow::OptiMlfgRdna3 => IconName::Layers,
-        PerfRow::RtssInstall
-        | PerfRow::FgInstall(_)
-        | PerfRow::ShaderPack(_)
-        | PerfRow::OptiInstall => IconName::Download,
+        PerfRow::RtssStatus => IconName::Activity,
+        PerfRow::FgInstall(_) | PerfRow::ShaderPack(_) | PerfRow::OptiInstall => IconName::Download,
         PerfRow::VkBasaltEnabled
         | PerfRow::VkCas
         | PerfRow::VkFxaa
@@ -320,7 +321,12 @@ impl BigPictureView {
             && let Some(game) = self.page_game(cx)
         {
             self.ensure_bp_cheats_loaded(game.id(), cx);
+        } else if tab == OptionsTab::Textures
+            && let Some(game) = self.page_game(cx)
+        {
+            self.ensure_bp_textures_loaded(game.id(), cx);
         }
+        self.bp_textures.confirm_remove = false;
         if let Some(page) = self.page.as_mut() {
             page.opt_tab = tab;
             page.opt_ix = 0;
@@ -337,7 +343,7 @@ impl BigPictureView {
         cx: &App,
     ) -> Vec<OptionItem> {
         let id = game.id();
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
+        let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let ludusavi_missing =
             self.page.as_ref().and_then(|p| p.extras.ludusavi_installed) == Some(false);
         let can_manage_dir = managed && !matches!(id.runner, Runner::Sideload | Runner::Emulation);
@@ -444,6 +450,7 @@ impl BigPictureView {
                 out
             }
             OptionsTab::Cheats => self.bp_cheats_items(&game.id(), cx),
+            OptionsTab::Textures => self.bp_textures_items(&game.id(), cx),
             OptionsTab::Performance
             | OptionsTab::DisplayScaling
             | OptionsTab::FrameGen
@@ -459,10 +466,16 @@ impl BigPictureView {
     }
 
     pub(super) fn visible_options_tabs(&self, id: &GameId, cx: &App) -> Vec<OptionsTab> {
-        let cheats = irori_ui::backend(cx).supports_emu_cheats(id);
+        let b = irori_ui::backend(cx);
+        let cheats = b.supports_emu_cheats(id);
+        let textures = b.supports_emu_textures(id);
         OptionsTab::ALL
             .into_iter()
-            .filter(|tab| *tab != OptionsTab::Cheats || cheats)
+            .filter(|tab| match tab {
+                OptionsTab::Cheats => cheats,
+                OptionsTab::Textures => textures,
+                _ => true,
+            })
             .collect()
     }
 
@@ -562,8 +575,18 @@ impl BigPictureView {
             return;
         }
         if input == GamepadInput::Back {
+            if self.bp_textures.confirm_remove {
+                self.bp_textures.confirm_remove = false;
+                cx.notify();
+                return;
+            }
             self.options_try_exit(cx);
             return;
+        }
+        if !matches!(input, GamepadInput::Confirm | GamepadInput::Alt)
+            && self.bp_textures.confirm_remove
+        {
+            self.bp_textures.confirm_remove = false;
         }
 
         let state = self.page_state(game, cx);

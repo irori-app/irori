@@ -93,7 +93,7 @@ impl Svc {
             }
         }
 
-        if let Some(store) = self.store(id.runner)
+        if let Some(store) = self.store(&id.runner)
             && store.supports_cloud_saves()
             && game.cloud_save_enabled
         {

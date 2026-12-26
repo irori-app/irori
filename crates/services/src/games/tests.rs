@@ -110,15 +110,15 @@ mod launch_tests {
     fn the_default_steam_runtime_leaves_emulators_alone() {
         let sniper = || Some("umu-sniper".to_string());
         for runner in [Runner::Gog, Runner::Sideload, Runner::Legendary] {
-            assert_eq!(launch_steam_runtime(runner, false, sniper()), sniper());
+            assert_eq!(launch_steam_runtime(&runner, false, sniper()), sniper());
         }
         assert_eq!(
-            launch_steam_runtime(Runner::Emulation, false, sniper()),
+            launch_steam_runtime(&Runner::Emulation, false, sniper()),
             None
         );
         // A ROM's own choice is kept as it is.
         assert_eq!(
-            launch_steam_runtime(Runner::Emulation, true, sniper()),
+            launch_steam_runtime(&Runner::Emulation, true, sniper()),
             sniper()
         );
     }
@@ -132,7 +132,7 @@ mod launch_tests {
         let off = SandboxSettings::default();
         let supported = cfg!(any(target_os = "linux", target_os = "windows"));
         let windows_game = launch_sandbox(
-            Runner::Gog,
+            &Runner::Gog,
             InstallPlatform::Windows,
             false,
             off,
@@ -144,13 +144,21 @@ mod launch_tests {
         // ROMs, launchers' games, Steam's and web apps keep starting.
         for runner in [Runner::Emulation, Runner::Launchers, Runner::Steam] {
             assert_eq!(
-                launch_sandbox(runner, InstallPlatform::Windows, false, off, None, on, None),
+                launch_sandbox(
+                    &runner,
+                    InstallPlatform::Windows,
+                    false,
+                    off,
+                    None,
+                    on,
+                    None
+                ),
                 off
             );
         }
         assert_eq!(
             launch_sandbox(
-                Runner::Sideload,
+                &Runner::Sideload,
                 InstallPlatform::Browser,
                 false,
                 off,
@@ -163,7 +171,7 @@ mod launch_tests {
         // A game's own choice is kept as it is.
         assert_eq!(
             launch_sandbox(
-                Runner::Emulation,
+                &Runner::Emulation,
                 InstallPlatform::Windows,
                 true,
                 on,
@@ -206,7 +214,7 @@ mod launch_tests {
             // even with per-game override and store_sandbox enabled.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -218,7 +226,7 @@ mod launch_tests {
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -230,7 +238,7 @@ mod launch_tests {
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -243,7 +251,7 @@ mod launch_tests {
             // 2. Persisted explicit-false per-game override beats store_sandbox = {true, true} and global.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     off,
@@ -256,7 +264,7 @@ mod launch_tests {
             // 2b. Persisted per-game override beats per-store and global defaults.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     true,
                     per_game,
@@ -269,7 +277,7 @@ mod launch_tests {
             // 3. Per-store default beats global default when un-overridden.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -282,7 +290,7 @@ mod launch_tests {
             // 4. Global default applies when neither per-game nor per-store is set.
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     InstallPlatform::Windows,
                     false,
                     off,
@@ -303,12 +311,12 @@ mod launch_tests {
             (Runner::Sideload, InstallPlatform::Browser),
         ] {
             assert_eq!(
-                launch_sandbox(runner, platform, false, off, Some(store), global, None),
+                launch_sandbox(&runner, platform, false, off, Some(store), global, None),
                 off
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     platform,
                     false,
                     off,
@@ -319,12 +327,12 @@ mod launch_tests {
                 off
             );
             assert_eq!(
-                launch_sandbox(runner, platform, true, per_game, Some(store), global, None),
+                launch_sandbox(&runner, platform, true, per_game, Some(store), global, None),
                 per_game
             );
             assert_eq!(
                 launch_sandbox(
-                    runner,
+                    &runner,
                     platform,
                     true,
                     per_game,
@@ -391,6 +399,90 @@ mod launch_tests {
         assert_eq!(
             detect_external_launcher_on(true, false, &explorer).as_deref(),
             Some(r"shell:AppsFolder\Foo!App")
+        );
+    }
+
+    #[test]
+    fn windows_no_home_override_routes_to_normal_user_app_firewall() {
+        use super::super::sandbox_spawn::windows_launch_route;
+        use crate::windows_sandbox::WindowsSandboxMode;
+        use irori_core::settings::{GameSettings, GameSettingsOverrides};
+
+        let defaults = GameSettings {
+            sandbox: SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            ..GameSettings::default()
+        };
+        let mut overrides = GameSettingsOverrides::default();
+        overrides.set("iroriSandbox", serde_json::json!({"noHome": false}));
+
+        let effective = overrides.apply(&defaults).sandbox;
+        assert_eq!(
+            effective,
+            SandboxSettings {
+                no_network: true,
+                no_home: false,
+            }
+        );
+
+        let resolved = launch_sandbox(
+            &Runner::Gog,
+            InstallPlatform::Windows,
+            true,
+            effective,
+            None,
+            defaults.sandbox,
+            None,
+        );
+        assert_eq!(resolved, effective);
+
+        // On Windows, `{no_network: true, no_home: false}` routes to the normal
+        // user with per-app WFP rather than `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(resolved)),
+            WindowsSandboxMode::NormalUserAppFirewall
+        );
+        assert!(!windows_launch_route(true, Some(resolved)).uses_sandbox_account());
+
+        // With `no_home: true`, Windows still routes through `irori-sandbox`.
+        assert_eq!(
+            windows_launch_route(true, Some(defaults.sandbox)),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: true,
+            }
+        );
+        assert_eq!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            ),
+            WindowsSandboxMode::RestrictedAccount {
+                block_network: false,
+            }
+        );
+        assert!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            )
+            .clears_app_firewall_on_launch()
+        );
+        assert!(windows_launch_route(true, None).clears_app_firewall_on_launch());
+        assert!(!windows_launch_route(true, Some(resolved)).clears_app_firewall_on_launch());
+        assert!(
+            !windows_launch_route(true, Some(defaults.sandbox)).clears_app_firewall_on_launch()
+        );
+        assert_eq!(
+            windows_launch_route(false, Some(resolved)),
+            WindowsSandboxMode::Disabled
         );
     }
 
@@ -614,6 +706,7 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
     b.runtime().block_on(b.finish_session(SessionEnd {
         id: id.clone(),
         game: Some(game.clone()),
+        store: None,
         settings: Default::default(),
         started: Instant::now(),
         started_at: irori_core::util::now_rfc3339(),
@@ -637,6 +730,7 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
     b.runtime().block_on(b.finish_session(SessionEnd {
         id: id.clone(),
         game: Some(game),
+        store: None,
         settings: Default::default(),
         started: Instant::now(),
         started_at: irori_core::util::now_rfc3339(),
@@ -650,4 +744,198 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
         b.userdata.snapshot().play_status(&id.key()),
         Some(crate::PlayStatus::Playing)
     );
+}
+
+#[test]
+fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_party() {
+    use irori_core::{
+        DynStore, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
+    };
+
+    struct ThirdPartyStore {
+        games: Vec<Arc<GameInfo>>,
+        info_launcher: parking_lot::Mutex<Option<String>>,
+    }
+
+    #[async_trait]
+    impl Store for ThirdPartyStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::Browser {
+                url: String::new(),
+                capture: String::new(),
+                instructions: String::new(),
+            }
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(irori_core::ExtraInfo::default())
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            let game = self.game(app_name).expect("game");
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                title: game.title.clone(),
+                platform,
+                third_party_managed_app: self
+                    .info_launcher
+                    .lock()
+                    .clone()
+                    .or_else(|| game.third_party_managed_app.clone()),
+                ..Default::default()
+            })
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    crate::tests::isolate_paths();
+    let ubi = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "ubi-fc2".into(),
+        title: "Far Cry 2".into(),
+        installable: true,
+        is_ubisoft_managed: true,
+        third_party_managed_app: Some("Ubisoft Connect".into()),
+        ..Default::default()
+    });
+    let ea = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "ea-sw".into(),
+        title: "Star Wars".into(),
+        installable: true,
+        is_ea_managed: true,
+        third_party_managed_app: Some("EA app".into()),
+        ..Default::default()
+    });
+    let other = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "other-tp".into(),
+        title: "Other Third Party".into(),
+        installable: true,
+        third_party_managed_app: Some("Rockstar Games Launcher".into()),
+        ..Default::default()
+    });
+    let info_only_other = Arc::new(GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "info-only-tp".into(),
+        title: "Info Only Third Party".into(),
+        installable: true,
+        ..Default::default()
+    });
+    let store = Arc::new(ThirdPartyStore {
+        games: vec![ubi, ea, other, info_only_other],
+        info_launcher: parking_lot::Mutex::new(None),
+    });
+    let store_ref = Arc::clone(&store);
+    let b = Backend::start_headless(move |_, _| vec![store_ref as DynStore]).unwrap();
+    b.rebuild_library();
+
+    // Pause the download queue so enqueued items remain observable without racing.
+    b.pause_downloads();
+
+    b.runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "ubi-fc2")))
+        .expect("Ubisoft Connect Epic title must be allowed");
+    b.runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "ea-sw")))
+        .expect("EA app Epic title must be allowed");
+
+    let err = b
+        .runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "other-tp")))
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("Rockstar Games Launcher"),
+        "unexpected error: {err:#}"
+    );
+
+    *store.info_launcher.lock() = Some("Custom Launcher".into());
+    let info_err = b
+        .runtime()
+        .block_on(b.install_with_defaults(&GameId::new(Runner::Legendary, "info-only-tp")))
+        .unwrap_err();
+    assert!(
+        info_err.to_string().contains("Custom Launcher"),
+        "unexpected error: {info_err:#}"
+    );
+
+    let queued: Vec<String> = b
+        .downloads()
+        .active
+        .into_iter()
+        .map(|i| i.id.app_name.to_string())
+        .collect();
+    assert!(queued.contains(&"ubi-fc2".to_string()));
+    assert!(queued.contains(&"ea-sw".to_string()));
+    assert!(!queued.contains(&"other-tp".to_string()));
+    assert!(!queued.contains(&"info-only-tp".to_string()));
+    b.cancel_download(&GameId::new(Runner::Legendary, "ubi-fc2"), false);
+    b.cancel_download(&GameId::new(Runner::Legendary, "ea-sw"), false);
 }

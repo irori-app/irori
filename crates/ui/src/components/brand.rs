@@ -6,28 +6,27 @@ use gpui_kit::component::Icon;
 use gpui_kit::{
     App, Hsla, Image, ImageFormat, IntoElement, Rems, RenderOnce, Rgba, Styled as _, Window, img,
 };
-use once_cell::sync::Lazy;
 
 /// Bundled monochrome ProtonDB atom SVG mark (`currentColor`).
 pub const PROTONDB_SVG: &[u8] = include_bytes!("../../../../assets/brand/protondb.svg");
+/// Bundled Irori app mark SVG (`icons/brand/mark.svg`).
+pub const MARK_SVG: &str = include_str!("../../../../assets/brand/irori-mark.svg");
+/// Bundled Irori wordmark SVG (`icons/brand/wordmark.svg`).
+pub const WORDMARK_SVG: &str = include_str!("../../../../assets/brand/irori-wordmark.svg");
 
 /// Monochrome ProtonDB atom [`Icon`] inheriting `currentColor`.
 pub fn protondb_icon() -> Icon {
-    Icon::empty().data(PROTONDB_SVG)
+    Icon::empty().path("icons/brand/protondb.svg")
 }
 
 const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 
 fn mark_svg() -> String {
-    include_str!("../../../../assets/brand/irori-mark.svg").replacen(
-        "<svg ",
-        r#"<svg width="128" height="128" "#,
-        1,
-    )
+    MARK_SVG.replacen("<svg ", r#"<svg width="128" height="128" "#, 1)
 }
 
 fn wordmark_svg(hex: &str) -> String {
-    include_str!("../../../../assets/brand/irori-wordmark.svg")
+    WORDMARK_SVG
         .replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
         .replace("currentColor", hex)
 }
@@ -38,15 +37,32 @@ fn hsla_to_rgb(color: Hsla) -> (u8, u8, u8) {
     (to_u8(rgba.r), to_u8(rgba.g), to_u8(rgba.b))
 }
 
-/// `assets/brand/irori-mark.svg`, given a small intrinsic size: GPUI rasterizes
-/// an SVG image at that size, and the 1024-unit original would be scaled down
-/// on the GPU with visible aliasing.
-static MARK: Lazy<Arc<Image>> =
-    Lazy::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, mark_svg().into_bytes())));
-
-/// Cache the last tinted wordmark SVG by packed RGB so theme switches re-tint
-/// cleanly while repeated sidebar frames reuse the same image handle.
+static MARK_CACHE: Mutex<Option<Arc<Image>>> = Mutex::new(None);
 static WORDMARK_CACHE: Mutex<Option<(u32, Arc<Image>)>> = Mutex::new(None);
+
+fn mark_image(cx: &App) -> Arc<Image> {
+    let mut cache = MARK_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(img) = cache.as_ref() {
+        return img.clone();
+    }
+    let bytes = cx
+        .asset_source()
+        .load("icons/brand/mark.svg")
+        .ok()
+        .flatten()
+        .map(|raw| match std::str::from_utf8(raw.as_ref()) {
+            Ok(svg) if !svg.contains("width=") => svg
+                .replacen("<svg ", r#"<svg width="128" height="128" "#, 1)
+                .into_bytes(),
+            _ => raw.into_owned(),
+        })
+        .unwrap_or_else(|| mark_svg().into_bytes());
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
+    *cache = Some(image.clone());
+    image
+}
 
 fn wordmark_image(color: Hsla, window: &mut Window, cx: &mut App) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(color);
@@ -61,10 +77,20 @@ fn wordmark_image(color: Hsla, window: &mut Window, cx: &mut App) -> Arc<Image> 
             return img.clone();
         }
         let hex = format!("#{r:02x}{g:02x}{b:02x}");
-        let image = Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            wordmark_svg(&hex).into_bytes(),
-        ));
+        let bytes = cx
+            .asset_source()
+            .load("icons/brand/wordmark.svg")
+            .ok()
+            .flatten()
+            .map(|raw| match std::str::from_utf8(raw.as_ref()) {
+                Ok(svg) => svg
+                    .replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
+                    .replace("currentColor", &hex)
+                    .into_bytes(),
+                Err(_) => raw.into_owned(),
+            })
+            .unwrap_or_else(|| wordmark_svg(&hex).into_bytes());
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
         let replaced = cache.replace((key, image.clone())).map(|(_, old)| old);
         (image, replaced)
     };
@@ -84,8 +110,12 @@ pub fn clear_wordmark_cache(cx: &mut App) {
     if let Some(img) = old {
         img.remove_asset(cx);
     }
-    if let Some(mark) = Lazy::get(&MARK) {
-        mark.clone().remove_asset(cx);
+    let old_mark = MARK_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some(mark) = old_mark {
+        mark.remove_asset(cx);
     }
 }
 
@@ -102,8 +132,8 @@ impl BrandMark {
 }
 
 impl RenderOnce for BrandMark {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        img(MARK.clone()).size(self.size).flex_shrink_0()
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        img(mark_image(cx)).size(self.size).flex_shrink_0()
     }
 }
 
@@ -130,42 +160,5 @@ impl RenderOnce for BrandWordmark {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mark_svg_injects_intrinsic_size() {
-        let svg = mark_svg();
-        assert!(svg.starts_with(r#"<svg width="128" height="128" "#));
-    }
-
-    #[test]
-    fn wordmark_svg_tints_current_color_and_sets_size() {
-        let svg = wordmark_svg("#f3eff8");
-        assert!(svg.starts_with(r#"<svg width="176" height="80" "#));
-        assert!(!svg.contains("currentColor"));
-        assert!(svg.contains(r##"fill="#f3eff8""##));
-    }
-
-    #[test]
-    fn hsla_to_rgb_formats_extremes() {
-        assert_eq!(
-            hsla_to_rgb(Hsla {
-                h: 0.0,
-                s: 0.0,
-                l: 1.0,
-                a: 1.0
-            }),
-            (255, 255, 255)
-        );
-        assert_eq!(
-            hsla_to_rgb(Hsla {
-                h: 0.0,
-                s: 0.0,
-                l: 0.0,
-                a: 1.0
-            }),
-            (0, 0, 0)
-        );
-    }
-}
+#[path = "brand_tests.rs"]
+mod tests;

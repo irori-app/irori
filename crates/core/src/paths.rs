@@ -124,24 +124,24 @@ impl Paths {
     }
 
     /// A store's credentials, install records and other state.
-    pub fn store_config_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_config_dir(&self, runner: &Runner) -> PathBuf {
         self.config.join("stores").join(runner.id())
     }
 
     /// Cached store API responses.
-    pub fn store_cache_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_cache_dir(&self, runner: &Runner) -> PathBuf {
         self.cache.join("stores").join(runner.id())
     }
 
     /// The store window's cookies and site data for a store's website, kept
     /// apart from Irori's own store login.
-    pub fn store_window_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_window_dir(&self, runner: &Runner) -> PathBuf {
         self.data.join("store-window").join(runner.id())
     }
 
     /// Credentials and installs of a store account other than the first
     /// (see `irori_services::accounts`).
-    pub fn account_config_dir(&self, runner: Runner, slot: &str) -> PathBuf {
+    pub fn account_config_dir(&self, runner: &Runner, slot: &str) -> PathBuf {
         self.store_config_dir(runner)
             .join("accounts")
             .join(sanitize(slot))
@@ -149,7 +149,7 @@ impl Paths {
 
     /// Caches of a store account other than the first. Kept apart from
     /// [`Paths::store_cache_dir`], which stores clear when logging out.
-    pub fn account_cache_dir(&self, runner: Runner, slot: &str) -> PathBuf {
+    pub fn account_cache_dir(&self, runner: &Runner, slot: &str) -> PathBuf {
         self.cache
             .join("accounts")
             .join(runner.id())
@@ -200,19 +200,9 @@ impl Paths {
         self.data.join("logs")
     }
 
-    /// Directory holding Irori's managed Windows RTSS portable installation.
-    pub fn rtss_dir(&self) -> PathBuf {
-        self.tools_dir().join("rtss")
-    }
-
-    /// Machine-local RTSS install/update state file (excluded from cloud sync).
+    /// Machine-local external RTSS state file (excluded from cloud sync).
     pub fn rtss_install_state_file(&self) -> PathBuf {
         self.state_dir().join("rtss-install.json")
-    }
-
-    /// Crash-recovery marker file recording a managed `RTSS.exe` session PID.
-    pub fn rtss_session_marker_file(&self) -> PathBuf {
-        self.state_dir().join("rtss-session.json")
     }
 
     /// Default directory for Windows RTSS benchmark CSV logs.

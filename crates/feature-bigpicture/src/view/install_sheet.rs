@@ -125,7 +125,7 @@ impl BigPictureView {
         let chosen_platform = platform.unwrap_or_else(|| default_platform(&game));
         let platforms = install_platforms(&game);
         let default_dir = irori_core::paths::expand_home(
-            &models(cx).settings.read(cx).app.install_folder(id.runner),
+            &models(cx).settings.read(cx).app.install_folder(&id.runner),
         );
         let configured = configured_install_folders(default_dir, cx);
         let drives = configured
@@ -166,7 +166,7 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
             let probe_handle = b.spawn_blocking(move || probe_drive_choices(configured));
-            let info_res = match b.store(id.runner) {
+            let info_res = match b.store(&id.runner) {
                 Some(store) => store
                     .install_info(
                         &id.app_name,

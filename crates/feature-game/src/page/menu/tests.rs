@@ -101,7 +101,7 @@ fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
     use irori_core::{HostPlatform, InstalledInfo};
 
     let make = |runner: Runner, platform: Option<InstallPlatform>, browser: bool| {
-        let id = GameId::new(runner, "demo");
+        let id = GameId::new(runner.clone(), "demo");
         let game = GameInfo {
             runner: Some(runner),
             app_name: "demo".into(),

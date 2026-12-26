@@ -70,7 +70,7 @@ impl OptiscalerPanel {
             } else {
                 Pill::neutral(t("settings.optiscaler.status.disabled"))
             };
-            let runtime_note = installed_runtime_note(manifest, self.id.runner);
+            let runtime_note = installed_runtime_note(manifest, self.id.runner.clone());
             card.badge = Some(
                 h_flex()
                     .items_center()

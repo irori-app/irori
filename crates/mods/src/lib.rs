@@ -23,6 +23,7 @@
 
 pub mod archive;
 pub mod bethesda;
+pub mod case_alias;
 pub mod config_editor;
 pub mod conflicts;
 pub mod deploy;
@@ -48,10 +49,12 @@ pub use config_editor::{
     ConfigDocument, ConfigEntry, ConfigFileSummary, ConfigFormat, ConfigSection, ConfigValue,
 };
 pub use conflicts::{Conflicts, FileConflict, ModConflicts};
-pub use deploy::{Applied, Deployment, Layer};
+pub use deploy::{Applied, Deployment, Layer, LinkKind};
 pub use fsutil::{CaseAligner, align_case};
 pub use library::{ModLibrary, Staging, WRITTEN_LAYER};
-pub use model::{DeployMethod, ModEntry, ModList, ModProfile, ModSource, is_valid_id};
+pub use model::{
+    DeployMethod, ModEntry, ModList, ModProfile, ModSource, ModTool, ModToolPreset, is_valid_id,
+};
 pub use net::{DownloadProgress, MAX_MOD_BYTES, download_to};
 pub use provider::{
     ModDependencyRef, ModProviderKind, ModSort, ModUpdateInfo, ModVersionEntry, RichBodyFormat,

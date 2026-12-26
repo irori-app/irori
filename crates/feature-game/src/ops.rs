@@ -660,7 +660,7 @@ pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
     if irori_ui::models::viewer_mode(cx) || id.runner.is_read_only() {
         return;
     }
-    if backend(cx).store_manages_installs(id.runner) {
+    if backend(cx).store_manages_installs(&id.runner) {
         crate::install::open_install_sheet(id.clone(), window, cx);
     } else if id.runner.has_client() {
         client_action(id, ClientAction::Install, window, cx);

@@ -32,6 +32,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/framegen` | `irori-framegen` | `#![forbid(unsafe_code)]` Linux Vulkan implicit frame generation layer installer, version tracker, and update checker (`lsfg-vk`, MAKO Renderer, `afmf-linux`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
 | `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` unified declarative packs (`manifest_version: 1`, `archive_guard`/`fs_guard`, WCAG contrast), boot-sentinel safe-mode recovery, declarative UI slot validation, and lazy `irori-ext-host` supervisor |
+| `crates/packs` | `irori-packs` | `#![forbid(unsafe_code)]` declarative pack v2/v1 manifest, canonical `ThemeSeed`, folder-convention discovery, `l10n`, pure-Rust `vivaldi_derive`, static `svg_guard`/`font_guard`/`wav_guard`, `ValidationReport` auto-fix, `.irori-theme.json` converter, and pack CLI handlers |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
 | `crates/reshade` | `irori-reshade` | Bounded PE header/API detection and journaled ReShade, RenoDX, and OptiScaler installation and removal |
@@ -44,7 +45,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
-| `crates/rtss` | `irori-rtss` | Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, hardware telemetry, hotkeys, managed installer) |
+| `crates/rtss` | `irori-rtss` | Windows external RTSS Performance HUD integration (shared memory OSD slot, external install/elevation detection, hardware telemetry, hotkeys) |
 | `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
 | `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
 | `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), bindings, diagrams, and 60 Hz telemetry |
@@ -61,6 +62,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
+| `crates/store-extension` | `irori-store-extension` | `#![forbid(unsafe_code)]` extension-provided managed store and local launcher `Store` adapter (`Runner::Extension`, Mode 1 `irori-depot` downloads, Mode 2 confined executable/URI launches) |
 | `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, media/trailers, web downloads, `art_cache`, and `extensions` hook host delegating OS FFI to `irori-platform`/`irori-windows-sandbox` |
 | `crates/services-backups` | `irori-services-backups` | `#![forbid(unsafe_code)]` optional (`services-backups`, default-on) `BackupsServiceExt` satellite: library backup/restore/export, Ludusavi save backups, save snapshots, prefix backup/restore, and cross-device Library Sync |
 | `crates/services-mods` | `irori-services-mods` | `#![forbid(unsafe_code)]` optional (`services-mods`, default-on; `loot` feature) `ModsServiceExt` satellite: per-game mod deployment, FOMOD, Thunderstore/Nexus/GameBanana mod store, and Steam Workshop |
@@ -112,7 +114,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
 
-`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Game Jolt (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
+`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Game Jolt (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, Sideload, and enabled extension stores (`irori-store-extension`, wrapped in `MultiAccountStore` when `multi_account` is granted).
 
 ## 2. Workspace Crate Dependency DAG
 
@@ -151,6 +153,7 @@ flowchart TD
         Framegen["irori-framegen (crates/framegen)"]
         Engines["irori-engines (crates/engines)"]
         Extensions["irori-extensions (crates/extensions)"]
+        Packs["irori-packs (crates/packs)"]
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
@@ -183,6 +186,7 @@ flowchart TD
         StoreRecomp["irori-recomp (crates/store-recomp)"]
         StorePsn["irori-psn (crates/store-psn)"]
         StoreSideload["irori-sideload (crates/store-sideload)"]
+        StoreExtension["irori-store-extension (crates/store-extension)"]
     end
 
     subgraph BackendFacade["4b. Backend facade and service satellites"]
@@ -227,9 +231,14 @@ flowchart TD
     Core --> Depot
     HelperIpc --> GogGalaxy
     HelperIpc --> Extensions
+    Secrets --> Extensions
+    Platform --> Extensions
+    WinSandbox --> Extensions
     HelperIpc --> ExtHostBin
     GogGalaxy --> AppBin
     Extensions --> AppBin
+    Packs --> AppBin
+    Packs --> Ui
     Ui --> FeatImportDialogs
     Core --> FeatImportDialogs
     Services --> FeatImportDialogs
@@ -254,7 +263,6 @@ flowchart TD
     Depot --> AppUpdate
     Depot --> Ludusavi
     Depot --> WebDownloads
-    Depot --> Rtss
     Secrets --> WinSandbox
     Runtime --> Engines
     Runtime --> Scripts
@@ -303,6 +311,7 @@ flowchart TD
     Gamepad --> Ui
     Platform --> Ui
     Reshade --> UiBp
+    Packs --> UiBp
 
     UiBp --> FeatBpOverlay
     UiBp --> FeatBpTuning

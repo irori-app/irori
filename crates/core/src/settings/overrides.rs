@@ -71,6 +71,14 @@ impl GameSettingsOverrides {
                     }
                     continue;
                 }
+                // Sandbox flags (`noNetwork`, `noHome`) merge per leaf so a
+                // per-game override on one flag keeps inheriting the other.
+                if k == "iroriSandbox"
+                    && let (Some(Value::Object(base)), Value::Object(set)) = (map.get_mut(k), v)
+                {
+                    base.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
+                    continue;
+                }
                 // Variables, wrappers and programs hold the game's own
                 // entries, laid over the defaults' (`merged_lists`).
                 if let Some(field) = merged_lists::key_field(k) {
@@ -145,6 +153,16 @@ impl GameSettingsOverrides {
 }
 
 fn override_of(defaults: &Map<String, Value>, key: &str, value: Value) -> Option<Value> {
+    if key == "iroriSandbox"
+        && let (Some(Value::Object(def)), Value::Object(val)) = (defaults.get(key), &value)
+    {
+        let diff: Map<String, Value> = val
+            .iter()
+            .filter(|(k, v)| def.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        return (!diff.is_empty()).then_some(Value::Object(diff));
+    }
     match merged_lists::key_field(key) {
         Some(field) => merged_lists::own_entries(defaults.get(key), &value, field),
         None => (defaults.get(key) != Some(&value)).then_some(value),

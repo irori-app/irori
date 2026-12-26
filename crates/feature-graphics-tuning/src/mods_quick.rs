@@ -224,6 +224,7 @@ pub(super) fn source_label(source: &StoreModSource) -> SharedString {
         StoreModSource::Nexus { .. } => SharedString::new_static("Nexus Mods"),
         StoreModSource::GameBanana { .. } => SharedString::new_static("GameBanana"),
         StoreModSource::SteamWorkshop { .. } => SharedString::new_static("Steam Workshop"),
+        StoreModSource::ToolOutput { .. } => t("settings.mods_quick.source_tool_output"),
     }
 }
 

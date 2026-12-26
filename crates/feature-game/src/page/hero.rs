@@ -43,7 +43,7 @@ pub(super) fn store_display_name(game: &GameInfo) -> &str {
     game.system
         .as_deref()
         .and_then(irori_engines::systems::get)
-        .map_or(game.runner().store_name(), |s| s.name.as_str())
+        .map_or(game.runner_ref().store_name(), |s| s.name.as_str())
 }
 
 /// "Rate 3 stars", for a star button and the rating menu.
@@ -313,7 +313,7 @@ impl GamePage {
         if irori_ui::copies::of(&self.id, cx).len() >= 2 {
             return self.render_store_line(store, cx);
         }
-        let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
+        let mark = StoreLogo::of_runner(&game.runner()).map(|logo| logo.icon().xsmall());
         pill_shell(self.ink.panel, irori_ui::surface::hairline_color(cx))
             .gap_1p5()
             .px_3()
@@ -399,7 +399,7 @@ impl GamePage {
     pub(super) fn render_tools(&self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
         let id = Arc::new(self.id.clone());
         let store_supports = backend(cx)
-            .store(self.id.runner)
+            .store(&self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         let cloud = saves::CloudSupport::of(game, store_supports);
         let show_left_off = self.panel != Some(super::GamePanel::Drawer);
@@ -608,7 +608,11 @@ impl GamePage {
             .overflow_hidden()
             .text_xs()
             .text_color(c.muted)
-            .child(div().flex_shrink_0().child(game.runner().store_name()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(game.runner_ref().store_name().to_string()),
+            )
             .when_some(self.hero_compat().protondb_tier, |row, tier| {
                 let fg = super::compat::protondb_tier_fg(tier, c.bg, cx);
                 row.child(sep()).child(

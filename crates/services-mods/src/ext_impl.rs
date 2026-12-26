@@ -12,16 +12,16 @@ use irori_mods::fomod::Choices;
 use irori_mods::nexus::{self, NexusUser, NxmLink};
 use irori_mods::thunderstore::{Community, Ecosystem, ModManagerLink, SearchPage};
 use irori_mods::{
-    DeployMethod, ModEntry, ModProfile, ModProviderKind, ModSort, ModUpdateInfo, StoreModCard,
-    StoreModDetail, StoreSearchPage,
+    DeployMethod, ModEntry, ModProfile, ModProviderKind, ModSort, ModTool, ModUpdateInfo,
+    StoreModCard, StoreModDetail, StoreSearchPage,
 };
 use irori_services::{Backend, LaunchParams};
 
 use crate::workshop::{self, WorkshopCard, WorkshopPage};
 use crate::{
     CollectionPage, CollectionPreview, CollectionReport, CollectionRun, CollectionSort,
-    GameModsSummary, InstallOutcome, ModProgress, ModVersionEntry, ModsServiceExt, ModsView,
-    NexusArchiveImport, RemovedModUndo, StoreInstallOutcome, Svc,
+    GameModsSummary, InstallOutcome, ModProgress, ModToolPrefixStatus, ModVersionEntry,
+    ModsServiceExt, ModsView, NexusArchiveImport, RemovedModUndo, StoreInstallOutcome, Svc,
 };
 
 impl ModsServiceExt for Backend {
@@ -42,6 +42,43 @@ impl ModsServiceExt for Backend {
     }
     async fn set_mod_method(&self, id: &GameId, method: DeployMethod) -> Result<()> {
         Svc(self).set_mod_method(id, method).await
+    }
+    async fn set_mod_deploy_to_root(
+        &self,
+        id: &GameId,
+        mod_id: &str,
+        to_root: bool,
+    ) -> Result<bool> {
+        Svc(self).set_mod_deploy_to_root(id, mod_id, to_root).await
+    }
+    async fn set_mod_case_alias_symlinks(&self, id: &GameId, enabled: bool) -> Result<()> {
+        Svc(self).set_mod_case_alias_symlinks(id, enabled).await
+    }
+    async fn save_mod_tool(&self, id: &GameId, tool: ModTool) -> Result<ModTool> {
+        Svc(self).save_mod_tool(id, tool).await
+    }
+    async fn remove_mod_tool(&self, id: &GameId, tool_id: &str) -> Result<()> {
+        Svc(self).remove_mod_tool(id, tool_id).await
+    }
+    async fn check_mod_tool_prefix(
+        &self,
+        id: &GameId,
+        tool_id: &str,
+    ) -> Result<ModToolPrefixStatus> {
+        Svc(self).check_mod_tool_prefix(id, tool_id).await
+    }
+    async fn install_mod_tool_runtimes(&self, id: &GameId, verbs: Vec<String>) -> Result<()> {
+        Svc(self).install_mod_tool_runtimes(id, verbs).await
+    }
+    async fn run_mod_tool(&self, id: &GameId, tool_id: &str) -> Result<()> {
+        Svc(self).run_mod_tool(id, tool_id).await
+    }
+    async fn promote_written_to_mod(
+        &self,
+        id: &GameId,
+        tool_name: &str,
+    ) -> Result<Option<(String, usize)>> {
+        Svc(self).promote_written_to_mod(id, tool_name).await
     }
     async fn remove_mod(&self, id: &GameId, mod_id: &str) -> Result<()> {
         Svc(self).remove_mod(id, mod_id).await
