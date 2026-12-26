@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -17,6 +16,7 @@ use irori_services_mods::{ModTool, ModToolPreset};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShell, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{surface, surface_box, surface_inset};
 use irori_ui::theme::UiColors;
 
@@ -384,22 +384,24 @@ impl Render for ModToolsModal {
                 .into_any_element()
         };
 
-        let body = v_flex()
-            .id("mod-tools-modal-root")
-            .debug_selector(|| "mod-tools-modal-root".into())
-            .gap_3()
-            .max_h(px(460.))
-            .overflow_y_scrollbar()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(c.muted)
-                    .child(t("ui.mod_tools.subtitle")),
-            )
-            .children(output_banner)
-            .child(list_el)
-            .when(self.adding, |col| col.child(self.render_add_form(cx)))
-            .into_any_element();
+        let body = max_h_scroll(
+            "mod-tools-modal-scroll",
+            px(460.),
+            v_flex()
+                .gap_3()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(c.muted)
+                        .child(t("ui.mod_tools.subtitle")),
+                )
+                .children(output_banner)
+                .child(list_el)
+                .when(self.adding, |col| col.child(self.render_add_form(cx))),
+        )
+        .id("mod-tools-modal-root")
+        .debug_selector(|| "mod-tools-modal-root".into())
+        .into_any_element();
 
         let add_btn = (!self.adding).then(|| {
             Button::new("mt-open-add")

@@ -134,7 +134,7 @@ impl AppearancePreview {
             .filter(|g| g.is_installed)
             .count();
         let url = library_backdrop_url(&prefs, games.first().map(|g| g.as_ref()), cx);
-        let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
+        let ink = BackdropInk::of_library(&prefs, url.as_deref(), cx);
         let c = UiColors::of(cx);
         let (radius_lg, ring, primary_fg, theme_name) = (
             cx.theme().radius_lg,

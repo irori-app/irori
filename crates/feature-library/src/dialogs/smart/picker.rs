@@ -130,7 +130,7 @@ pub(super) fn options_for_rule(
         Rule::Store { stores } => {
             let counts = count_with_extras(
                 snapshot.games.iter().map(|g| g.runner()),
-                stores.iter().copied(),
+                stores.iter().cloned(),
             );
             sorted_counts(counts, |r| r.store_name().to_owned())
                 .into_iter()
@@ -276,6 +276,34 @@ pub(super) fn options_for_rule(
         Rule::Genre { genres } => tag_or_genre_options(snapshot, genres, false),
         _ => Vec::new(),
     }
+}
+
+pub(super) fn prefix_options(
+    selected: &str,
+    choices: &[irori_services_prefixes::PrefixSectionInfo],
+) -> Vec<PickerOption> {
+    choices
+        .iter()
+        .map(|c| {
+            let key = c.key.clone();
+            let sel = !selected.is_empty() && selected.eq_ignore_ascii_case(&key);
+            opt(
+                key.clone(),
+                c.name.clone().into(),
+                c.game_count,
+                sel,
+                move |rule| {
+                    if let Rule::Prefix { prefix } = rule {
+                        *prefix = if prefix.eq_ignore_ascii_case(&key) {
+                            String::new()
+                        } else {
+                            key.clone()
+                        };
+                    }
+                },
+            )
+        })
+        .collect()
 }
 
 fn tag_or_genre_options(

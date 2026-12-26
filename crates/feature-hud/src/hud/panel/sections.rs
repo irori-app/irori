@@ -159,7 +159,7 @@ impl HudPanel {
             HudPanelScope::Global => hud_changed(&app),
             HudPanelScope::PerGame { id, .. } => {
                 let overrides = irori_ui::backend(cx).settings.overrides(id);
-                game_hud_overridden(&app, id.runner, &overrides)
+                game_hud_overridden(&app, id.runner.clone(), &overrides)
             }
         }
     }
@@ -418,14 +418,10 @@ impl HudPanel {
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let show_rtss_tab =
-            self.backend == HudBackend::Rtss && matches!(self.scope, HudPanelScope::Global);
         let selected = match self.active_tab {
             HudTab::Metrics => 0,
             HudTab::Layout => 1,
             HudTab::Appearance => 2,
-            HudTab::Rtss if show_rtss_tab => 3,
-            HudTab::Rtss => 0,
         };
         let total = self
             .display
@@ -434,27 +430,23 @@ impl HudPanel {
             .map(|(on, _)| *on)
             .sum::<usize>()
             .to_string();
-        let mut tabs = CapsuleTabs::new("hud-tabs")
+        let tabs = CapsuleTabs::new("hud-tabs")
             .selected_index(selected)
             .child(CapsuleTab::new(t("settings.hud.tab.metrics")).icon(IconName::Activity))
             .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard))
-            .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette));
-        if show_rtss_tab {
-            tabs = tabs.child(CapsuleTab::new(t("settings.hud.tab.rtss")).icon(IconName::Wrench));
-        }
-        let tabs = tabs.on_click(cx.listener(move |this, ix: &usize, _, cx| {
-            let next = match ix {
-                1 => HudTab::Layout,
-                2 => HudTab::Appearance,
-                3 if show_rtss_tab => HudTab::Rtss,
-                _ => HudTab::Metrics,
-            };
-            if next != HudTab::Appearance {
-                this.open_color_slot = None;
-            }
-            this.active_tab = next;
-            cx.notify();
-        }));
+            .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                let next = match ix {
+                    1 => HudTab::Layout,
+                    2 => HudTab::Appearance,
+                    _ => HudTab::Metrics,
+                };
+                if next != HudTab::Appearance {
+                    this.open_color_slot = None;
+                }
+                this.active_tab = next;
+                cx.notify();
+            }));
         let count_el = (self.active_tab == HudTab::Metrics).then(|| {
             div()
                 .flex_shrink_0()

@@ -12,7 +12,7 @@ use irori_core::{GameId, GameInfo, InstallPlatform, LaunchOption, Paths};
 use crate::Backend;
 
 mod executables;
-mod launch;
+pub(crate) mod launch;
 mod launch_hooks;
 mod lifecycle;
 mod log;
@@ -43,6 +43,8 @@ pub(crate) use windows_elevate::run_windows_command_spec;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrefixChoice {
     pub path: PathBuf,
+    /// Optional managed display name from `prefixes.json`.
+    pub name: Option<String>,
     /// Titles of the installed games playing in it, sorted.
     pub games: Vec<String>,
 }
@@ -130,6 +132,9 @@ pub(crate) struct SessionEnd {
     pub id: GameId,
     /// `None` when the game left the library while it ran.
     pub game: Option<Arc<GameInfo>>,
+    /// Store instance retained from launch so `after_exit` and post-session
+    /// cloud saves keep working even if the store is later reloaded.
+    pub store: Option<irori_core::DynStore>,
     pub settings: irori_core::GameSettings,
     pub started: Instant,
     /// When it started, as the session history records it.
@@ -169,7 +174,7 @@ pub(crate) fn failed_start(
 /// Ineligible games (ROMs, Steam, third-party launchers, browser apps) run
 /// unsandboxed unless explicitly overridden per game.
 pub(crate) fn launch_sandbox(
-    runner: irori_core::Runner,
+    runner: &irori_core::Runner,
     platform: InstallPlatform,
     sandbox_overridden: bool,
     game_sandbox: irori_core::SandboxSettings,
@@ -200,7 +205,7 @@ impl Backend {
             return irori_core::SandboxSettings::default();
         }
         launch_sandbox(
-            id.runner,
+            &id.runner,
             Self::target_platform(game),
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
@@ -216,11 +221,11 @@ impl Backend {
 /// emulators are this computer's programs (often Flatpaks or AppImages) and
 /// would not find their own libraries inside the runtime's container.
 pub(crate) fn launch_steam_runtime(
-    runner: irori_core::Runner,
+    runner: &irori_core::Runner,
     own_choice: bool,
     runtime: Option<String>,
 ) -> Option<String> {
-    if own_choice || runner != irori_core::Runner::Emulation {
+    if own_choice || *runner != irori_core::Runner::Emulation {
         runtime
     } else {
         None
@@ -389,8 +394,7 @@ impl Backend {
                     game: id.key(),
                     started: started.to_rfc3339(),
                     seconds: elapsed.as_secs(),
-                    crashed: false,
-                    exit_code: None,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -456,29 +460,26 @@ impl Backend {
     }
 
     /// Whether `runner` currently installs, updates, repairs, and removes games
-    /// itself. Queries the registered [`irori_core::Store::manages_installs`] dynamically,
+    /// itself. Queries the registered [`irori_core::Store::descriptor`] dynamically,
     /// falling back to [`irori_core::Runner::manages_installs`].
-    pub fn store_manages_installs(&self, runner: irori_core::Runner) -> bool {
-        self.stores
-            .get(&runner)
-            .map_or_else(|| runner.manages_installs(), |s| s.manages_installs())
+    pub fn store_manages_installs(&self, runner: &irori_core::Runner) -> bool {
+        self.store_capabilities(runner).manages_installs
     }
 
     /// Refuse to touch the files of a game another launcher manages (Steam
     /// without Aurelia) or a read-only source (PlayStation Network), before
     /// anything moves or is deleted.
     pub(super) fn ensure_managed(&self, id: &GameId) -> Result<()> {
-        if id.runner.is_read_only() {
+        let caps = self.store_capabilities(&id.runner);
+        let name = self.store_display_name(&id.runner);
+        if caps.read_only {
             bail!(
-                "{} is a read-only library source; its games cannot be installed or modified here.",
-                id.runner.store_name()
+                "{name} is a read-only library source; its games cannot be installed or modified here."
             );
         }
         anyhow::ensure!(
-            self.store_manages_installs(id.runner),
-            "{} installs, updates and removes its own games. Use {} for that.",
-            id.runner.store_name(),
-            id.runner.store_name()
+            caps.manages_installs,
+            "{name} installs, updates and removes its own games. Use {name} for that."
         );
         Ok(())
     }
@@ -486,20 +487,15 @@ impl Backend {
     /// Ask the client of a store that installs its own games (Steam, third-party
     /// launchers) to install, remove, verify or show `id`. Irori's files are untouched.
     pub async fn client_action(&self, id: &GameId, action: irori_core::ClientAction) -> Result<()> {
-        if id.runner.is_read_only() {
-            bail!(
-                "{} is a read-only library source and has no desktop client.",
-                id.runner.store_name()
-            );
+        let caps = self.store_capabilities(&id.runner);
+        let name = self.store_display_name(&id.runner);
+        if caps.read_only {
+            bail!("{name} is a read-only library source and has no desktop client.");
         }
-        anyhow::ensure!(
-            !self.store_manages_installs(id.runner),
-            "Irori installs {} games itself",
-            id.runner.store_name()
-        );
+        anyhow::ensure!(!caps.manages_installs, "Irori installs {name} games itself");
         let store = self
-            .store(id.runner)
-            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+            .store(&id.runner)
+            .with_context(|| format!("{name} is not available"))?;
         store.client_action(&id.app_name, action).await?;
         if matches!(
             action,
@@ -507,7 +503,7 @@ impl Backend {
                 | irori_core::ClientAction::Uninstall
                 | irori_core::ClientAction::Verify
         ) {
-            self.note_client_action(id.runner, irori_core::util::unix_now());
+            self.note_client_action(id.runner.clone(), irori_core::util::unix_now());
         }
         Ok(())
     }
@@ -515,14 +511,15 @@ impl Backend {
     /// Ask the store's Windows bottle client (such as a configured macOS
     /// Windows Steam bottle) to install `id` inside the bottle.
     pub async fn install_in_bottle(&self, id: &GameId) -> Result<()> {
+        let caps = self.store_capabilities(&id.runner);
+        let name = self.store_display_name(&id.runner);
         anyhow::ensure!(
-            !id.runner.manages_installs(),
-            "Irori installs {} games itself",
-            id.runner.store_name()
+            caps.has_client || !caps.manages_installs,
+            "Irori installs {name} games itself"
         );
         let store = self
-            .store(id.runner)
-            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+            .store(&id.runner)
+            .with_context(|| format!("{name} is not available"))?;
         store.install_in_bottle(&id.app_name).await
     }
 
@@ -548,7 +545,7 @@ impl Backend {
             .game(id)
             .map_or(InstallPlatform::Windows, |g| Self::target_platform(&g));
         launch_sandbox(
-            id.runner,
+            &id.runner,
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             self.settings.game(id).sandbox,
@@ -575,10 +572,13 @@ impl Backend {
 
     fn prefix_choices_excluding(&self, exclude: Option<&GameId>) -> Vec<PrefixChoice> {
         let app = self.settings.app();
+        let hooks = self.extension::<crate::extensions::PrefixHooks>();
+        let lookup = |p: &Path| hooks.as_ref().and_then(|h| (h.choice_name)(p));
         let mut choices: Vec<PrefixChoice> =
             irori_runtime::prefixes_in(&irori_runtime::prefixes_root(&app))
                 .into_iter()
                 .map(|path| PrefixChoice {
+                    name: lookup(&path),
                     path,
                     games: Vec::new(),
                 })
@@ -588,7 +588,7 @@ impl Backend {
             if game.is_dlc
                 || !game.is_installed
                 || exclude.is_some_and(|ex| game.id() == *ex)
-                || !game.runner().manages_installs()
+                || !self.store_manages_installs_directly(game.runner_ref())
                 || !Self::target_platform(game).needs_wine()
             {
                 continue;
@@ -597,6 +597,7 @@ impl Backend {
             match choices.iter_mut().find(|c| c.path == prefix) {
                 Some(choice) => choice.games.push(game.title.clone()),
                 None if irori_runtime::is_prefix(&prefix) => choices.push(PrefixChoice {
+                    name: lookup(&prefix),
                     path: prefix,
                     games: vec![game.title.clone()],
                 }),
@@ -623,17 +624,17 @@ impl Backend {
                 !g.is_dlc
                     && g.is_installed
                     && g.id() != *id
-                    && g.runner().manages_installs()
+                    && self.store_manages_installs_directly(g.runner_ref())
                     && Self::target_platform(g).needs_wine()
             })
             .map(|g| {
                 let settings = self.settings.game(&g.id());
                 (
                     g.title.clone(),
-                    irori_runtime::prefix_path(&app, &settings, g),
+                    crate::storage::resolve(&irori_runtime::prefix_path(&app, &settings, g)),
                 )
             });
-        titles_in_prefix(others, prefix)
+        titles_in_prefix(others, &crate::storage::resolve(prefix))
     }
 
     /// The umu database id `id` runs with when umu starts it, and where it

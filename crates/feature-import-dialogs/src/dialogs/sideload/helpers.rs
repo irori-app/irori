@@ -9,11 +9,11 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{AnyElement, App, ElementId, Entity, Hsla, SharedString, Window};
 use irori_core::process::CancellationToken;
-use irori_core::{EnvVar, GameId, GameMode, GameOverrides};
+use irori_core::{EnvVar, GameId, GameMode, GameOverrides, Runner};
 use irori_services::{Backend, InstallerFailure};
 use irori_ui::components::{HeroStatusCard, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::sideload::{InstalledCandidate, PrefixSnapshot};
+use irori_ui::store_ports::sideload::{InstalledCandidate, PrefixSnapshot, SideloadPort};
 use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 
@@ -317,4 +317,58 @@ pub(super) fn is_unlinked_synced(editing: bool, app: &SideloadApp) -> bool {
         && app.command.is_none()
         && app.launch_link.is_none()
         && app.flatpak_id.is_none()
+        && app.ms_store_aumid.is_none()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PersistKind {
+    Installed,
+    Uninstalled,
+    Synced,
+}
+
+pub(super) fn persist_kind(not_installed: bool, unlinked_synced: bool) -> PersistKind {
+    if not_installed {
+        PersistKind::Uninstalled
+    } else if unlinked_synced {
+        PersistKind::Synced
+    } else {
+        PersistKind::Installed
+    }
+}
+
+pub(super) fn validate_for_kind(
+    store: &dyn SideloadPort,
+    kind: PersistKind,
+    app: &SideloadApp,
+) -> anyhow::Result<()> {
+    match kind {
+        PersistKind::Uninstalled => store.validate_uninstalled_app(app),
+        PersistKind::Synced => store.validate_synced_app(app),
+        PersistKind::Installed => store.validate_app(app),
+    }
+}
+
+pub(super) async fn persist_app(
+    store: &dyn SideloadPort,
+    mode: SaveMode,
+    kind: PersistKind,
+    app: SideloadApp,
+) -> anyhow::Result<GameId> {
+    match (mode, kind) {
+        (SaveMode::Edit(name) | SaveMode::Finish(name), PersistKind::Uninstalled) => {
+            store.edit_uninstalled_app(&name, app).await?;
+            Ok(GameId::new(Runner::Sideload, name.as_str()))
+        }
+        (SaveMode::Edit(name), PersistKind::Synced) => {
+            store.edit_synced_app(&name, app).await?;
+            Ok(GameId::new(Runner::Sideload, name.as_str()))
+        }
+        (SaveMode::Edit(name) | SaveMode::Finish(name), _) => {
+            store.edit_app(&name, app).await?;
+            Ok(GameId::new(Runner::Sideload, name.as_str()))
+        }
+        (SaveMode::Add, PersistKind::Uninstalled) => store.add_uninstalled_app(app).await,
+        (SaveMode::Add, _) => store.add_app(app).await,
+    }
 }

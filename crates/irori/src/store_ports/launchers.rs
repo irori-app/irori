@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{EnvVar, OpContext, Store as _, WineInstallation};
-use irori_launchers::LaunchersStore;
+use irori_launchers::{LauncherKind as StoreKind, LaunchersStore};
 use irori_ui::store_ports::launchers::{
     LauncherKind, LauncherSetup, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,
     XboxFriend, XboxFriends, XboxOnlineState, XboxStatus,
@@ -17,21 +17,23 @@ pub(super) fn new(store: Arc<LaunchersStore>) -> Arc<dyn LaunchersPort> {
     Arc::new(LaunchersPortImpl(store))
 }
 
-fn to_store_kind(kind: LauncherKind) -> irori_launchers::LauncherKind {
+fn to_store_kind(kind: LauncherKind) -> StoreKind {
     match kind {
-        LauncherKind::BattleNet => irori_launchers::LauncherKind::BattleNet,
-        LauncherKind::EaApp => irori_launchers::LauncherKind::EaApp,
-        LauncherKind::Ubisoft => irori_launchers::LauncherKind::Ubisoft,
-        LauncherKind::Rockstar => irori_launchers::LauncherKind::Rockstar,
+        LauncherKind::BattleNet => StoreKind::BattleNet,
+        LauncherKind::EaApp => StoreKind::EaApp,
+        LauncherKind::Ubisoft => StoreKind::Ubisoft,
+        LauncherKind::Rockstar => StoreKind::Rockstar,
+        LauncherKind::TapTap => StoreKind::TapTap,
     }
 }
 
-fn from_store_kind(kind: irori_launchers::LauncherKind) -> LauncherKind {
+fn from_store_kind(kind: StoreKind) -> LauncherKind {
     match kind {
-        irori_launchers::LauncherKind::BattleNet => LauncherKind::BattleNet,
-        irori_launchers::LauncherKind::EaApp => LauncherKind::EaApp,
-        irori_launchers::LauncherKind::Ubisoft => LauncherKind::Ubisoft,
-        irori_launchers::LauncherKind::Rockstar => LauncherKind::Rockstar,
+        StoreKind::BattleNet => LauncherKind::BattleNet,
+        StoreKind::EaApp => LauncherKind::EaApp,
+        StoreKind::Ubisoft => LauncherKind::Ubisoft,
+        StoreKind::Rockstar => LauncherKind::Rockstar,
+        StoreKind::TapTap => LauncherKind::TapTap,
     }
 }
 
@@ -41,6 +43,10 @@ fn from_sign_in(s: irori_launchers::LauncherSignIn) -> LauncherSignIn {
         irori_launchers::LauncherSignIn::SignedOut => LauncherSignIn::SignedOut,
         irori_launchers::LauncherSignIn::Unknown => LauncherSignIn::Unknown,
     }
+}
+
+fn map_kinds(kinds: Vec<StoreKind>) -> Vec<LauncherKind> {
+    kinds.into_iter().map(from_store_kind).collect()
 }
 
 #[irori_core::async_trait]
@@ -119,19 +125,11 @@ impl LaunchersPort for LaunchersPortImpl {
     }
 
     fn wine_launchers(&self) -> Vec<LauncherKind> {
-        self.0
-            .wine_launchers()
-            .into_iter()
-            .map(from_store_kind)
-            .collect()
+        map_kinds(self.0.wine_launchers())
     }
 
     fn known_launchers(&self) -> Vec<LauncherKind> {
-        self.0
-            .known_launchers()
-            .into_iter()
-            .map(from_store_kind)
-            .collect()
+        map_kinds(self.0.known_launchers())
     }
 
     fn program(&self, launcher: LauncherKind) -> Option<PathBuf> {
@@ -145,9 +143,8 @@ impl LaunchersPort for LaunchersPortImpl {
         prefix: Option<PathBuf>,
         ctx: &OpContext,
     ) -> Result<()> {
-        self.0
-            .set_up(to_store_kind(launcher), wine, prefix, ctx)
-            .await
+        let k = to_store_kind(launcher);
+        self.0.set_up(k, wine, prefix, ctx).await
     }
 
     async fn open(&self, launcher: LauncherKind) -> Result<()> {
@@ -177,9 +174,8 @@ impl LaunchersPort for LaunchersPortImpl {
         wine: WineInstallation,
         variables: Vec<EnvVar>,
     ) -> Result<()> {
-        self.0
-            .set_wine_settings(to_store_kind(launcher), wine, variables)
-            .await
+        let k = to_store_kind(launcher);
+        self.0.set_wine_settings(k, wine, variables).await
     }
 
     async fn forget(&self, launcher: LauncherKind) -> Result<()> {

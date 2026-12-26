@@ -151,6 +151,10 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     overridden: HashSet<String>,
+    /// Game target: 3-layer prefix provenance (Global -> Prefix -> Game).
+    prefix_provenance: Option<irori_services_prefixes::GamePrefixProvenance>,
+    /// Game target: warning when this game overrides `wineVersion` on a shared prefix.
+    shared_build_conflict: Option<irori_services_prefixes::SharedBuildConflict>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
     /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
@@ -205,6 +209,8 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Whether the artwork backlog row has missing games or active fill state to show.
     artwork_backlog_visible: bool,
+    /// Whether any store game is on the removed list.
+    removed_games_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -279,7 +285,7 @@ impl SettingsForm {
                         && ((!f.path.starts_with("iroriSandbox.")
                             && f.path != "panel.windows-sandbox")
                             || (!is_packaged_sideload
-                                && irori_runtime::sandbox::applies_to(id.runner)))
+                                && irori_runtime::sandbox::applies_to(&id.runner)))
                         && (!is_packaged_sideload || f.path != "targetExe")
                         && (!is_ms_store_game || f.path != "launcherArgs")
                         && (f.path != "iroriWorkingDir" || is_flatpak_game)
@@ -290,7 +296,7 @@ impl SettingsForm {
                                 | "iroriSessionTrackFolder"
                         ) || is_trackable_sideload)
                         && (f.path != irori_services::file_achievements::APP_ID_KEY
-                            || irori_services::file_achievements::applies_to(id.runner))
+                            || irori_services::file_achievements::applies_to(id.runner.clone()))
                         && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
                 }
             })
@@ -307,6 +313,8 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             overridden: HashSet::new(),
+            prefix_provenance: None,
+            shared_build_conflict: None,
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
             texts: HashMap::new(),
@@ -338,6 +346,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             artwork_backlog_visible: false,
+            removed_games_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,

@@ -25,6 +25,7 @@ mod run;
 mod saves;
 mod state;
 mod store_impl;
+mod ubisoft;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -171,8 +172,8 @@ impl EpicStore {
             bus,
             settings,
             Layout {
-                config: paths.store_config_dir(Runner::Legendary),
-                cache: paths.store_cache_dir(Runner::Legendary),
+                config: paths.store_config_dir(&Runner::Legendary),
+                cache: paths.store_cache_dir(&Runner::Legendary),
                 tools: paths.tools_dir(),
             },
             Endpoints::default(),
@@ -440,8 +441,8 @@ pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
     let src = heroic_config_dir.join("legendaryConfig").join("legendary");
     let paths = Paths::get();
     let layout = Layout {
-        config: paths.store_config_dir(Runner::Legendary),
-        cache: paths.store_cache_dir(Runner::Legendary),
+        config: paths.store_config_dir(&Runner::Legendary),
+        cache: paths.store_cache_dir(&Runner::Legendary),
         tools: paths.tools_dir(),
     };
     let imported = heroic_import::import_legendary_dir(&src, &layout)
@@ -465,8 +466,8 @@ pub fn import_unseen_installs_from_heroic(
     let src = heroic_config_dir.join("legendaryConfig").join("legendary");
     let paths = Paths::get();
     let layout = Layout {
-        config: paths.store_config_dir(Runner::Legendary),
-        cache: paths.store_cache_dir(Runner::Legendary),
+        config: paths.store_config_dir(&Runner::Legendary),
+        cache: paths.store_cache_dir(&Runner::Legendary),
         tools: paths.tools_dir(),
     };
     heroic_import::import_unseen_installs(&src, &layout, seen)
@@ -475,3 +476,5 @@ pub fn import_unseen_installs_from_heroic(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ubisoft_tests;

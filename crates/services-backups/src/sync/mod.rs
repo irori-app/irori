@@ -4,7 +4,7 @@
 //!
 //! Each device writes one file, `<device id>.json` in the `Irori sync`
 //! folder, with everything it knows, and reads the others'. What is merged
-//! and how is in [`merge`]. Synced: favourites, hidden games, ratings, play
+//! and how is in [`merge`]. Synced: favourites, hidden and removed games, ratings, play
 //! statuses, categories, custom titles and artwork, games' own links,
 //! yearly goals, sideloaded games, portable per-game settings, playtime and
 //! sessions. Install paths, local scripts, Wine builds, GPU choices, app
@@ -303,6 +303,17 @@ impl SyncService {
     /// Owned (`Send + 'static`) playtime guard for [`irori_services::LaunchHook::lock_playtime`].
     pub(crate) fn playtime_guard_owned(&self) -> PlaytimeGuard {
         PlaytimeGuard::acquire(&self.playtime)
+    }
+
+    /// Record a deleted manual session id in the CRDT tombstone register so
+    /// multi-device sync removes it instead of resurrecting it.
+    pub(crate) fn record_deleted_manual_session(&self, manual_id: &str) {
+        let mut state = self.state.lock();
+        let at = now_millis().max(state.clock + 1);
+        let device = state.device_id.clone();
+        merge::mark_deleted_manual_session(&mut state.registers, manual_id, at, &device);
+        state.clock = state.clock.max(at);
+        self.save(&state);
     }
 
     fn save(&self, state: &SyncState) {
@@ -707,7 +718,7 @@ impl Svc {
                 .noted_game_settings_rev
                 .store(self.settings.game_settings_revision(), Ordering::Relaxed);
         }
-        if merged.sessions_added > 0 {
+        if merged.sessions_added > 0 || merged.sessions != local_sessions {
             sessions::replace_all(&merged.sessions)?;
         }
         state.registers = merged.registers.clone();

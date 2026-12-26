@@ -143,6 +143,8 @@ pub enum ChoiceValue {
     Num(u64),
     /// JSON `false` (Heroic's spelling of "none" for `steamRuntime`).
     False,
+    /// JSON `null` (unset `Option<T>` meaning Auto / default).
+    Null,
 }
 
 impl ChoiceValue {
@@ -151,6 +153,7 @@ impl ChoiceValue {
             ChoiceValue::Str(s) => Value::String(s.to_string()),
             ChoiceValue::Num(n) => Value::from(n),
             ChoiceValue::False => Value::Bool(false),
+            ChoiceValue::Null => Value::Null,
         }
     }
 
@@ -159,6 +162,7 @@ impl ChoiceValue {
     pub fn matches(self, value: &Value) -> bool {
         match (self, value) {
             (ChoiceValue::False, Value::Bool(false) | Value::Null) => true,
+            (ChoiceValue::Null, Value::Null) => true,
             (ChoiceValue::Str(s), Value::String(v)) => s == v,
             (ChoiceValue::Num(n), Value::Number(v)) => v.as_u64() == Some(n),
             _ => false,
@@ -171,6 +175,7 @@ impl ChoiceValue {
             ChoiceValue::Str(s) => format!("s:{s}"),
             ChoiceValue::Num(n) => format!("n:{n}"),
             ChoiceValue::False => "none".into(),
+            ChoiceValue::Null => "null".into(),
         }
     }
 }
@@ -199,4 +204,8 @@ pub(super) const fn num_opt(value: u64, key: &'static str) -> ChoiceOption {
 
 pub(super) const fn num_raw(value: u64, label: &'static str) -> ChoiceOption {
     opt(ChoiceValue::Num(value), Label::Verbatim(label))
+}
+
+pub(super) const fn null_opt(key: &'static str) -> ChoiceOption {
+    opt(ChoiceValue::Null, Label::Key(key))
 }

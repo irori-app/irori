@@ -42,7 +42,7 @@ impl AccountsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let runner = card_data.runner;
+        let runner = card_data.runner.clone();
         let is_connected = classify_card(card_data) == AccountSection::Connected;
         let c = UiColors::of(cx);
         let app = models(cx).settings.read(cx).app.clone();
@@ -58,6 +58,8 @@ impl AccountsView {
         let account_signed_in = card_data.accounts.iter().any(|a| a.signed_in);
         let steam_local_found = card_data.local_library_available();
 
+        let is_extension = matches!(runner, Runner::Extension(_));
+        let display_name = store_display_name(&runner, cx);
         let state_pill = if card_data.disabled {
             status_pill(t("manage.accounts.state.turned_off"), StatusTone::Muted, cx)
         } else if any_expired {
@@ -68,6 +70,12 @@ impl AccountsView {
         {
             status_pill(
                 t("manage.accounts.state.signed_in"),
+                StatusTone::Connected,
+                cx,
+            )
+        } else if is_extension && card_data.local {
+            status_pill(
+                t("manage.accounts.state.extension_active"),
                 StatusTone::Connected,
                 cx,
             )
@@ -85,72 +93,24 @@ impl AccountsView {
 
         let steam_connected = runner == Runner::Steam && (steam_local_found || account_signed_in);
 
-        let blurb = website_url_and_blurb(runner)
-            .map(|(_, b)| b)
-            .unwrap_or_else(|| t("manage.accounts.steam_available_hint"));
-
-        let open_store = render_storefront_buttons(runner, StorefrontStyle::Full, cx);
-        let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
-        let primary_cta: AnyElement = if card_data.disabled {
-            CapsuleBtn {
-                label: Some(t("manage.accounts.turn_on")),
-                on_click: Some(Box::new(move |_, _, cx| {
-                    backend_op(cx, move |b| {
-                        b.settings
-                            .update_app(|s| set_store_enabled(s, runner, true))
-                    })
-                })),
-                ..CapsuleBtn::new(
-                    ElementId::Name(format!("enable-{}", runner.id()).into()),
-                    CapsuleBtnVariant::Primary,
-                )
-            }
-            .into_any_element()
-        } else if is_connected {
-            let id: SharedString = format!("disconnect-{}", runner.id()).into();
-            CapsuleBtn {
-                debug_id: Some(id.clone()),
-                icon: Some(IconName::Unlink),
-                label: Some(t("manage.accounts.disconnect")),
-                loading: disconnecting,
-                disabled: disconnecting,
-                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                    this.confirm_disconnect(runner, window, cx)
-                }))),
-                ..CapsuleBtn::new(ElementId::Name(id), CapsuleBtnVariant::Ghost)
-            }
-            .into_any_element()
-        } else if runner == Runner::Steam {
-            CapsuleBtn {
-                debug_id: Some("connect-steam".into()),
-                icon: Some(IconName::LogIn),
-                on_click: Some(Box::new(|_, window, cx| {
-                    connect_steam_one_click(window, cx)
-                })),
-                ..CapsuleBtn::primary("connect-steam", t("manage.accounts.connect"))
-            }
-            .into_any_element()
+        let blurb = if is_extension {
+            t("manage.accounts.extension_blurb")
         } else {
-            let remembered_slot: Option<String> = (card_data.accounts.len() == 1
-                && !card_data.accounts[0].signed_in)
-                .then(|| card_data.accounts[0].slot.clone());
-            CapsuleBtn {
-                icon: Some(IconName::LogIn),
-                disabled: !self.online,
-                on_click: Some(Box::new(move |_, window, cx| {
-                    if let Some(slot) = remembered_slot.clone() {
-                        open_account_login_dialog(runner, Some(slot), window, cx);
-                    } else {
-                        open_login_dialog(runner, window, cx);
-                    }
-                })),
-                ..CapsuleBtn::primary("login", t("manage.accounts.connect"))
-            }
-            .into_any_element()
+            website_url_and_blurb(runner.clone())
+                .map(|(_, b)| b)
+                .unwrap_or_else(|| t("manage.accounts.steam_available_hint"))
         };
 
+        let open_store = if is_extension {
+            Some(Self::manage_addon_button(&runner))
+        } else {
+            render_storefront_buttons(runner.clone(), StorefrontStyle::Full, cx)
+        };
+        let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
+        let primary_cta = self.render_primary_cta(card_data, is_connected, disconnecting, cx);
+
         let turn_off = (!card_data.disabled)
-            .then(|| Self::turn_off_button(runner))
+            .then(|| Self::turn_off_button(runner.clone()))
             .flatten();
 
         let has_full_steam_library = account_signed_in
@@ -161,7 +121,9 @@ impl AccountsView {
         let sync_action =
             (runner == Runner::Steam && is_connected && !card_data.disabled).then(|| {
                 let syncing = self.syncing_steam_playtime
-                    || self.refreshing.contains(&(runner, STORE_WIDE.to_string()))
+                    || self
+                        .refreshing
+                        .contains(&(runner.clone(), STORE_WIDE.into()))
                     || self.syncing_all;
                 tip_wrap(
                     "steam-sync-playtime-tip".into(),
@@ -185,11 +147,12 @@ impl AccountsView {
 
         let priority_rank = is_connected.then(|| {
             let eff = app.ui.effective_store_priority();
-            store_priority_rank(&eff, runner)
+            store_priority_rank(&eff, runner.clone())
         });
         let hero = hero::render_store_hero(
             hero::StoreHeroProps {
-                runner,
+                runner: runner.clone(),
+                display_name: display_name.clone(),
                 is_connected,
                 steam_connected,
                 state_pill,
@@ -231,7 +194,7 @@ impl AccountsView {
                         .p_4()
                         .child(div().text_sm().text_color(c.muted).child(t_args(
                             "manage.accounts.turned_off",
-                            &[("store", runner.store_name())],
+                            &[("store", display_name.as_ref())],
                         ))),
                 )
                 .into_any_element();
@@ -259,7 +222,7 @@ impl AccountsView {
             let settings = v_flex()
                 .w_full()
                 .gap_4()
-                .child(self.render_install_folder_card(runner, &app, cx))
+                .child(self.render_install_folder_card(runner.clone(), &app, cx))
                 .children(self.render_store_extras(runner, &app, cx));
             super::widgets::source_columns(library, settings).into_any_element()
         };
@@ -272,6 +235,112 @@ impl AccountsView {
             .into_any_element()
     }
 
+    fn manage_addon_button(runner: &Runner) -> AnyElement {
+        CapsuleBtn {
+            debug_id: Some(format!("manage-addon-{}", runner.id()).into()),
+            icon: Some(IconName::Puzzle),
+            label: Some(t("manage.accounts.manage_addon")),
+            on_click: Some(Box::new(|_, _, cx| {
+                irori_ui::nav::navigate(irori_ui::nav::Route::Settings("addons".into()), cx);
+            })),
+            ..CapsuleBtn::new(
+                ElementId::Name(format!("manage-addon-{}", runner.id()).into()),
+                CapsuleBtnVariant::Outline,
+            )
+        }
+        .into_any_element()
+    }
+
+    fn render_primary_cta(
+        &self,
+        card_data: &StoreCard,
+        is_connected: bool,
+        disconnecting: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let runner = card_data.runner.clone();
+        if card_data.disabled {
+            let r = runner.clone();
+            CapsuleBtn {
+                label: Some(t("manage.accounts.turn_on")),
+                on_click: Some(Box::new(move |_, _, cx| {
+                    let r = r.clone();
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| set_store_enabled(s, &r, true))
+                    })
+                })),
+                ..CapsuleBtn::new(
+                    ElementId::Name(format!("enable-{}", runner.id()).into()),
+                    CapsuleBtnVariant::Primary,
+                )
+            }
+            .into_any_element()
+        } else if matches!(runner, Runner::Extension(_)) && card_data.local {
+            let r = runner.clone();
+            let refreshing = self
+                .refreshing
+                .contains(&(runner.clone(), STORE_WIDE.into()))
+                || self.syncing_all;
+            CapsuleBtn {
+                debug_id: Some(format!("refresh-{}", runner.id()).into()),
+                icon: Some(IconName::RefreshCw),
+                label: Some(t("manage.accounts.refresh")),
+                loading: refreshing,
+                disabled: refreshing,
+                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                    this.refresh(r.clone(), STORE_WIDE.into(), window, cx)
+                }))),
+                ..CapsuleBtn::new(
+                    ElementId::Name(format!("refresh-{}", runner.id()).into()),
+                    CapsuleBtnVariant::Primary,
+                )
+            }
+            .into_any_element()
+        } else if is_connected {
+            let (id, r): (SharedString, Runner) =
+                (format!("disconnect-{}", runner.id()).into(), runner.clone());
+            CapsuleBtn {
+                debug_id: Some(id.clone()),
+                icon: Some(IconName::Unlink),
+                label: Some(t("manage.accounts.disconnect")),
+                loading: disconnecting,
+                disabled: disconnecting,
+                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                    this.confirm_disconnect(r.clone(), window, cx)
+                }))),
+                ..CapsuleBtn::new(ElementId::Name(id), CapsuleBtnVariant::Ghost)
+            }
+            .into_any_element()
+        } else if runner == Runner::Steam {
+            CapsuleBtn {
+                debug_id: Some("connect-steam".into()),
+                icon: Some(IconName::LogIn),
+                on_click: Some(Box::new(|_, window, cx| {
+                    connect_steam_one_click(window, cx)
+                })),
+                ..CapsuleBtn::primary("connect-steam", t("manage.accounts.connect"))
+            }
+            .into_any_element()
+        } else {
+            let remembered_slot = (card_data.accounts.len() == 1
+                && !card_data.accounts[0].signed_in)
+                .then(|| card_data.accounts[0].slot.clone());
+            let r = runner.clone();
+            CapsuleBtn {
+                icon: Some(IconName::LogIn),
+                disabled: !self.online,
+                on_click: Some(Box::new(move |_, window, cx| match &remembered_slot {
+                    Some(slot) => {
+                        open_account_login_dialog(r.clone(), Some(slot.clone()), window, cx)
+                    }
+                    None => open_login_dialog(r.clone(), window, cx),
+                })),
+                ..CapsuleBtn::primary("login", t("manage.accounts.connect"))
+            }
+            .into_any_element()
+        }
+    }
+
     fn render_accounts_panel(
         &self,
         card_data: &StoreCard,
@@ -281,7 +350,7 @@ impl AccountsView {
     ) -> AnyElement {
         #[cfg(not(target_os = "linux"))]
         let _ = window;
-        let runner = card_data.runner;
+        let runner = card_data.runner.clone();
         let c = UiColors::of(cx);
         let radius = cx.theme().radius;
         let several = card_data.accounts.len() > 1;
@@ -303,13 +372,16 @@ impl AccountsView {
             .map(|a| a.installed)
             .sum();
 
-        let connect_btn = |id: &'static str| CapsuleBtn {
-            icon: Some(IconName::LogIn),
-            disabled: !self.online,
-            on_click: Some(Box::new(move |_, window, cx| {
-                open_login_dialog(runner, window, cx)
-            })),
-            ..CapsuleBtn::outline(id, t("manage.accounts.connect"))
+        let connect_btn = |id: &'static str| {
+            let login_runner = runner.clone();
+            CapsuleBtn {
+                icon: Some(IconName::LogIn),
+                disabled: !self.online,
+                on_click: Some(Box::new(move |_, window, cx| {
+                    open_login_dialog(login_runner.clone(), window, cx)
+                })),
+                ..CapsuleBtn::outline(id, t("manage.accounts.connect"))
+            }
         };
 
         let body: AnyElement = if !card_data.accounts.is_empty() {
@@ -318,7 +390,7 @@ impl AccountsView {
                 .iter()
                 .map(|account| {
                     let is_default = effective_default == Some(account.account_id.as_str());
-                    self.render_account(runner, account, several, is_default, None, cx)
+                    self.render_account(runner.clone(), account, several, is_default, None, cx)
                 })
                 .collect();
             if several {
@@ -430,13 +502,14 @@ impl AccountsView {
             && (!card_data.accounts.is_empty()
                 || classify_card(card_data) == AccountSection::Connected))
             .then(|| {
+                let add_runner = runner.clone();
                 CapsuleBtn {
                     debug_id: Some("add-account".into()),
                     size: Size::Small,
                     icon: Some(IconName::Plus),
                     disabled: !self.online,
                     on_click: Some(Box::new(move |_, window, cx| {
-                        open_account_login_dialog(runner, None, window, cx)
+                        open_account_login_dialog(add_runner.clone(), None, window, cx)
                     })),
                     ..CapsuleBtn::outline("add-account", t("manage.accounts.add_account"))
                 }
@@ -490,17 +563,20 @@ impl AccountsView {
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let folder = PathBuf::from(app.install_folder(runner));
-        let is_custom = app.has_custom_install_folder(runner);
+        let folder = PathBuf::from(app.install_folder(&runner));
+        let is_custom = app.has_custom_install_folder(&runner);
+        let display_name = store_display_name(&runner, cx);
         let subtitle = if is_custom {
             t_args(
                 "manage.accounts.folder.custom_source",
-                &[("store", runner.store_name())],
+                &[("store", display_name.as_ref())],
             )
         } else {
             t("manage.accounts.folder.default_source")
         };
         let id: SharedString = format!("store-install-folder-{}", runner.id()).into();
+        let change_runner = runner.clone();
+        let reset_runner = runner.clone();
         render_folder_card(
             FolderCardProps {
                 id: id.clone(),
@@ -513,11 +589,11 @@ impl AccountsView {
                 change_id: format!("folder-change-{}", runner.id()).into(),
                 reset_id: is_custom.then(|| format!("folder-reset-{}", runner.id()).into()),
                 on_change: Box::new(cx.listener(move |this, _, window, cx| {
-                    this.pick_install_folder(runner, window, cx);
+                    this.pick_install_folder(change_runner.clone(), window, cx);
                 })),
                 on_reset: is_custom.then(|| {
                     Box::new(cx.listener(move |this, _, _, cx| {
-                        this.reset_install_folder(runner, cx);
+                        this.reset_install_folder(reset_runner.clone(), cx);
                     })) as irori_ui::components::RowClickFn
                 }),
                 medium_actions: false,

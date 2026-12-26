@@ -1,14 +1,16 @@
-//! Local trophy parsers and directory discovery for PlayStation console
+//! Local trophy and achievement parsers and directory discovery for console
 //! emulators:
 //!
 //! * [`rpcs3`]: RPCS3 (`TROPCONF.SFM` + binary `TROPUSR.DAT` + `TROP*.PNG`).
 //! * [`shadps4`]: shadPS4 (`trophy00.xml` / `TROP.XML` / `NPWR*_00.XML` + local icons).
+//! * [`xenia`]: Xenia Canary / Edge (`<TITLE_ID>.gpd` XDBF Xbox 360 profile files).
 //!
 //! All reads are blocking and run off the async runtime. Every parser enforces
 //! strict byte ceilings so corrupt or hostile files fail cleanly.
 
 pub mod rpcs3;
 pub mod shadps4;
+pub mod xenia;
 
 use std::fs::File;
 use std::io::Read as _;
@@ -78,8 +80,8 @@ pub struct EmulatorTrophySet {
     pub watch_files: Vec<PathBuf>,
 }
 
-/// Host directories where RPCS3 and shadPS4 keep local trophy files.
-/// Injectable in tests so offline tests never touch `$HOME`.
+/// Host directories where RPCS3, shadPS4, and Xenia keep local trophy and
+/// achievement files. Injectable in tests so offline tests never touch `$HOME`.
 #[derive(Debug, Clone, Default)]
 pub struct EmulatorRoots {
     /// Directories holding `NPWR*` trophy folders (e.g.
@@ -88,24 +90,33 @@ pub struct EmulatorRoots {
     /// Root shadPS4 user directories (containing `user/game_data/` and/or
     /// `home/*/trophy/`).
     pub shadps4_user_dirs: Vec<PathBuf>,
+    /// Xenia `content` directories (containing `<XUID>/FFFE07D1/00010000/<XUID>/*.gpd`).
+    pub xenia_content_dirs: Vec<PathBuf>,
 }
 
 impl EmulatorRoots {
-    /// Standard OS + Flatpak trophy locations on the current host.
+    /// Standard OS + Flatpak trophy and achievement locations on the current host.
     pub fn current() -> Self {
         let mut rpcs3_roots = Vec::new();
         let mut shadps4_user_dirs = Vec::new();
+        let mut xenia_roots = Vec::new();
 
         if cfg!(windows) {
             if let Some(cfg) = dirs::config_dir() {
                 rpcs3_roots.push(cfg.join("rpcs3"));
                 shadps4_user_dirs.push(cfg.join("shadPS4"));
             }
+            if let Some(docs) = dirs::document_dir() {
+                xenia_roots.push(docs.join("Xenia"));
+            }
         } else if cfg!(target_os = "macos") {
             if let Some(home) = dirs::home_dir() {
                 let app_support = home.join("Library").join("Application Support");
                 rpcs3_roots.push(app_support.join("rpcs3"));
                 shadps4_user_dirs.push(app_support.join("shadPS4"));
+                xenia_roots.push(app_support.join("Xenia"));
+                xenia_roots.push(app_support.join("xenia"));
+                xenia_roots.push(home.join("Documents").join("Xenia"));
             }
         } else {
             let xdg_config = std::env::var_os("XDG_CONFIG_HOME")
@@ -118,9 +129,12 @@ impl EmulatorRoots {
                 .or_else(|| dirs::home_dir().map(|h| h.join(".local").join("share")));
             if let Some(cfg) = xdg_config {
                 rpcs3_roots.push(cfg.join("rpcs3"));
+                xenia_roots.push(cfg.join("Xenia"));
             }
             if let Some(data) = xdg_data {
                 shadps4_user_dirs.push(data.join("shadPS4"));
+                xenia_roots.push(data.join("Xenia"));
+                xenia_roots.push(data.join("xenia"));
             }
             if let Some(home) = dirs::home_dir() {
                 rpcs3_roots.push(home.join(".var/app/net.rpcs3.RPCS3/config/rpcs3"));
@@ -143,14 +157,25 @@ impl EmulatorRoots {
             }
         }
 
+        let mut xenia_content_dirs = Vec::new();
+        for root in xenia_roots {
+            for content in xenia::content_dirs_for_root(&root, false) {
+                if content.is_dir() && !xenia_content_dirs.contains(&content) {
+                    xenia_content_dirs.push(content);
+                }
+            }
+        }
+
         Self {
             rpcs3_trophy_dirs,
             shadps4_user_dirs,
+            xenia_content_dirs,
         }
     }
 }
 
-/// Discover and parse local trophies for a PS3 (`rpcs3`) or PS4 (`shadps4`) game.
+/// Discover and parse local trophies/achievements for a PS3 (`rpcs3`), PS4
+/// (`shadps4`), or Xbox 360 (`xenia`) game.
 pub fn discover_for_game(
     system: &str,
     game_path: &Path,
@@ -160,12 +185,13 @@ pub fn discover_for_game(
     match system {
         "ps3" => rpcs3::discover(game_path, title, &roots.rpcs3_trophy_dirs),
         "ps4" => shadps4::discover(game_path, title, &roots.shadps4_user_dirs),
+        "xbox360" => xenia::discover(game_path, title, &roots.xenia_content_dirs),
         _ => None,
     }
 }
 
 /// Files to pass to `AchievementSignal::Files` for live unlock watching while a
-/// PS3 or PS4 emulator session runs.
+/// PS3, PS4, or Xbox 360 emulator session runs.
 pub fn watch_files_for_game(
     system: &str,
     game_path: &Path,

@@ -19,6 +19,14 @@ mod choice;
 mod compat_source;
 mod detail_rows;
 mod dlc;
+#[cfg(test)]
+pub(crate) fn lock_test_settings() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod game_page_prefs_tests;
 mod hltb_match;
 mod hooks;
 mod i18n;
@@ -51,7 +59,7 @@ mod windows_file;
 
 use gpui_kit::{App, KeyBinding};
 
-pub use detail_rows::open_detail_rows_dialog;
+pub use detail_rows::{open_detail_rows_dialog, open_game_detail_rows_dialog};
 pub use hooks::{
     AnticheatReport, AnticheatStatus, BranchPasswordFn, CompatibilityFn, CompatibilityInfo,
     GameHooks, HowLongToBeat, ReviewScore, SteamDeckStatus, install_hooks, install_store_handles,

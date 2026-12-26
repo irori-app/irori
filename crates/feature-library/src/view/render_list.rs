@@ -225,6 +225,16 @@ impl LibraryView {
                     ),
                     GroupKind::Playtime(band) => (IconName::Clock, band.label().into()),
                     GroupKind::Size(band) => (IconName::HardDrive, band.label().into()),
+                    GroupKind::Prefix(key, name) => (
+                        IconName::Wine,
+                        if key == irori_services_prefixes::grouping::OWN_PREFIX_KEY {
+                            t("library.group.prefix.own")
+                        } else if key == irori_services_prefixes::grouping::NO_PREFIX_KEY {
+                            t("library.group.prefix.none")
+                        } else {
+                            name.map_or_else(|| key.into(), |n| n.to_string().into())
+                        },
+                    ),
                     GroupKind::Category(None) => (IconName::Tag, t("library.filter.uncategorized")),
                     GroupKind::Status(_) | GroupKind::Category(Some(_)) => unreachable!(),
                 };
@@ -531,7 +541,6 @@ impl LibraryView {
             let runners = irori_ui::copies::stores(&id, cx);
             let mark = runners
                 .first()
-                .copied()
                 .and_then(StoreLogo::of_runner)
                 .map(|logo| logo.icon().xsmall());
             let label = runners

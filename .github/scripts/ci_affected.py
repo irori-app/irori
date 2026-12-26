@@ -21,6 +21,14 @@ import tomllib
 
 from ci_changes import _normalize_path, is_docs_only_path
 
+# Runtime helper binaries spawned by tests without a Cargo manifest dependency.
+# Including the helper package in `cargo nextest` causes Cargo to compile its
+# binary artifact (via its integration tests) before any test runs.
+RUNTIME_HELPER_DEPS: dict[str, tuple[str, ...]] = {
+    "irori-extensions": ("irori-ext-host",),
+    "irori-store-extension": ("irori-ext-host",),
+}
+
 
 def _extract_dep_names(table: object) -> set[str]:
     if not isinstance(table, dict):
@@ -170,7 +178,20 @@ def compute_cargo_scope(
         return "--workspace", []
 
     affected = transitive_reverse_deps(touched_pkgs, reverse_deps)
-    if not affected or len(affected) >= len(dir_to_pkg):
+    if not affected:
+        return "--workspace", affected
+
+    workspace_pkgs = set(dir_to_pkg.values())
+    extra_helpers = {
+        helper
+        for pkg in affected
+        for helper in RUNTIME_HELPER_DEPS.get(pkg, ())
+        if helper in workspace_pkgs
+    }
+    if extra_helpers:
+        affected = sorted(set(affected) | extra_helpers)
+
+    if len(affected) >= len(dir_to_pkg):
         return "--workspace", affected
 
     scope_args = " ".join(f"-p {pkg}" for pkg in affected)

@@ -55,8 +55,9 @@ impl Backend {
         title: &str,
         app: &AppSettings,
         settings: &GameSettings,
-        sandboxed: bool,
+        sandbox: Option<irori_core::SandboxSettings>,
     ) {
+        let sandboxed = super::sandbox_spawn::uses_sandbox_account(sandbox);
         for hook in self.extensions.launch_hooks() {
             hook.before_spawn(self, id, title, app, settings, sandboxed)
                 .await;

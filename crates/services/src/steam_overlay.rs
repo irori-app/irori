@@ -86,11 +86,11 @@ impl SteamLaunch {
     /// Give the game Steam's overlay when its settings ask for it: Steam's
     /// libraries first in its `LD_PRELOAD` (before any of the user's) and
     /// the shortcut's id, unless the user set one.
-    pub fn apply(&self, runner: Runner, settings: &mut GameSettings) -> Result<(), Skipped> {
+    pub fn apply(&self, runner: &Runner, settings: &mut GameSettings) -> Result<(), Skipped> {
         if !settings.steam_overlay {
             return Err(Skipped::Off);
         }
-        if runner == Runner::Steam {
+        if *runner == Runner::Steam {
             return Err(Skipped::SteamGame);
         }
         if settings.gamescope.is_enabled() {
@@ -184,26 +184,26 @@ mod tests {
     fn the_game_gets_the_overlay_only_when_it_asks_and_can_show_it() {
         let mut settings = GameSettings::default();
         assert_eq!(
-            launch().apply(Runner::Gog, &mut settings),
+            launch().apply(&Runner::Gog, &mut settings),
             Err(Skipped::Off)
         );
         assert!(settings.environment_options.is_empty());
 
         settings.steam_overlay = true;
         assert_eq!(
-            launch().apply(Runner::Steam, &mut settings.clone()),
+            launch().apply(&Runner::Steam, &mut settings.clone()),
             Err(Skipped::SteamGame)
         );
         let mut gamescope = settings.clone();
         gamescope.gamescope.enabled = Some(true);
         assert_eq!(
-            launch().apply(Runner::Gog, &mut gamescope),
+            launch().apply(&Runner::Gog, &mut gamescope),
             Err(Skipped::Gamescope)
         );
         let mut sandboxed = settings.clone();
         sandboxed.sandbox.no_network = true;
         assert_eq!(
-            launch().apply(Runner::Gog, &mut sandboxed),
+            launch().apply(&Runner::Gog, &mut sandboxed),
             Err(Skipped::Sandbox)
         );
 
@@ -218,7 +218,7 @@ mod tests {
                 value: "1".into(),
             },
         ];
-        assert_eq!(launch().apply(Runner::Sideload, &mut settings), Ok(()));
+        assert_eq!(launch().apply(&Runner::Sideload, &mut settings), Ok(()));
         let get = |key: &str| {
             settings
                 .environment_options
@@ -233,7 +233,7 @@ mod tests {
             steam_overlay: true,
             ..GameSettings::default()
         };
-        launch().apply(Runner::Legendary, &mut fresh).unwrap();
+        launch().apply(&Runner::Legendary, &mut fresh).unwrap();
         assert_eq!(fresh.environment_options.len(), 2);
         assert_eq!(fresh.environment_options[0].value, STEAM);
         assert_eq!(fresh.environment_options[1].value, "13853614418917539840");

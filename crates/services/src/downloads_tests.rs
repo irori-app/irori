@@ -100,6 +100,7 @@ fn prioritize_swaps_paused_and_running_items() {
             id: id("a"),
             cancel: token.clone(),
             stop: None,
+            done: tokio::sync::watch::channel(false).0,
         }),
         ..Default::default()
     };

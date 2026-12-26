@@ -40,8 +40,8 @@ use crate::locations;
 #[cfg(test)]
 use host::{HOST_ENV_PREFIXES, host_env_with_saved_mangohud};
 #[cfg(all(test, target_os = "linux"))]
-use host::{devices, read_root};
-pub use host::{host_env, x11_socket};
+use host::{devices, devices_excluding, read_root};
+pub use host::{excluded_hidraw_devices, host_env, set_excluded_hidraw_devices, x11_socket};
 
 /// Top-level host folders bound read-only: the system itself, including
 /// `/.host-etc` where NixOS's `buildFHSEnv` mounts the host's `/etc` so
@@ -388,16 +388,16 @@ pub fn parse_version(output: &str) -> Option<(u32, u32)> {
 /// Whether games of `runner` can run sandboxed on `host`: Linux (bubblewrap)
 /// and Windows (restricted local user) for managed stores Irori starts itself,
 /// excluding Emulation whose emulators may be Flatpaks or external wrappers.
-pub fn applies_to_on(host: irori_core::HostPlatform, runner: irori_core::Runner) -> bool {
+pub fn applies_to_on(host: irori_core::HostPlatform, runner: &irori_core::Runner) -> bool {
     matches!(
         host,
         irori_core::HostPlatform::Linux | irori_core::HostPlatform::Windows
-    ) && runner.manages_installs()
-        && runner != irori_core::Runner::Emulation
+    ) && (runner.manages_installs() || runner.is_extension())
+        && *runner != irori_core::Runner::Emulation
 }
 
 /// Whether games of `runner` can run sandboxed on this host.
-pub fn applies_to(runner: irori_core::Runner) -> bool {
+pub fn applies_to(runner: &irori_core::Runner) -> bool {
     applies_to_on(irori_core::HostPlatform::current(), runner)
 }
 

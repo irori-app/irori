@@ -23,6 +23,8 @@ pub mod install;
 mod json_manifest;
 pub mod launch;
 pub mod library;
+#[cfg(test)]
+mod library_tests;
 pub mod manifest;
 pub mod overlay;
 pub mod registry;

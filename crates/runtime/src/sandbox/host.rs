@@ -2,9 +2,29 @@
 //! inspection for [`super::HostLayout`] and [`super::bwrap_args`].
 
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use super::{DEVICE_DIRS, HostLayout, RootEntry, is_system_path};
 use crate::locations;
+
+static EXCLUDED_HIDRAW: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
+/// Update the list of host `/dev/hidraw*` nodes temporarily omitted from Linux
+/// bubblewrap sandboxes (used when Irori's native Steam Controller driver owns
+/// a Valve `0x28de` device so in-game SDL HIDAPI cannot fight over reports).
+pub fn set_excluded_hidraw_devices(paths: Vec<PathBuf>) {
+    if let Ok(mut guard) = EXCLUDED_HIDRAW.write() {
+        *guard = paths;
+    }
+}
+
+/// Snapshot of `/dev/hidraw*` nodes currently excluded from bubblewrap binds.
+pub fn excluded_hidraw_devices() -> Vec<PathBuf> {
+    EXCLUDED_HIDRAW
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
 
 impl HostLayout {
     /// Read the host: the root folder, display and sound sockets, devices,
@@ -55,7 +75,7 @@ impl HostLayout {
             ),
             env_program,
             xauthority,
-            devices: devices(Path::new("/dev")),
+            devices: devices_excluding(Path::new("/dev"), &excluded_hidraw_devices()),
             resolver_dirs: resolver_dirs(Path::new("/etc/resolv.conf")),
             overlay: (major, minor) >= (0, 10),
             disable_userns: (major, minor) >= (0, 8),
@@ -92,7 +112,14 @@ pub(super) fn root_name(e: &RootEntry) -> &str {
 
 /// The GPU, controller and sound devices this computer has. NVIDIA's are
 /// single nodes (`nvidia0`, `nvidiactl`, `nvidia-uvm`) plus `nvidia-caps`.
+#[cfg(all(test, target_os = "linux"))]
 pub(super) fn devices(dev: &Path) -> Vec<PathBuf> {
+    devices_excluding(dev, &[])
+}
+
+/// Lists host GPU, audio, input, and hidraw devices, omitting any `/dev/hidraw*`
+/// nodes listed in `excluded` while leaving every other device intact.
+pub(super) fn devices_excluding(dev: &Path, excluded: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = DEVICE_DIRS
         .iter()
         .map(|d| dev.join(Path::new(d).strip_prefix("/dev").unwrap_or(Path::new(d))))
@@ -107,6 +134,12 @@ pub(super) fn devices(dev: &Path) -> Vec<PathBuf> {
                     .is_some_and(|n| n.starts_with("nvidia") || n.starts_with("hidraw"))
             })
             .map(|e| e.path())
+            .filter(|p| {
+                let name = p.file_name();
+                !excluded
+                    .iter()
+                    .any(|ex| ex == p || (name.is_some() && ex.file_name() == name))
+            })
             .collect();
         nodes.sort();
         out.extend(nodes);

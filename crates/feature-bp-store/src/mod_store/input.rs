@@ -2,7 +2,7 @@
 
 use gpui_kit::{Context, Window};
 
-use super::{ModSourceTab, ModStoreFocus, next_sort};
+use super::{ModOverlaySheet, ModSourceTab, ModStoreFocus, next_sort};
 use crate::BpStoreView;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui_bigpicture::gamepad_ext;
@@ -33,7 +33,10 @@ impl BpStoreView {
             self.osk_input(input, window, cx);
             return;
         }
-        if self.mod_detail_input(input, window, cx)
+        if self.advanced_sheet_input(input, window, cx)
+            || self.tools_sheet_input(input, window, cx)
+            || self.collection_sheet_input(input, window, cx)
+            || self.mod_detail_input(input, window, cx)
             || self.mod_remove_confirm_input(input, window, cx)
         {
             return;
@@ -64,7 +67,7 @@ impl BpStoreView {
                 return;
             }
             GamepadInput::Back
-                if focus == ModStoreFocus::Mods
+                if matches!(focus, ModStoreFocus::Mods | ModStoreFocus::InstalledBar(_))
                     && self
                         .mod_store
                         .as_ref()
@@ -82,6 +85,9 @@ impl BpStoreView {
             }
             _ => match focus {
                 ModStoreFocus::Games => self.mod_store_games_input(input, cx),
+                ModStoreFocus::InstalledBar(bar_ix) => {
+                    self.mod_store_installed_bar_input(input, bar_ix, window, cx)
+                }
                 ModStoreFocus::Mods => self.mod_store_mods_input(input, cols, window, cx),
             },
         }
@@ -169,8 +175,12 @@ impl BpStoreView {
                     .as_ref()
                     .is_some_and(|ms| ms._debounce_task.is_some());
                 self.with_mod_store(|ms| {
-                    ms.focus = ModStoreFocus::Mods;
-                    ms.ix = ms.ix.min(ms.right_item_count().saturating_sub(1));
+                    if ms.tab == ModSourceTab::Installed && ms.right_item_count() == 0 {
+                        ms.focus = ModStoreFocus::InstalledBar(0);
+                    } else {
+                        ms.focus = ModStoreFocus::Mods;
+                        ms.ix = ms.ix.min(ms.right_item_count().saturating_sub(1));
+                    }
                 });
                 self.emit_cue(
                     if input == GamepadInput::Confirm {
@@ -185,6 +195,64 @@ impl BpStoreView {
                 }
             }
             GamepadInput::Left => self.emit_cue(Cue::Bump, cx),
+            _ => {}
+        }
+    }
+
+    fn mod_store_installed_bar_input(
+        &mut self,
+        input: GamepadInput,
+        bar_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((actions, has_games, has_mods)) = self.mod_store.as_ref().map(|ms| {
+            (
+                ms.installed_bar_actions(),
+                !ms.filtered_game_indices().is_empty(),
+                ms.right_item_count() > 0,
+            )
+        }) else {
+            return;
+        };
+        let last = actions.len().saturating_sub(1);
+        let cur = bar_ix.min(last);
+        match input {
+            GamepadInput::Left => {
+                if cur == 0 {
+                    if has_games {
+                        self.with_mod_store(|ms| ms.focus = ModStoreFocus::Games);
+                        self.emit_cue(Cue::Move, cx);
+                    } else {
+                        self.emit_cue(Cue::Bump, cx);
+                    }
+                } else {
+                    self.with_mod_store(|ms| ms.focus = ModStoreFocus::InstalledBar(cur - 1));
+                    self.emit_cue(Cue::Move, cx);
+                }
+            }
+            GamepadInput::Right => {
+                if cur < last {
+                    self.with_mod_store(|ms| ms.focus = ModStoreFocus::InstalledBar(cur + 1));
+                    self.emit_cue(Cue::Move, cx);
+                } else {
+                    self.emit_cue(Cue::Bump, cx);
+                }
+            }
+            GamepadInput::Down => {
+                if has_mods {
+                    self.with_mod_store(|ms| ms.focus = ModStoreFocus::Mods);
+                    self.emit_cue(Cue::Move, cx);
+                } else {
+                    self.emit_cue(Cue::Bump, cx);
+                }
+            }
+            GamepadInput::Up => self.emit_cue(Cue::Bump, cx),
+            GamepadInput::Confirm => {
+                if let Some(&action) = actions.get(cur) {
+                    self.trigger_installed_bar_action(action, window, cx);
+                }
+            }
             _ => {}
         }
     }
@@ -243,6 +311,11 @@ impl BpStoreView {
                     {
                         Some(ix + 1)
                     }
+                    GamepadInput::Up if tab == ModSourceTab::Installed && ix < cols => {
+                        self.with_mod_store(|ms| ms.focus = ModStoreFocus::InstalledBar(0));
+                        self.emit_cue(Cue::Move, cx);
+                        return;
+                    }
                     GamepadInput::Up if total > 0 && ix >= cols => Some(if on_load_more {
                         self.mod_store
                             .as_ref()
@@ -280,7 +353,22 @@ impl BpStoreView {
                     }
                     return;
                 }
-                if tab == ModSourceTab::Installed {
+                if tab == ModSourceTab::Collections {
+                    if let Some(summary) = self
+                        .mod_store
+                        .as_ref()
+                        .and_then(|ms| ms.collections.get(ix).cloned())
+                    {
+                        self.with_mod_store(|ms| {
+                            ms.sheet = Some(ModOverlaySheet::CollectionAction {
+                                summary,
+                                ix: 0,
+                                desktop_notice: None,
+                            });
+                        });
+                        self.emit_cue(Cue::Confirm, cx);
+                    }
+                } else if tab == ModSourceTab::Installed {
                     let entry = self.mod_store.as_ref().and_then(|ms| {
                         let &real = ms.filtered_installed_indices().get(ix)?;
                         ms.installed_items.get(real).cloned()
@@ -319,7 +407,7 @@ impl BpStoreView {
 
     pub(crate) fn cycle_mod_store_sort(&mut self, cx: &mut Context<Self>) {
         if let Some(ms) = &mut self.mod_store
-            && ms.tab != ModSourceTab::Installed
+            && !matches!(ms.tab, ModSourceTab::Installed | ModSourceTab::Collections)
         {
             ms.sort = next_sort(ms.sort);
             self.emit_cue(Cue::Toggle, cx);

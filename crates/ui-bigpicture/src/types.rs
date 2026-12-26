@@ -263,6 +263,8 @@ pub enum Overlay {
     BluetoothSheet,
     /// Compose & Send in-game OSK modal.
     GameOsk,
+    /// 10-foot Wine/Proton prefix browser and quick-switch sheet.
+    Prefixes,
     /// "Power off this computer?" and the like, the same way.
     Power {
         action: irori_services::PowerAction,
@@ -291,6 +293,9 @@ pub enum EditorRow {
     Accent,
     ExpandCover,
     Backdrop,
+    BackdropBlur,
+    BackdropOpacity,
+    AnimatedArtwork,
     HomeShelves,
     SoundPack,
     Reset,
@@ -303,6 +308,9 @@ impl EditorRow {
             EditorRow::HomeShelves => "bp-editor-home-shelves".into(),
             EditorRow::CoverShape => "bp-editor-cover-shape".into(),
             EditorRow::ExpandCover => "bp-editor-expand-cover".into(),
+            EditorRow::BackdropBlur => "bp-editor-backdrop-blur".into(),
+            EditorRow::BackdropOpacity => "bp-editor-backdrop-opacity".into(),
+            EditorRow::AnimatedArtwork => "bp-editor-animated-art".into(),
             EditorRow::SoundPack => "bp-editor-sound-pack".into(),
             other => format!("bp-editor-{other:?}").to_lowercase().into(),
         }
@@ -317,6 +325,9 @@ impl EditorRow {
             EditorRow::Accent => "bigpicture.editor.accent",
             EditorRow::ExpandCover => "bigpicture.editor.expand_cover",
             EditorRow::Backdrop => "bigpicture.editor.backdrop",
+            EditorRow::BackdropBlur => "bigpicture.editor.backdrop_blur",
+            EditorRow::BackdropOpacity => "bigpicture.editor.backdrop_opacity",
+            EditorRow::AnimatedArtwork => "bigpicture.editor.animated_art",
             EditorRow::HomeShelves => "bigpicture.editor.home_shelves",
             EditorRow::SoundPack => "bigpicture.editor.sound_pack",
             EditorRow::Reset => "bigpicture.editor.reset_defaults",
@@ -535,7 +546,7 @@ pub fn visible_frame_gen_methods(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PerfRow {
     SteamApply,
-    RtssInstall,
+    RtssStatus,
     HudEnabled,
     HudPreset,
     HudPosition,
@@ -543,8 +554,6 @@ pub enum PerfRow {
     HudOrientation,
     FpsLimit,
     FpsLimitMethod,
-    RtssFramePacing,
-    RtssMaxPrecision,
     Vsync,
     FontScale,
     BgAlpha,

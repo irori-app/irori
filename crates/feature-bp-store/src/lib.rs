@@ -416,8 +416,13 @@ impl BpStoreView {
             #[cfg(feature = "feature-mods")]
             Overlay::ModStore => Some(match self.mod_store.as_ref() {
                 None => vec![close()],
-                Some(ms) if ms.detail.is_some() || ms.confirm_remove.is_some() => {
+                Some(ms)
+                    if ms.detail.is_some() || ms.confirm_remove.is_some() || ms.sheet.is_some() =>
+                {
                     vec![select(), back()]
+                }
+                Some(ms) if matches!(ms.focus, mod_store::ModStoreFocus::InstalledBar(_)) => {
+                    vec![select(), switch_tab(), back()]
                 }
                 Some(ms) if ms.focus == mod_store::ModStoreFocus::Games => vec![
                     one(Confirm, "bigpicture.mods.browse_mods"),
@@ -428,6 +433,8 @@ impl BpStoreView {
                 Some(ms) => {
                     let (confirm_key, alt_key) = if ms.tab == mod_store::ModSourceTab::Installed {
                         ("bigpicture.mods.toggle_hint", "bigpicture.mods.remove")
+                    } else if ms.tab == mod_store::ModSourceTab::Collections {
+                        ("bigpicture.hint.details", "bigpicture.mods.tab.collections")
                     } else {
                         ("bigpicture.hint.details", "bigpicture.action.install")
                     };

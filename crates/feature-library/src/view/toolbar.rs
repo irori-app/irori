@@ -195,11 +195,10 @@ impl LibraryView {
         let multi_account_stores: Vec<(Runner, Vec<(String, String)>)> = {
             let accounts_model = models(cx).accounts.read(cx);
             Runner::ALL
-                .iter()
-                .copied()
+                .into_iter()
                 .filter_map(|runner| {
                     let signed_in: Vec<(String, String)> = accounts_model
-                        .accounts(runner)
+                        .accounts(&runner)
                         .iter()
                         .filter(|a| a.signed_in)
                         .map(|a| {
@@ -256,7 +255,8 @@ impl LibraryView {
                                     m.update(
                                         move |f| {
                                             if let Some(prev_acc) = &prev
-                                                && f.store == StoreFilter::Store(prev_acc.runner)
+                                                && f.store
+                                                    == StoreFilter::Store(prev_acc.runner.clone())
                                             {
                                                 f.store = StoreFilter::All;
                                             }
@@ -268,7 +268,7 @@ impl LibraryView {
                             }),
                     );
                     for (runner, list) in &multi_account_stores {
-                        let runner = *runner;
+                        let runner = runner.clone();
                         menu = menu.separator();
                         for (account_id, display_name) in list {
                             let label = if several_stores {
@@ -279,15 +279,15 @@ impl LibraryView {
                             let checked = active_account
                                 .as_ref()
                                 .is_some_and(|a| a.runner == runner && a.account_id == *account_id);
-                            let pick_entity = filters_entity.clone();
-                            let picked_id = account_id.clone();
+                            let (pick_entity, picked_id, picked_runner) =
+                                (filters_entity.clone(), account_id.clone(), runner.clone());
                             menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(
                                 move |_, _, cx| {
-                                    let id = picked_id.clone();
+                                    let (id, runner) = (picked_id.clone(), picked_runner.clone());
                                     pick_entity.update(cx, |m, cx| {
                                         m.update(
                                             move |f| {
-                                                f.store = StoreFilter::Store(runner);
+                                                f.store = StoreFilter::Store(runner.clone());
                                                 f.account = Some(AccountFilter {
                                                     runner,
                                                     account_id: id,

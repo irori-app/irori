@@ -85,7 +85,7 @@ pub(crate) fn start(cx: &mut TestAppContext) -> (Backend, Arc<SideloadStore>) {
     isolate_paths();
     cx.executor().allow_parking();
     let store_dir = Paths::get()
-        .store_config_dir(irori_core::Runner::Sideload)
+        .store_config_dir(&irori_core::Runner::Sideload)
         .join(format!(
             "test-{}",
             NEXT_STORE.fetch_add(1, Ordering::Relaxed)

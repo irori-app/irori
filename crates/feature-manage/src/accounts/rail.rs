@@ -10,6 +10,7 @@ use irori_ui::style::{ICON_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{elevation_shadow, hairline_color, hairline_strong, popover_frame};
 use irori_ui::theme::UiColors;
 
+use super::model::{store_display_name, store_icon_for};
 use super::widgets::{RailRowProps, rail_row};
 use super::*;
 
@@ -41,7 +42,11 @@ impl Render for DraggedStore {
                     .xsmall()
                     .text_color(theme.muted_foreground),
             )
-            .child(store_icon(self.runner).small().text_color(theme.foreground))
+            .child(
+                store_icon_for(&self.runner, cx)
+                    .small()
+                    .text_color(theme.foreground),
+            )
             .child(self.name.clone())
     }
 }
@@ -128,8 +133,8 @@ impl AccountsView {
         reorder: Option<ConnectedReorderCtx>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let runner = card_data.runner;
-        let is_selected = self.selected == Some(SourceSelection::Store(runner));
+        let runner = card_data.runner.clone();
+        let is_selected = self.selected == Some(SourceSelection::Store(runner.clone()));
         let is_connected = classify_card(card_data) == AccountSection::Connected;
         let has_expired =
             card_data.expired.is_some() || card_data.accounts.iter().any(|a| a.expired.is_some());
@@ -147,12 +152,14 @@ impl AccountsView {
             None
         };
 
+        let display_name = store_display_name(&runner, cx);
         let row = rail_row(
             RailRowProps {
                 id: format!("account-{}", runner.id()).into(),
-                icon: store_icon(runner),
-                halo_tone: (is_connected || is_selected).then(|| model::store_accent(runner, cx)),
-                label: runner.store_name().into(),
+                icon: store_icon_for(&runner, cx),
+                halo_tone: (is_connected || is_selected)
+                    .then(|| model::store_accent(runner.clone(), cx)),
+                label: display_name.clone(),
                 selected: is_selected,
                 active: is_connected,
                 muted_label: card_data.disabled,
@@ -166,9 +173,12 @@ impl AccountsView {
                 dot,
                 count: is_connected.then_some(card_data.games),
                 trailing: None,
-                on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                    this.select_source(SourceSelection::Store(runner), cx);
-                })),
+                on_click: {
+                    let click_runner = runner.clone();
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.select_source(SourceSelection::Store(click_runner.clone()), cx);
+                    }))
+                },
             },
             cx,
         );
@@ -178,14 +188,15 @@ impl AccountsView {
         };
 
         let dragged = DraggedStore {
-            runner,
-            name: SharedString::from(runner.store_name()),
+            runner: runner.clone(),
+            name: display_name,
         };
         let view = cx.entity().downgrade();
+        let drop_runner = runner.clone();
         row.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
             .drag_over::<DraggedStore>(|style, _, _, cx| style.bg(cx.theme().drop_target))
             .on_drop(cx.listener(move |this, d: &DraggedStore, _, cx| {
-                this.drop_connected_store(d.runner, runner, cx);
+                this.drop_connected_store(d.runner.clone(), drop_runner.clone(), cx);
             }))
             .context_menu(move |mut menu, _, cx| {
                 let theme = cx.theme();
@@ -194,36 +205,39 @@ impl AccountsView {
                 let warn_c = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
                 if ctx.index > 0 {
                     let v = view.clone();
+                    let r = runner.clone();
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.accounts.priority.move_up"))
                             .icon(Icon::new(IconName::ChevronUp).text_color(info_c))
                             .on_click(move |_, _, cx| {
                                 let _ = v.update(cx, |this, cx| {
-                                    this.shift_connected_store(runner, -1, cx);
+                                    this.shift_connected_store(r.clone(), -1, cx);
                                 });
                             }),
                     );
                 }
                 if ctx.index + 1 < ctx.total {
                     let v = view.clone();
+                    let r = runner.clone();
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.accounts.priority.move_down"))
                             .icon(Icon::new(IconName::ChevronDown).text_color(info_c))
                             .on_click(move |_, _, cx| {
                                 let _ = v.update(cx, |this, cx| {
-                                    this.shift_connected_store(runner, 1, cx);
+                                    this.shift_connected_store(r.clone(), 1, cx);
                                 });
                             }),
                     );
                 }
                 if ctx.index > 0 {
                     let v = view.clone();
+                    let r = runner.clone();
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.accounts.priority.move_top"))
                             .icon(Icon::new(IconName::ArrowUp).text_color(primary_c))
                             .on_click(move |_, _, cx| {
                                 let _ = v.update(cx, |this, cx| {
-                                    this.move_connected_store_to_top(runner, cx);
+                                    this.move_connected_store_to_top(r.clone(), cx);
                                 });
                             }),
                     );
@@ -334,7 +348,7 @@ impl AccountsView {
         rail_row(
             RailRowProps {
                 id: "launcher-rail-xbox".into(),
-                icon: store_icon(Runner::Xbox),
+                icon: store_icon(&Runner::Xbox),
                 halo_tone: (active || is_selected).then_some(c.success),
                 label: irori_ui::store_ports::launchers::XBOX_APP.into(),
                 selected: is_selected,
@@ -400,9 +414,9 @@ impl AccountsView {
             .iter()
             .map(|c| {
                 (
-                    c.runner,
-                    SharedString::from(c.runner.store_name()),
-                    self.selected == Some(SourceSelection::Store(c.runner)),
+                    c.runner.clone(),
+                    SharedString::from(c.runner.store_name().to_string()),
+                    self.selected == Some(SourceSelection::Store(c.runner.clone())),
                 )
             })
             .collect();
@@ -489,7 +503,7 @@ impl AccountsView {
                                         trailing: None,
                                         on_click: Box::new(move |_, _, cx| {
                                             let _ = view.update(cx, |this, cx| {
-                                                this.select_source(selection, cx);
+                                                this.select_source(selection.clone(), cx);
                                             });
                                         }),
                                     },
@@ -501,10 +515,10 @@ impl AccountsView {
                             .map(|(runner, name, selected)| {
                                 build_row(
                                     format!("account-{}", runner.id()),
-                                    store_icon(*runner),
+                                    store_icon(runner),
                                     name.clone(),
                                     *selected,
-                                    SourceSelection::Store(*runner),
+                                    SourceSelection::Store(runner.clone()),
                                 )
                             })
                             .collect();

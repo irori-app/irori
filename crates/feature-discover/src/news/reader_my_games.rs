@@ -105,7 +105,7 @@ impl NewsSection {
         let (game_id, game_title) = (entry.game_id.clone(), entry.title.clone());
 
         let can_update =
-            is_installed && has_update && backend(cx).store_manages_installs(game_id.runner);
+            is_installed && has_update && backend(cx).store_manages_installs(&game_id.runner);
         let (btn_id, btn_icon, btn_label, btn_primary) = if is_playing {
             (
                 "news-reader-stop",
@@ -245,7 +245,7 @@ impl NewsSection {
             &entry.item.tags,
         );
         let (badge_tone, badge_label) = badge_style(badge, cx);
-        let store_label = store_chip_label(entry.store, entry.via_steam);
+        let store_label = store_chip_label(entry.store.clone(), entry.via_steam);
         let duration = t_args(
             "manage.news.gaming.read_minutes",
             &[("minutes", &prep.read_minutes.max(1).to_string())],

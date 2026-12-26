@@ -1,6 +1,7 @@
 //! Safe `.irori-pack.zip` archive extraction and confined removal via
 //! `irori_core::archive_guard` and `irori_core::fs_guard`.
 
+use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,11 @@ pub const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// Maximum archive entry count.
 pub const MAX_ARCHIVE_ENTRIES: usize = 256;
+/// Maximum unpacked-to-compressed expansion ratio enforced past [`RATIO_CHECK_FLOOR_BYTES`].
+pub const MAX_DECOMPRESSION_RATIO: u64 = 100;
+/// Minimum unpacked allowance before decompression-ratio enforcement triggers so
+/// small, legitimate JSON/SVG assets succeed.
+pub const RATIO_CHECK_FLOOR_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstalledPack {
@@ -31,6 +37,10 @@ pub struct InstalledPack {
 pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<InstalledPack> {
     let file = std::fs::File::open(archive_path)
         .with_context(|| format!("open pack archive {}", archive_path.display()))?;
+    let archive_bytes = file
+        .metadata()
+        .with_context(|| format!("stat pack archive {}", archive_path.display()))?
+        .len();
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         bail!(
@@ -39,42 +49,129 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
         );
     }
 
-    // 1. Validate manifest.json first before extracting anything.
+    // 1. Reject symlinks, unsafe paths, duplicate entries, and case-insensitive
+    //    collisions across the entire archive before reading manifest.json.
+    validate_archive_entries(&mut zip)?;
+
+    // 2. Validate manifest.json first before extracting anything.
     let manifest = read_and_validate_manifest(&mut zip)?;
 
     std::fs::create_dir_all(packs_root)
         .with_context(|| format!("create packs root {}", packs_root.display()))?;
-    let staging = packs_root.join(format!(".staging-{}", manifest.id));
-    if staging.exists() {
-        remove_confined(packs_root, &staging)?;
-    }
-    std::fs::create_dir_all(&staging)
+    let staging = packs_root.join(staging_dir_name(&manifest.id));
+    std::fs::create_dir(&staging)
         .with_context(|| format!("create staging dir {}", staging.display()))?;
 
-    let result = extract_entries(&mut zip, &staging)
+    let result = extract_entries(&mut zip, &staging, archive_bytes)
         .and_then(|()| validate_pack_palettes(&staging, &manifest));
 
     if let Err(err) = result {
-        if let Err(clean_err) = remove_confined(packs_root, &staging) {
-            tracing::warn!(
-                "failed cleaning pack staging dir {}: {clean_err:#}",
-                staging.display()
-            );
-        }
+        cleanup_staging(packs_root, &staging);
         return Err(err);
     }
 
     let final_dir = packs_root.join(&manifest.id);
-    if final_dir.exists() {
-        remove_confined(packs_root, &final_dir)?;
+    if std::fs::symlink_metadata(&final_dir).is_ok()
+        && let Err(err) = remove_confined(packs_root, &final_dir)
+    {
+        cleanup_staging(packs_root, &staging);
+        return Err(err);
     }
-    std::fs::rename(&staging, &final_dir)
-        .with_context(|| format!("promote pack {} into {}", manifest.id, final_dir.display()))?;
+    if let Err(err) = std::fs::rename(&staging, &final_dir)
+        .with_context(|| format!("promote pack {} into {}", manifest.id, final_dir.display()))
+    {
+        cleanup_staging(packs_root, &staging);
+        return Err(err);
+    }
 
     Ok(InstalledPack {
         manifest,
         dir: final_dir,
     })
+}
+
+pub(crate) fn staging_dir_name(pack_id: &str) -> String {
+    format!(".staging-{pack_id}-{}", uuid::Uuid::new_v4())
+}
+
+fn cleanup_staging(packs_root: &Path, staging: &Path) {
+    if let Err(clean_err) = remove_confined(packs_root, staging) {
+        tracing::warn!(
+            "failed cleaning pack staging dir {}: {clean_err:#}",
+            staging.display()
+        );
+    }
+}
+
+fn ratio_byte_cap(compressed_bytes: u64, hard_max: u64) -> u64 {
+    compressed_bytes
+        .saturating_mul(MAX_DECOMPRESSION_RATIO)
+        .max(RATIO_CHECK_FLOOR_BYTES)
+        .min(hard_max)
+}
+
+fn normalized_entry_key(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn validate_archive_entries<R: std::io::Read + std::io::Seek>(
+    zip: &mut ZipArchive<R>,
+) -> Result<()> {
+    if zip.metadata().has_duplicate_names() {
+        bail!("duplicate or case-colliding entries in pack archive");
+    }
+    let mut seen_paths: HashMap<String, String> = HashMap::with_capacity(zip.len());
+    let mut seen_dirs: HashSet<String> = HashSet::new();
+    let mut seen_files: HashSet<String> = HashSet::new();
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).context("read zip entry")?;
+        let raw_name = entry.name().ok().map(|s| s.into_owned());
+        if entry.is_symlink() {
+            bail!(
+                "symlinks are forbidden in declarative packs: {}",
+                raw_name.as_deref().unwrap_or("<non-utf8>")
+            );
+        }
+        let Some(rel) = zip_entry_path(entry.enclosed_name(), raw_name.as_deref()) else {
+            bail!(
+                "unsafe entry path in pack archive: {}",
+                raw_name.as_deref().unwrap_or("<non-utf8>")
+            );
+        };
+        let key = normalized_entry_key(&rel);
+        let display = rel.display().to_string();
+        if let Some(prev) = seen_paths.insert(key.clone(), display.clone()) {
+            bail!(
+                "duplicate or case-colliding entry in pack archive: `{display}` conflicts with `{prev}`"
+            );
+        }
+        // Check parent directory prefixes against already-seen files so a file
+        // cannot collide with a directory prefix case-insensitively.
+        let mut prefix = String::new();
+        let parts: Vec<&str> = key.split('/').collect();
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            if seen_files.contains(&prefix) {
+                bail!("entry path `{display}` collides with file `{prefix}` in pack archive");
+            }
+            seen_dirs.insert(prefix.clone());
+        }
+        if entry.is_dir() {
+            seen_dirs.insert(key);
+        } else {
+            if seen_dirs.contains(&key) {
+                bail!("file entry `{display}` collides with directory in pack archive");
+            }
+            seen_files.insert(key);
+        }
+    }
+    Ok(())
 }
 
 /// Confined removal of a pack directory inside `packs_root` guarded by `fs_guard`.
@@ -121,20 +218,29 @@ fn read_and_validate_manifest<R: std::io::Read + std::io::Seek>(
     if entry.is_symlink() {
         bail!("pack manifest.json cannot be a symlink");
     }
+    let ratio_cap = ratio_byte_cap(entry.compressed_size(), MAX_MANIFEST_BYTES as u64);
+    if entry.size() > ratio_cap {
+        bail!("pack manifest.json exceeds size or decompression ratio limit ({ratio_cap} bytes)");
+    }
     let mut buf = Vec::new();
-    let limit = (MAX_MANIFEST_BYTES as u64) + 1;
+    let limit = ratio_cap.saturating_add(1);
     entry
         .by_ref()
         .take(limit)
         .read_to_end(&mut buf)
         .context("read pack manifest.json")?;
+    if buf.len() as u64 > ratio_cap {
+        bail!("pack manifest.json exceeds size or decompression ratio limit ({ratio_cap} bytes)");
+    }
     PackManifest::parse_bytes(&buf)
 }
 
 fn extract_entries<R: std::io::Read + std::io::Seek>(
     zip: &mut ZipArchive<R>,
     dest: &Path,
+    archive_bytes: u64,
 ) -> Result<()> {
+    let archive_ratio_cap = ratio_byte_cap(archive_bytes, MAX_PACK_UNPACKED_BYTES);
     let mut total_bytes: u64 = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).context("read zip entry")?;
@@ -158,6 +264,20 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
                 .with_context(|| format!("create dir {}", out_path.display()))?;
             continue;
         }
+        let entry_ratio_cap = ratio_byte_cap(entry.compressed_size(), MAX_ASSET_BYTES);
+        if entry.size() > MAX_ASSET_BYTES {
+            bail!(
+                "pack entry `{}` exceeds {} byte single-asset limit",
+                rel.display(),
+                MAX_ASSET_BYTES
+            );
+        }
+        if entry.size() > entry_ratio_cap {
+            bail!(
+                "pack entry `{}` exceeds safe decompression ratio limit ({MAX_DECOMPRESSION_RATIO}:1)",
+                rel.display()
+            );
+        }
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("create parent {}", parent.display()))?;
@@ -180,8 +300,19 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
                     MAX_ASSET_BYTES
                 );
             }
+            if entry_bytes > entry_ratio_cap {
+                bail!(
+                    "pack entry `{}` exceeds safe decompression ratio limit ({MAX_DECOMPRESSION_RATIO}:1)",
+                    rel.display()
+                );
+            }
             if total_bytes > MAX_PACK_UNPACKED_BYTES {
                 bail!("pack archive exceeds {MAX_PACK_UNPACKED_BYTES} byte uncompressed limit");
+            }
+            if total_bytes > archive_ratio_cap {
+                bail!(
+                    "pack archive exceeds safe decompression ratio limit ({MAX_DECOMPRESSION_RATIO}:1)"
+                );
             }
             std::io::Write::write_all(&mut out, &buf[..n])
                 .with_context(|| format!("write {}", out_path.display()))?;
@@ -330,5 +461,160 @@ mod tests {
         assert!(uninstall_pack_dir(&packs_root, &packs_root).is_err());
         uninstall_pack_dir(&packs_root, &installed.dir).unwrap();
         assert!(!installed.dir.exists());
+    }
+
+    #[test]
+    fn rejects_duplicate_entries_and_case_insensitive_collisions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let packs_root = tmp.path().join("packs");
+        let manifest = br#"{
+            "manifest_version": 1,
+            "id": "community.collide",
+            "name": "Collide",
+            "version": "1.0.0",
+            "targets": ["desktop"]
+        }"#;
+
+        // Exact normalized duplicate (`manifest.json` and `./manifest.json`) rejected.
+        let norm_dup_zip = tmp.path().join("norm-dup.irori-pack.zip");
+        write_zip(
+            &norm_dup_zip,
+            &[("manifest.json", manifest), ("./manifest.json", manifest)],
+        );
+        let err = install_pack_archive(&norm_dup_zip, &packs_root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("duplicate or case-colliding"),
+            "unexpected error: {err:#}"
+        );
+
+        // Raw byte-identical duplicate ZIP entry (as crafted by external tools) rejected.
+        let raw_dup_zip = tmp.path().join("raw-dup.irori-pack.zip");
+        write_zip(
+            &raw_dup_zip,
+            &[("manifest.json", manifest), ("Xanifest.json", manifest)],
+        );
+        let mut raw_bytes = std::fs::read(&raw_dup_zip).unwrap();
+        let needle = b"Xanifest.json";
+        let repl = b"manifest.json";
+        for i in 0..=raw_bytes.len().saturating_sub(needle.len()) {
+            if &raw_bytes[i..i + needle.len()] == needle {
+                raw_bytes[i..i + needle.len()].copy_from_slice(repl);
+            }
+        }
+        std::fs::write(&raw_dup_zip, raw_bytes).unwrap();
+        let err = install_pack_archive(&raw_dup_zip, &packs_root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("duplicate or case-colliding"),
+            "unexpected error: {err:#}"
+        );
+
+        // Case-insensitive root collision (`Manifest.json` vs `manifest.json`) rejected.
+        let case_zip = tmp.path().join("case.irori-pack.zip");
+        write_zip(
+            &case_zip,
+            &[("manifest.json", manifest), ("Manifest.json", b"{}")],
+        );
+        let err = install_pack_archive(&case_zip, &packs_root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("duplicate or case-colliding"),
+            "unexpected error: {err:#}"
+        );
+
+        // Case-insensitive nested collision rejected.
+        let nested_zip = tmp.path().join("nested.irori-pack.zip");
+        write_zip(
+            &nested_zip,
+            &[
+                ("manifest.json", manifest),
+                ("desktop/palette.json", b"{}"),
+                ("Desktop/Palette.json", b"{}"),
+            ],
+        );
+        assert!(install_pack_archive(&nested_zip, &packs_root).is_err());
+
+        // File vs directory prefix collision rejected.
+        let prefix_zip = tmp.path().join("prefix.irori-pack.zip");
+        write_zip(
+            &prefix_zip,
+            &[
+                ("manifest.json", manifest),
+                ("desktop", b"file"),
+                ("Desktop/palette.json", b"{}"),
+            ],
+        );
+        assert!(install_pack_archive(&prefix_zip, &packs_root).is_err());
+    }
+
+    #[test]
+    fn staging_dir_uses_unique_uuid_suffix() {
+        let first = staging_dir_name("community.midnight");
+        let second = staging_dir_name("community.midnight");
+        assert_ne!(first, second);
+        let suffix = first
+            .strip_prefix(".staging-community.midnight-")
+            .expect("uuid staging prefix");
+        assert!(uuid::Uuid::parse_str(suffix).is_ok());
+    }
+
+    #[test]
+    fn rejects_decompression_ratio_bomb_and_alpha_invisible_palette() {
+        let tmp = tempfile::tempdir().unwrap();
+        let packs_root = tmp.path().join("packs");
+
+        // 512 KiB of zeros deflates to ~550 bytes (ratio ~950:1 > 100:1).
+        let bomb_payload = vec![0u8; 512 * 1024];
+        let bomb_zip = tmp.path().join("bomb.irori-pack.zip");
+        {
+            let file = std::fs::File::create(&bomb_zip).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("manifest.json", opts).unwrap();
+            zip.write_all(
+                br#"{
+                    "manifest_version": 1,
+                    "id": "community.bomb",
+                    "name": "Bomb",
+                    "version": "1.0.0",
+                    "targets": ["desktop"]
+                }"#,
+            )
+            .unwrap();
+            zip.start_file("assets/zeros.bin", opts).unwrap();
+            zip.write_all(&bomb_payload).unwrap();
+            zip.finish().unwrap();
+        }
+        let err = install_pack_archive(&bomb_zip, &packs_root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("decompression ratio"),
+            "unexpected error: {err:#}"
+        );
+        // No leftover staging directories remain after rejection.
+        let leftover: Vec<_> = std::fs::read_dir(&packs_root).unwrap().flatten().collect();
+        assert!(leftover.is_empty());
+
+        // Archive palette with near-transparent foreground fails contrast check.
+        let alpha_zip = tmp.path().join("alpha.irori-pack.zip");
+        write_zip(
+            &alpha_zip,
+            &[
+                (
+                    "manifest.json",
+                    br#"{
+                        "manifest_version": 1,
+                        "id": "community.alpha",
+                        "name": "Alpha",
+                        "version": "1.0.0",
+                        "targets": ["desktop"],
+                        "desktop": { "palette": "desktop/palette.json" }
+                    }"#,
+                ),
+                (
+                    "desktop/palette.json",
+                    br##"{"background":"#000000","foreground":"#FFFFFF02"}"##,
+                ),
+            ],
+        );
+        assert!(install_pack_archive(&alpha_zip, &packs_root).is_err());
     }
 }

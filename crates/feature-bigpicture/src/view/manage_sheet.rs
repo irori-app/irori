@@ -27,6 +27,7 @@ pub(crate) enum ManageRow {
     BackupSaves,
     BackupPrefix,
     RestorePrefix,
+    WinePrefixes,
     ExportSettings,
     ImportSettings,
     CopySettingsFrom,
@@ -53,7 +54,7 @@ impl BigPictureView {
         let Some(game) = self.find_game(id) else {
             return vec![ManageRow::PlayStatus];
         };
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
+        let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let playing = irori_ui::models(cx).statuses.read(cx).is_playing(id);
         let non_local = !matches!(id.runner, Runner::Sideload | Runner::Emulation);
         let mut rows = vec![ManageRow::PlayStatus];
@@ -66,7 +67,11 @@ impl BigPictureView {
                         .unwrap_or(irori_core::InstallPlatform::Windows),
                 );
             if uses_wine {
-                rows.extend([ManageRow::BackupPrefix, ManageRow::RestorePrefix]);
+                rows.extend([
+                    ManageRow::WinePrefixes,
+                    ManageRow::BackupPrefix,
+                    ManageRow::RestorePrefix,
+                ]);
             }
             if managed && non_local {
                 rows.extend([ManageRow::Repair, ManageRow::MoveInstall]);
@@ -132,7 +137,7 @@ impl BigPictureView {
                     .settings
                     .read(cx)
                     .app
-                    .install_folder(id.runner),
+                    .install_folder(&id.runner),
             )
         };
         match row {
@@ -145,12 +150,15 @@ impl BigPictureView {
             }
             ManageRow::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
             ManageRow::RestorePrefix => self.open_bp_restore_prefix_picker(id, window, cx),
+            ManageRow::WinePrefixes => {
+                self.open_system_sheet(irori_ui_bigpicture::hooks::SystemSheet::Prefixes, cx);
+            }
             ManageRow::ExportSettings => self.open_bp_export_settings(id, window, cx),
             ManageRow::ImportSettings => self.open_bp_import_settings(id, window, cx),
             ManageRow::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
             ManageRow::Repair => {
                 self.overlay = None;
-                if irori_ui::backend(cx).store_manages_installs(id.runner) {
+                if irori_ui::backend(cx).store_manages_installs(&id.runner) {
                     self.repair_game(id, window, cx);
                 } else {
                     self.run_client_action(id, ClientAction::Verify, window, cx);
@@ -186,28 +194,7 @@ impl BigPictureView {
             }
             ManageRow::Mods => self.open_mod_store(Some(id), cx),
             ManageRow::PreviewVideo | ManageRow::ThemeMusic => {
-                let is_video = row == ManageRow::PreviewVideo;
-                let prefs = &irori_ui::models(cx).settings.read(cx).app.ambient_media;
-                let start = if is_video {
-                    prefs.last_video_dir.as_deref()
-                } else {
-                    prefs.last_music_dir.as_deref()
-                }
-                .map(std::path::PathBuf::from)
-                .filter(|p| p.is_dir())
-                .unwrap_or_default();
-                let (title, target) = if is_video {
-                    (
-                        t("bigpicture.media.preview_video"),
-                        FilePickerTarget::PreviewVideo(id),
-                    )
-                } else {
-                    (
-                        t("bigpicture.media.theme_music"),
-                        FilePickerTarget::ThemeMusic(id),
-                    )
-                };
-                self.open_file_picker(title, start, target, cx);
+                self.open_game_media_picker(id, row == ManageRow::PreviewVideo, cx);
             }
             ManageRow::DownloadMedia => {
                 self.overlay = None;
@@ -304,6 +291,12 @@ impl BigPictureView {
                 "bp-mng-restore-prefix",
                 IconName::ArchiveRestore,
                 "bigpicture.manage.restore_prefix",
+                false,
+            ),
+            ManageRow::WinePrefixes => (
+                "bp-mng-wine-prefixes",
+                IconName::Wine,
+                "bigpicture.prefixes.title",
                 false,
             ),
             ManageRow::ExportSettings => (

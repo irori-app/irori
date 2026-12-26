@@ -177,7 +177,7 @@ impl BigPictureView {
         if action == GameAction::Install
             && page_for_game.is_some()
             && !crate::model::is_romm_game(&game.id())
-            && irori_ui::backend(cx).store_manages_installs(game.runner())
+            && irori_ui::backend(cx).store_manages_installs(game.runner_ref())
             && game.third_party_managed_app.is_none()
         {
             self.open_install_sheet(game, platform, cx);

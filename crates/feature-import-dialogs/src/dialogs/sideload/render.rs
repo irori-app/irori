@@ -383,13 +383,16 @@ impl Render for SideloadDialog {
             !emulated && !flatpak && !ms_store && self.platform == SideloadPlatform::Browser;
         let windows =
             !emulated && !flatpak && !ms_store && self.platform == SideloadPlatform::Windows;
+        let not_installed = self.is_not_installed_mode();
         let (c, active_fg) = (UiColors::of(cx), active_accent(cx));
         let hints = self.render_hints(cx);
-        let installer_panel = windows.then(|| self.render_installer_state(cx)).flatten();
+        let installer_panel = (windows && !not_installed)
+            .then(|| self.render_installer_state(cx))
+            .flatten();
         let compat_card = self
             .wine
             .clone()
-            .filter(|_| windows)
+            .filter(|_| windows && !not_installed)
             .map(|w| self.render_compatibility_card(w, cx));
         let launch_card = (!emulated).then(|| self.render_launch_details_card(window, cx));
         let artwork_panel = self.render_artwork_panel(window, cx);
@@ -420,12 +423,18 @@ impl Render for SideloadDialog {
             let picker = self.render_ms_store_section(window, cx);
             form = form.child(field().label_indent(false).child(picker));
         } else if !browser {
-            let exec_block = self.render_executable_field(windows, active_fg, c, window, cx);
-            form = form
-                .child(field().label_indent(false).child(exec_block))
-                .when_some(installer_panel, |f, panel| {
-                    f.child(field().label_indent(false).child(panel))
-                });
+            if self.can_be_not_installed() {
+                let toggle = self.render_not_installed_toggle(cx);
+                form = form.child(field().label_indent(false).child(toggle));
+            }
+            if !not_installed {
+                let exec_block = self.render_executable_field(windows, active_fg, c, window, cx);
+                form = form
+                    .child(field().label_indent(false).child(exec_block))
+                    .when_some(installer_panel, |f, panel| {
+                        f.child(field().label_indent(false).child(panel))
+                    });
+            }
         } else {
             form = form.child(
                 field()

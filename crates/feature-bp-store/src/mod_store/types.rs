@@ -21,24 +21,27 @@ pub enum ModSourceTab {
     Thunderstore,
     GameBanana,
     Nexus,
+    Collections,
 }
 
 impl ModSourceTab {
-    pub const STEAM_TABS: [Self; 6] = [
+    pub const STEAM_TABS: [Self; 7] = [
         Self::All,
         Self::Installed,
         Self::Workshop,
         Self::Thunderstore,
         Self::GameBanana,
         Self::Nexus,
+        Self::Collections,
     ];
 
-    pub const NON_STEAM_TABS: [Self; 5] = [
+    pub const NON_STEAM_TABS: [Self; 6] = [
         Self::All,
         Self::Installed,
         Self::Thunderstore,
         Self::GameBanana,
         Self::Nexus,
+        Self::Collections,
     ];
 
     pub fn visible_for_game(is_steam: bool) -> &'static [Self] {
@@ -69,6 +72,7 @@ impl ModSourceTab {
             Self::Thunderstore => SharedString::new_static("Thunderstore"),
             Self::GameBanana => SharedString::new_static("GameBanana"),
             Self::Nexus => SharedString::new_static("Nexus"),
+            Self::Collections => t("bigpicture.mods.tab.collections"),
         }
     }
 }
@@ -90,7 +94,33 @@ pub(crate) fn next_sort(sort: StoreModSort) -> StoreModSort {
 pub enum ModStoreFocus {
     #[default]
     Games,
+    InstalledBar(usize),
     Mods,
+}
+
+/// Active secondary sheet inside Big Picture's Mod Hub (`Overlay::ModStore`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModOverlaySheet {
+    /// Advanced deployment, LOOT, updates, and per-mod root controls.
+    Advanced { ix: usize },
+    /// Configured external mod tools, prefix health, launch confirm, and output promotion.
+    Tools {
+        ix: usize,
+        confirm_tool_id: Option<String>,
+        confirm_ix: usize,
+    },
+    /// Collection install sheet (Premium 1-click auto-FOMOD vs Desktop-required notice).
+    CollectionAction {
+        summary: irori_services_mods::CollectionSummary,
+        ix: usize,
+        desktop_notice: Option<SharedString>,
+    },
+}
+
+/// True for 21:9 (`2560x1080`) and 32:9 (`3840x1080`) viewports where Big Picture
+/// mod sheets render side-by-side instead of single stacked sheets.
+pub(crate) fn is_ultrawide(m: irori_ui_bigpicture::layout::Metrics) -> bool {
+    m.width / m.height.max(1.0) >= 2.05
 }
 
 pub(crate) fn format_version(v: &str) -> String {

@@ -1,19 +1,16 @@
-//! Real-binary integration test spawning `irori-ext-host`, loading a JS
-//! extension over `Content-Length` JSON-RPC 2.0 stdio pipes, invoking hooks,
-//! and shutting down cleanly with exit code 0.
+//! Real-binary integration tests spawning `irori-ext-host` over `Content-Length`
+//! JSON-RPC 2.0 stdio pipes, verifying async JS + host reverse-RPC, bundle and
+//! deadline enforcement, and immediate clean exit on stdin EOF.
 
 use std::process::Stdio;
 use std::time::Duration;
 
-use irori_helper_ipc::content_length_rpc::{
-    DEFAULT_MAX_FRAME_BYTES, RpcRequest, RpcResponse, read_json_frame, write_json_frame,
-};
+use irori_helper_ipc::multiplex::{RpcCallError, RpcEndpoint, RpcTransportConfig};
 use serde_json::json;
-use tokio::io::BufReader;
 use tokio::process::Command;
 
 #[tokio::test]
-async fn ext_host_binary_runs_js_extension_and_exits_cleanly() {
+async fn ext_host_binary_runs_async_js_reverse_rpc_and_exits_cleanly() {
     let exe = env!("CARGO_BIN_EXE_irori-ext-host");
     let mut child = Command::new(exe)
         .stdin(Stdio::piped())
@@ -23,85 +20,138 @@ async fn ext_host_binary_runs_js_extension_and_exits_cleanly() {
         .spawn()
         .expect("spawn irori-ext-host");
 
-    let mut stdin = child.stdin.take().expect("piped stdin");
+    let stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
-    let mut reader = BufReader::new(stdout);
+    let (client, mut incoming) = RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host());
 
-    let ping = RpcRequest::new(1, "ping", json!({}));
-    write_json_frame(&mut stdin, &ping, DEFAULT_MAX_FRAME_BYTES)
+    let host_rev = tokio::spawn(async move {
+        while let Some(inc) = incoming.recv().await {
+            let tag = inc.request.params["tag"].as_str().unwrap_or("");
+            inc.responder
+                .ok(json!({ "enriched": format!("Verified:{tag}") }))
+                .await
+                .expect("reply to reverse-RPC");
+        }
+    });
+
+    let pong = client
+        .call("ping", json!({}), Duration::from_secs(5))
         .await
-        .expect("send ping");
-    let pong: RpcResponse = tokio::time::timeout(
-        Duration::from_secs(5),
-        read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES),
-    )
-    .await
-    .expect("ping timeout")
-    .expect("read pong")
-    .expect("non-EOF pong");
-    assert_eq!(pong.result, Some(json!({ "ok": true, "loaded": 0 })));
+        .expect("ping");
+    assert_eq!(pong, json!({ "ok": true, "loaded": 0 }));
 
-    let load = RpcRequest::new(
-        2,
-        "load_extension",
-        json!({
-            "manifest": {
-                "manifest_version": 1,
+    let loaded = client
+        .call(
+            "load_extension",
+            json!({
+                "manifest": {
+                    "manifest_version": 1,
+                    "id": "community.smoke",
+                    "name": "Smoke",
+                    "version": "1.0.0",
+                    "api_version": "1",
+                    "entry": "index.js",
+                    "permissions": { "library_read": true, "ui_slots": ["game_card_badge"] }
+                },
+                "bundle": r#"
+                    irori.registerHook('ui.slot', async (p) => {
+                        const host = await irori.callHost('host.enrich', { tag: p.tag });
+                        return { kind: 'badge', text: host.enriched };
+                    });
+                "#
+            }),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("load_extension");
+    assert_eq!(loaded, json!({ "loaded": true }));
+
+    let _inv = client.begin_invocation("smoke-inv-1");
+    let out = client
+        .call(
+            "hook.invoke",
+            json!({
                 "id": "community.smoke",
-                "name": "Smoke",
-                "version": "1.0.0",
-                "api_version": "1",
-                "entry": "index.js",
-                "permissions": { "library_read": true, "ui_slots": ["game_card_badge"] }
-            },
-            "bundle": "irori.registerHook('ui.slot', (p) => ({ kind: 'badge', text: p.tag }));"
-        }),
-    );
-    write_json_frame(&mut stdin, &load, DEFAULT_MAX_FRAME_BYTES)
+                "hook": "ui.slot",
+                "slot": "game_card_badge",
+                "invocation_id": "smoke-inv-1",
+                "payload": { "tag": "Gold" }
+            }),
+            Duration::from_secs(5),
+        )
         .await
-        .expect("send load");
-    let loaded: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-        .await
-        .expect("read load")
-        .expect("non-EOF load");
-    assert_eq!(loaded.result, Some(json!({ "loaded": true })));
+        .expect("hook.invoke");
+    assert_eq!(out, json!({ "kind": "badge", "text": "Verified:Gold" }));
 
-    let invoke = RpcRequest::new(
-        3,
-        "hook.invoke",
-        json!({
-            "id": "community.smoke",
-            "hook": "ui.slot",
-            "slot": "game_card_badge",
-            "payload": { "tag": "Verified" }
-        }),
-    );
-    write_json_frame(&mut stdin, &invoke, DEFAULT_MAX_FRAME_BYTES)
+    // Oversized bundle (> 2 MiB) is rejected cleanly as an RPC error.
+    let huge_bundle = " ".repeat(2 * 1024 * 1024 + 16);
+    let err = client
+        .call(
+            "load_extension",
+            json!({
+                "manifest": {
+                    "manifest_version": 1,
+                    "id": "community.too_big",
+                    "name": "TooBig",
+                    "version": "1.0.0",
+                    "api_version": "1",
+                    "entry": "index.js",
+                    "permissions": {}
+                },
+                "bundle": huge_bundle
+            }),
+            Duration::from_secs(5),
+        )
         .await
-        .expect("send invoke");
-    let out: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-        .await
-        .expect("read invoke")
-        .expect("non-EOF invoke");
-    assert_eq!(
-        out.result,
-        Some(json!({ "kind": "badge", "text": "Verified" }))
-    );
+        .unwrap_err();
+    assert!(matches!(err, RpcCallError::Remote(_)));
 
-    let stop = RpcRequest::new(4, "shutdown", json!({}));
-    write_json_frame(&mut stdin, &stop, DEFAULT_MAX_FRAME_BYTES)
+    let stopped = client
+        .call("shutdown", json!({}), Duration::from_secs(5))
         .await
-        .expect("send shutdown");
-    let stopped: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
-        .await
-        .expect("read shutdown")
-        .expect("non-EOF shutdown");
-    assert_eq!(stopped.result, Some(json!({ "stopped": true })));
+        .expect("shutdown");
+    assert_eq!(stopped, json!({ "stopped": true }));
 
-    drop(stdin);
+    drop(client);
+    host_rev.abort();
     let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
         .await
         .expect("wait timeout")
         .expect("wait child");
     assert!(status.success(), "expected exit 0, got {status:?}");
+}
+
+#[tokio::test]
+async fn ext_host_binary_exits_immediately_on_stdin_eof() {
+    let exe = env!("CARGO_BIN_EXE_irori-ext-host");
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn irori-ext-host");
+
+    let stdin = child.stdin.take().expect("piped stdin");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let (client, _incoming) = RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host());
+
+    // Confirm worker is alive, then drop stdin (closing the client drops writer_tx -> writer drops stdin).
+    let pong = client
+        .call("ping", json!({}), Duration::from_secs(5))
+        .await
+        .expect("ping before EOF");
+    assert_eq!(pong["ok"], true);
+
+    drop(client);
+    drop(_incoming);
+
+    let status = tokio::time::timeout(Duration::from_secs(2), child.wait())
+        .await
+        .expect("irori-ext-host must exit immediately on stdin EOF without shutdown RPC")
+        .expect("wait child");
+    assert!(
+        status.success(),
+        "expected clean exit code 0 on stdin EOF, got {status:?}"
+    );
 }

@@ -576,7 +576,7 @@ fn plan_game(
         let plugin = plugin.to_string();
         let store = STORE_PLUGINS.iter().find(|s| s.plugin == plugin)?;
         Some(PlayniteKind::Store {
-            runner: store.runner,
+            runner: store.runner.clone(),
             app_name: (store.app_name)(game_id),
             store: store.name.to_string(),
             account: store.account,

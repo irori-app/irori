@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CommandSpec;
 use irori_core::{
     GameInfo, InstallProgress, LaunchPlan, LaunchRequest, Notice, NoticeLevel, OpContext, Outcome,
     Paths, SdlOption, Store as _, UserInfo, WineLaunch, http,
@@ -18,6 +17,7 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::state::{InstalledGame, real_prefix};
+use crate::ubisoft::{self, ThirdPartyTarget};
 use crate::{
     BUILD_TTL, CachedBuild, EA_INSTALLER, EpicStore, FetchedBuild, MAX_CACHED_BUILDS,
     OVERRIDES_URL, SDL_URL, STATUS_TTL, UBISOFT_CONNECT_EXE, UBISOFT_INSTALLER, UMU_API, deploy,
@@ -365,62 +365,63 @@ impl EpicStore {
             "No Wine runtime is configured for this game"
         );
         let target = if game.is_ea_managed {
-            let code = if offline {
-                None
-            } else {
-                let session = self.session().await?;
-                Some(self.client().await?.exchange_code(&session).await?)
-            };
-            let user = self.user().unwrap_or(UserInfo {
-                account_id: String::new(),
-                display_name: String::new(),
-            });
-            irori_epic_api::launch::origin_uri(
+            let code = self.exchange_code_for_launch(offline).await?;
+            let user = self.user_or_empty();
+            ThirdPartyTarget::Uri(irori_epic_api::launch::origin_uri(
                 &game.app_name,
                 code.as_deref(),
                 &user.display_name,
                 &user.account_id,
                 &self.language(request),
                 record.additional_command_line(),
-            )
-        } else {
-            UBISOFT_CONNECT_EXE.to_string()
-        };
-        let Some(wine) = wine else {
-            let command = if game.is_ea_managed {
-                CommandSpec::new("rundll32.exe")
-                    .arg("url.dll,FileProtocolHandler")
-                    .arg(target)
+            ))
+        } else if game.is_ubisoft_managed {
+            let resolved = self
+                .resolve_ubisoft_launch(game, record, wine, offline)
+                .await;
+            if let Some(game_id) = resolved.game_id {
+                let code = self.exchange_code_for_launch(offline).await?;
+                let user = self.user_or_empty();
+                ThirdPartyTarget::Uri(irori_epic_api::launch::ubisoft_uri(
+                    &game_id,
+                    code.as_deref(),
+                    &user.display_name,
+                    &user.account_id,
+                    &self.language(request),
+                    resolved.additional_command_line.as_deref(),
+                ))
             } else {
-                let root = std::env::var_os("ProgramFiles(x86)")
-                    .context("Program Files directory not found")?;
-                CommandSpec::new(
-                    PathBuf::from(root).join("Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"),
-                )
-            };
-            return Ok(LaunchPlan {
-                command: command.envs(env).wrapped(&request.environment.wrappers),
-                track_wineserver: false,
-                watch: None,
-            });
-        };
-        let mut argv = wine.exec_prefix();
-        if game.is_ea_managed {
-            argv.extend(["start".to_string(), target]);
+                tracing::warn!(
+                    "No Ubisoft Connect product ID found for {} ({}); falling back to Ubisoft Connect",
+                    game.title,
+                    game.app_name
+                );
+                ThirdPartyTarget::Exe(UBISOFT_CONNECT_EXE.to_string())
+            }
         } else {
-            argv.push(target);
+            ThirdPartyTarget::Exe(UBISOFT_CONNECT_EXE.to_string())
+        };
+        ubisoft::build_third_party_plan(
+            target,
+            wine,
+            ubisoft::native_ubisoft_connect_exe(),
+            env,
+            request,
+        )
+    }
+
+    async fn exchange_code_for_launch(&self, offline: bool) -> Result<Option<String>> {
+        if offline {
+            return Ok(None);
         }
-        let mut argv = argv.into_iter();
-        let program = argv
-            .next()
-            .context("Wine runtime produced an empty launch command")?;
-        Ok(LaunchPlan {
-            command: CommandSpec::new(program)
-                .args(argv)
-                .envs(env)
-                .wrapped(&request.environment.wrappers),
-            track_wineserver: true,
-            watch: None,
+        let session = self.session().await?;
+        Ok(Some(self.client().await?.exchange_code(&session).await?))
+    }
+
+    fn user_or_empty(&self) -> UserInfo {
+        self.user().unwrap_or(UserInfo {
+            account_id: String::new(),
+            display_name: String::new(),
         })
     }
 

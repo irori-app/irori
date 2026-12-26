@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use irori_services::Backend;
 
+pub mod animated_art;
 mod ext;
 mod frame_gen_updates;
 pub mod hex_patch;
@@ -19,6 +20,8 @@ pub mod replay;
 pub mod reshade;
 pub mod rtss;
 pub mod sound_pack;
+#[cfg(feature = "steam-controller")]
+pub mod steam_controller;
 pub mod sunshine;
 #[cfg(all(test, unix))]
 mod tests;
@@ -32,7 +35,12 @@ pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_t
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
-pub use sound_pack::resolve_sound_pack_cue;
+pub use sound_pack::{
+    SoundCacheTarget, ensure_scaled_wav_cache, flush_all_installed_scaled_caches,
+    flush_scaled_sound_cache, invalidate_sound_pack_cache, read_bounded_sound_file,
+    register_sound_pack_invalidate_hook, resolve_pack_sound_dir, resolve_sound_pack_cue,
+    scale_pcm_wav_bytes,
+};
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
@@ -63,5 +71,10 @@ impl Svc {
 
     pub(crate) fn replay_state(&self) -> Arc<replay::ReplayState> {
         self.get_or_init_extension(replay::ReplayState::default)
+    }
+
+    #[cfg(feature = "steam-controller")]
+    pub(crate) fn steam_controller(&self) -> Arc<steam_controller::SteamControllerService> {
+        self.get_or_init_extension(steam_controller::SteamControllerService::new)
     }
 }

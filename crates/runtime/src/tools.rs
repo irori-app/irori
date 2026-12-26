@@ -29,9 +29,10 @@ pub use winetricks::{
 pub(crate) use prefix_profile::apply_configured_prefix_profile_steps;
 pub use prefix_profile::{
     PrefixProfileReport, VerbOutcome, apply_configured_prefix_profile,
-    apply_prefix_profile_to_prefix, build_marker, has_prefix_profile_marker, parse_winetricks_log,
-    read_prefix_profile_marker, read_winetricks_log, read_winetricks_log_sync,
-    write_prefix_profile_marker, write_prefix_profile_marker_async,
+    apply_prefix_profile_to_prefix, apply_protontricks_profile, build_marker,
+    has_prefix_profile_marker, parse_winetricks_log, read_prefix_profile_marker,
+    read_winetricks_log, read_winetricks_log_sync, write_prefix_profile_marker,
+    write_prefix_profile_marker_async,
 };
 
 /// A DLL-replacement tool installed into Wine prefixes.
@@ -85,6 +86,11 @@ impl DxTool {
             DxTool::Vkd3d => "Heroic-Games-Launcher/vkd3d-proton",
             DxTool::DxvkNvapi => "jp7677/dxvk-nvapi",
         }
+    }
+
+    /// Whether choosing the release endpoint depends on the host Vulkan API version.
+    fn needs_vulkan_version(self) -> bool {
+        !matches!(self, DxTool::DxvkNvapi)
     }
 
     /// Release endpoint; old Vulkan drivers (1.1/1.2) get the last builds
@@ -324,10 +330,15 @@ async fn chosen_source(tool: DxTool, tag: &str, ctx: &OpContext) -> Result<(Stri
 /// Download the newest build of `tool` unless it is already current
 /// (Heroic's `installOrUpdateTool`). Returns the installed version.
 pub async fn update_tool(tool: DxTool, ctx: &OpContext) -> Result<String> {
-    let vulkan = sysinfo::vulkan_api_version().await;
-    if vulkan.is_none() {
-        tracing::debug!("Vulkan version unknown; using the latest {}", tool.label());
-    }
+    let vulkan = if tool.needs_vulkan_version() {
+        let ver = sysinfo::vulkan_api_version().await;
+        if ver.is_none() {
+            tracing::debug!("Vulkan version unknown; using the latest {}", tool.label());
+        }
+        ver
+    } else {
+        None
+    };
     let release = fetch_tool_release(tool, tool.url(vulkan), CheckKind::Manual)
         .await
         .with_context(|| format!("could not check for {} updates", tool.label()))?;
@@ -416,7 +427,11 @@ pub async fn tool_update_with_kind(
     let Some((installed, _)) = tool_source(tool) else {
         return Ok(None);
     };
-    let vulkan = sysinfo::vulkan_api_version().await;
+    let vulkan = if tool.needs_vulkan_version() {
+        sysinfo::vulkan_api_version().await
+    } else {
+        None
+    };
     let release = fetch_tool_release(tool, tool.url(vulkan), check)
         .await
         .with_context(|| format!("could not check for {} updates", tool.label()))?;
@@ -495,7 +510,7 @@ pub fn dll_override_reg(
 
 /// Import a `.reg` document into the prefix with `regedit /S`, waiting for
 /// the registry to be written.
-async fn import_reg(
+pub(crate) async fn import_reg(
     app: &AppSettings,
     settings: &GameSettings,
     wc: &WineContext,

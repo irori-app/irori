@@ -129,8 +129,8 @@ impl Ctx {
             }
             let finished = if matches!(chunk.codec, Codec::Deflate) {
                 let inflated = part.with_extension("irori-inflate");
-                let (src, dst) = (part.clone(), inflated.clone());
-                irori_core::task::spawn_blocking(move || inflate_file(&src, &dst))
+                let (src, dst, max_size) = (part.clone(), inflated.clone(), f.size);
+                irori_core::task::spawn_blocking(move || inflate_file(&src, &dst, max_size))
                     .await
                     .map_err(|e| Error::Other(e.into()))?
                     .map_err(|e| Error::Corrupt(format!("{}: {e}", f.path)))?;
@@ -328,7 +328,9 @@ impl Ctx {
                 started.elapsed(),
             );
             match result {
-                Err(Error::OverBudget { .. }) if range.is_none() && !unknown_size && !adopted => {
+                Err(Error::OverBudget { .. })
+                    if !self.strict_budget && range.is_none() && !unknown_size && !adopted =>
+                {
                     adopted = true;
                     let total = self.probe_total(url).await?;
                     if let Some(total) = total.filter(|t| *t > size) {
@@ -566,6 +568,7 @@ mod recycle_tests {
             prefetch: 4,
             recycle: Recycle::default(),
             allow_unknown_size: false,
+            strict_budget: false,
             segment_min_size: SEGMENT_MIN_SIZE,
             segment_target_size: SEGMENT_TARGET_SIZE,
             sparse_fn: irori_core::fs_part::set_sparse_if_supported,
@@ -635,6 +638,7 @@ mod oversize_tests {
             prefetch: 4,
             recycle: Recycle::default(),
             allow_unknown_size: false,
+            strict_budget: false,
             segment_min_size,
             segment_target_size: SEGMENT_TARGET_SIZE,
             sparse_fn: irori_core::fs_part::set_sparse_if_supported,

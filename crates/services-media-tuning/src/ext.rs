@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::github_releases::CheckKind;
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, OptiscalerDefaults, RtssLimiterOptions};
@@ -214,20 +213,10 @@ pub trait MediaTuningServiceExt {
     fn listen_for_clip_shortcut(&self) -> impl Future<Output = ShortcutState> + Send;
 
     fn rtss_status(&self) -> RtssStatusSnapshot;
-    fn rtss_install_stage(&self) -> irori_rtss::installer::RtssInstallStage;
     fn windows_hud_env(&self) -> WindowsHudEnv;
     fn set_rtss_limiter_live(&self, game_id: Option<GameId>, limiter: RtssLimiterOptions);
     fn set_rtss_custom_system_path(&self, path: String) -> Result<()>;
-    fn install_or_update_rtss(
-        &self,
-        cancel: CancellationToken,
-        progress: ProgressSink,
-    ) -> impl Future<Output = Result<String>> + Send;
-    fn uninstall_managed_rtss(&self) -> impl Future<Output = Result<()>> + Send;
-    fn check_rtss_update(
-        &self,
-        kind: CheckKind,
-    ) -> impl Future<Output = Result<Option<String>>> + Send;
+    fn open_rtss_ui(&self) -> Result<()>;
 
     fn sunshine_status(&self) -> impl Future<Output = SunshineStatus> + Send;
     fn sunshine_login(&self) -> impl Future<Output = Result<Option<SunshineLogin>>> + Send;
@@ -238,6 +227,22 @@ pub trait MediaTuningServiceExt {
     fn sync_sunshine(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
     fn remove_from_sunshine(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
     fn accept_sunshine_certificate(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
+
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_config(&self) -> irori_steam_controller::SteamControllerConfig;
+    #[cfg(feature = "steam-controller")]
+    fn set_steam_controller_config(
+        &self,
+        config: irori_steam_controller::SteamControllerConfig,
+    ) -> Result<()>;
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_status(&self) -> irori_gamepad::SteamHidStatus;
+    #[cfg(feature = "steam-controller")]
+    fn toggle_steam_controller_desktop_mode(&self);
+    #[cfg(feature = "steam-controller")]
+    fn trigger_steam_controller_haptic(&self, left: bool);
+    #[cfg(feature = "steam-controller")]
+    fn reprobe_steam_controller(&self);
 }
 
 impl MediaTuningServiceExt for Backend {
@@ -520,9 +525,6 @@ impl MediaTuningServiceExt for Backend {
     fn rtss_status(&self) -> RtssStatusSnapshot {
         Svc(self.clone()).rtss_status()
     }
-    fn rtss_install_stage(&self) -> irori_rtss::installer::RtssInstallStage {
-        Svc(self.clone()).rtss_install_stage()
-    }
     fn windows_hud_env(&self) -> WindowsHudEnv {
         Svc(self.clone()).windows_hud_env()
     }
@@ -532,20 +534,8 @@ impl MediaTuningServiceExt for Backend {
     fn set_rtss_custom_system_path(&self, path: String) -> Result<()> {
         Svc(self.clone()).set_rtss_custom_system_path(path)
     }
-    async fn install_or_update_rtss(
-        &self,
-        cancel: CancellationToken,
-        progress: ProgressSink,
-    ) -> Result<String> {
-        Svc(self.clone())
-            .install_or_update_rtss(cancel, progress)
-            .await
-    }
-    async fn uninstall_managed_rtss(&self) -> Result<()> {
-        Svc(self.clone()).uninstall_managed_rtss().await
-    }
-    async fn check_rtss_update(&self, kind: CheckKind) -> Result<Option<String>> {
-        Svc(self.clone()).check_rtss_update(kind).await
+    fn open_rtss_ui(&self) -> Result<()> {
+        Svc(self.clone()).open_rtss_ui()
     }
     async fn sunshine_status(&self) -> SunshineStatus {
         Svc(self.clone()).sunshine_status().await
@@ -564,5 +554,32 @@ impl MediaTuningServiceExt for Backend {
     }
     async fn accept_sunshine_certificate(&self) -> Result<SunshineReport> {
         Svc(self.clone()).accept_sunshine_certificate().await
+    }
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_config(&self) -> irori_steam_controller::SteamControllerConfig {
+        Svc(self.clone()).steam_controller_config()
+    }
+    #[cfg(feature = "steam-controller")]
+    fn set_steam_controller_config(
+        &self,
+        config: irori_steam_controller::SteamControllerConfig,
+    ) -> Result<()> {
+        Svc(self.clone()).set_steam_controller_config(config)
+    }
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_status(&self) -> irori_gamepad::SteamHidStatus {
+        Svc(self.clone()).steam_controller_status()
+    }
+    #[cfg(feature = "steam-controller")]
+    fn toggle_steam_controller_desktop_mode(&self) {
+        Svc(self.clone()).toggle_steam_controller_desktop_mode();
+    }
+    #[cfg(feature = "steam-controller")]
+    fn trigger_steam_controller_haptic(&self, left: bool) {
+        Svc(self.clone()).trigger_steam_controller_haptic(left);
+    }
+    #[cfg(feature = "steam-controller")]
+    fn reprobe_steam_controller(&self) {
+        Svc(self.clone()).reprobe_steam_controller();
     }
 }

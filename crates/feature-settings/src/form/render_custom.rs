@@ -87,7 +87,7 @@ impl SettingsForm {
                             "settings.wine.choose_build"
                         })),
                 );
-                if matches!(self.target, super::FormTarget::Defaults)
+                let picker = if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
                     h_flex()
@@ -105,6 +105,26 @@ impl SettingsForm {
                         .into_any_element()
                 } else {
                     select.into_any_element()
+                };
+                if let Some(conflict) = &self.shared_build_conflict {
+                    let msg = t_args(
+                        "settings.wine.shared_build_warning",
+                        &[
+                            ("prefix", &conflict.prefix_name),
+                            ("games", &conflict.other_games.join(", ")),
+                        ],
+                    );
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(picker)
+                        .child(gpui_kit::component::alert::Alert::warning(
+                            "shared-prefix-build-warning",
+                            msg,
+                        ))
+                        .into_any_element()
+                } else {
+                    picker
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {
@@ -152,9 +172,13 @@ impl SettingsForm {
                     return div().into_any_element();
                 };
                 let v = state.read(cx).value().start();
-                let label = match kind {
-                    CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.),
-                    _ => format!("{v:.0}%"),
+                let is_optional_auto = path == "iroriBigPicture.backdropOpacity"
+                    && !self.slider_writes.contains_key(path)
+                    && self.value(path).and_then(Value::as_f64).is_none();
+                let label: SharedString = match kind {
+                    CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.).into(),
+                    _ if is_optional_auto => t("settings.option.bp_backdrop_opacity.auto"),
+                    _ => format!("{v:.0}%").into(),
                 };
                 let defaults = UiPrefs::default();
                 let ambient = irori_core::settings::AmbientMediaPrefs::default();
@@ -163,8 +187,10 @@ impl SettingsForm {
                     "iroriUi.libraryBackgroundStrength" => {
                         defaults.library_background_strength as f32
                     }
+                    "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
                     "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
                     "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
+                    "iroriBigPicture.backdropOpacity" => 100.0,
                     _ => defaults.library_background_dim as f32,
                 };
                 let mut reset_btn = capsule_btn(
@@ -177,11 +203,21 @@ impl SettingsForm {
                         if let Some(s) = this.sliders.get(path) {
                             s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
                         }
-                        this.slider_changed(path, reset_value, true, window, cx);
+                        if path == "iroriBigPicture.backdropOpacity" {
+                            this.slider_writes.remove(path);
+                            this.slider_seen.remove(path);
+                            this.write(path, Value::Null, window, cx);
+                        } else {
+                            this.slider_changed(path, reset_value, true, window, cx);
+                        }
                     })),
                 );
                 reset_btn.tooltip = Some(t("settings.field.default_size"));
-                reset_btn.disabled = (v - reset_value).abs() < f32::EPSILON;
+                reset_btn.disabled = if path == "iroriBigPicture.backdropOpacity" {
+                    is_optional_auto
+                } else {
+                    (v - reset_value).abs() < f32::EPSILON
+                };
                 h_flex()
                     .gap_3()
                     .w_80()

@@ -16,7 +16,7 @@
     <ul>
       <li>All your stores in one place: Steam, Epic Games, GOG, Amazon Games, itch.io, Game Jolt, ZOOM Platform, Xbox, PlayStation, and more</li>
       <li>One-click play on Linux: installs and manages Wine and Proton for you, with easy per-game FPS overlay, upscaling, and mod support</li>
-      <li>Controller-friendly Big Picture mode: browse and launch your whole library from the couch or on a handheld</li>
+      <li>Controller-friendly Big Screen mode: browse and launch your whole library from the couch or on a handheld</li>
       <li>Built-in emulator manager: set up consoles from NES and PS1 to Switch and PS3, organize ROM folders, and track RetroAchievements</li>
       <li>Built-in Mod Store and Deals: install mods in one click and compare game prices across stores with ProtonDB ratings</li>
       <li>Easy migration: import your existing games from Heroic, Lutris, Bottles, and Faugus without starting over</li>
@@ -65,7 +65,7 @@
       <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/game-page.webp</image>
     </screenshot>
     <screenshot environment="gnome:dark">
-      <caption>Big Picture mode designed for controllers, TVs, and handhelds</caption>
+      <caption>Big Screen mode designed for controllers, TVs, and handhelds</caption>
       <image type="source" width="1440" height="900">https://raw.githubusercontent.com/irori-app/irori/90fc13f08c9f38412bc211363ea262f14f926e0e/packaging/linux/screenshots/bigpicture.webp</image>
     </screenshot>
     <screenshot environment="gnome:dark">

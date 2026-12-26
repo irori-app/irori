@@ -825,6 +825,7 @@ fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let hltb = crate::HowLongToBeat {
         main: Some(11.),
         main_extra: Some(14.),
@@ -838,7 +839,12 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
         known_fixes: vec!["Winetricks: vcrun2019".into()],
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    b.settings.update_app(|s| {
+        s.ui.show_game_page_compat_badges = true;
+        s.ui.hidden_detail_rows.clear();
+    });
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     let expected = [
@@ -912,6 +918,7 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn compat_tab_hidden_when_only_hero_and_hltb_data_exist(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let compat = crate::CompatibilityInfo {
         protondb_tier: Some("Gold".into()),
         protondb_url: Some("https://www.protondb.com/app/1091500".into()),
@@ -924,7 +931,10 @@ fn compat_tab_hidden_when_only_hero_and_hltb_data_exist(cx: &mut TestAppContext)
         }),
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    b.settings
+        .update_app(|s| s.ui.show_game_page_compat_badges = true);
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("hero-badge-protondb").is_some());
@@ -1510,6 +1520,7 @@ fn focus_install_setup_updates_after_sideload_executable_directory_change(cx: &m
 
 #[gpui_kit::test]
 fn predownload_hero_shows_anticheat_and_pc_check_badges_and_jumps_to_tabs(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let mut ac = crate::AnticheatReport::new(crate::AnticheatStatus::Supported);
     ac.anticheats = vec!["Easy Anti-Cheat".into()];
     let compat = crate::CompatibilityInfo {
@@ -1518,7 +1529,10 @@ fn predownload_hero_shows_anticheat_and_pc_check_badges_and_jumps_to_tabs(cx: &m
         anticheat: Some(ac),
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, test_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, test_game().id(), compat);
+    b.settings
+        .update_app(|s| s.ui.show_game_page_compat_badges = true);
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     for _ in 0..20 {
         settle();

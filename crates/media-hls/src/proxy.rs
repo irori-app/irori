@@ -445,7 +445,7 @@ async fn stream_upstream_into(state: &ProxyState, url: &str, seg: &StreamingSegm
 
     let should_persist = {
         let mut in_flight = state.in_flight.lock();
-        let (cacheable, persist) = seg.mark_done(Arc::clone(&full));
+        let (cacheable, persist) = seg.completion_flags();
         if cacheable {
             state
                 .cache
@@ -453,6 +453,9 @@ async fn stream_upstream_into(state: &ProxyState, url: &str, seg: &StreamingSegm
                 .insert(url.to_string(), Arc::clone(&full));
         }
         in_flight.remove(url);
+        // Publish completion only after RAM cache insertion and `in_flight`
+        // cleanup so any reader observing `Done` / EOF sees the cached entry.
+        seg.mark_done(Arc::clone(&full));
         persist
     };
     seg.notify_waiters();

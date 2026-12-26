@@ -9,7 +9,7 @@ use irori_core::game::{GameLink, GameOverrides};
 use irori_services::journal::LeftOff;
 use irori_services::play_status::PlayStatusRecord;
 use irori_services::smart_categories::{CategoryLook, SmartCategory};
-use irori_services::userdata::{MAX_RATING, UserData};
+use irori_services::userdata::{MAX_RATING, RemovedGame, UserData};
 
 use super::{Lww, Registers, SharedNote, note_key};
 
@@ -31,6 +31,7 @@ pub(super) struct View {
     pub(super) left_off: BTreeMap<String, Option<LeftOff>>,
     pub(super) news_followed: BTreeMap<String, bool>,
     pub(super) news_muted: BTreeMap<String, bool>,
+    pub(super) removed: BTreeMap<String, Option<RemovedGame>>,
 }
 
 fn on(keys: &BTreeSet<String>) -> BTreeMap<String, bool> {
@@ -127,6 +128,11 @@ impl View {
                 .collect(),
             news_followed: on(&d.news_followed),
             news_muted: on(&d.news_muted),
+            removed: d
+                .removed
+                .iter()
+                .map(|(k, r)| (k.clone(), Some(r.clone())))
+                .collect(),
         }
     }
 
@@ -170,6 +176,7 @@ impl View {
             left_off: values(&regs.left_off),
             news_followed: values(&regs.news_followed),
             news_muted: values(&regs.news_muted),
+            removed: values(&regs.removed),
         }
     }
 
@@ -199,6 +206,7 @@ impl View {
             + differing(&self.left_off, &other.left_off)
             + differing(&self.news_followed, &other.news_followed)
             + differing(&self.news_muted, &other.news_muted)
+            + differing(&self.removed, &other.removed)
     }
 
     /// Put these values into `d`, whose values were `before`. Consumes `self`
@@ -227,6 +235,11 @@ impl View {
         d.hidden = self.hidden.into_keys().collect();
         d.news_followed = self.news_followed.into_keys().collect();
         d.news_muted = self.news_muted.into_keys().collect();
+        d.removed = self
+            .removed
+            .into_iter()
+            .filter_map(|(k, r)| Some((k, r?)))
+            .collect();
         d.ratings = self
             .ratings
             .into_iter()
@@ -360,6 +373,7 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         genres: o.genres.clone(),
         preview_video: None,
         preview_audio: None,
+        preview_audio_main_track: None,
         hide_from_home: o.hide_from_home,
     };
     (!shared.is_empty()).then_some(shared)
@@ -391,6 +405,7 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         genres: shared.genres,
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
+        preview_audio_main_track: local.preview_audio_main_track.clone(),
         hide_from_home: shared.hide_from_home,
     }
 }
@@ -429,6 +444,7 @@ fn keep_all_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverr
         genres: shared.genres,
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
+        preview_audio_main_track: local.preview_audio_main_track.clone(),
         hide_from_home: shared.hide_from_home,
     }
 }
@@ -481,6 +497,7 @@ fn overrides_without_local_art(
             genres: loc.and_then(|o| o.genres.clone()),
             preview_video: None,
             preview_audio: None,
+            preview_audio_main_track: None,
             hide_from_home: loc.map(|o| o.hide_from_home).unwrap_or_default(),
         };
         if !merged.is_empty() {
@@ -556,5 +573,65 @@ mod art_media_sync_tests {
         assert!(shared_overrides(&local_override).is_none());
         let merged = with_local_art(GameOverrides::default(), &local_override);
         assert_eq!(merged.art_media.as_deref(), Some("/home/user/cart.png"));
+    }
+
+    #[test]
+    fn preview_audio_main_track_stays_local_only_across_sync_modes() {
+        let local = GameOverrides {
+            title: Some("Hades".into()),
+            preview_audio: Some("/home/user/music/hades".into()),
+            preview_audio_main_track: Some("01_No_Escape.mp3".into()),
+            ..Default::default()
+        };
+
+        // Never published in shared overrides (LinksOnly / LinksAndFiles).
+        let shared = shared_overrides(&local).expect("title is shared");
+        assert_eq!(shared.title.as_deref(), Some("Hades"));
+        assert_eq!(shared.preview_audio, None);
+        assert_eq!(shared.preview_audio_main_track, None);
+
+        // A main-track-only override produces no shared record at all.
+        let main_only = GameOverrides {
+            preview_audio_main_track: Some("01_No_Escape.mp3".into()),
+            ..Default::default()
+        };
+        assert!(shared_overrides(&main_only).is_none());
+
+        // Never published when SyncArtworkMode::Off.
+        let mut local_map = BTreeMap::new();
+        local_map.insert("steam:1145360".to_string(), local.clone());
+        let off_view = overrides_without_local_art(&local_map, None);
+        let off_shared = off_view
+            .get("steam:1145360")
+            .and_then(|o| o.as_ref())
+            .expect("title shared when art sync off");
+        assert_eq!(off_shared.preview_audio, None);
+        assert_eq!(off_shared.preview_audio_main_track, None);
+
+        // Local main track is preserved when applying remote updates under all artwork modes.
+        let remote = GameOverrides {
+            title: Some("Hades (Remote)".into()),
+            ..Default::default()
+        };
+        let merged_links = with_local_art(remote.clone(), &local);
+        assert_eq!(merged_links.title.as_deref(), Some("Hades (Remote)"));
+        assert_eq!(
+            merged_links.preview_audio.as_deref(),
+            Some("/home/user/music/hades")
+        );
+        assert_eq!(
+            merged_links.preview_audio_main_track.as_deref(),
+            Some("01_No_Escape.mp3")
+        );
+
+        let merged_off = keep_all_local_art(remote, &local);
+        assert_eq!(
+            merged_off.preview_audio.as_deref(),
+            Some("/home/user/music/hades")
+        );
+        assert_eq!(
+            merged_off.preview_audio_main_track.as_deref(),
+            Some("01_No_Escape.mp3")
+        );
     }
 }

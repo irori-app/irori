@@ -510,10 +510,20 @@ async fn flatpak_sunshine_migrates_entries_in_place_and_learns_from_cover_paths(
     let mut hades = game("gog:1", "Hades");
     hades.cover = Some(format!("file://{}", art.display()));
 
-    let (_report, applied) =
-        sync_for_target(&client, &[hades], PROGRAM, "htpc.local:47990", &mut state)
-            .await
-            .unwrap();
+    let empty = std::collections::HashSet::new();
+    let (_report, applied) = sync_for_target(
+        &client,
+        &[hades],
+        PROGRAM,
+        "htpc.local:47990",
+        sync::ExtensionPreserve {
+            suppressed: false,
+            pending_consent: &empty,
+        },
+        &mut state,
+    )
+    .await
+    .unwrap();
     assert_eq!(state.host_flatpak.get("htpc.local:47990"), Some(&true));
     assert_eq!(
         applied[0].cmd,
@@ -582,10 +592,20 @@ async fn live_server_observation_beats_stale_local_install_and_unwraps_on_native
         ),
         cover: None,
     };
-    let (_report, applied) =
-        sync_for_target(&client, &[wrapped_wanted], PROGRAM, "local", &mut state)
-            .await
-            .unwrap();
+    let empty = std::collections::HashSet::new();
+    let (_report, applied) = sync_for_target(
+        &client,
+        &[wrapped_wanted],
+        PROGRAM,
+        "local",
+        sync::ExtensionPreserve {
+            suppressed: false,
+            pending_consent: &empty,
+        },
+        &mut state,
+    )
+    .await
+    .unwrap();
     assert_eq!(state.host_flatpak.get("local"), Some(&false));
     assert_eq!(
         applied[0].cmd,

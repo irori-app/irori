@@ -360,7 +360,7 @@ impl DownloadsView {
                                             .truncate()
                                             .child(title.clone()),
                                     )
-                                    .child(StoreBadge::new(body_id.runner).medium()),
+                                    .child(StoreBadge::new(&body_id.runner).medium()),
                             )
                             .child(
                                 div()

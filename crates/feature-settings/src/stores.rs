@@ -154,6 +154,9 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
         fn steam_dir_path(&self) -> PathBuf {
             PathBuf::new()
         }
+        fn steam_library_folders(&self) -> Vec<PathBuf> {
+            self.0.steam_library_folders()
+        }
         fn local_remembered_steamids(&self) -> HashSet<String> {
             HashSet::new()
         }

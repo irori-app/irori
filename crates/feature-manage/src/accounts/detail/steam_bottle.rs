@@ -154,7 +154,7 @@ impl AccountsView {
             b.settings.update_app(|s| s.mac_steam_bottle = Some(config));
             let b_refresh = b.clone();
             b.spawn(async move {
-                let _ = b_refresh.refresh_store(Runner::Steam, false).await;
+                let _ = b_refresh.refresh_store(&Runner::Steam, false).await;
             });
         });
         notify_success(
@@ -170,7 +170,7 @@ impl AccountsView {
             b.settings.update_app(|s| s.mac_steam_bottle = None);
             let b_refresh = b.clone();
             b.spawn(async move {
-                let _ = b_refresh.refresh_store(Runner::Steam, false).await;
+                let _ = b_refresh.refresh_store(&Runner::Steam, false).await;
             });
         });
         notify_success(t("manage.steam_bottle.cleared_notice"), window, cx);
@@ -212,7 +212,7 @@ impl AccountsView {
                 .await?;
             b.settings
                 .update_app(|s| s.mac_steam_bottle = Some(config.clone()));
-            let _ = b.refresh_store(Runner::Steam, false).await;
+            let _ = b.refresh_store(&Runner::Steam, false).await;
             let bottles = steam.detect_mac_bottles().await;
             Ok(bottles)
         });

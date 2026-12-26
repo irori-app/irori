@@ -119,7 +119,7 @@ impl TestStore {
 #[async_trait]
 impl Store for TestStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -461,8 +461,9 @@ fn onboarding_step2_shows_all_stores_rom_shortcut_and_steam_local_as_logged_out(
         OnboardingStep::Done
     );
     assert!(
-        vcx.update(|_, cx| crate::onboarding::signed_in_store_names(&view.read(cx).stores))
-            .is_empty(),
+        vcx.update(|_, cx| {
+            crate::onboarding::signed_in_store_names(&view.read(cx).stores).is_empty()
+        }),
         "Steam local sentinel must not appear as signed in on Step 4"
     );
 }

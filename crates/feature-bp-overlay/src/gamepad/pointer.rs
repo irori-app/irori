@@ -48,14 +48,17 @@ pub fn hide(enabled: bool, window: &mut Window, cx: &mut App) {
 }
 
 /// Make the window's last input keyboard input, unless it already is.
-fn mark_keyboard(window: &mut Window, cx: &mut App) {
+/// Called on controller input so GPUI displays `focus_visible` rings even when
+/// `iroriController.hidePointer` is turned off.
+#[doc(hidden)]
+pub fn mark_keyboard(window: &mut Window, cx: &mut App) {
     if window.last_input_was_keyboard() {
         return;
     }
     let Ok(keystroke) = Keystroke::parse(INERT_KEY) else {
         return;
     };
-    super::synthesize(|| {
+    super::routing::synthesize(|| {
         window.dispatch_event(
             PlatformInput::KeyDown(KeyDownEvent {
                 keystroke,

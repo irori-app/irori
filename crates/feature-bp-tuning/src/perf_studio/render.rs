@@ -51,7 +51,7 @@ impl BpTuningView {
             PerfScope::Game(_, title) => SharedString::from(title.clone()),
         };
         let scope_icon = match &st.scope {
-            PerfScope::Game(id, _) => StoreLogo::of_runner(id.runner)
+            PerfScope::Game(id, _) => StoreLogo::of_runner(&id.runner)
                 .map(|logo| logo.icon().small().text_color(c.primary).into_any_element())
                 .unwrap_or_else(|| {
                     Icon::new(IconName::Gamepad2)
@@ -466,6 +466,16 @@ impl BpTuningView {
         let is_dark = c.background.l < 0.5;
         let (label, control) = self.perf_row_meta(row, snap);
         let is_steam_apply = matches!(row, PerfRow::SteamApply);
+        let is_rtss_status = matches!(row, PerfRow::RtssStatus);
+        let rtss_subtitle = is_rtss_status.then(|| {
+            let default_st = irori_services_media_tuning::rtss::RtssStatusSnapshot::default();
+            let r = self
+                .perf_studio
+                .as_ref()
+                .map(|s| &s.rtss_status)
+                .unwrap_or(&default_st);
+            super::rows::rtss_status_card_copy(r).1
+        });
         let disabled_reason = match &control {
             RowControl::DisabledToggle { reason, .. } => Some(reason.clone()),
             _ => None,
@@ -486,7 +496,22 @@ impl BpTuningView {
                 label: badge,
                 installed,
             } => {
-                let (bg, fg, icon) = if installed {
+                let (bg, fg, icon) = if is_rtss_status {
+                    let has_path = self
+                        .perf_studio
+                        .as_ref()
+                        .is_some_and(|s| s.rtss_status.detected_path.is_some());
+                    let ic = if has_path {
+                        IconName::ExternalLink
+                    } else {
+                        IconName::RefreshCw
+                    };
+                    if installed {
+                        (c.primary.opacity(0.18), c.primary, ic)
+                    } else {
+                        (c.primary, c.primary_foreground, ic)
+                    }
+                } else if installed {
                     (c.primary.opacity(0.18), c.primary, IconName::Check)
                 } else {
                     let ic = if is_steam_apply {
@@ -497,6 +522,7 @@ impl BpTuningView {
                     (c.primary, c.primary_foreground, ic)
                 };
                 h_flex()
+                    .flex_shrink_0()
                     .px_3()
                     .h(rems(1.85))
                     .gap_1p5()
@@ -513,7 +539,8 @@ impl BpTuningView {
         };
 
         let is_disabled = disabled_reason.is_some();
-        let label_el: AnyElement = match disabled_reason {
+        let sub_line = disabled_reason.or(rtss_subtitle);
+        let label_el: AnyElement = match sub_line {
             Some(reason) => v_flex()
                 .flex_1()
                 .min_w_0()
@@ -533,7 +560,7 @@ impl BpTuningView {
                 c.foreground,
                 None,
             )
-        } else if is_steam_apply {
+        } else if is_steam_apply || is_rtss_status {
             (
                 c.primary.opacity(if is_dark { 0.12 } else { 0.08 }),
                 c.primary.opacity(0.42),
@@ -553,9 +580,17 @@ impl BpTuningView {
             .role(Role::MenuItem)
             .aria_label(label)
             .aria_selected(focused)
-            .when(focused, |d| d.aria_active_descendant().font_bold())
-            .when(!focused && is_steam_apply, |d| d.font_semibold())
-            .min_h(rems(if is_disabled { 3.3 } else { 2.8 }))
+            .when(focused, |d| {
+                d.border_2().aria_active_descendant().font_bold()
+            })
+            .when(!focused && (is_steam_apply || is_rtss_status), |d| {
+                d.font_semibold()
+            })
+            .min_h(rems(if is_disabled || is_rtss_status {
+                3.5
+            } else {
+                2.8
+            }))
             .px_4()
             .py_1p5()
             .gap_3()

@@ -81,8 +81,8 @@ impl GameJoltStore {
             bus,
             settings,
             Layout {
-                config: paths.store_config_dir(Runner::GameJolt),
-                cache: paths.store_cache_dir(Runner::GameJolt),
+                config: paths.store_config_dir(&Runner::GameJolt),
+                cache: paths.store_cache_dir(&Runner::GameJolt),
             },
             irori_gamejolt_api::API_BASE,
         )
@@ -181,7 +181,7 @@ impl GameJoltStore {
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
         irori_core::store_helpers::resolve_install_base(
             request,
-            Runner::GameJolt,
+            &Runner::GameJolt,
             &(self.settings)(),
         )
     }

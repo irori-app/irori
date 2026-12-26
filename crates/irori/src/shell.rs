@@ -36,6 +36,7 @@ use gpui_kit::{
     ParentElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::GameId;
+use irori_ui::animated_backdrop::{self as anim_art, BackdropPauseReason};
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
 };
@@ -186,6 +187,7 @@ pub struct AppShell {
     pending_placement: PendingPlacement,
     start_maximized: bool,
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
+    pointer_activity: irori_ui::pointer_activity::PointerActivity,
     /// Fallback LRU image cache so shell images never hit GPUI's unbounded cache.
     images: Entity<irori_ui::art::LruImageCache>,
     /// Follows library filters once the library view mounts so the top Library
@@ -206,9 +208,10 @@ impl AppShell {
         let m = models(cx).clone();
         let nav = navigator(cx);
         let saved_views_model = irori_library::saved_views(cx);
-        let subs = vec![
+        let mut subs = vec![
             cx.observe_in(&nav, window, |this, _, window, cx| {
                 this.sync_glass(window, cx);
+                anim_art::evict_active_slots(cx);
                 cx.notify();
             }),
             cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
@@ -263,6 +266,7 @@ impl AppShell {
                 // GPUI holds every animation still while this is set.
                 let reduce = irori_ui::style::reduce_motion(cx);
                 cx.set_reduce_motion(reduce);
+                anim_art::sync_settings(reduce, prefs.animated_artwork, cx);
                 // Settings notify for every change; re-theme only when the
                 // appearance preferences did.
                 if this.applied_ui.as_ref() != Some(&prefs) {
@@ -297,6 +301,11 @@ impl AppShell {
             // Catch up on external client installs (such as Steam) when returning
             // to Irori after an Install, Uninstall, or Verify handoff.
             cx.observe_window_activation(window, |_, window, cx| {
+                anim_art::set_paused(
+                    BackdropPauseReason::WindowBlurred,
+                    !window.is_window_active(),
+                    cx,
+                );
                 if window.is_window_active() {
                     irori_ui::system_notify::came_to_front(cx);
                     let backend = irori_ui::backend(cx);
@@ -309,11 +318,16 @@ impl AppShell {
                 }
             }),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
-                if visibility == gpui_kit::WindowVisibility::Hidden {
+                let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
+                anim_art::set_paused(BackdropPauseReason::HiddenToTray, hidden, cx);
+                if hidden {
                     this.pages.evict_for_background(window, cx, "window_hidden");
                 }
             }),
         ];
+        if let Some(hints) = irori_ui::controller_hint::model(cx) {
+            subs.push(cx.observe(&hints, |_, _, cx| cx.notify()));
+        }
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
         // frame is drawn.
@@ -342,6 +356,8 @@ impl AppShell {
         .detach();
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
+        anim_art::sync_settings(reduce, initial_ui.animated_artwork, cx);
+        anim_art::set_paused(BackdropPauseReason::HiddenToTray, false, cx);
         Self {
             focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
@@ -368,6 +384,7 @@ impl AppShell {
             pending_placement,
             start_maximized,
             middle_scroll: Default::default(),
+            pointer_activity: Default::default(),
             images: irori_ui::art::LruImageCache::new(12, cx),
             library_filters: None,
             _subscriptions: subs,
@@ -497,6 +514,7 @@ impl AppShell {
     /// so an idle launcher keeps using no CPU.
     fn sync_playing_ticker(&mut self, cx: &mut Context<Self>) {
         let playing = models(cx).statuses.read(cx).playing().next().is_some();
+        anim_art::set_paused(BackdropPauseReason::GameRunning, playing, cx);
         if !playing {
             self.playing_ticker = None;
         } else if self.playing_ticker.is_none() {

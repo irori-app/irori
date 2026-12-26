@@ -65,7 +65,7 @@ impl BigPictureView {
             has_update: lib.has_update(&id),
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
-            external: !irori_ui::backend(cx).store_manages_installs(id.runner),
+            external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
             read_only: id.runner.is_read_only(),
             needs_prepare: false,
             sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
@@ -286,7 +286,7 @@ impl BigPictureView {
                     return;
                 }
                 let (tid, game) = (id.clone(), game.clone());
-                let task = if !b.store_manages_installs(id.runner) {
+                let task = if !b.store_manages_installs(&id.runner) {
                     irori_ui::run(cx, async move {
                         b.client_action(&tid, irori_core::ClientAction::Install)
                             .await
@@ -301,20 +301,23 @@ impl BigPictureView {
                                 &[("title", game.title.as_str()), ("launcher", launcher)],
                             )
                         };
-                        if let Some(launcher) = &game.third_party_managed_app {
+                        if let Some(launcher) = unsupported_third_party_launcher(&game, None) {
                             bail!("{}", third_party(launcher));
                         }
-                        let store = b.store(tid.runner).with_context(|| {
+                        let store = b.store(&tid.runner).with_context(|| {
                             t_args(
                                 "bigpicture.error.store_unavailable",
-                                &[("store", store_name(tid.runner).as_str())],
+                                &[("store", store_name(tid.runner.clone()).as_str())],
                             )
                         })?;
                         let info = store
                             .install_info(&tid.app_name, platform, &InstallInfoQuery::default())
                             .await
                             .with_context(|| t("bigpicture.error.install_options"))?;
-                        if let Some(launcher) = &info.third_party_managed_app {
+                        if let Some(launcher) = unsupported_third_party_launcher(
+                            &game,
+                            info.third_party_managed_app.as_deref(),
+                        ) {
                             bail!("{}", third_party(launcher));
                         }
                         let req = default_install_request(&info, &dir, platform);
@@ -368,7 +371,7 @@ impl BigPictureView {
 
     pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         let (b, args, tid) = (irori_ui::backend(cx), self.uninstall_opts, id.clone());
-        let managed = b.store_manages_installs(id.runner);
+        let managed = b.store_manages_installs(&id.runner);
         let task = irori_ui::run(cx, async move {
             if managed {
                 b.uninstall(&tid, args).await
@@ -625,4 +628,16 @@ impl BigPictureView {
         }
         self.focus.focus(window, cx);
     }
+}
+
+/// Name of the third-party launcher blocking installation, or `None` when Irori
+/// can install the title (native builds, EA app, and Ubisoft Connect).
+pub(super) fn unsupported_third_party_launcher<'a>(
+    game: &'a GameInfo,
+    info_launcher: Option<&'a str>,
+) -> Option<&'a str> {
+    if game.is_ea_managed || game.is_ubisoft_managed {
+        return None;
+    }
+    info_launcher.or(game.third_party_managed_app.as_deref())
 }

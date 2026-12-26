@@ -26,6 +26,7 @@ pub enum GameCommand {
     ToggleCategory(String),
     NewCategory,
     Edit,
+    EditPlaytime,
     DownloadMetadata,
     RemoveFromRecent,
     AddShortcut,
@@ -58,6 +59,7 @@ pub struct GameState {
     pub installed: bool,
     pub installable: bool,
     pub sideload: bool,
+    pub recomp: bool,
     /// A web app: no settings, logs or files.
     pub browser: bool,
     /// Another launcher installs and runs it: Play, page, library and folder
@@ -171,7 +173,7 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
         main.push(SyncRomm);
     }
 
-    let mut library = vec![ToggleFavourite, ToggleHidden, Edit];
+    let mut library = vec![ToggleFavourite, ToggleHidden, Edit, EditPlaytime];
     if !state.viewer_mode {
         library.push(DownloadMetadata);
     }
@@ -205,11 +207,14 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     }
 
     let mut danger = Vec::new();
-    // An added game whose program is gone can still be removed.
-    if !state.viewer_mode && (state.installed || state.sideload) && managed && !busy && !playing {
+    // An added or kept Recomp game whose files are gone can still be removed.
+    let removable = state.installed || state.sideload || state.recomp;
+    if !state.viewer_mode && removable && managed && !busy && !playing {
         danger.push(Uninstall);
     }
-    if !state.viewer_mode && state.romm && !busy && !playing {
+    // A store game leaves the library only while it is not installed.
+    let store_game = !state.sideload && !state.rom && !state.recomp;
+    if !state.viewer_mode && (state.romm || store_game && !state.installed) && !busy && !playing {
         danger.push(RemoveFromLibrary);
     }
 
@@ -242,6 +247,7 @@ impl GameCommand {
             NewCategory => "library.command.new_category",
             Edit if state.sideload => "library.command.edit_app",
             Edit => "library.command.edit_details",
+            EditPlaytime => "library.command.edit_playtime",
             DownloadMetadata => "library.command.download_metadata",
             RemoveFromRecent => "library.command.remove_from_recent",
             AddShortcut => "library.command.add_shortcut",
@@ -250,7 +256,9 @@ impl GameCommand {
             RemoveFromSteam => "library.command.remove_from_steam",
             OpenFolder => "library.command.open_folder",
             Verify => "library.command.verify",
-            Uninstall if state.sideload => "library.command.remove_app",
+            Uninstall if state.sideload || (state.recomp && !state.installed) => {
+                "library.command.remove_app"
+            }
             Uninstall => "library.command.uninstall",
             Locate => "library.command.locate_program",
             PlayAsPcGame => "library.command.play_as_pc_game",
@@ -279,6 +287,7 @@ impl GameCommand {
             ToggleCategory(_) => IconName::Tag,
             NewCategory => IconName::Plus,
             Edit => IconName::Pencil,
+            EditPlaytime => IconName::Timer,
             DownloadMetadata => IconName::Sparkles,
             RemoveFromRecent => IconName::Minus,
             AddShortcut => IconName::Link2,
@@ -536,6 +545,7 @@ mod tests {
             ToggleFavourite,
             ToggleHidden,
             Edit,
+            EditPlaytime,
             OpenFolder,
         ] {
             assert!(cmds.contains(&kept), "{kept:?} should stay available");
@@ -605,5 +615,34 @@ mod tests {
         };
         assert!(!flat(&local_rom).contains(&SyncRomm));
         assert!(!flat(&local_rom).contains(&RemoveFromLibrary));
+    }
+
+    #[test]
+    fn a_store_game_offers_remove_from_library_only_while_not_installed() {
+        crate::i18n::register();
+        let owned = GameState {
+            installable: true,
+            ..Default::default()
+        };
+        assert!(flat(&owned).contains(&RemoveFromLibrary));
+
+        let installed = GameState {
+            installed: true,
+            ..owned.clone()
+        };
+        assert!(!flat(&installed).contains(&RemoveFromLibrary));
+
+        let viewer = GameState {
+            viewer_mode: true,
+            ..owned.clone()
+        };
+        assert!(!flat(&viewer).contains(&RemoveFromLibrary));
+
+        // Added games are removed from their own menu entry.
+        let added = GameState {
+            sideload: true,
+            ..owned
+        };
+        assert!(!flat(&added).contains(&RemoveFromLibrary));
     }
 }

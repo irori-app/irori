@@ -23,7 +23,7 @@ pub fn game_hud_overridden(
     overrides: &GameSettingsOverrides,
 ) -> bool {
     let mut defaults = app.game.clone();
-    defaults.sandbox = app.store_sandbox_for(runner);
+    defaults.sandbox = app.store_sandbox_for(&runner);
     let Ok(serde_json::Value::Object(d)) = serde_json::to_value(&defaults) else {
         return false;
     };

@@ -100,6 +100,7 @@ impl SettingsView {
             storage_sub: None,
             wine_view: None,
             emulators_view: None,
+            addons_view: None,
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
             images: irori_ui::art::LruImageCache::new(24, cx),

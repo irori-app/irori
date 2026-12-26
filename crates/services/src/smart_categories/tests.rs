@@ -585,8 +585,7 @@ fn rules_on_dates_numbers_and_flags_read_their_part() {
         game: game.into(),
         started: "2026-10-01T10:00:00Z".into(),
         seconds,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let inputs = Inputs {
         hltb: HltbTimes {
@@ -801,7 +800,7 @@ fn ten_thousand_games_are_indexed_in_one_quick_pass() {
     let games: Vec<GameInfo> = (0..10_000)
         .map(|i| {
             let mut g = game(
-                Runner::ALL[i % Runner::ALL.len()],
+                Runner::ALL[i % Runner::ALL.len()].clone(),
                 &i.to_string(),
                 &format!("Game {i}"),
             );
@@ -1192,4 +1191,45 @@ fn achievement_and_ra_supported_rules_filter_games() {
         let back: Rule = serde_json::from_value(raw).unwrap();
         assert_eq!(back, rule);
     }
+}
+
+#[test]
+fn prefix_rule_matches_by_id_or_path_and_round_trips() {
+    let g1 = game(Runner::Sideload, "skyrim", "Skyrim");
+    let g2 = game(Runner::Sideload, "fallout", "Fallout");
+    let g3 = game(Runner::Gog, "celeste", "Celeste");
+    let (id1, id2, id3) = (g1.id(), g2.id(), g3.id());
+
+    let mut user = UserData::default();
+    user.smart_categories.insert(
+        "bethesda".into(),
+        category(
+            Match::All,
+            vec![Rule::Prefix {
+                prefix: "rpg-suite".into(),
+            }],
+            vec![],
+        ),
+    );
+    let lib = library(vec![g1, g2, g3], &user);
+    let mut game_prefixes = std::collections::HashMap::new();
+    game_prefixes.insert(id1.clone(), vec!["rpg-suite".into(), "/pfx/rpg".into()]);
+    game_prefixes.insert(id2.clone(), vec!["rpg-suite".into(), "/pfx/rpg".into()]);
+    game_prefixes.insert(id3.clone(), vec!["/pfx/solo".into()]);
+
+    let inputs = Inputs {
+        game_prefixes: std::sync::Arc::new(game_prefixes),
+        ..Default::default()
+    };
+    let index = CategoryIndex::build(IndexKey::default(), &lib, &user, &inputs, &chrono::Local);
+    assert!(index.contains("bethesda", &id1));
+    assert!(index.contains("bethesda", &id2));
+    assert!(!index.contains("bethesda", &id3));
+
+    let rule = Rule::Prefix {
+        prefix: "rpg-suite".into(),
+    };
+    let raw = serde_json::to_value(&rule).unwrap();
+    let back: Rule = serde_json::from_value(raw).unwrap();
+    assert_eq!(back, rule);
 }

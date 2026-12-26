@@ -2,7 +2,7 @@
 //! the game list.
 //!
 //! A backup holds up to five parts: the app settings, per-game settings,
-//! library data (favourites, hidden games, categories, play statuses,
+//! library data (favourites, hidden and removed games, categories, play statuses,
 //! backlog goals, custom titles and art, journal notes), playtime with the
 //! session history, and where store games were installed. Store sign-ins
 //! are never included, nor are the backup and sync settings, which belong
@@ -16,7 +16,11 @@
 //! the installed games it finds again.
 
 pub mod bundle;
+mod merge;
+mod types;
 pub use bundle::LibraryPrefixesEstimate;
+use merge::{merge_library, merge_playtime, merge_sessions};
+pub use types::{BackupParts, BackupPrefixEntry, InstallRecord, PathCheck, PathKind};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
@@ -24,13 +28,11 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::game::{GameOverrides, PlaytimeRecord};
-use irori_core::{
-    AppSettings, GameId, GameSettingsOverrides, InstallPlatform, Runner, json_store, util,
-};
+use irori_core::{AppSettings, GameId, GameSettingsOverrides, Runner, json_store, util};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use irori_services::{CategoryLook, LeftOff, SmartCategory, StatusHistory, UserData};
+use irori_services::{CategoryLook, LeftOff, SmartCategory, StatusHistory};
 
 use crate::Svc;
 use irori_services::backup_paths::{self, BackupOrigin, Remap};
@@ -44,66 +46,6 @@ const FORMAT: &str = "irori-backup";
 pub(crate) const VERSION: u32 = 1;
 /// Maximum plain-JSON library backup size read into memory.
 const MAX_BACKUP_JSON_BYTES: u64 = 32 * 1024 * 1024;
-
-/// Which parts of a backup to write or restore.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BackupParts {
-    pub settings: bool,
-    pub game_settings: bool,
-    pub library: bool,
-    pub playtime: bool,
-    /// Where store games were installed, to attach them again.
-    pub installs: bool,
-}
-
-impl BackupParts {
-    pub const ALL: BackupParts = BackupParts {
-        settings: true,
-        game_settings: true,
-        library: true,
-        playtime: true,
-        installs: true,
-    };
-
-    pub fn any(self) -> bool {
-        self.settings || self.game_settings || self.library || self.playtime || self.installs
-    }
-}
-
-/// A store game installed when the backup was made.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct InstallRecord {
-    /// `GameId::key()`.
-    pub game: String,
-    pub title: String,
-    pub path: String,
-    pub platform: InstallPlatform,
-}
-
-/// What a path a restore needs is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PathKind {
-    /// A game's install folder.
-    Install,
-    /// A game's (or the defaults') Wine prefix.
-    Prefix,
-    /// A game's (or the defaults') Wine or Proton build.
-    WineBuild,
-}
-
-/// One path a restore needs, checked on this computer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathCheck {
-    pub kind: PathKind,
-    /// The game it belongs to; `None` for the defaults.
-    pub game: Option<GameId>,
-    pub title: String,
-    /// As the backup wrote it.
-    pub original: String,
-    /// After the remaps (for a Wine build, its name).
-    pub path: String,
-    pub found: bool,
-}
 
 /// Favourites, hidden games, categories, play statuses, backlog goals,
 /// custom titles and art, ratings and journal notes.
@@ -140,6 +82,9 @@ pub struct LibraryBackup {
     /// Genres and companies renamed, merged or removed across the library.
     #[serde(skip_serializing_if = "irori_services::field_rules::FieldRules::is_empty")]
     pub field_rules: irori_services::field_rules::FieldRules,
+    /// Store games removed from the library, with their title.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: BTreeMap<String, irori_services::RemovedGame>,
 }
 
 /// Playtime totals and the session history.
@@ -151,20 +96,6 @@ pub struct PlaytimeBackup {
     /// The user's edits of the records' time (`UserData::playtime_adjust`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub adjust: BTreeMap<String, i64>,
-}
-
-/// One Wine/Proton prefix included inside a `.tar.zst` library backup bundle.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct BackupPrefixEntry {
-    /// Entry path inside the `.tar.zst` bundle (`prefixes/<slug>.tar.zst`).
-    pub archive_entry: String,
-    /// Human-readable folder name.
-    pub name: String,
-    /// Original prefix path on the source machine (remapped on restore).
-    pub original_path: String,
-    /// Estimated uncompressed payload bytes when packed.
-    pub payload_bytes: u64,
 }
 
 /// The contents of a backup file.
@@ -196,6 +127,10 @@ pub struct Backup {
     /// Wine/Proton prefixes bundled alongside `backup.json` in a `.tar.zst` bundle.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wine_prefixes: Vec<BackupPrefixEntry>,
+    /// Managed Wine/Proton prefix configs (`config/prefixes.json`), optional for
+    /// backward compatibility with earlier backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefixes: Option<Value>,
 }
 
 impl Backup {
@@ -261,6 +196,9 @@ impl Backup {
             }
             true
         });
+        if let Some(prefixes_val) = &mut out.prefixes {
+            backup_paths::remap_value(prefixes_val, remaps, windows);
+        }
         (out, dropped)
     }
 }
@@ -365,6 +303,7 @@ impl Svc {
             library: parts.library.then(|| LibraryBackup {
                 favourites: user.favourites.clone(),
                 hidden: user.hidden.clone(),
+                removed: user.removed.clone(),
                 categories: user.categories.clone(),
                 overrides: user.overrides.clone(),
                 play_status: user.play_status.clone(),
@@ -384,6 +323,13 @@ impl Svc {
                 sessions: sessions::read_all(),
             }),
             wine_prefixes: Vec::new(),
+            prefixes: parts
+                .settings
+                .then(|| {
+                    self.extension::<irori_services::extensions::PrefixHooks>()
+                        .and_then(|h| (h.export_store)())
+                })
+                .flatten(),
         })
     }
 
@@ -489,6 +435,13 @@ impl Svc {
             settings.sunshine = cur.sunshine.clone();
             self.settings.replace_app(settings);
             summary.settings = true;
+        }
+        if parts.settings
+            && let Some(prefixes_val) = &backup.prefixes
+            && let Some(hooks) = self.extension::<irori_services::extensions::PrefixHooks>()
+        {
+            let _imported = (hooks.import_store)(prefixes_val);
+            self.bus.emit(irori_core::Event::PrefixesChanged);
         }
         if parts.game_settings {
             for (key, value) in &backup.game_settings {
@@ -604,134 +557,6 @@ impl Svc {
             .with_context(|| format!("Cannot write {}", path.display()))?;
         Ok(games.len())
     }
-}
-
-/// Add a backup's library data: favourites, hidden games and category
-/// members are added to what is there; custom titles, art and ratings from
-/// the backup replace the current ones of the same game. A play status is
-/// taken when it was set later than the current one, and a goal only for a
-/// year without one. A journal note is taken when it was written later than
-/// the current one of its id. Smart categories and the looks of manual ones come
-/// back where none of that id or name is left; ones edited since are kept.
-fn merge_library(d: &mut UserData, lib: &LibraryBackup) {
-    d.favourites.extend(lib.favourites.iter().cloned());
-    d.hidden.extend(lib.hidden.iter().cloned());
-    for (name, games) in &lib.categories {
-        d.categories
-            .entry(name.clone())
-            .or_default()
-            .extend(games.iter().cloned());
-    }
-    for (key, o) in &lib.overrides {
-        if !o.is_empty() {
-            d.overrides.insert(key.clone(), o.clone());
-        }
-    }
-    for (key, record) in &lib.play_status {
-        let newer = d
-            .play_status
-            .get(key)
-            .is_none_or(|current| later(&record.since, &current.since));
-        if newer {
-            d.play_status.insert(key.clone(), record.clone());
-        }
-    }
-    irori_services::play_status::merge_history(&mut d.status_history, &lib.status_history);
-    for (year, goal) in &lib.backlog_goals {
-        d.backlog_goals.entry(*year).or_insert(*goal);
-    }
-    for (key, stars) in &lib.ratings {
-        if *stars > 0 {
-            d.ratings.insert(
-                key.clone(),
-                (*stars).min(irori_services::userdata::MAX_RATING),
-            );
-        }
-    }
-    let notes = irori_services::journal::read(lib.journal.clone(), lib.legacy_journal.clone());
-    irori_services::journal::merge(&mut d.journal, &notes);
-    for (key, left) in &lib.left_off {
-        let newer = d
-            .left_off
-            .get(key)
-            .is_none_or(|current| later(&left.updated, &current.updated));
-        if newer && !left.text.trim().is_empty() {
-            d.left_off.insert(key.clone(), left.clone());
-        }
-    }
-    for (id, smart) in &lib.smart_categories {
-        d.smart_categories
-            .entry(id.clone())
-            .or_insert_with(|| smart.clone());
-    }
-    for (name, look) in &lib.category_looks {
-        if d.categories.contains_key(name) {
-            d.category_looks
-                .entry(name.clone())
-                .or_insert_with(|| look.clone());
-        }
-    }
-    // A rule made since the backup stays as it is now.
-    d.field_rules.merge_missing(&lib.field_rules);
-}
-
-/// Whether RFC 3339 time `a` is after `b`; unreadable times are never later.
-pub(crate) fn later(a: &str, b: &str) -> bool {
-    let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
-    match (parse(a), parse(b)) {
-        (Some(a), Some(b)) => a > b,
-        (Some(_), None) => true,
-        _ => false,
-    }
-}
-
-/// Keep, per game, the larger counted time and the widest first/last
-/// played span. The user's own edit of a game's time stays as it is here,
-/// else the backup's comes back; it is applied to the counted time, so it
-/// never counts twice.
-fn merge_playtime(user: &mut irori_services::userdata::UserData, backup: &PlaytimeBackup) {
-    use irori_services::userdata::{adjusted, record_seconds};
-    for (key, b) in &backup.records {
-        let backup_adjust = backup.adjust.get(key).copied().unwrap_or(0);
-        let counted_backup = adjusted(record_seconds(b), -backup_adjust);
-        let counted = user.counted_seconds(key).max(counted_backup);
-        let adjust = *user
-            .playtime_adjust
-            .entry(key.clone())
-            .or_insert(backup_adjust);
-        if adjust == 0 {
-            user.playtime_adjust.remove(key);
-        }
-        let c = user.playtime.entry(key.clone()).or_default();
-        let seconds = adjusted(counted, adjust);
-        irori_services::playtime_sync::merge_backup_playtime_record(c, b, seconds);
-    }
-}
-
-/// Both histories without duplicates, oldest first.
-fn merge_sessions(mut current: Vec<Session>, backup: &[Session]) -> Vec<Session> {
-    let to_add: Vec<usize> = {
-        let mut seen: std::collections::HashSet<(&str, &str)> = current
-            .iter()
-            .map(|s| (s.game.as_str(), s.started.as_str()))
-            .collect();
-        backup
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, s)| {
-                seen.insert((s.game.as_str(), s.started.as_str()))
-                    .then_some(ix)
-            })
-            .collect()
-    };
-    current.reserve(to_add.len());
-    for ix in to_add {
-        if let Some(s) = backup.get(ix) {
-            current.push(s.clone());
-        }
-    }
-    irori_core::util::sort_by(&mut current, |a, b| a.started.cmp(&b.started));
-    current
 }
 
 /// The games as CSV with a header row (RFC 4180 quoting; categories joined

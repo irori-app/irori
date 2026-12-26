@@ -116,7 +116,7 @@ impl BigPictureView {
                 .settings
                 .read(cx)
                 .app
-                .install_folder(runner),
+                .install_folder(&runner),
         )
     }
 
@@ -164,14 +164,14 @@ impl BigPictureView {
             }
             OptionItem::Mods => self.open_mod_store(Some(id), cx),
             OptionItem::VerifyRepair => {
-                if irori_ui::backend(cx).store_manages_installs(id.runner) {
+                if irori_ui::backend(cx).store_manages_installs(&id.runner) {
                     self.repair_game(id, window, cx);
                 } else {
                     self.run_client_action(id, ClientAction::Verify, window, cx);
                 }
             }
             OptionItem::MoveInstall | OptionItem::ImportExisting => {
-                let initial = Self::default_install_dir(id.runner, cx);
+                let initial = Self::default_install_dir(id.runner.clone(), cx);
                 let (title_key, target) = if item == OptionItem::MoveInstall {
                     ("bigpicture.manage.move", FilePickerTarget::MoveInstall(id))
                 } else {
@@ -184,6 +184,17 @@ impl BigPictureView {
             }
             OptionItem::RefreshDetails => {
                 self.refresh_page_details(id, game.title.clone(), window, cx);
+            }
+            OptionItem::ThemeMusic => self.open_game_media_picker(id, false, cx),
+            OptionItem::ThemeMainTrack => {
+                let tracks = self
+                    .page
+                    .as_ref()
+                    .map(|p| p.extras.theme_tracks.clone())
+                    .unwrap_or_default();
+                if tracks.len() >= 2 {
+                    self.open_picker(PickerKind::ThemeMainTrack { id, tracks }, cx);
+                }
             }
             OptionItem::ExportSettings => self.open_bp_export_settings(id, window, cx),
             OptionItem::ImportSettings => self.open_bp_import_settings(id, window, cx),

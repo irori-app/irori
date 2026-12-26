@@ -25,16 +25,14 @@ use super::{ChoiceItem, FormFilter, FormTarget, PairEditor, SettingsForm, WinePi
 impl SettingsForm {
     pub(super) fn visible_fields(&self) -> impl Iterator<Item = &'static FieldSpec> + '_ {
         self.fields.iter().copied().filter(move |f| {
-            if matches!(f.kind, FieldKind::Panel(PanelKind::LaunchBox))
-                && self.compact
-                && !self.launchbox_visible
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Panel(PanelKind::ArtworkBacklog))
-                && self.compact
-                && !self.artwork_backlog_visible
-            {
+            if match f.kind {
+                FieldKind::Panel(PanelKind::LaunchBox) => self.compact && !self.launchbox_visible,
+                FieldKind::Panel(PanelKind::ArtworkBacklog) => {
+                    self.compact && !self.artwork_backlog_visible
+                }
+                FieldKind::Panel(PanelKind::RemovedGames) => !self.removed_games_visible,
+                _ => false,
+            } {
                 return false;
             }
             // Per-store sandbox defaults belong only on Settings -> Game defaults.
@@ -120,13 +118,13 @@ impl SettingsForm {
                         && (self.hardware_blocked(f)
                             || super::control_helpers::hidden_for_saves_context(
                                 f,
-                                id.runner,
+                                id.runner.clone(),
                                 self.supports_cloud_saves,
                                 self.offers_save_backups,
                             )
                             || super::control_helpers::hidden_for_game_context(
                                 f,
-                                id.runner,
+                                id.runner.clone(),
                                 self.native,
                                 &self.effective.wine_version,
                                 &self.snapshot,
@@ -182,15 +180,25 @@ impl SettingsForm {
                     .is_some_and(irori_services_media_tuning::supports_reshade);
                 self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
                 self.supports_cloud_saves = super::control_helpers::game_supports_cloud_saves(
-                    id.runner,
+                    id.runner.clone(),
                     game.as_deref(),
-                    b.store(id.runner).is_some_and(|s| s.supports_cloud_saves()),
+                    b.store(&id.runner)
+                        .is_some_and(|s| s.supports_cloud_saves()),
                 );
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
+                use irori_services_prefixes::PrefixServiceExt as _;
                 let overrides = b.settings.overrides(id);
-                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
+                let prov = b.game_prefix_provenance(id);
+                self.shared_build_conflict = b.check_shared_build_override(id, None);
+                self.defaults = prov
+                    .as_ref()
+                    .map(|p| p.base_with_prefix.clone())
+                    .unwrap_or_else(|| {
+                        crate::store_sandbox::game_defaults_for(&app, id.runner.clone())
+                    });
+                self.prefix_provenance = prov;
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();
@@ -529,10 +537,13 @@ impl SettingsForm {
                     CustomKind::FontSize => (12., 24., 1.),
                     _ => (0., 100., 5.),
                 };
-                let current = self
-                    .value(spec.path)
-                    .and_then(Value::as_f64)
-                    .unwrap_or(min as f64) as f32;
+                let current = self.value(spec.path).and_then(Value::as_f64).unwrap_or(
+                    if spec.path == "iroriBigPicture.backdropOpacity" {
+                        100.0
+                    } else {
+                        min as f64
+                    },
+                ) as f32;
                 let state = cx.new(|_| {
                     SliderState::new()
                         .min(min)
@@ -630,11 +641,15 @@ impl SettingsForm {
             if self.slider_writes.contains_key(path) {
                 continue;
             }
-            if let Some(v) = get_path(&self.snapshot, path).and_then(Value::as_f64) {
-                let v = v as f32;
-                if (slider.read(cx).value().start() - v).abs() > f32::EPSILON {
-                    slider.update(cx, |s, cx| s.set_value(v, window, cx));
-                }
+            let next = match get_path(&self.snapshot, path).and_then(Value::as_f64) {
+                Some(v) => Some(v as f32),
+                None if *path == "iroriBigPicture.backdropOpacity" => Some(100.0),
+                None => None,
+            };
+            if let Some(v) = next
+                && (slider.read(cx).value().start() - v).abs() > f32::EPSILON
+            {
+                slider.update(cx, |s, cx| s.set_value(v, window, cx));
             }
         }
         self.sync_wine_select(window, cx);

@@ -98,7 +98,7 @@ impl DeferredPlayStart {
                 started_ms,
                 || {
                     self.backend
-                        .store(self.id.runner)
+                        .store(&self.id.runner)
                         .and_then(|store| store.remote_cover_url(&self.id.app_name))
                 },
             );

@@ -35,7 +35,7 @@ impl AboutSystemPanel {
         } else {
             (IconName::Copy, "settings.about.copy_system_info")
         };
-        let on_refresh = cx.listener(|this, _, w, cx| this.load_sysinfo(w, cx));
+        let on_refresh = cx.listener(|this, _, w, cx| this.load_sysinfo(true, w, cx));
         let on_copy = cx.listener(|this, _, w, cx| this.copy_sysinfo(w, cx));
         let refresh = action_btn(
             "sysinfo-refresh",
@@ -332,7 +332,11 @@ fn vulkan_tag(vk: &VulkanInfo, cx: &App) -> Div {
             cx,
         );
     }
-    let lbl: SharedString = match &vk.instance_version {
+    let version = vk
+        .instance_version
+        .as_deref()
+        .or(vk.icd_api_version.as_deref());
+    let lbl: SharedString = match version {
         Some(v) => format!("Vulkan {v}").into(),
         None => format!("Vulkan · {}", t("settings.sysinfo.available")).into(),
     };

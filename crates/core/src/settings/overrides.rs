@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::merged_lists;
 
-use super::GameSettings;
+use super::{GameSettings, HIDDEN_DETAIL_ROWS_KEY};
 
 /// Override key for per-game manual RetroAchievements game ID
 /// ([`GameSettings::ra_game_id`]).
@@ -69,6 +69,14 @@ impl GameSettingsOverrides {
                             }
                         }
                     }
+                    continue;
+                }
+                // Sandbox flags (`noNetwork`, `noHome`) merge per leaf so a
+                // per-game override on one flag keeps inheriting the other.
+                if k == "iroriSandbox"
+                    && let (Some(Value::Object(base)), Value::Object(set)) = (map.get_mut(k), v)
+                {
+                    base.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
                     continue;
                 }
                 // Variables, wrappers and programs hold the game's own
@@ -142,9 +150,40 @@ impl GameSettingsOverrides {
             None => self.reset(RA_GAME_ID_KEY),
         }
     }
+
+    /// Per-game Details rows override (`iroriHiddenDetailRows`), if set.
+    /// `None` inherits global `UiPrefs::hidden_detail_rows`.
+    pub fn hidden_detail_rows(&self) -> Option<Vec<String>> {
+        self.0.get(HIDDEN_DETAIL_ROWS_KEY).and_then(|v| {
+            v.as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect()
+            })
+        })
+    }
+
+    /// Set (`Some`) or clear back to global defaults (`None`) the per-game
+    /// Details rows override (`iroriHiddenDetailRows`).
+    pub fn set_hidden_detail_rows(&mut self, rows: Option<Vec<String>>) {
+        match rows {
+            Some(list) => self.set(HIDDEN_DETAIL_ROWS_KEY, Value::from(list)),
+            None => self.reset(HIDDEN_DETAIL_ROWS_KEY),
+        }
+    }
 }
 
 fn override_of(defaults: &Map<String, Value>, key: &str, value: Value) -> Option<Value> {
+    if key == "iroriSandbox"
+        && let (Some(Value::Object(def)), Value::Object(val)) = (defaults.get(key), &value)
+    {
+        let diff: Map<String, Value> = val
+            .iter()
+            .filter(|(k, v)| def.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        return (!diff.is_empty()).then_some(Value::Object(diff));
+    }
     match merged_lists::key_field(key) {
         Some(field) => merged_lists::own_entries(defaults.get(key), &value, field),
         None => (defaults.get(key) != Some(&value)).then_some(value),

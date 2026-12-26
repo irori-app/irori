@@ -110,6 +110,16 @@ impl Paths {
         self.config.join("settings.json")
     }
 
+    /// Native Valve Steam Controller profile and focus configuration.
+    pub fn steam_controller_config(&self) -> PathBuf {
+        self.config.join("steam-controller.json")
+    }
+
+    /// Managed Wine/Proton prefixes registry (`prefixes.json`).
+    pub fn prefixes_file(&self) -> PathBuf {
+        self.config.join("prefixes.json")
+    }
+
     /// Sparse per-game settings file.
     pub fn game_settings_file(&self, id: &GameId) -> PathBuf {
         self.config
@@ -124,24 +134,24 @@ impl Paths {
     }
 
     /// A store's credentials, install records and other state.
-    pub fn store_config_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_config_dir(&self, runner: &Runner) -> PathBuf {
         self.config.join("stores").join(runner.id())
     }
 
     /// Cached store API responses.
-    pub fn store_cache_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_cache_dir(&self, runner: &Runner) -> PathBuf {
         self.cache.join("stores").join(runner.id())
     }
 
     /// The store window's cookies and site data for a store's website, kept
     /// apart from Irori's own store login.
-    pub fn store_window_dir(&self, runner: Runner) -> PathBuf {
+    pub fn store_window_dir(&self, runner: &Runner) -> PathBuf {
         self.data.join("store-window").join(runner.id())
     }
 
     /// Credentials and installs of a store account other than the first
     /// (see `irori_services::accounts`).
-    pub fn account_config_dir(&self, runner: Runner, slot: &str) -> PathBuf {
+    pub fn account_config_dir(&self, runner: &Runner, slot: &str) -> PathBuf {
         self.store_config_dir(runner)
             .join("accounts")
             .join(sanitize(slot))
@@ -149,7 +159,7 @@ impl Paths {
 
     /// Caches of a store account other than the first. Kept apart from
     /// [`Paths::store_cache_dir`], which stores clear when logging out.
-    pub fn account_cache_dir(&self, runner: Runner, slot: &str) -> PathBuf {
+    pub fn account_cache_dir(&self, runner: &Runner, slot: &str) -> PathBuf {
         self.cache
             .join("accounts")
             .join(runner.id())
@@ -200,19 +210,9 @@ impl Paths {
         self.data.join("logs")
     }
 
-    /// Directory holding Irori's managed Windows RTSS portable installation.
-    pub fn rtss_dir(&self) -> PathBuf {
-        self.tools_dir().join("rtss")
-    }
-
-    /// Machine-local RTSS install/update state file (excluded from cloud sync).
+    /// Machine-local external RTSS state file (excluded from cloud sync).
     pub fn rtss_install_state_file(&self) -> PathBuf {
         self.state_dir().join("rtss-install.json")
-    }
-
-    /// Crash-recovery marker file recording a managed `RTSS.exe` session PID.
-    pub fn rtss_session_marker_file(&self) -> PathBuf {
-        self.state_dir().join("rtss-session.json")
     }
 
     /// Default directory for Windows RTSS benchmark CSV logs.
@@ -439,6 +439,32 @@ pub fn sanitize(name: &str) -> String {
     } else {
         clean
     }
+}
+
+/// Decode the URL path portion of an `irori://wine-prefix/<path>` deep link,
+/// preserving Unix leading `/` and Windows drive prefixes while rejecting `..`,
+/// NUL bytes, UNC paths, and bare drive roots.
+pub fn parse_prefix_deep_link(decoded_url_path: &str) -> Option<PathBuf> {
+    if decoded_url_path.contains('\0') {
+        return None;
+    }
+    let trimmed = decoded_url_path.trim_start_matches('/');
+    if trimmed.is_empty()
+        || trimmed.starts_with('\\')
+        || trimmed.split(['/', '\\']).any(|s| s == "..")
+    {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let is_win = bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':');
+    if is_win {
+        let rest = trimmed.get(2..)?;
+        if rest.trim_start_matches(['/', '\\']).is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(trimmed));
+    }
+    Some(PathBuf::from(format!("/{trimmed}")))
 }
 
 /// Expand a leading `~` to the home directory.

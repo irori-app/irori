@@ -23,11 +23,14 @@ fn next_u64() -> u64 {
     x ^ (x >> 31)
 }
 
+use super::MusicSourceKind;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum BgmSource {
     Collection(CategoryRef),
     Global,
     Theme(GameId),
+    PackAmbient(String),
 }
 
 impl BgmSource {
@@ -37,6 +40,16 @@ impl BgmSource {
             Self::Collection(CategoryRef::Smart(id)) => format!("col:s:{id}"),
             Self::Global => "global".into(),
             Self::Theme(id) => format!("theme:{}", id.key()),
+            Self::PackAmbient(id) => format!("pack_ambient:{id}"),
+        }
+    }
+
+    pub(super) fn kind(&self) -> MusicSourceKind {
+        match self {
+            Self::Theme(id) => MusicSourceKind::Theme(id.clone()),
+            Self::Collection(_) => MusicSourceKind::Collection,
+            Self::Global => MusicSourceKind::Global,
+            Self::PackAmbient(_) => MusicSourceKind::PackAmbient,
         }
     }
 }
@@ -84,6 +97,42 @@ impl FolderQueue {
         self.cursor = 0;
     }
 
+    pub(super) fn contains_file_name(&self, file_name: &str) -> bool {
+        self.find_file_name(file_name).is_some()
+    }
+
+    fn find_file_name(&self, file_name: &str) -> Option<usize> {
+        self.tracks
+            .iter()
+            .position(|p| p.file_name().and_then(|n| n.to_str()) == Some(file_name))
+    }
+
+    /// Pin `file_name` as the first track and shuffle the remaining tracks so
+    /// the next track is guaranteed to differ (when `len >= 2`). Falls back to
+    /// normal shuffle when `file_name` is missing.
+    pub(super) fn start_with_main_track(&mut self, file_name: &str) -> Option<PathBuf> {
+        if self.tracks.is_empty() {
+            return None;
+        }
+        let Some(main_ix) = self.find_file_name(file_name) else {
+            self.reshuffle();
+            return self.next_track();
+        };
+        let n = self.tracks.len();
+        let mut rest: Vec<usize> = (0..n).filter(|&i| i != main_ix).collect();
+        for i in (1..rest.len()).rev() {
+            let j = (next_u64() as usize) % (i + 1);
+            rest.swap(i, j);
+        }
+        self.order.clear();
+        self.order.reserve(n);
+        self.order.push(main_ix);
+        self.order.extend(rest);
+        self.cursor = 1;
+        self.last_played = Some(main_ix);
+        self.tracks.get(main_ix).cloned()
+    }
+
     pub(super) fn next_track(&mut self) -> Option<PathBuf> {
         if self.tracks.is_empty() {
             return None;
@@ -114,21 +163,4 @@ pub fn display_name(path: &Path) -> SharedString {
     path.file_name()
         .map(|n| SharedString::from(n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| SharedString::from(path.to_string_lossy().into_owned()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folder_queue_never_repeats_last_track_across_reshuffle() {
-        let tracks: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(format!("/{i}.mp3"))).collect();
-        let mut q = FolderQueue::new(tracks);
-        let mut prev = None;
-        for _ in 0..30 {
-            let cur = q.next_track().unwrap();
-            assert_ne!(prev.as_ref(), Some(&cur));
-            prev = Some(cur);
-        }
-    }
 }

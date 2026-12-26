@@ -121,26 +121,30 @@ impl InstallSheet {
                 .placeholder(t("game.install.wine_version"))
                 .into_any_element()
         };
-        let browse = Button::new("browse-prefix")
-            .outline()
-            .icon(IconName::FolderOpen)
-            .label(t("game.common.browse"))
-            .on_click(cx.listener(|this, _, w, cx| this.browse_folder(true, w, cx)));
-        v_flex()
+        let mut col = v_flex()
             .w_full()
             .gap_2()
             .when(has_above, |b| b.pt_3().border_t_1().border_color(c.border))
             .child(Self::field_label(t("game.install.compatibility_tool"), cx))
-            .child(wine_control)
-            .child(Self::field_label(t("game.install.wine_folder"), cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
-                    .child(browse),
-            )
-            .into_any_element()
+            .child(wine_control);
+        if super::sheet_shows_wine_prefix(&self.id.runner) {
+            let browse = Button::new("browse-prefix")
+                .debug_selector(|| "browse-prefix".into())
+                .outline()
+                .icon(IconName::FolderOpen)
+                .label(t("game.common.browse"))
+                .on_click(cx.listener(|this, _, w, cx| this.browse_folder(true, w, cx)));
+            col = col
+                .child(Self::field_label(t("game.install.wine_folder"), cx))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
+                        .child(browse),
+                );
+        }
+        col.into_any_element()
     }
 
     pub(super) fn render_more_options(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

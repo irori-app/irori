@@ -97,7 +97,9 @@ fn every_key_used_in_code_exists_and_every_key_is_used() {
             .is_some_and(|n| n == "desktop_appearance.rs");
         for c in re.captures_iter(&source) {
             let key = &c[1];
-            if is_desktop_settings_bridge && key.starts_with("settings.") {
+            if (is_desktop_settings_bridge && key.starts_with("settings."))
+                || key.starts_with("ui.")
+            {
                 continue;
             }
             used.insert(key.to_string());

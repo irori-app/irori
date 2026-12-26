@@ -11,24 +11,23 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::ambient_media::{self, display_name};
-use crate::components::dialog_controls::{DialogBtnExt as _, icon_btn, outline_btn};
-use crate::components::{CapsuleBtnVariant, Pill, PillTone};
+use crate::components::dialog_controls::{DialogBtnExt as _, icon_btn};
+use crate::components::{
+    CapsuleBtnVariant, MusicCapsuleVisual, Pill, PillTone, TrackSelectFn, TrackSelectLabels,
+    ffmpeg_hint_banner, media_card_body_text, media_card_shell, media_card_thumb_frame,
+    music_capsule_shell, track_select,
+};
 use crate::i18n::{t, t_args};
-use crate::style::KeyboardFocusable as _;
-use crate::surface::icon_halo;
-use crate::theme::UiColors;
 use crate::{backend, models};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ExternalPaths, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, ClickEvent, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, rems,
+    Styled as _, StyledImage as _, Window, div,
 };
 use irori_core::settings::{AUDIO_EXTENSIONS, AmbientMediaPrefs, VIDEO_EXTENSIONS};
 use irori_services::media::{FfmpegStatus, LocalMediaRequest, MediaProbe};
@@ -50,6 +49,35 @@ pub struct SlotProbe {
     pub path: String,
     pub info: Option<MediaProbe>,
     pub poster: Option<String>,
+    pub tracks: Vec<String>,
+}
+
+/// Probe a local media slot off the UI thread, loading poster frames for videos
+/// and sorted track filenames for audio folders.
+pub async fn probe_slot(
+    b: irori_services::Backend,
+    kind: MediaKind,
+    path: PathBuf,
+) -> (MediaProbe, Option<String>, Vec<String>) {
+    let info = b.probe_local_media(path.clone()).await;
+    let poster = if kind == MediaKind::Video && info.exists {
+        b.video_poster(path.clone())
+            .await
+            .ok()
+            .map(|x| x.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    let tracks = if kind == MediaKind::Audio && info.is_dir {
+        b.list_audio_folder(path)
+            .await
+            .into_iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (info, poster, tracks)
 }
 
 pub fn is_video_path(path: &Path) -> bool {
@@ -135,6 +163,15 @@ pub fn pick_music_folder(
 }
 
 pub fn toggle_audition_file(path: &str, label: SharedString, cx: &mut App) {
+    toggle_audition_file_with_track(path, None, label, cx);
+}
+
+pub fn toggle_audition_file_with_track(
+    path: &str,
+    main_track: Option<String>,
+    label: SharedString,
+    cx: &mut App,
+) {
     let ctrl = ambient_media::controller(cx);
     let already = ctrl.read(cx).audition_label().is_some_and(|l| l == &label);
     if already {
@@ -152,7 +189,9 @@ pub fn toggle_audition_file(path: &str, label: SharedString, cx: &mut App) {
         fade_in_ms: 200,
         prewarm_silence_ms: 0,
     };
-    ctrl.update(cx, |this, cx| this.start_audition(req, label, cx));
+    ctrl.update(cx, |this, cx| {
+        this.start_audition_with_main_track(req, label, main_track, cx)
+    });
 }
 
 pub fn track_count_label(count: usize) -> SharedString {
@@ -196,13 +235,18 @@ pub fn apply_media_drop(
     paths: &[PathBuf],
     video: &mut Option<String>,
     audio: &mut Option<String>,
+    main_track: &mut Option<String>,
     cx: &App,
 ) -> bool {
     let mut changed = false;
     for path in paths {
         if path.is_dir() {
             remember_dir(MediaKind::Audio, path, true, cx);
-            *audio = Some(path.to_string_lossy().into_owned());
+            let next = Some(path.to_string_lossy().into_owned());
+            if *audio != next {
+                *audio = next;
+                *main_track = None;
+            }
             changed = true;
         } else if is_video_path(path) {
             remember_dir(MediaKind::Video, path, false, cx);
@@ -210,7 +254,11 @@ pub fn apply_media_drop(
             changed = true;
         } else if is_audio_path(path) {
             remember_dir(MediaKind::Audio, path, false, cx);
-            *audio = Some(path.to_string_lossy().into_owned());
+            let next = Some(path.to_string_lossy().into_owned());
+            if *audio != next {
+                *audio = next;
+                *main_track = None;
+            }
             changed = true;
         }
     }
@@ -224,44 +272,15 @@ pub fn render_ffmpeg_hint(
     on_download: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Option<AnyElement> {
-    let st = status?;
-    if st.found {
-        return None;
-    }
-    let c = UiColors::of(cx);
-    Some(
-        h_flex()
-            .w_full()
-            .px_2p5()
-            .py_1p5()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .rounded_lg()
-            .bg(c.warning.opacity(0.12))
-            .border_1()
-            .border_color(c.warning.opacity(0.4))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(c.fg)
-                    .child(t("library.media.ffmpeg_missing")),
-            )
-            .when(st.can_download, |row| {
-                row.child(
-                    outline_btn(
-                        "media-download-ffmpeg",
-                        t("library.media.ffmpeg_download"),
-                        on_download,
-                    )
-                    .with_size(Size::XSmall)
-                    .with_loading(installing),
-                )
-            })
-            .into_any_element(),
-    )
+    let st = status.filter(|s| !s.found)?;
+    Some(ffmpeg_hint_banner(
+        st.can_download,
+        installing,
+        t("library.media.ffmpeg_missing"),
+        t("library.media.ffmpeg_download"),
+        on_download,
+        cx,
+    ))
 }
 
 pub struct MediaCardSpec<'a> {
@@ -273,6 +292,9 @@ pub struct MediaCardSpec<'a> {
     pub probe: Option<&'a MediaProbe>,
     pub poster: Option<&'a str>,
     pub can_clear: bool,
+    pub tracks: &'a [String],
+    pub main_track: Option<&'a str>,
+    pub on_main_track: Option<TrackSelectFn>,
 }
 
 pub type MediaClickFn = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -308,6 +330,7 @@ fn render_media_card_footer(
     } = state;
     if let Some(p) = active_path {
         let p_str = p.to_string();
+        let main_track = spec.main_track.map(str::to_owned);
         let can_play = !missing && !empty_folder;
         let play_btn = Button::new(SharedString::from(format!("{}-play", spec.id_prefix)))
             .small()
@@ -324,7 +347,9 @@ fn render_media_card_footer(
                 t("library.media.play")
             })
             .disabled(!can_play)
-            .on_click(move |_, _, cx| toggle_audition_file(&p_str, aud_label.clone(), cx));
+            .on_click(move |_, _, cx| {
+                toggle_audition_file_with_track(&p_str, main_track.clone(), aud_label.clone(), cx)
+            });
         h_flex()
             .w_full()
             .items_center()
@@ -406,7 +431,6 @@ fn render_media_card_body(
     right_meta: Option<SharedString>,
     cx: &mut App,
 ) -> AnyElement {
-    let c = UiColors::of(cx);
     let thumb = (spec.kind == MediaKind::Video && !missing)
         .then_some(spec.poster)
         .flatten()
@@ -418,57 +442,9 @@ fn render_media_card_body(
             })
         });
     if let Some(img_el) = thumb {
-        div()
-            .relative()
-            .w_full()
-            .h(rems(5.0))
-            .rounded_lg()
-            .overflow_hidden()
-            .bg(c.muted_bg)
-            .border_1()
-            .border_color(c.hairline)
-            .child(img_el)
-            .when_some(right_meta, |box_el, d| {
-                box_el.child(
-                    div()
-                        .absolute()
-                        .bottom_1()
-                        .right_1()
-                        .px_1p5()
-                        .py(rems(0.08))
-                        .rounded_md()
-                        .bg(c.bg.opacity(0.82))
-                        .text_xs()
-                        .text_color(c.fg)
-                        .child(d),
-                )
-            })
-            .into_any_element()
+        media_card_thumb_frame(img_el, right_meta, cx)
     } else {
-        h_flex()
-            .w_full()
-            .h(rems(2.6))
-            .px_2p5()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .rounded_lg()
-            .bg(c.muted_bg.opacity(0.85))
-            .border_1()
-            .border_color(c.hairline)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(if file_name.is_some() { c.fg } else { c.muted })
-                    .child(file_name.unwrap_or(empty_hint)),
-            )
-            .when_some(right_meta, |row, d| {
-                row.child(div().text_xs().text_color(c.muted).child(d))
-            })
-            .into_any_element()
+        media_card_body_text(file_name, empty_hint, right_meta, cx)
     }
 }
 
@@ -480,7 +456,6 @@ pub fn render_media_card(
     on_clear: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &mut App,
 ) -> AnyElement {
-    let c = UiColors::of(cx);
     let icon = match spec.kind {
         MediaKind::Video => IconName::Video,
         MediaKind::Audio => IconName::Music,
@@ -537,53 +512,35 @@ pub fn render_media_card(
         on_clear,
     );
     let body = render_media_card_body(&spec, missing, file_name, empty_hint, right_meta, cx);
+    let picker = (spec.kind == MediaKind::Audio && is_dir && spec.tracks.len() >= 2)
+        .then_some(spec.on_main_track)
+        .flatten()
+        .map(|on_select| {
+            track_select(
+                spec.id_prefix,
+                spec.tracks,
+                spec.main_track,
+                TrackSelectLabels {
+                    title: t("library.media.main_track"),
+                    none_shuffle: t("library.media.main_track_none"),
+                },
+                on_select,
+                cx,
+            )
+        });
 
-    v_flex()
-        .flex_1()
-        .min_w_0()
-        .p_2()
-        .gap_2()
-        .rounded_xl()
-        .bg(if active_path.is_some() && !missing && !empty_folder {
-            c.primary.opacity(0.05)
-        } else {
-            c.secondary.opacity(0.45)
-        })
-        .border_1()
-        .border_color(if missing || empty_folder {
-            c.warning.opacity(0.55)
-        } else if active_path.is_some() {
-            c.primary.opacity(0.45)
-        } else {
-            c.hairline
-        })
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .min_w_0()
-                        .child(Icon::new(icon).xsmall().text_color(c.muted))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.fg)
-                                .child(spec.title),
-                        ),
-                )
-                .children(badge),
-        )
-        .child(body)
-        .child(footer)
-        .into_any_element()
+    media_card_shell(
+        active_path.is_some(),
+        missing || empty_folder,
+        icon,
+        spec.title,
+        badge,
+        cx,
+    )
+    .child(body)
+    .children(picker)
+    .child(footer)
+    .into_any_element()
 }
 
 /// Compact `Music picker` capsule for collection dialogs and global library music.
@@ -601,7 +558,6 @@ pub fn render_music_capsule(
         track_count,
         missing,
     } = spec;
-    let c = UiColors::of(cx);
     let active = path.map(str::trim).filter(|s| !s.is_empty());
     let name = active.map(|p| display_name(Path::new(p)));
     let empty_folder = !missing && track_count == Some(0);
@@ -634,96 +590,29 @@ pub fn render_music_capsule(
             move |_, _, cx| toggle_audition_file(&p, lbl.clone(), cx),
         )
         .with_compact()
+        .into_any_element()
     });
-
-    let drop_bg = c.primary.opacity(0.08);
-    h_flex()
-        .id(id_prefix)
-        .w_full()
-        .px_2p5()
-        .py_1p5()
-        .gap_2()
-        .items_center()
-        .justify_between()
-        .rounded_xl()
-        .bg(c.secondary.opacity(0.38))
-        .border_1()
-        .border_color(if missing || empty_folder {
-            c.warning.opacity(0.55)
-        } else {
-            c.hairline
-        })
-        .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(c.primary).bg(drop_bg))
-        .keyboard_focusable(cx)
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_2()
-                .child(icon_halo(IconName::Music, c.primary, rems(1.5), cx))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(if name.is_some() { c.fg } else { c.muted })
-                                .child(name.unwrap_or_else(|| t("library.media.no_track"))),
-                        )
-                        .when_some(subtitle, |col, sub| {
-                            col.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if missing || empty_folder {
-                                        c.warning
-                                    } else {
-                                        c.muted
-                                    })
-                                    .child(sub),
-                            )
-                        }),
-                ),
-        )
-        .child(
-            h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_1()
-                .children(play_btn)
-                .child(
-                    outline_btn(
-                        SharedString::from(format!("{id_prefix}-file")),
-                        t("library.media.file"),
-                        on_pick_file,
-                    )
-                    .with_size(Size::XSmall),
-                )
-                .child(
-                    outline_btn(
-                        SharedString::from(format!("{id_prefix}-folder")),
-                        t("library.media.folder"),
-                        on_pick_folder,
-                    )
-                    .with_size(Size::XSmall),
-                )
-                .when(active.is_some(), |row| {
-                    row.child(
-                        icon_btn(
-                            SharedString::from(format!("{id_prefix}-clear")),
-                            IconName::Close,
-                            t("library.edit.action_clear"),
-                            move |e, w, cx| {
-                                ambient_media::stop_audition(cx);
-                                on_clear(e, w, cx);
-                            },
-                        )
-                        .with_compact(),
-                    )
-                }),
-        )
+    let clear_cb: Option<MediaClickFn> = active.map(|_| {
+        Box::new(move |e: &ClickEvent, w: &mut Window, cx: &mut App| {
+            ambient_media::stop_audition(cx);
+            on_clear(e, w, cx);
+        }) as MediaClickFn
+    });
+    music_capsule_shell(
+        MusicCapsuleVisual {
+            id_prefix,
+            name,
+            empty_label: t("library.media.no_track"),
+            subtitle,
+            warning: missing || empty_folder,
+            file_label: t("library.media.file"),
+            folder_label: t("library.media.folder"),
+            clear_label: t("library.edit.action_clear"),
+        },
+        play_btn,
+        on_pick_file,
+        on_pick_folder,
+        clear_cb,
+        cx,
+    )
 }

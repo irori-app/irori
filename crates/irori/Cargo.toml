@@ -18,6 +18,7 @@ default = [
     "feature-controller",
     "feature-discover",
     "feature-emulators",
+    "feature-extensions",
     "feature-graphics-tuning",
     "feature-hud",
     "feature-mods",
@@ -28,6 +29,8 @@ default = [
     "services-discover",
     "services-media-tuning",
     "services-mods",
+    "services-prefixes",
+    "steam-controller",
     "store-amazon",
     "store-emulation",
     "store-epic",
@@ -42,20 +45,27 @@ default = [
     "store-zoom",
 ]
 feature-bp-store = ["dep:irori-bp-store", "services-backups"]
-feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning"]
+feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning", "services-prefixes"]
 feature-controller = ["dep:irori-controller", "services-media-tuning"]
 feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
+feature-extensions = ["dep:irori-extensions-ui"]
 feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
 feature-hud = ["dep:irori-hud", "services-media-tuning"]
 feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot", "irori-bp-store?/feature-mods"]
 feature-stats = ["dep:irori-stats"]
-feature-wine = ["dep:irori-wine"]
+feature-wine = ["dep:irori-wine", "services-prefixes"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 services-backups = ["dep:irori-services-backups"]
 services-discover = ["dep:irori-services-discover"]
 services-media-tuning = ["dep:irori-services-media-tuning"]
 services-mods = ["dep:irori-services-mods"]
+services-prefixes = ["dep:irori-services-prefixes"]
+steam-controller = [
+    "irori-bp-overlay/steam-controller",
+    "irori-services-media-tuning?/steam-controller",
+    "irori-controller?/steam-controller",
+]
 store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]
@@ -75,12 +85,14 @@ libmimalloc-sys = { version = "0.1", default-features = false, features = ["exte
 dirs.workspace = true
 irori-core.workspace = true
 irori-extensions.workspace = true
+irori-packs.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true
 irori-services-backups = { workspace = true, optional = true }
 irori-services-discover = { workspace = true, optional = true }
 irori-services-media-tuning = { workspace = true, optional = true }
 irori-services-mods = { workspace = true, optional = true }
+irori-services-prefixes = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-import-dialogs.workspace = true
 irori-runtime.workspace = true
@@ -92,6 +104,7 @@ irori-gog-galaxy = { workspace = true, features = ["host"], optional = true }
 irori-amazon = { workspace = true, optional = true }
 irori-zoom = { workspace = true, optional = true }
 irori-sideload.workspace = true
+irori-store-extension.workspace = true
 irori-emulation = { workspace = true, optional = true }
 irori-launchers = { workspace = true, optional = true }
 irori-steam = { workspace = true, optional = true }
@@ -109,6 +122,7 @@ irori-emulators = { workspace = true, optional = true }
 irori-wine = { workspace = true, optional = true }
 irori-backups-ui.workspace = true
 irori-settings.workspace = true
+irori-extensions-ui = { workspace = true, optional = true }
 irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }
 irori-controller = { workspace = true, optional = true }

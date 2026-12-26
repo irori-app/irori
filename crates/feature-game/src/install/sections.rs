@@ -282,7 +282,7 @@ impl InstallSheet {
                     let resolved = irori_core::paths::expand_home(
                         &settings
                             .app
-                            .install_folder_in(&target.base_path, self.id.runner),
+                            .install_folder_in(&target.base_path, &self.id.runner),
                     );
                     let free = target
                         .free

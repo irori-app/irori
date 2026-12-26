@@ -40,6 +40,17 @@ pub(super) fn write_dpad(
         (colours.part.as_str(), colours.outline.as_str())
     };
 
+    if shape == Shape::SteamController {
+        super::steam_controller::write_left_touchpad(
+            out,
+            colours,
+            base_fill,
+            base_stroke,
+            single_dpad,
+        );
+        return;
+    }
+
     // Recessed circular D-pad socket.
     let _ = write!(
         out,
@@ -48,6 +59,7 @@ pub(super) fn write_dpad(
     );
 
     match shape {
+        Shape::SteamController => {}
         Shape::PlayStation => {
             // 4 sculpted PlayStation arrow petals pointing inward.
             let petals = [

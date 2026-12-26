@@ -49,7 +49,11 @@ impl CardAction {
 
 /// Whether Irori manages the Wine/Proton build for this game (never for Steam
 /// Proton games, which Steam launches itself).
-pub fn manages_wine(runner: Runner, platform: Option<InstallPlatform>, host: HostPlatform) -> bool {
+pub fn manages_wine(
+    runner: &Runner,
+    platform: Option<InstallPlatform>,
+    host: HostPlatform,
+) -> bool {
     runner.manages_installs() && platform.is_some_and(|p| host.needs_wine(p))
 }
 
@@ -671,17 +675,17 @@ mod tests {
     #[test]
     fn steam_proton_games_do_not_offer_irori_wine_picker() {
         assert!(!manages_wine(
-            Runner::Steam,
+            &Runner::Steam,
             Some(InstallPlatform::Windows),
             HostPlatform::Linux,
         ));
         assert!(manages_wine(
-            Runner::Gog,
+            &Runner::Gog,
             Some(InstallPlatform::Windows),
             HostPlatform::Linux,
         ));
         assert!(!manages_wine(
-            Runner::Gog,
+            &Runner::Gog,
             Some(InstallPlatform::Linux),
             HostPlatform::Linux,
         ));

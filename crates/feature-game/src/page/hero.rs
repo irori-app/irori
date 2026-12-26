@@ -21,7 +21,8 @@ use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
 use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
-    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img, logo_with_media,
+    ArtImage, CAPSULE_RADIUS as PILL, GameCover, LogoMediaHooks, StoreLogo, art_image, art_img,
+    art_logo_image, art_logo_tone, logo_backdrop_for, logo_with_media_custom,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
@@ -43,7 +44,7 @@ pub(super) fn store_display_name(game: &GameInfo) -> &str {
     game.system
         .as_deref()
         .and_then(irori_engines::systems::get)
-        .map_or(game.runner().store_name(), |s| s.name.as_str())
+        .map_or(game.runner_ref().store_name(), |s| s.name.as_str())
 }
 
 /// "Rate 3 stars", for a star button and the rating menu.
@@ -88,22 +89,41 @@ impl GamePage {
         logo_h: f32,
         tight: bool,
         is_dark: bool,
+        show_hero_logos: bool,
         cx: &mut App,
     ) -> AnyElement {
-        // Store logos are drawn for dark backgrounds; light themes show text instead.
-        match game
-            .art_logo
-            .as_deref()
-            .filter(|l| !l.is_empty() && is_dark)
-            .and_then(|u| art_img(u, 720, true, cx))
-        {
-            Some(logo) => {
+        let logo_url = show_hero_logos
+            .then(|| game.art_logo.as_deref().filter(|l| !l.is_empty()))
+            .flatten();
+        let ready_logo = logo_url.and_then(|u| match art_logo_image(u, 720, true, cx) {
+            ArtImage::Ready(logo) => Some((u, logo)),
+            ArtImage::Loading | ArtImage::Missing => None,
+        });
+        match ready_logo {
+            Some((url, logo)) => {
                 let media = physical_art_for_game(game, 320, cx);
-                logo_with_media(logo, media, logo_h, 24., false, Some(&self.image_cache))
+                let backdrop = logo_backdrop_for(art_logo_tone(url, cx), is_dark);
+                div()
+                    .debug_selector(|| "game-hero-logo".into())
+                    .w_full()
+                    .child(logo_with_media_custom(
+                        logo,
+                        media,
+                        logo_h,
+                        24.,
+                        false,
+                        Some(&self.image_cache),
+                        LogoMediaHooks {
+                            backdrop,
+                            ..Default::default()
+                        },
+                    ))
+                    .into_any_element()
             }
             None => {
                 let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
                 div()
+                    .debug_selector(|| "game-hero-title".into())
                     .text_size(rems(ts))
                     .line_height(rems(lh))
                     .font_extrabold()
@@ -140,14 +160,20 @@ impl GamePage {
         } else {
             (8.75, 5.25)
         };
-        let banner_art = (!irori_ui::theme::reduce_transparency(cx))
+        let (hero_strength, show_hero_logos) = {
+            let ui = &models(cx).settings.read(cx).app.ui;
+            (ui.hero_banner_strength, ui.show_hero_logos)
+        };
+        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength);
+        let banner_url = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
-            .flatten()
-            .and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
-                ArtImage::Ready(i) => Some(i),
+            .flatten();
+        let banner_art =
+            banner_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+                ArtImage::Ready(i) => Some((u, i)),
                 ArtImage::Loading | ArtImage::Missing => None,
             });
-        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, cx);
+        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
         let store = store_display_name(game);
         let top_left = match self.panel {
             Some(_) => open_page_button(&self.id),
@@ -209,7 +235,11 @@ impl GamePage {
                 .shadow_lg()
                 .border_1()
                 .border_color(cover_edge)
-                .child(GameCover::new(game.clone()).width(rems(cover_w)))
+                .child(
+                    GameCover::new(game.clone())
+                        .width(rems(cover_w))
+                        .animated_active(true),
+                )
         });
         let account_pill =
             self.render_account_switcher_pill(game, "hero-account-picker", false, cx);
@@ -270,38 +300,60 @@ impl GamePage {
             .relative()
             .w_full()
             .overflow_hidden();
-        if let Some(img) = banner_art {
-            let (op, t0, m0) = if is_dark {
-                (0.64, 0.22, 0.65)
-            } else {
-                (0.26, 0.46, 0.80)
-            };
-            let im = img
-                .image_cache(&self.image_cache)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .opacity(op);
-            let g1 = linear_gradient(
-                180.,
-                linear_color_stop(c.bg.opacity(t0), 0.),
-                linear_color_stop(c.bg.opacity(m0), 0.64),
-            );
-            let g2 = linear_gradient(
-                180.,
-                linear_color_stop(c.bg.opacity(0.), 0.45),
-                linear_color_stop(c.bg, 1.),
-            );
-            root = root
-                .child(im)
-                .child(fill_layer().bg(g1))
-                .child(fill_layer().bg(g2));
+        if let (Some((url, img)), Some(style)) = (banner_art, banner_style) {
+            root = self.attach_hero_banner(root, url, img, style, c.bg, cx);
         }
         root.child(inner)
             .context_menu(self.page_menu_builder(game, false, cx))
             .into_any_element()
+    }
+
+    fn attach_hero_banner(
+        &self,
+        root: gpui_kit::Stateful<gpui_kit::Div>,
+        url: &str,
+        img: gpui_kit::Img,
+        style: banner_style::HeroBannerStyle,
+        bg: Hsla,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let im = img
+            .image_cache(&self.image_cache)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .opacity(style.opacity);
+        let anim = irori_ui::animated_backdrop::animated_art_overlay(
+            url,
+            (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
+            true,
+            gpui_kit::Pixels::ZERO,
+            ObjectFit::Cover,
+            style.opacity,
+            cx,
+        );
+        let g1 = linear_gradient(
+            180.,
+            linear_color_stop(bg.opacity(style.top_veil), 0.),
+            linear_color_stop(bg.opacity(style.mid_veil), 0.64),
+        );
+        let g2 = linear_gradient(
+            180.,
+            linear_color_stop(bg.opacity(0.), 0.45),
+            linear_color_stop(bg, 1.),
+        );
+        root.child(
+            div()
+                .debug_selector(|| "game-hero-banner-art".into())
+                .absolute()
+                .inset_0()
+                .child(im),
+        )
+        .children(anim)
+        .child(fill_layer().bg(g1))
+        .child(fill_layer().bg(g2))
     }
 
     fn render_hero_store_pill(
@@ -313,7 +365,7 @@ impl GamePage {
         if irori_ui::copies::of(&self.id, cx).len() >= 2 {
             return self.render_store_line(store, cx);
         }
-        let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
+        let mark = StoreLogo::of_runner(&game.runner()).map(|logo| logo.icon().xsmall());
         pill_shell(self.ink.panel, irori_ui::surface::hairline_color(cx))
             .gap_1p5()
             .px_3()
@@ -399,7 +451,7 @@ impl GamePage {
     pub(super) fn render_tools(&self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
         let id = Arc::new(self.id.clone());
         let store_supports = backend(cx)
-            .store(self.id.runner)
+            .store(&self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         let cloud = saves::CloudSupport::of(game, store_supports);
         let show_left_off = self.panel != Some(super::GamePanel::Drawer);
@@ -608,19 +660,30 @@ impl GamePage {
             .overflow_hidden()
             .text_xs()
             .text_color(c.muted)
-            .child(div().flex_shrink_0().child(game.runner().store_name()))
-            .when_some(self.hero_compat().protondb_tier, |row, tier| {
-                let fg = super::compat::protondb_tier_fg(tier, c.bg, cx);
-                row.child(sep()).child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1()
-                        .text_color(fg)
-                        .child(irori_ui::components::protondb_icon().size(rems(0.75)))
-                        .child(super::compat::tier_label(tier)),
-                )
-            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(game.runner_ref().store_name().to_string()),
+            )
+            .when_some(
+                super::compat::show_compat_ratings(cx)
+                    .then(|| self.hero_compat().protondb_tier)
+                    .flatten(),
+                |row, tier| {
+                    let fg = super::compat::protondb_tier_fg(tier, c.bg, cx);
+                    row.child(sep()).child(
+                        h_flex()
+                            .id("sticky-badge-protondb")
+                            .debug_selector(|| "sticky-badge-protondb".into())
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1()
+                            .text_color(fg)
+                            .child(irori_ui::components::protondb_icon().size(rems(0.75)))
+                            .child(super::compat::tier_label(tier)),
+                    )
+                },
+            )
             .when_some(self.install_size_badge(game), |row, size| {
                 row.child(sep())
                     .child(div().min_w_0().truncate().child(size))
@@ -637,5 +700,10 @@ impl GamePage {
 }
 
 mod actions;
+mod banner_style;
 use actions::back_button;
 pub(super) use actions::open_page_button;
+
+#[cfg(test)]
+#[path = "hero/logo_banner_tests.rs"]
+mod logo_banner_tests;

@@ -139,7 +139,7 @@ impl ArtworkPanel {
     /// The game as its store reports it, without the user's overrides.
     fn store_game(&self, cx: &App) -> Option<Arc<GameInfo>> {
         let b = backend(cx);
-        b.store(self.id.runner)
+        b.store(&self.id.runner)
             .and_then(|s| s.game(&self.id.app_name))
             .or_else(|| b.game(&self.id))
     }
@@ -518,10 +518,10 @@ impl ArtworkPanel {
             urls.extend(game.art_media.iter().cloned());
         }
         let b = backend(cx);
-        let runner = self.id.runner;
-        let local = is_local_runner(runner);
+        let runner = self.id.runner.clone();
+        let local = is_local_runner(runner.clone());
         let title = self.title(cx);
-        let task = irori_ui::run(cx, async move { b.refresh_store(runner, true).await });
+        let task = irori_ui::run(cx, async move { b.refresh_store(&runner, true).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {

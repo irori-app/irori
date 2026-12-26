@@ -8,7 +8,7 @@ impl HudPanel {
     fn render_notices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         [
             self.render_missing_mangohud(cx),
-            self.render_rtss_banner(cx),
+            self.render_rtss_status_card(cx),
             self.render_scope_notice(cx),
             self.render_steam_empty_notice(cx),
         ]
@@ -28,7 +28,6 @@ impl HudPanel {
                 .child(self.render_hardware_section(cx))
                 .children(self.render_opengl_section(cx))
                 .into_any_element(),
-            HudTab::Rtss => self.render_rtss_tab(cx),
         }
     }
 
@@ -38,7 +37,6 @@ impl HudPanel {
             .gap_2p5()
             .child(self.preview.clone())
             .child(self.render_top_quick_card(cx))
-            .children(self.render_rtss_fps_cap_card(cx))
             .children(self.render_steam_launch_bar(cx))
     }
 
@@ -157,7 +155,6 @@ impl Render for HudPanel {
                     .children(notices)
                     .child(self.preview.clone())
                     .child(self.render_top_quick_card(cx))
-                    .children(self.render_rtss_fps_cap_card(cx))
                     .children(self.render_steam_launch_bar(cx))
                     .child(self.render_tab_bar(cx))
                     .child(self.render_mangohud_tab_body(false, cx));
@@ -180,8 +177,6 @@ impl Render for HudPanel {
                     })
                     .children(self.render_steam_launch_bar(cx))
                     .child(self.render_mode_section(cx))
-                    .children(self.render_rtss_fps_cap_card(cx))
-                    .children(self.render_rtss_collapsed_card(cx))
                     .children(extra);
                 self.render_single_column_scroll(body, None)
             }

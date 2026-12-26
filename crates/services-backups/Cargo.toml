@@ -1,6 +1,6 @@
 [package]
 name = "irori-services-backups"
-description = "Library backups, Ludusavi save backups, prefix backups and snapshots, save snapshots, and library sync service extensions for Irori"
+description = "Library backups, Ludusavi save backups, prefix backups and snapshots, save snapshots, library sync, and removed store games service extensions for Irori"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-ludusavi.workspace = true
+irori-packs.workspace = true
 irori-runtime.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true

@@ -5,6 +5,7 @@
 
 pub mod age_rating;
 pub mod ambient_media;
+pub mod animated_backdrop;
 pub mod app_update;
 pub mod appearance;
 pub mod art;
@@ -48,6 +49,7 @@ mod missing_files;
 pub mod models;
 pub mod nav;
 mod omarchy;
+pub mod pack_theme;
 pub mod perf;
 pub mod play_status;
 pub mod prefix_backup;
@@ -70,6 +72,8 @@ pub mod system_notify;
 mod text_scale;
 pub mod theme;
 pub mod toast;
+#[cfg(test)]
+mod touch_tests;
 pub mod tour;
 pub mod trailer;
 pub mod user_actions;
@@ -79,7 +83,7 @@ pub mod wine_installs;
 mod xbox_problem;
 
 pub use irori_rich_text::web_url::{web_url, web_url_display};
-pub use irori_ui_kit::{focus_zones, middle_scroll, motion, popovers, tooltip};
+pub use irori_ui_kit::{focus_zones, middle_scroll, motion, pointer_activity, popovers, tooltip};
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
 pub use state::{BackendTask, backend, run};
@@ -98,6 +102,7 @@ pub fn init(backend: Backend, cx: &mut App) {
     theme::follow_desktop(cx);
     theme::follow_text_scale(cx);
     art::install(cx);
+    animated_backdrop::install(cx);
     surface::install(cx);
     rich_text::install(cx);
     focus_zones::install(cx);

@@ -178,7 +178,7 @@ struct FakeStore {
 #[async_trait]
 impl Store for FakeStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -348,10 +348,10 @@ fn start_backend_unlocked() -> Backend {
         let games = library();
         let store = |runner: Runner| -> DynStore {
             Arc::new(FakeStore {
-                runner,
+                runner: runner.clone(),
                 games: games
                     .iter()
-                    .filter(|g| g.runner() == runner)
+                    .filter(|g| g.runner_ref() == &runner)
                     .cloned()
                     .collect(),
             })
@@ -1104,6 +1104,9 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     // Open Home shelves sub-picker (5 primary shelves) and toggle Favourites without closing picker.
     cx.dispatch_action(handle, gamepad::Down); // Expand cover
     cx.dispatch_action(handle, gamepad::Down); // Background
+    cx.dispatch_action(handle, gamepad::Down); // Artwork blur
+    cx.dispatch_action(handle, gamepad::Down); // Artwork opacity
+    cx.dispatch_action(handle, gamepad::Down); // Animated artwork
     cx.dispatch_action(handle, gamepad::Down); // Home shelves
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
@@ -1155,7 +1158,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    for _ in 0..9 {
+    for _ in 0..12 {
         cx.simulate_keystrokes(handle, "down");
     }
     cx.simulate_keystrokes(handle, "enter"); // Reset to defaults
@@ -1165,6 +1168,15 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         assert_eq!(editor.layout, HomeLayout::default());
         assert!(editor.accent_override.is_none());
         assert!(editor.backdrop_override.is_none());
+        assert_eq!(
+            editor.backdrop_blur,
+            irori_ui_bigpicture::backdrop_style::BackdropBlur::Auto
+        );
+        assert!(editor.backdrop_opacity.is_none());
+        assert_eq!(
+            editor.animated_artwork,
+            irori_core::settings::AnimatedArtworkMode::Off
+        );
         assert!(editor.shelves_override.is_none());
     });
     cx.simulate_keystrokes(handle, "escape");
@@ -2332,13 +2344,17 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
             && app.game.gamescope.enabled == Some(false)
     });
 
-    // Open Performance Studio on HUD tab: with HUD Off, only HudEnabled + FpsLimit appear.
+    // Open Performance Studio on HUD tab: with HUD Off, Windows shows the
+    // external RTSS status card + HudEnabled (no Irori-managed FpsLimit),
+    // while Linux/macOS show HudEnabled + FpsLimit.
     view.update(cx, |v, cx| v.open_perf_studio(PerfTab::Hud, cx));
     cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).perf_studio_rows(cx),
+        let expected = if cfg!(target_os = "windows") {
+            vec![PerfRow::RtssStatus, PerfRow::HudEnabled]
+        } else {
             vec![PerfRow::HudEnabled, PerfRow::FpsLimit]
-        );
+        };
+        assert_eq!(view.read(cx).perf_studio_rows(cx), expected);
     });
 
     // Enable HUD -> split MetricFps and MetricFrametimeGraph rows appear.
@@ -2875,15 +2891,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
                         game: alpha.key(),
                         started: "2026-12-12T10:00:00+00:00".into(),
                         seconds: 3600,
-                        crashed: false,
-                        exit_code: None,
+                        ..Default::default()
                     },
                     Session {
                         game: charlie.key(),
                         started: "2026-12-11T10:00:00+00:00".into(),
                         seconds: 1800,
-                        crashed: false,
-                        exit_code: None,
+                        ..Default::default()
                     },
                 ];
                 st.screenshots = ScreenshotIndex {
@@ -5438,4 +5452,118 @@ fn console_layouts_navigate_dock_bar_crossbar_and_tiles_cleanly(cx: &mut TestApp
         });
         draw(cx);
     }
+}
+
+#[gpui_kit::test]
+fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppContext) {
+    use super::page::options::OptionItem;
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    };
+    let (alpha, alpha_id) = cx.read(|cx| {
+        let g = view.read(cx).library.games.first().unwrap().clone();
+        (g.clone(), g.id())
+    });
+
+    // Open game page -> Options -> Manage.
+    view.update(cx, |v, cx| {
+        v.open_page(alpha_id.clone(), cx);
+        v.enter_options_view(&alpha, cx);
+        if let Some(p) = v.page.as_mut() {
+            p._load_task = None;
+            p.extras.theme_tracks = vec!["01_only.mp3".into()];
+        }
+        cx.notify();
+    });
+    let state = cx.read(|cx| view.read(cx).page_state(&alpha, cx));
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Manage, cx);
+        assert!(items.contains(&OptionItem::ThemeMusic));
+        assert!(
+            !items.contains(&OptionItem::ThemeMainTrack),
+            "single-track folder must not show ThemeMainTrack"
+        );
+    });
+
+    // Folder with >= 2 tracks shows ThemeMainTrack immediately below ThemeMusic.
+    view.update(cx, |v, cx| {
+        if let Some(p) = v.page.as_mut() {
+            p.extras.theme_tracks = vec![
+                "01_intro.mp3".into(),
+                "02_main_theme.flac".into(),
+                "03_credits.ogg".into(),
+            ];
+        }
+        cx.notify();
+    });
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Manage, cx);
+        let tm_ix = items
+            .iter()
+            .position(|i| *i == OptionItem::ThemeMusic)
+            .expect("ThemeMusic row");
+        assert_eq!(items.get(tm_ix + 1), Some(&OptionItem::ThemeMainTrack));
+    });
+    draw(cx);
+
+    // Activating ThemeMainTrack opens PickerKind::ThemeMainTrack; Down x2 + Confirm picks track #2.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(OptionItem::ThemeMainTrack, &alpha, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(matches!(
+            view.read(cx).overlay,
+            Some(super::Overlay::Picker)
+        ))
+    });
+    draw(cx);
+
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    wait_for(cx, |cx| {
+        irori_ui::models(cx)
+            .library
+            .read(cx)
+            .preview_audio_main_track(&alpha_id)
+            == Some("02_main_theme.flac")
+    });
+    cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
+    // Opening ThemeMusic file picker from Options and pressing Back returns to Options (not ManageGame).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(OptionItem::ThemeMusic, &alpha, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(matches!(
+            view.read(cx).overlay,
+            Some(super::Overlay::FilePicker)
+        ))
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert!(
+            view.read(cx).overlay.is_none(),
+            "closing ThemeMusic picker from Options must return to PageView::Options"
+        );
+        assert_eq!(
+            view.read(cx).page.as_ref().map(|p| p.view),
+            Some(super::PageView::Options)
+        );
+    });
 }

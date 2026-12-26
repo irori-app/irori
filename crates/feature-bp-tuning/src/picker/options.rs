@@ -110,7 +110,17 @@ impl BpTuningView {
         let return_overlay = self.captured_return_overlay(cx);
         let scroll = ScrollHandle::new();
         scroll.scroll_to_item(ix);
-        let accent_hue_deg = self.host.read_snapshot(cx).editor_accent_hue_deg;
+        let snap = self.host.read_snapshot(cx);
+        let accent_hue_deg = snap.editor_accent_hue_deg;
+        let backdrop_opacity_pct = snap.editor_backdrop_opacity.unwrap_or(100).min(100);
+        let backdrop_opacity_slider_focus = matches!(
+            kind,
+            PickerKind::EditorChoice {
+                row: EditorRow::BackdropOpacity
+            }
+        ) && snap.editor_backdrop_opacity.is_some()
+            && !irori_ui_bigpicture::backdrop_style::BACKDROP_OPACITY_PRESETS
+                .contains(&snap.editor_backdrop_opacity);
         if super::visual::is_visual_editor_picker(&kind) {
             self.host.run_app_action(
                 irori_ui_bigpicture::hooks::BpHostAction::CaptureVisualEditorSnapshot,
@@ -125,6 +135,8 @@ impl BpTuningView {
                 slider: None,
                 accent_hue_focus: false,
                 accent_hue_deg,
+                backdrop_opacity_slider_focus,
+                backdrop_opacity_pct,
                 return_overlay,
             },
             cue,
@@ -181,6 +193,8 @@ impl BpTuningView {
                 }),
                 accent_hue_focus: false,
                 accent_hue_deg: 24,
+                backdrop_opacity_slider_focus: false,
+                backdrop_opacity_pct: 100,
                 return_overlay,
             },
             true,
@@ -419,6 +433,31 @@ impl BpTuningView {
         })
     }
 
+    fn theme_main_track_options(
+        &self,
+        id: &GameId,
+        tracks: &[String],
+        cx: &App,
+    ) -> Vec<PickerOption> {
+        let cur = irori_ui::models(cx)
+            .library
+            .read(cx)
+            .preview_audio_main_track(id)
+            .map(str::to_owned);
+        let mut opts = vec![opt_sub(
+            t("bigpicture.media.main_track_none"),
+            Some(t("bigpicture.media.main_track_none_desc")),
+            cur.is_none(),
+        )];
+        opts.extend(tracks.iter().map(|track| {
+            opt(
+                SharedString::from(track.clone()),
+                cur.as_deref() == Some(track.as_str()),
+            )
+        }));
+        opts
+    }
+
     pub(super) fn picker_options(
         &self,
         kind: &PickerKind,
@@ -608,6 +647,9 @@ impl BpTuningView {
                 } else {
                     vec![cancel, confirm("bigpicture.perf.steam_confirm_btn")]
                 }
+            }
+            PickerKind::ThemeMainTrack { id, tracks } => {
+                self.theme_main_track_options(id, tracks, cx)
             }
             PickerKind::RestoreConfirm { .. }
             | PickerKind::Slider { .. }

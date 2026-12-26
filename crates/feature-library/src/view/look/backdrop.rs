@@ -4,7 +4,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, App, Hsla};
-use irori_core::settings::{LibraryBackground, LibraryLayout, Translucency, UiPrefs};
+use irori_core::settings::{
+    LibraryBackground, LibraryBackgroundBlur, LibraryLayout, Translucency, UiPrefs,
+};
 use irori_ui::i18n::t;
 
 use super::card_preview::{glass_swatch, panel_surface_swatch};
@@ -106,6 +108,34 @@ pub(super) fn build_backdrop_tab(layout: LibraryLayout, ui: &UiPrefs, cx: &App) 
                 (65, "look-bg-dim-65", "65%"),
             ],
             |u, v| u.library_background_dim = v,
+            cx,
+        ));
+        bg_card.push(labeled_bar(
+            Some("look-section-bg-blur"),
+            control_label_with_icon(IconName::Eye, theme.chart_3, t("library.look.bg_blur"), cx),
+            [
+                (
+                    LibraryBackgroundBlur::Soft,
+                    "look-bg-blur-soft",
+                    "library.look.bg_blur_soft",
+                ),
+                (
+                    LibraryBackgroundBlur::Standard,
+                    "look-bg-blur-standard",
+                    "library.look.bg_blur_standard",
+                ),
+                (
+                    LibraryBackgroundBlur::Sharp,
+                    "look-bg-blur-sharp",
+                    "library.look.bg_blur_sharp",
+                ),
+            ]
+            .into_iter()
+            .map(|(value, id, key)| {
+                Segment::new(id, t(key), ui.library_background_blur == value, move |cx| {
+                    persist_ui(cx, move |u| u.library_background_blur = value);
+                })
+            }),
             cx,
         ));
     }

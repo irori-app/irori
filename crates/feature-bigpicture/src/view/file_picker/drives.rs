@@ -28,8 +28,11 @@ pub(in crate::view) fn configured_install_folders(
     configured
 }
 
-/// Probe configured library folders and extra mounted drives.
-pub(in crate::view) fn probe_drive_choices(configured: Vec<PathBuf>) -> Vec<DriveChoice> {
+/// Probe configured library folders and optionally extra mounted drives.
+pub(in crate::view) fn probe_drive_choices_with_extras(
+    configured: Vec<PathBuf>,
+    include_extras: bool,
+) -> Vec<DriveChoice> {
     let probe = irori_services::drives::probe_install_drives(&configured);
     let mut out: Vec<_> = configured
         .into_iter()
@@ -48,10 +51,17 @@ pub(in crate::view) fn probe_drive_choices(configured: Vec<PathBuf>) -> Vec<Driv
             path,
         })
         .collect();
-    out.extend(probe.extras.into_iter().map(|extra| DriveChoice {
-        label: extra.disk_label.into(),
-        path: PathBuf::from(extra.suggested_base),
-        free: Some(extra.free),
-    }));
+    if include_extras {
+        out.extend(probe.extras.into_iter().map(|extra| DriveChoice {
+            label: extra.disk_label.into(),
+            path: PathBuf::from(extra.suggested_base),
+            free: Some(extra.free),
+        }));
+    }
     out
+}
+
+/// Probe configured library folders and extra mounted drives.
+pub(in crate::view) fn probe_drive_choices(configured: Vec<PathBuf>) -> Vec<DriveChoice> {
+    probe_drive_choices_with_extras(configured, true)
 }

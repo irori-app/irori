@@ -147,6 +147,13 @@ impl WindowsWindowInner {
             }
             WM_MOUSEWHEEL => self.handle_mouse_wheel_msg(handle, wparam, lparam),
             WM_MOUSEHWHEEL => self.handle_mouse_horizontal_wheel_msg(handle, wparam, lparam),
+            WM_POINTERDOWN => self.handle_pointer_down_msg(handle, wparam, lparam),
+            WM_POINTERUPDATE => self.handle_pointer_update_msg(handle, wparam, lparam),
+            WM_POINTERUP => self.handle_pointer_up_msg(handle, wparam, lparam),
+            WM_POINTERCAPTURECHANGED => {
+                self.handle_pointer_capture_changed_msg(wparam)
+            }
+            WM_POINTERENTER | WM_POINTERLEAVE => self.handle_pointer_enter_leave_msg(wparam),
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_GPUI_KEYDOWN => self.handle_keydown_msg(wparam, lparam),
@@ -830,6 +837,10 @@ impl WindowsWindowInner {
 
         if !activated {
             this.state.cursor_visible.store(true, Ordering::Relaxed);
+            let cancelled = this.state.touch.borrow_mut().cancel_all();
+            for event in cancelled {
+                this.dispatch_platform_input(PlatformInput::Touch(event));
+            }
         }
 
         // When the window is activated (gains focus), reset the modifier tracking state.
@@ -1196,6 +1207,17 @@ impl WindowsWindowInner {
         else {
             return false;
         };
+        self.execute_nc_button(handle, hit)
+    }
+
+    fn trigger_nc_button_if_hit(&self, handle: HWND) -> bool {
+        let Some(Some(hit)) = self.hit_test_nc_button() else {
+            return false;
+        };
+        self.execute_nc_button(handle, hit)
+    }
+
+    fn execute_nc_button(&self, handle: HWND, hit: u32) -> bool {
         match hit {
             HTMINBUTTON if self.is_minimizable => {
                 unsafe { ShowWindowAsync(handle, SW_MINIMIZE).ok().log_err() };
@@ -1220,6 +1242,135 @@ impl WindowsWindowInner {
             }
             _ => false,
         }
+    }
+
+    fn dispatch_platform_input(&self, input: PlatformInput) -> Option<DispatchEventResult> {
+        let mut func = self.state.callbacks.input.take()?;
+        let result = func(input);
+        self.state.callbacks.input.set(Some(func));
+        Some(result)
+    }
+
+    fn handle_pointer_enter_leave_msg(&self, wparam: WPARAM) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        if query_pointer_type(pointer_id).is_some_and(is_touch_pointer_type) {
+            // Suppress DefWindowProcW's mouse promotion on PT_TOUCH enter/leave so
+            // stray WM_MOUSEMOVE events do not flip InputModality back to Mouse.
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    fn handle_pointer_down_msg(
+        &self,
+        handle: HWND,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        if !query_pointer_type(pointer_id).is_some_and(is_touch_pointer_type) {
+            return None;
+        }
+
+        // Handling WM_POINTERDOWN directly (returning 0) bypasses DefWindowProcW's
+        // mouse promotion and default activation, so eagerly activate enabled
+        // inactive windows on touch down.
+        unsafe {
+            if IsWindowEnabled(handle).as_bool() && GetActiveWindow() != handle {
+                if GetForegroundWindow() != handle {
+                    let _ = SetForegroundWindow(handle);
+                }
+                let _ = SetActiveWindow(handle);
+                if GetFocus() != handle {
+                    let _ = SetFocus(Some(handle));
+                }
+            }
+        }
+
+        let sample = query_touch_sample(handle, pointer_id, lparam, self.state.scale_factor.get());
+        let event = self
+            .state
+            .touch
+            .borrow_mut()
+            .on_pointer_down(pointer_id, sample.position, sample.force);
+        self.dispatch_platform_input(PlatformInput::Touch(event));
+        Some(0)
+    }
+
+    fn handle_pointer_update_msg(
+        &self,
+        handle: HWND,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        let is_active = self.state.touch.borrow().is_active(pointer_id);
+        if !is_active {
+            return None;
+        }
+
+        let sample = query_touch_sample(handle, pointer_id, lparam, self.state.scale_factor.get());
+        let event = self.state.touch.borrow_mut().on_pointer_update(
+            pointer_id,
+            sample.position,
+            sample.force,
+            sample.in_contact,
+            sample.canceled,
+        );
+        if let Some(event) = event {
+            self.dispatch_platform_input(PlatformInput::Touch(event));
+        }
+        Some(0)
+    }
+
+    fn handle_pointer_up_msg(
+        &self,
+        handle: HWND,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        let is_active = self.state.touch.borrow().is_active(pointer_id);
+        if !is_active {
+            return None;
+        }
+
+        let sample = query_touch_sample(handle, pointer_id, lparam, self.state.scale_factor.get());
+        let outcome = self.state.touch.borrow_mut().on_pointer_up(
+            pointer_id,
+            sample.position,
+            sample.force,
+            sample.canceled,
+        );
+        if let Some(outcome) = outcome {
+            let result = self.dispatch_platform_input(PlatformInput::Touch(outcome.event));
+            let handled = result.is_some_and(|r| !r.propagate);
+            if outcome.is_tap {
+                if !handled && self.trigger_nc_button_if_hit(handle) {
+                    return Some(0);
+                }
+                self.update_ime_enabled(handle);
+                let accepts_text_input = self
+                    .with_input_handler(|input_handler| input_handler.query_accepts_text_input())
+                    .unwrap_or(false);
+                self.state
+                    .touch_keyboard
+                    .show_for_touch_tap(handle, true, accepts_text_input);
+            }
+        }
+        Some(0)
+    }
+
+    fn handle_pointer_capture_changed_msg(&self, wparam: WPARAM) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        let event = self
+            .state
+            .touch
+            .borrow_mut()
+            .on_pointer_capture_changed(pointer_id, None)?;
+        self.dispatch_platform_input(PlatformInput::Touch(event));
+        Some(0)
     }
 
     fn handle_cursor_changed(&self, lparam: LPARAM) -> Option<isize> {

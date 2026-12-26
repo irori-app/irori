@@ -1,32 +1,21 @@
-//! [`irori_services::Backend`] entry points for the Windows RTSS Performance HUD and FPS limiter service.
+//! [`irori_services::Backend`] entry points for external, user-managed Windows
+//! RTSS Performance HUD integration.
 
 use anyhow::Result;
-use irori_core::github_releases::CheckKind;
-use irori_core::install::{ProgressSink, ignore_progress};
-use irori_core::process::CancellationToken;
 use irori_core::{
-    AppSettings, GameId, GameSettings, Notice, NoticeLevel, RtssLimiterOptions, RtssSource,
+    AppSettings, GameId, GameSettings, Notice, NoticeLevel, Paths, RtssLimiterOptions,
 };
 pub use irori_rtss::*;
 
 use crate::Svc;
 
+use irori_rtss::detect::{load_local_state, save_local_state, validate_custom_external_rtss_path};
 use irori_rtss::hardware_windows::{WindowsHudEnv, detect_windows_hud_env};
-use irori_rtss::installer::{
-    fetch_latest_release, has_pending_update, install_managed_rtss, is_auto_update_check_due,
-    is_valid_rtss_dir, load_local_state, managed_dir, save_local_state, uninstall_managed_rtss,
-};
 
 impl Svc {
-    /// Current Windows RTSS installation/runtime snapshot.
+    /// Current external Windows RTSS detection and runtime snapshot.
     pub fn rtss_status(&self) -> RtssStatusSnapshot {
-        let app = self.settings.app();
-        self.rtss().status(&app)
-    }
-
-    /// Current fine-grained managed RTSS installation stage.
-    pub fn rtss_install_stage(&self) -> irori_rtss::installer::RtssInstallStage {
-        irori_rtss::installer::current_install_stage()
+        self.rtss().status()
     }
 
     /// Cached Windows hardware environment for `HudPanel` and `HudPreview`.
@@ -34,7 +23,7 @@ impl Svc {
         detect_windows_hud_env().clone()
     }
 
-    /// Apply updated RTSS frame pacing and wait-precision options live.
+    /// Record updated RTSS frame pacing and wait-precision options in memory.
     pub fn set_rtss_limiter_live(&self, game_id: Option<GameId>, limiter: RtssLimiterOptions) {
         if !cfg!(target_os = "windows") {
             return;
@@ -52,11 +41,42 @@ impl Svc {
         });
     }
 
-    /// Update the machine-local custom system RTSS path (`state/rtss-install.json`).
+    /// Update the machine-local custom external RTSS path (`state/rtss-install.json`).
+    ///
+    /// Rejects any path inside Irori's own data directory (`Paths::get().data`).
     pub fn set_rtss_custom_system_path(&self, path: String) -> Result<()> {
+        let normalized = validate_custom_external_rtss_path(&path, &Paths::get().data)?;
         let mut local = load_local_state();
-        local.system_path = path;
+        local.system_path = normalized
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         save_local_state(&local)
+    }
+
+    /// Explicitly open the detected external RTSS UI when triggered by the user.
+    ///
+    /// Never invoked automatically during startup, settings edits, or game launch.
+    pub fn open_rtss_ui(&self) -> Result<()> {
+        self.rtss().open_rtss_ui()
+    }
+
+    pub(crate) fn emit_rtss_notice(&self, notice: RtssSessionNotice) {
+        let (key, fallback) = match notice {
+            RtssSessionNotice::Sandboxed => (
+                "shell.notice.rtss_sandboxed",
+                "Performance HUD (RTSS) cannot attach to games running inside the isolated Windows Sandbox account.",
+            ),
+            RtssSessionNotice::ElevationBlocked => (
+                "shell.notice.rtss_elevation_blocked",
+                "External RTSS is running as administrator and blocked Irori's HUD slot.",
+            ),
+            RtssSessionNotice::GameElevationMismatch => (
+                "shell.notice.rtss_game_elevation_mismatch",
+                "HUD unavailable for this elevated game. Start RTSS as administrator outside Irori to overlay elevated games.",
+            ),
+        };
+        self.bus
+            .notice(Notice::new(NoticeLevel::Warning, fallback).keys(key, None, &[]));
     }
 
     /// End an active Windows RTSS session cleanly off the async runtime.
@@ -74,8 +94,9 @@ impl Svc {
         }
     }
 
-    /// Start RTSS synchronously before spawning a Windows game so the 64-bit
-    /// hook loader is ready before the game creates its D3D/Vulkan swapchain.
+    /// Register a launched Windows game session with the external RTSS shared
+    /// memory worker (if RTSS is already running and writable). Never spawns
+    /// `RTSS.exe` or writes RTSS profile files.
     pub(crate) async fn prepare_rtss_for_launch(
         &self,
         id: &GameId,
@@ -98,129 +119,19 @@ impl Svc {
         .await
         .ok()
         .flatten();
-        if let Some(msg) = notice {
-            self.bus.notice(Notice::new(NoticeLevel::Warning, msg));
+        if let Some(n) = notice {
+            self.emit_rtss_notice(n);
         }
     }
 
-    /// If the user enables HUD or an FPS cap while a Windows game is already
-    /// running and RTSS wasn't started yet, start RTSS now and inform the user
-    /// that some games require a restart for the overlay to appear.
-    pub(crate) async fn ensure_rtss_started_mid_game(&self) {
-        if !cfg!(target_os = "windows") || self.is_isolated() || self.rtss().has_active_session() {
-            return;
-        }
-        let running = self.running_games();
-        let Some(first_id) = running.into_iter().next() else {
-            return;
-        };
-        let app = self.settings.app();
-        let settings = self.settings.game(&first_id);
-        let title = self
-            .game(&first_id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| first_id.app_name.to_string());
-        self.prepare_rtss_for_launch(&first_id, &title, &app, &settings, false)
-            .await;
-        if self.rtss().has_active_session() {
-            self.bus.notice(Notice::new(
-                NoticeLevel::Info,
-                "RTSS started. Some games need a restart for the overlay to appear.",
-            ));
-        }
-    }
-
-    /// Download and install (or update) Irori's managed portable RTSS copy.
-    pub async fn install_or_update_rtss(
-        &self,
-        cancel: CancellationToken,
-        progress: ProgressSink,
-    ) -> Result<String> {
-        if !self.running_games().is_empty() {
-            anyhow::bail!("Close running games before installing or updating RTSS");
-        }
-        self.rtss().shutdown();
-        let ver = install_managed_rtss(&cancel, &progress).await?;
-        self.settings.update_app(|app| {
-            app.hud.rtss.source = RtssSource::Managed;
-        });
-        Ok(ver)
-    }
-
-    /// Remove Irori's managed RTSS folder safely.
-    pub async fn uninstall_managed_rtss(&self) -> Result<()> {
-        if !self.running_games().is_empty() {
-            anyhow::bail!("Close running games before removing RTSS");
-        }
-        self.rtss().shutdown();
-        let app = self.settings.app();
-        uninstall_managed_rtss(&app).await
-    }
-
-    /// Check the official WinGet manifest for a newer RTSS release.
-    pub async fn check_rtss_update(&self, kind: CheckKind) -> Result<Option<String>> {
-        let Some(asset) = fetch_latest_release(kind).await? else {
-            return Ok(None);
-        };
-        let local = load_local_state();
-        if irori_core::hud::is_newer_version(&local.installed_version, &asset.version) {
-            Ok(Some(asset.version))
-        } else {
-            Ok(None)
-        }
-    }
-
-    /// Background startup check: silently updates managed RTSS once per day
-    /// when `auto_update` is enabled and no game is currently running.
-    pub(crate) fn spawn_rtss_auto_update_if_due(&self) {
+    /// Record the spawned game PID and emit a non-intrusive notice when an
+    /// elevated game cannot be hooked by standard-privilege RTSS.
+    pub(crate) fn on_rtss_session_pid(&self, id: &GameId, pid: u32) {
         if !cfg!(target_os = "windows") || self.is_isolated() {
             return;
         }
-        let b = self.clone();
-        self.spawn(async move {
-            let app = b.settings.app();
-            if app.hud.rtss.source != RtssSource::Managed || !app.hud.rtss.auto_update {
-                return;
-            }
-            if !is_valid_rtss_dir(&managed_dir()) {
-                return;
-            }
-            let local = load_local_state();
-            if !is_auto_update_check_due(&local) && !has_pending_update(&local) {
-                return;
-            }
-            if !b.is_online() {
-                return;
-            }
-            match b.check_rtss_update(CheckKind::Automatic).await {
-                Ok(Some(new_ver)) => {
-                    if !b.running_games().is_empty() {
-                        tracing::info!(
-                            version = %new_ver,
-                            "RTSS update available; deferring until games exit"
-                        );
-                        return;
-                    }
-                    tracing::info!(version = %new_ver, "auto-updating managed RTSS in background");
-                    let cancel = CancellationToken::new();
-                    match install_managed_rtss(&cancel, &ignore_progress()).await {
-                        Ok(installed) => {
-                            tracing::info!(version = %installed, "managed RTSS updated silently");
-                            b.bus.notice(Notice::new(
-                                NoticeLevel::Info,
-                                format!("RTSS updated to {installed}"),
-                            ));
-                        }
-                        Err(err) => {
-                            tracing::warn!("managed RTSS auto-update failed: {err:#}");
-                        }
-                    }
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    tracing::debug!("RTSS automatic update check skipped: {err:#}");
-                }
-            }
-        });
+        if let Some(notice) = self.rtss().set_session_pid(id, pid) {
+            self.emit_rtss_notice(notice);
+        }
     }
 }

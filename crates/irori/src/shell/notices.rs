@@ -127,7 +127,7 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
         && let Some(game_id) = n.game.clone()
         && irori_ui::backend(cx).game(&game_id).is_some_and(|g| {
             offers_installed_prepare_shortcut(
-                game_id.runner,
+                game_id.runner.clone(),
                 g.installed_platform(),
                 irori_core::HostPlatform::current(),
             )

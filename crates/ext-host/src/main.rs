@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod launchfix_tests;
 mod manifest;
 mod rpc;
 mod sandbox;
@@ -31,7 +33,11 @@ fn main() {
         }
     };
 
-    let code = match rt.block_on(rpc::run_stdio_loop(tokio::io::stdin(), tokio::io::stdout())) {
+    let local = tokio::task::LocalSet::new();
+    let code = match local.block_on(
+        &rt,
+        rpc::run_stdio_loop(tokio::io::stdin(), tokio::io::stdout()),
+    ) {
         Ok(()) => 0,
         Err(e) => {
             tracing::error!("irori-ext-host exited with error: {e:#}");

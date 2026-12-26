@@ -8,6 +8,7 @@ pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -96,10 +97,10 @@ impl StageMetrics {
 fn face_button_accent(button: PadButton, shown: ControllerKind) -> Option<(Hsla, Hsla)> {
     let (dark, light): (Hsla, Hsla) = (rgb(0x0b1016).into(), rgb(0xf8fafc).into());
     let (hex, fg) = match (Shape::of(shown), button) {
-        (Shape::Offset, PadButton::South) => (0x22c55e, dark),
-        (Shape::Offset, PadButton::East) => (0xef4444, light),
-        (Shape::Offset, PadButton::West) => (0x3b82f6, light),
-        (Shape::Offset, PadButton::North) => (0xeab308, dark),
+        (Shape::Offset | Shape::SteamController, PadButton::South) => (0x22c55e, dark),
+        (Shape::Offset | Shape::SteamController, PadButton::East) => (0xef4444, light),
+        (Shape::Offset | Shape::SteamController, PadButton::West) => (0x3b82f6, light),
+        (Shape::Offset | Shape::SteamController, PadButton::North) => (0xeab308, dark),
         (Shape::PlayStation, PadButton::South) => (0x60a5fa, dark),
         (Shape::PlayStation, PadButton::East) => (0xf87171, dark),
         (Shape::PlayStation, PadButton::West) => (0xe879f9, dark),
@@ -426,6 +427,20 @@ impl ButtonMapPanel {
             )
             .dbg("overview-nav-reset")
         });
+        let desktop_nav_switch = div()
+            .debug_selector(|| "overview-desktop-navigation".into())
+            .child(
+                Switch::new("overview-desktop-navigation")
+                    .checked(prefs.desktop_navigation)
+                    .accessibility_label(t("settings.controller_map.overview.desktop_nav"))
+                    .on_change(|on: &bool, _, cx| {
+                        let enabled = *on;
+                        irori_ui::backend(cx)
+                            .settings
+                            .update_app(|s| s.controller.desktop_navigation = enabled);
+                    }),
+            )
+            .into_any_element();
         let pickers = wrap_row()
             .gap_4()
             .child(picker(
@@ -439,6 +454,12 @@ impl ButtonMapPanel {
                 "settings.controller_map.overview.confirm_short",
                 "settings.controller_map.overview.confirm_button_desc",
                 confirm_dropdown,
+            ))
+            .child(picker(
+                "overview-desktop-nav",
+                "settings.controller_map.overview.desktop_nav",
+                "settings.controller_map.overview.desktop_nav_desc",
+                desktop_nav_switch,
             ));
         let footer = row_between()
             .px_3p5()

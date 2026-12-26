@@ -187,6 +187,15 @@ Extensions never construct GPUI elements directly. Instead, UI slot hooks return
 
 Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
 
+#### `game_page_section` Contract and Opt-In `launchfix` Reference
+
+Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount inside the Game Page Compatibility tab (`crates/feature-game/src/page/ext_slots.rs`, orchestrated in `crates/extensions/src/ui_slot_runner.rs`). When zero extensions are enabled or `--safe-mode` is active, Irori performs zero disk I/O and spawns zero workers.
+
+- `ui.slot` payload (`GamePageSlotPayload`): `{ slot: "game_page_section", runner, app_name, title, steam_app_id?, os }`, invoked off-thread with a bounded 3,000 ms timeout (`GAME_PAGE_SLOT_TIMEOUT_MS`) so cold mediated `host.http.fetch` calls succeed while cached `host.kv` reads return in milliseconds. Returning `null` hides the section for that game.
+- `ui.action` payload (`UiActionPayload`): `{ slot: "game_page_section", action_id, game }`, invoked with a bounded 2,000 ms timeout (`UI_ACTION_TIMEOUT_MS`) when the user clicks a declarative `button`.
+- `ui.action` outcome (`UiActionOutcome`): `{ node?, copy_text?, notice? }`. `node` replaces the extension's card in place after `validate_slot_tree`, `copy_text` (<= 512 chars, no NUL bytes) writes to the clipboard on explicit user click, and `notice` shows a short toast. External `link` nodes are strictly validated (`https://` only, no embedded credentials or whitespace) across `crates/extensions`, `crates/ui-kit`, and `crates/feature-game`.
+- Reference bundle: `examples/extensions/launchfix/` (`community.launchfix`) demonstrates an opt-in Proton launch options extension using allowlisted `https://raw.githubusercontent.com` and `https://api.github.com` fetches plus `host.kv` caching (24 h hit/index TTL, 6 h miss TTL) and safe copy-to-clipboard actions without touching Steam config files. Validate locally with `irori ext check --hub examples/extensions/launchfix`.
+
 ## 4. Phased Delivery Roadmap
 
 ### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
@@ -200,7 +209,9 @@ Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over 
 - Lazy process supervision, per-extension memory/timeout limits, mediated `https`-only host-allowlist fetch, and the 3-failures-in-60s crash kill-switch live in `crates/extensions/src/ext_host.rs` (wired onto `Backend::ext_host` in `crates/services`).
 - Declarative slot validation (`game_card_badge`, `game_page_section`, `bigpicture_shelf`) lives in `crates/extensions/src/ui_slot.rs` and native `irori-ui-kit` rendering in `crates/ui-kit/src/components/ext_slot.rs`.
 
-### Step C: Curated Index, Capability-Gated Writes, and Extension `DynStore` Bridges
+### Step C: Curated Index, Capability-Gated Writes, Extension `DynStore` Bridges, and Unified Addons UI (Implemented)
 
-- Publish a signed, curated community pack/extension index repository (`irori-addons`) with automated manifest and contrast checks in CI.
-- Enable consent-gated `metadata_write`, `pre_launch_hook`, `sidebar_page`, and `store.adapter` (`DynStore` bridge) hooks with per-permission revocation in Settings.
+- Signed, curated community pack/extension catalog and trust store live in `crates/packs/src/catalog/` paired with `services/addons-edge` (`addons.irori.app`).
+- Sandboxed custom store adapters (`crates/store-extension`, `Runner::Extension`) expose `store.*` hooks (`store.descriptor`, `store.login_flow`, `store.login`, `store.logout`, `store.games`, `store.extra_info`, `store.install_info`, `store.updatable_games`, `store.download_plan`, `store.launch_plan`, `store.after_exit`), Mode 1 `irori-depot` downloads with redirect/SSRF/fs_guard enforcement, Mode 2 confined launches, and `--extension-auth` ephemeral WebView sign-in via `crates/sign-in`.
+- Mediated host APIs (`host.http.fetch`, `host.kv.*`, `host.secrets.*`, `host.fs.*`), `ConsentStore` SHA-256 verification and per-host revocation, DX CLI (`irori ext new/check/build` + `irori.d.ts`), and `--ext-dev <dir>` ephemeral session consent live in `crates/extensions`.
+- The unified Addons Settings screen (`crates/feature-extensions`, `irori-extensions-ui`, `#![forbid(unsafe_code)]`) combines declarative Theme/Layout Packs and Functional Extensions with local `.irori-pack.zip`/`.irori-ext.zip`/folder install, typed consent review, per-host revocation, kill-switch recovery, `--safe-mode` banner, and `irori://addon/<id>` preview.

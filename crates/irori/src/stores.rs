@@ -65,6 +65,52 @@ impl StoreBuilder {
     }
 }
 
+fn wrap_extension_store(
+    ctx: irori_store_extension::ExtensionStoreContext,
+    bus: EventBus,
+    settings: SettingsFn,
+) -> DynStore {
+    use irori_store_extension::ExtensionStoreAdapter as Ext;
+    let main = Ext::new(ctx.clone(), bus.clone(), settings.clone());
+    if !ctx.is_multi_account() {
+        return main;
+    }
+    let (sb, ss) = (bus.clone(), settings.clone());
+    irori_services::MultiAccountStore::new(
+        main,
+        bus,
+        Arc::new(move |d: &irori_services::SlotDirs| {
+            Ext::for_account(
+                ctx.clone(),
+                sb.clone(),
+                ss.clone(),
+                d.config.clone(),
+                d.cache.clone(),
+            )
+        }),
+    )
+    .with_settings(settings)
+}
+
+pub(crate) fn build_extension_store(
+    src: irori_ui::store_ports::ExtStoreSource,
+    b: &irori_services::Backend,
+) -> anyhow::Result<DynStore> {
+    let (id, dir) = match &src {
+        irori_ui::store_ports::ExtStoreSource::Installed(i) => (Some(i.as_str()), None),
+        irori_ui::store_ports::ExtStoreSource::DevDir(d) => (None, Some(d.as_path())),
+    };
+    let sup = Some(Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|c| c())) as _);
+    let ctx =
+        irori_store_extension::build_extension_store_context_for(id, dir, b.ext_host.clone(), sup)?;
+    let s = b.settings.clone();
+    Ok(wrap_extension_store(
+        ctx,
+        b.bus.clone(),
+        Arc::new(move || s.app()),
+    ))
+}
+
 /// Every store backend, in sidebar order. Stores with accounts take several.
 pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let mut b = StoreBuilder {
@@ -123,6 +169,21 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     #[cfg(feature = "store-recomp")]
     b.single(irori_recomp::RecompStore::new, Some(&RECOMP));
     b.single(irori_sideload::SideloadStore::new, Some(&SIDELOAD));
+    let enabled_extensions = settings().enabled_extensions.clone();
+    let suppressed: irori_store_extension::SuppressionCheck =
+        Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|check| check()));
+    let paths = Arc::new(irori_core::Paths::get().clone());
+    let ext_host = irori_extensions::ExtHostManager::current_scoped()
+        .unwrap_or_else(|| Arc::new(irori_extensions::ExtHostManager::for_paths(&paths)));
+    for ctx in irori_store_extension::discover_enabled_extension_stores(
+        &enabled_extensions,
+        paths,
+        ext_host,
+        Some(suppressed),
+    ) {
+        b.stores
+            .push(wrap_extension_store(ctx, b.bus.clone(), b.settings.clone()));
+    }
     let _ = SETTINGS.set(settings);
     b.stores
 }
@@ -151,6 +212,7 @@ pub static EMULATION: OnceCell<Arc<irori_emulation::EmulationStore>> = OnceCell:
 pub static RECOMP: OnceCell<Arc<irori_recomp::RecompStore>> = OnceCell::new();
 pub static SIDELOAD: OnceCell<Arc<irori_sideload::SideloadStore>> = OnceCell::new();
 static SETTINGS: OnceCell<SettingsFn> = OnceCell::new();
+static EXT_SUPPRESSED: OnceCell<irori_store_extension::SuppressionCheck> = OnceCell::new();
 
 #[cfg(feature = "store-steam")]
 fn steam_store() -> anyhow::Result<Arc<irori_steam::SteamStore>> {
@@ -358,6 +420,15 @@ impl irori_services_backups::SideloadSyncBridge for SideloadBridgeImpl {
 /// can publish and recreate sideloaded entries across computers.
 pub fn install_sideload_bridge(backend: &irori_services::Backend) {
     crate::register_service_satellites(backend);
+    let sup_backend = backend.clone();
+    if EXT_SUPPRESSED
+        .set(Arc::new(move || {
+            sup_backend.boot_guard.is_suppressed() || sup_backend.ext_host.is_suppressed()
+        }))
+        .is_err()
+    {
+        tracing::debug!("extension suppression predicate already installed");
+    }
     if let Some(store) = SIDELOAD.get().cloned() {
         let bridge = Arc::new(SideloadBridgeImpl {
             store,
@@ -485,4 +556,64 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
         backend.refresh_all(false).await;
         Ok(summary)
     })
+}
+
+#[cfg(test)]
+mod extension_store_wiring_tests {
+    use super::*;
+
+    #[test]
+    fn extension_builder_wraps_multi_account_and_keeps_single_account_unwrapped() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let paths = Arc::new(irori_core::Paths::under(tmp.path()));
+        let host_caps = Arc::new(irori_extensions::HostCapabilities::from_paths(&paths));
+        let ext_host = Arc::new(irori_extensions::ExtHostManager::new());
+        let make_ctx = |id: &str, multi: bool| {
+            let manifest = irori_extensions::ExtensionManifest {
+                manifest_version: 1,
+                id: id.into(),
+                name: id.into(),
+                version: "1.0.0".into(),
+                api_version: "1".into(),
+                entry: "index.js".into(),
+                permissions: irori_extensions::ExtensionPermissions {
+                    store_adapter: true,
+                    multi_account: multi,
+                    ..Default::default()
+                },
+            };
+            irori_store_extension::ExtensionStoreContext::new(
+                manifest,
+                String::new(),
+                tmp.path().join(id),
+                Arc::clone(&ext_host),
+                Arc::clone(&host_caps),
+                Arc::clone(&paths),
+                None,
+            )
+            .expect("valid context")
+        };
+        let app = Arc::new(irori_core::AppSettings::default());
+        let mut b = StoreBuilder {
+            stores: Vec::new(),
+            bus: EventBus::new(),
+            settings: Arc::new(move || Arc::clone(&app)),
+        };
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.multi", true),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.single", false),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
+        assert_eq!(b.stores.len(), 2);
+        assert!(b.stores[0].can_add_account());
+        assert!(b.stores[0].descriptor().capabilities.multi_account);
+        assert!(!b.stores[1].can_add_account());
+        assert!(!b.stores[1].descriptor().capabilities.multi_account);
+        assert_eq!(ext_host.active_worker_count(), 0);
+    }
 }

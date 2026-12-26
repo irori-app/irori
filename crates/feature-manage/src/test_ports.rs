@@ -195,6 +195,9 @@ impl SteamPort for TestSteam {
     fn steam_dir_path(&self) -> PathBuf {
         self.0.steam_dir_path()
     }
+    fn steam_library_folders(&self) -> Vec<PathBuf> {
+        self.0.steam_library_folders()
+    }
     fn local_remembered_steamids(&self) -> HashSet<String> {
         self.0.local_remembered_steamids()
     }
@@ -267,6 +270,7 @@ fn to_launcher_kind(kind: LauncherKind) -> irori_launchers::LauncherKind {
         LauncherKind::EaApp => irori_launchers::LauncherKind::EaApp,
         LauncherKind::Ubisoft => irori_launchers::LauncherKind::Ubisoft,
         LauncherKind::Rockstar => irori_launchers::LauncherKind::Rockstar,
+        LauncherKind::TapTap => irori_launchers::LauncherKind::TapTap,
     }
 }
 
@@ -276,6 +280,7 @@ fn from_launcher_kind(kind: irori_launchers::LauncherKind) -> LauncherKind {
         irori_launchers::LauncherKind::EaApp => LauncherKind::EaApp,
         irori_launchers::LauncherKind::Ubisoft => LauncherKind::Ubisoft,
         irori_launchers::LauncherKind::Rockstar => LauncherKind::Rockstar,
+        irori_launchers::LauncherKind::TapTap => LauncherKind::TapTap,
     }
 }
 

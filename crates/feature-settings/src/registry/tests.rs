@@ -148,6 +148,7 @@ fn gpu_options_live_in_the_graphics_section() {
     for path in [
         "enableWineWayland",
         "enableHDR",
+        "iroriWineDpi",
         "enableFSR",
         "maxSharpness",
         "iroriGpu",
@@ -208,6 +209,12 @@ fn gpu_options_live_in_the_graphics_section() {
         !cfg!(windows)
     );
     assert!(!windows.applies_to_steam());
+    let wine_dpi = find("iroriWineDpi").unwrap();
+    assert_eq!(wine_dpi.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(!wine_dpi.applies_to_steam());
+    assert!(wine_dpi.matches("dpi"));
+    assert!(wine_dpi.matches("small"));
+    assert!(wine_dpi.matches("scaling"));
     assert!(paths("steamgriddb").contains(&"panel.artwork"));
     assert!(paths("cover").contains(&"panel.artwork"));
 }
@@ -490,6 +497,9 @@ fn general_redesign_relocations_and_inverted_toggles() {
 fn choice_values_match_stored_json() {
     assert!(ChoiceValue::False.matches(&Value::Bool(false)));
     assert!(ChoiceValue::False.matches(&Value::Null));
+    assert!(ChoiceValue::Null.matches(&Value::Null));
+    assert!(!ChoiceValue::Null.matches(&Value::from("off")));
+    assert_eq!(ChoiceValue::Null.to_json(), Value::Null);
     assert!(ChoiceValue::Str("fsr").matches(&Value::from("fsr")));
     assert!(ChoiceValue::Num(3).matches(&Value::from(3)));
     assert!(!ChoiceValue::Num(3).matches(&Value::from("3")));
@@ -748,6 +758,33 @@ fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
     let field = find("allowInstallationBrokenAnticheat").expect("allowInstallationBrokenAnticheat");
     assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
     assert_eq!(FieldSection::Saves.label_key(), "settings.page.backup");
+}
+
+#[test]
+fn game_page_appearance_controls_are_registered_cross_platform_and_searchable() {
+    crate::i18n::register();
+
+    let about = find("iroriUi.aboutSectionSize").expect("iroriUi.aboutSectionSize");
+    assert_eq!(about.section, FieldSection::Appearance);
+    assert_eq!(about.scope, Scope::App);
+    assert!(about.supported_on_host());
+    assert!(crate::layout::is_segmented_choice(about.path));
+
+    let compat =
+        find("iroriUi.showGamePageCompatBadges").expect("iroriUi.showGamePageCompatBadges");
+    assert_eq!(compat.section, FieldSection::Appearance);
+    assert_eq!(compat.scope, Scope::App);
+    assert!(compat.supported_on_host());
+
+    let details = find("panel.default-detail-rows").expect("panel.default-detail-rows");
+    assert_eq!(details.section, FieldSection::Appearance);
+    assert_eq!(details.scope, Scope::App);
+    assert!(details.supported_on_host());
+    assert_eq!(details.kind, FieldKind::Panel(PanelKind::DefaultDetailRows));
+
+    assert!(search("about height").any(|f| f.path == "iroriUi.aboutSectionSize"));
+    assert!(search("protondb").any(|f| f.path == "iroriUi.showGamePageCompatBadges"));
+    assert!(search("default details rows").any(|f| f.path == "panel.default-detail-rows"));
 }
 
 #[test]

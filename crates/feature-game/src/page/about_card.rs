@@ -18,9 +18,6 @@ use super::GamePage;
 use super::ui::sm;
 use crate::load::Load;
 
-/// Height (in rem) the description is clamped to until "Read more".
-const ABOUT_CLAMP_REM: f32 = 10.;
-
 impl GamePage {
     fn has_description_or_body(&self, game: &GameInfo, cx: &Context<Self>) -> bool {
         let viewer = irori_ui::models(cx).settings.read(cx).app.ui.viewer_mode;
@@ -58,8 +55,25 @@ impl GamePage {
         if meta.is_none() && badges.is_none() && !show_body {
             return None;
         }
+        let clamp_rem = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .about_section_size
+            .clamp_rem();
         let body_section = show_body.then(|| {
             let body = self.render_about(game, cx);
+            let Some(max_rem) = clamp_rem else {
+                return v_flex()
+                    .id("game-about-body")
+                    .debug_selector(|| "game-about-body".into())
+                    .w_full()
+                    .min_w_0()
+                    .items_start()
+                    .child(body)
+                    .into_any_element();
+            };
 
             // Measure the description's full height to learn whether it overflows.
             let measured = self.about_height.clone();
@@ -80,19 +94,33 @@ impl GamePage {
             .top_0()
             .left_0()
             .size_full();
-            let clamp = window.rem_size() * ABOUT_CLAMP_REM;
+            let clamp = window.rem_size() * max_rem;
             let overflows = self.about_height.get().is_some_and(|h| h > clamp + px(1.));
             let expanded = self.about_expanded;
-            let inner = div().relative().w_full().child(measure).child(body);
-            let mut clip = div().relative().w_full().overflow_hidden().child(inner);
+            let inner = div()
+                .relative()
+                .w_full()
+                .min_w_0()
+                .child(measure)
+                .child(body);
+            let mut clip = div()
+                .id("game-about-body")
+                .debug_selector(|| "game-about-body".into())
+                .relative()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .child(inner);
             if overflows && !expanded {
                 let fade = linear_gradient(
                     180.,
                     linear_color_stop(ink.panel.opacity(0.), 0.),
                     linear_color_stop(ink.panel, 1.),
                 );
-                clip = clip.max_h(rems(ABOUT_CLAMP_REM)).child(
+                clip = clip.max_h(rems(max_rem)).child(
                     div()
+                        .id("game-about-fade")
+                        .debug_selector(|| "game-about-fade".into())
                         .absolute()
                         .bottom_0()
                         .left_0()
@@ -103,6 +131,7 @@ impl GamePage {
             }
             let toggle = overflows.then(|| {
                 Button::new("about-read-more")
+                    .debug_selector(|| "about-read-more".into())
                     .ghost()
                     .xsmall()
                     .label(if expanded {
@@ -117,10 +146,12 @@ impl GamePage {
             });
             v_flex()
                 .w_full()
+                .min_w_0()
                 .gap_1()
                 .items_start()
                 .child(clip)
                 .children(toggle)
+                .into_any_element()
         });
 
         Some(

@@ -273,7 +273,9 @@ impl BigPictureView {
                 badge: Some((label, installed)),
             },
         };
-        let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
+        let subtitle = if matches!(perf_row, PerfRow::RtssStatus) {
+            page_snap.as_ref().and_then(|s| s.rtss_status_desc.clone())
+        } else if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
             if page_snap
                 .as_ref()
                 .is_some_and(|s| s.snap.gamescope.is_enabled())
@@ -293,6 +295,46 @@ impl BigPictureView {
             subtitle,
             options_perf_section(tab, perf_row, prev_perf),
             control,
+        )
+    }
+
+    fn describe_theme_option(
+        &self,
+        item: &OptionItem,
+        id: &irori_core::GameId,
+        cx: &App,
+    ) -> RowView {
+        let lib = irori_ui::models(cx).library.read(cx);
+        let (icon, title, desc, label) = if matches!(item, OptionItem::ThemeMusic) {
+            let v = lib
+                .preview_media(id)
+                .1
+                .map(|p| irori_ui::ambient_media::display_name(std::path::Path::new(p)))
+                .unwrap_or_else(|| t("bigpicture.toggle.off"));
+            (
+                IconName::Music,
+                "bigpicture.media.theme_music",
+                "bigpicture.media.theme_music_desc",
+                v,
+            )
+        } else {
+            let v = lib
+                .preview_audio_main_track(id)
+                .map(|s| SharedString::from(s.to_owned()))
+                .unwrap_or_else(|| t("bigpicture.media.main_track_none"));
+            (
+                IconName::Star,
+                "bigpicture.media.main_track",
+                "bigpicture.media.main_track_desc",
+                v,
+            )
+        };
+        desc_row(
+            icon,
+            title,
+            desc,
+            None,
+            ControlDisplay::Picker { label, fill: None },
         )
     }
 
@@ -384,6 +426,9 @@ impl BigPictureView {
             | OptionItem::BackupPrefix
             | OptionItem::RestorePrefix
             | OptionItem::Diagnostics => describe_static_manage_item(item),
+            OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => {
+                self.describe_theme_option(item, &id, cx)
+            }
             OptionItem::HideFromLibrary => desc_row(
                 IconName::EyeOff,
                 "bigpicture.options.hide_from_library",

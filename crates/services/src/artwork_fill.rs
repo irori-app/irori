@@ -646,7 +646,7 @@ impl Backend {
 
         // 1. Emulation store native LaunchBox / Libretro probe.
         if game.runner() == Runner::Emulation
-            && let Some(store) = self.store(Runner::Emulation)
+            && let Some(store) = self.store(&Runner::Emulation)
             && let Ok(extra) = store.extra_info(&game.app_name).await
         {
             fill_if_needed(&mut found.art_cover, extra.art_cover.clone(), needed[0]);

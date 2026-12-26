@@ -7,9 +7,11 @@
 use gpui_kit::{App, Global};
 
 pub mod components;
+pub mod controller_hint;
 pub mod focus_zones;
 pub mod middle_scroll;
 pub mod motion;
+pub mod pointer_activity;
 pub mod popovers;
 pub mod style;
 pub mod surface;

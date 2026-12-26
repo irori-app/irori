@@ -631,6 +631,56 @@ fn system_info_lists_the_displays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn about_system_renders_icd_vulkan_version_and_copies_synchronously(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+
+    use irori_runtime::sysinfo::SystemInfo;
+
+    let (handle, view) = open(cx, |w, cx| SettingsView::new("general".into(), w, cx));
+    let mut info = SystemInfo::default();
+    (info.cpu.model, info.cpu.cores) = ("AMD Ryzen 7 9800X3D".into(), 16);
+    (info.os.name, info.os.kernel) = ("Fedora Linux".into(), "6.14.0".into());
+    info.vulkan.loader = true;
+    info.vulkan.icds = vec!["nvidia_icd.json".into()];
+    info.vulkan.icd_api_version = Some("1.4.303".into());
+    let sample_info = Arc::new(info);
+    let formatted =
+        crate::about_system::format_sysinfo_report(&sample_info, Some(&sample_displays()));
+    assert!(
+        formatted.contains("Vulkan: available (ICD 1.4.303)\n"),
+        "{formatted}"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_sysinfo_for_test(sample_info, Arc::new(sample_displays()), window, cx)
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+        let about_panel = view.read(cx).about_system_panel().clone();
+        about_panel.update(cx, |panel, cx| {
+            // Copying with Vulkan unavailable verifies synchronous clipboard
+            // population without spawning vulkaninfo.
+            let mut no_vk = SystemInfo::default();
+            no_vk.cpu.model = "Test CPU".into();
+            no_vk.cpu.cores = 8;
+            no_vk.vulkan.icd_api_version = Some("1.4.303".into());
+            panel.show_sysinfo_for_test(Arc::new(no_vk), Arc::new(sample_displays()), cx);
+            panel.copy_sysinfo(window, cx);
+            assert!(panel.copied_sysinfo);
+        });
+    })
+    .unwrap();
+
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .unwrap_or_default();
+    assert!(copied.contains("CPU: 8x Test CPU"), "{copied}");
+    assert!(copied.contains("Vulkan: not available\n"), "{copied}");
+    assert!(!irori_runtime::sysinfo::has_probed_vulkan_details());
+}
+
+#[gpui_kit::test]
 fn renodx_links_map_to_the_dedicated_reshade_section(cx: &mut TestAppContext) {
     use crate::game_view::{GameSection, GameSettingsView};
     assert_eq!(
@@ -2739,7 +2789,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     #[async_trait]
     impl Store for PerfTestStore {
         fn runner(&self) -> Runner {
-            self.runner
+            self.runner.clone()
         }
         async fn init(&self) -> anyhow::Result<()> {
             Ok(())

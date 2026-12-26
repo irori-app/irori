@@ -251,7 +251,7 @@ impl Render for SteamLibraryDialog {
                         OptionRowSpec {
                             choice: SteamDialogChoice::FullLibrary,
                             selector: "steam-library-opt-full",
-                            icon: store_icon(Runner::Steam),
+                            icon: store_icon(&Runner::Steam),
                             title: t("manage.steam_library.dialog.full_library"),
                             badge: t("manage.steam_library.dialog.badge_recommended"),
                             description: t("manage.steam_library.dialog.full_library_help"),
@@ -298,7 +298,7 @@ impl Render for SteamLibraryDialog {
                                 .bg(c.primary.opacity(0.14))
                                 .border_1()
                                 .border_color(c.primary.opacity(0.32))
-                                .child(store_icon(Runner::Steam).small().text_color(primary_icon)),
+                                .child(store_icon(&Runner::Steam).small().text_color(primary_icon)),
                         )
                         .child(
                             v_flex()

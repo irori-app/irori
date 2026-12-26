@@ -34,6 +34,8 @@ const STEAM_ACCOUNT_FLAG: &str = "--steam-account";
 /// The window's first argument for Game Jolt's official web sign-in
 /// (`irori_sign_in::gamejolt::GAMEJOLT_ACCOUNT_FLAG`).
 const GAMEJOLT_ACCOUNT_FLAG: &str = "--gamejolt-account";
+/// Hardened extension sign-in mode (`irori-sign-in --extension-auth`).
+const EXTENSION_AUTH_FLAG: &str = "--extension-auth";
 
 /// Options for the generic sign-in window (`irori-sign-in`).
 pub(super) struct SignInRequest {
@@ -126,6 +128,54 @@ pub(super) async fn sign_in_steam(
 ) -> Result<WindowOutcome> {
     let args = [STEAM_ACCOUNT_FLAG, "--url", &url, "--title", &title];
     run(helper, &args, cancel).await
+}
+
+/// Show an extension store's sign-in page inside `irori-sign-in --extension-auth`
+/// with a strict `--allow-hosts` list, `--capture-url` origin, and a `0o700`
+/// ephemeral `--data-dir` that is always deleted on exit or cancellation.
+pub(super) async fn sign_in_extension(
+    helper: Helper,
+    backend: irori_services::Backend,
+    request: SignInRequest,
+    allow_hosts: Vec<String>,
+    capture_url: String,
+    cancel: CancellationToken,
+) -> Result<WindowOutcome> {
+    let data_dir = backend
+        .ext_host
+        .create_ephemeral_sign_in_dir(&irori_core::Paths::get().cache)?;
+    let data_dir_str = data_dir.to_string_lossy().into_owned();
+    let allow_csv = allow_hosts.join(",");
+    let mut args = vec![
+        EXTENSION_AUTH_FLAG,
+        "--data-dir",
+        &data_dir_str,
+        "--allow-hosts",
+        &allow_csv,
+        "--capture-url",
+        &capture_url,
+        "--url",
+        &request.url,
+        "--capture",
+        &request.capture,
+        "--title",
+        &request.title,
+    ];
+    let hint = request
+        .hint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(hint) = hint {
+        args.push("--hint");
+        args.push(hint);
+    }
+    let res = run(helper, &args, cancel).await;
+    backend
+        .ext_host
+        .remove_ephemeral_sign_in_dir(&data_dir)
+        .await;
+    res
 }
 
 /// Show Game Jolt's official web sign-in page at `url` in an incognito sign-in

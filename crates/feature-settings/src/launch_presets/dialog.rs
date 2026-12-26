@@ -173,7 +173,7 @@ impl ApplyPresetDialog {
                 let ix = *self.shown.get(row)?;
                 let (id, title) = self.games.get(ix)?;
                 let checked = self.selected.contains(id);
-                let runner = id.runner;
+                let runner = id.runner.clone();
                 let id = id.clone();
                 Some(
                     h_flex()
@@ -183,7 +183,7 @@ impl ApplyPresetDialog {
                         .gap_2()
                         .items_center()
                         .child(
-                            runner_icon(runner, IconName::Gamepad2)
+                            runner_icon(&runner, IconName::Gamepad2)
                                 .small()
                                 .flex_shrink_0()
                                 .text_color(muted_fg),

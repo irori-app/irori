@@ -111,7 +111,7 @@ impl GameSettingsView {
         let b = backend(cx);
         let app = models(cx).settings.read(cx).app.clone();
         self.changed_index = app.ui.highlight_changed_settings.then(|| {
-            let defaults = crate::store_sandbox::game_defaults_for(&app, self.id.runner);
+            let defaults = crate::store_sandbox::game_defaults_for(&app, self.id.runner.clone());
             let overrides = b.settings.overrides(&self.id);
             GameChangedIndex::compute(&defaults, &overrides)
         });
@@ -312,6 +312,7 @@ impl GameSettingsView {
                 cx,
             ));
         v_flex()
+            .relative()
             .track_focus(&self.nav_focus)
             .w(rems(15.))
             .h_full()
@@ -343,5 +344,8 @@ impl GameSettingsView {
             .child(list)
             .children(steam_card)
             .child(highlight_footer)
+            .child(irori_ui::focus_zones::track_zone_bounds(
+                irori_ui::focus_zones::ZoneSlot::SubNav,
+            ))
     }
 }

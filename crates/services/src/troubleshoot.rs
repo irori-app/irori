@@ -190,7 +190,7 @@ impl Backend {
             } else {
                 (None, Vec::new(), false)
             };
-        let rockstar_from_epic = needs_wine && is_rockstar_from_epic(id.runner, game);
+        let rockstar_from_epic = needs_wine && is_rockstar_from_epic(id.runner.clone(), game);
         let (ptrace_scope, launcher_lines) = if rockstar_from_epic && cfg!(target_os = "linux") {
             let prefix = prefix.clone().flatten();
             self.spawn_blocking(move || {
@@ -255,7 +255,7 @@ impl Backend {
             && platform == Some(InstallPlatform::Windows)
             && !settings.offline_mode
             && settings.target_exe.trim().is_empty()
-            && let Some(store) = self.store(Runner::Gog)
+            && let Some(store) = self.store(&Runner::Gog)
         {
             !store.delegates_launch(&id.app_name, &settings, false).await
                 && store.can_delegate_launch(&id.app_name).await
@@ -277,7 +277,7 @@ impl Backend {
             distro_ids: host_distro_ids,
             context: FixContext {
                 needs_wine,
-                verifiable: self.store_manages_installs(id.runner)
+                verifiable: self.store_manages_installs(&id.runner)
                     && !matches!(id.runner, Runner::Sideload | Runner::Emulation),
                 anticheat_runtimes_available: cfg!(target_os = "linux"),
                 anticheat_runtimes_on: settings.eac_runtime && settings.battl_eye_runtime,

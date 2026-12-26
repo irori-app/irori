@@ -73,19 +73,20 @@ pub(crate) use helpers::InstallerRun;
 pub(crate) use helpers::parse_env_vars;
 use helpers::{
     ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
-    effective_sideload_art, env_placeholder, game_overrides, is_unlinked_synced, path_str,
-    platform_icon, platform_label, sync_saved_sideload_overrides,
+    effective_sideload_art, env_placeholder, is_unlinked_synced, path_str, persist_app,
+    persist_kind, platform_icon, platform_label, validate_for_kind,
 };
 pub use helpers::{SaveMode, save_mode};
 pub use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
-    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
-    open_sideload_dialog_for_path,
+    open_add_emulated_game_dialog, open_add_game_dialog, open_add_game_in_prefix_dialog,
+    open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
 };
 
 #[derive(Default)]
 struct SideloadState {
     emulated: bool,
+    not_installed: bool,
     flatpak_mode: bool,
     flatpak: flatpak::FlatpakPickerState,
     ms_store_mode: bool,
@@ -115,6 +116,8 @@ struct SideloadState {
     saving: bool,
     saved: bool,
     provisional: Option<String>,
+    preset_prefix: Option<PathBuf>,
+    is_prefix_tool: bool,
     prefix_state: prefix::PrefixCreateState,
     finding_prefix_exe: bool,
     prefix_found_exe: Option<SharedString>,
@@ -122,6 +125,7 @@ struct SideloadState {
     fetching_art: bool,
     preview_video: Option<String>,
     preview_audio: Option<String>,
+    preview_audio_main_track: Option<String>,
     video_probe: super::media_picker::SlotProbe,
     audio_probe: super::media_picker::SlotProbe,
     _fetch_art_task: Option<Task<()>>,
@@ -133,11 +137,26 @@ struct SideloadState {
 }
 
 impl SideloadState {
-    fn with_overrides(user_ov: Option<&irori_core::GameOverrides>, existing: &SideloadApp) -> Self {
+    fn with_overrides(
+        user_ov: Option<&irori_core::GameOverrides>,
+        existing: &SideloadApp,
+        editing_unlinked_synced: bool,
+    ) -> Self {
         let mut s = Self {
+            not_installed: editing_unlinked_synced
+                && existing
+                    .remote_path_hint
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(str::is_empty),
             pending_square: user_ov.and_then(|o| o.art_square.clone()),
             pending_wide: user_ov.and_then(|o| o.art_wide.clone()),
             pending_logo: user_ov.and_then(|o| o.art_logo.clone()),
+            preview_video: user_ov.and_then(|o| o.preview_video.clone()),
+            preview_audio: user_ov.and_then(|o| o.preview_audio.clone()),
+            preview_audio_main_track: user_ov.and_then(|o| {
+                irori_core::game::sanitize_track_filename(o.preview_audio_main_track.as_deref())
+            }),
             ..Default::default()
         };
         if let Some(stub) = flatpak::selected_from_existing(existing) {
@@ -239,7 +258,7 @@ impl SideloadDialog {
             SideloadPlatform::default()
         };
         let b = backend(cx);
-        let sandbox_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+        let sandbox_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
         let loaded =
             track::load_edit_settings(&b, editing.as_deref(), &existing.track, sandbox_default);
         let (icov, ibg, iico) = if editing.is_some() {
@@ -346,15 +365,11 @@ impl SideloadDialog {
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
         });
-        let mut initial_state = SideloadState::with_overrides(loaded.user_ov.as_ref(), &existing);
-        initial_state.preview_video = loaded
-            .user_ov
-            .as_ref()
-            .and_then(|o| o.preview_video.clone());
-        initial_state.preview_audio = loaded
-            .user_ov
-            .as_ref()
-            .and_then(|o| o.preview_audio.clone());
+        let initial_state = SideloadState::with_overrides(
+            loaded.user_ov.as_ref(),
+            &existing,
+            editing_unlinked_synced,
+        );
         let mut this = Self {
             editing,
             title,
@@ -609,16 +624,12 @@ impl SideloadDialog {
         let Some(store) = crate::sideload_store(cx) else {
             return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
-        let unlinked_synced = self.saving_unlinked_synced(&app);
-        let check = if unlinked_synced {
-            store.validate_synced_app(&app)
-        } else {
-            store.validate_app(&app)
-        };
-        if let Err(e) = check {
+        let not_installed = self.is_not_installed_mode();
+        let kind = persist_kind(not_installed, self.saving_unlinked_synced(&app));
+        if let Err(e) = validate_for_kind(store.as_ref(), kind, &app) {
             return self.set_error(format!("{e:#}").into(), cx);
         }
-        let env_vars = if app.platform == SideloadPlatform::Browser {
+        let env_vars = if app.platform == SideloadPlatform::Browser || not_installed {
             Vec::new()
         } else {
             match parse_env_vars(&text(&self.env_vars, cx)) {
@@ -641,7 +652,7 @@ impl SideloadDialog {
                 self.s.pending_wide.clone(),
                 self.s.pending_logo.clone(),
             ),
-            self.wine_setup(cx),
+            (!not_installed).then(|| self.wine_setup(cx)).flatten(),
         );
         let (had_env, sb, had_sb, platform, flatpak_mode, ms_store_mode, replaces) = (
             self.had_env_override,
@@ -656,8 +667,12 @@ impl SideloadDialog {
         let saved_working_dir = flatpak_mode
             .then(|| optional_text(&self.working_dir, cx))
             .flatten();
-        let (preview_video, preview_audio) =
-            (self.s.preview_video.clone(), self.s.preview_audio.clone());
+        let (preview_video, preview_audio, preview_audio_main_track) = (
+            self.s.preview_video.clone(),
+            self.s.preview_audio.clone(),
+            self.s.preview_audio_main_track.clone(),
+        );
+        let (is_prefix_tool, preset_prefix) = (self.s.is_prefix_tool, self.s.preset_prefix.clone());
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
@@ -665,75 +680,56 @@ impl SideloadDialog {
             let mut app = app;
             app.track = irori_ui::store_ports::sideload::SessionTrack::Auto;
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
-            let id = match mode {
-                SaveMode::Edit(name) if unlinked_synced => {
-                    store.edit_synced_app(&name, app).await?;
-                    GameId::new(Runner::Sideload, name.as_str())
+            let id = persist_app(store.as_ref(), mode, kind, app).await?;
+            if !not_installed {
+                if let (Some(setup), Some(game)) = (&setup, store.game(&id.app_name)) {
+                    prefix::apply_saved_wine_setup(
+                        &b,
+                        &id,
+                        &game,
+                        setup,
+                        platform,
+                        is_prefix_tool,
+                        preset_prefix.as_deref(),
+                    );
                 }
-                SaveMode::Edit(name) | SaveMode::Finish(name) => {
-                    store.edit_app(&name, app).await?;
-                    GameId::new(Runner::Sideload, name.as_str())
+                if !env_vars.is_empty() {
+                    if let Ok(val) = serde_json::to_value(&env_vars) {
+                        b.settings
+                            .set_game_value(&id, "enviromentOptions", Some(val));
+                    }
+                } else if had_env {
+                    b.settings.set_game_value(&id, "enviromentOptions", None);
                 }
-                SaveMode::Add => store.add_app(app).await?,
-            };
-            if let (Some(setup), Some(game)) = (&setup, store.game(&id.app_name)) {
-                setup.apply(&b, &id, &game);
+                track::apply_track_and_cwd_settings(
+                    &b,
+                    &id,
+                    &saved_track,
+                    saved_working_dir.as_deref(),
+                );
+                let store_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
+                if let Some(plan) = sandbox::plan_sideload_sandbox_override(
+                    platform,
+                    flatpak_mode || ms_store_mode,
+                    sb,
+                    store_default,
+                    had_sb,
+                    irori_runtime::sandbox::applies_to(&Runner::Sideload),
+                ) {
+                    b.settings.set_game_value(
+                        &id,
+                        "iroriSandbox",
+                        plan.and_then(|s| serde_json::to_value(s).ok()),
+                    );
+                }
             }
-            if !env_vars.is_empty() {
-                if let Ok(val) = serde_json::to_value(&env_vars) {
-                    b.settings
-                        .set_game_value(&id, "enviromentOptions", Some(val));
-                }
-            } else if had_env {
-                b.settings.set_game_value(&id, "enviromentOptions", None);
-            }
-            track::apply_track_and_cwd_settings(
+            media::persist_sideload_overrides(
                 &b,
                 &id,
-                &saved_track,
-                saved_working_dir.as_deref(),
+                modes,
+                pending_extra_art,
+                (preview_video, preview_audio, preview_audio_main_track),
             );
-            let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
-            if let Some(plan) = sandbox::plan_sideload_sandbox_override(
-                platform,
-                flatpak_mode || ms_store_mode,
-                sb,
-                store_default,
-                had_sb,
-                irori_runtime::sandbox::applies_to(Runner::Sideload),
-            ) {
-                b.settings.set_game_value(
-                    &id,
-                    "iroriSandbox",
-                    plan.and_then(|s| serde_json::to_value(s).ok()),
-                );
-            }
-            let mut own = game_overrides(&b, &id).unwrap_or_default();
-            let mut ov_changed = sync_saved_sideload_overrides(&mut own, modes);
-            let (sq, wide, logo) = pending_extra_art;
-            if let Some(u) = sq {
-                own.art_square = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = wide {
-                own.art_wide = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = logo {
-                own.art_logo = Some(u);
-                ov_changed = true;
-            }
-            if own.preview_video != preview_video {
-                own.preview_video = preview_video;
-                ov_changed = true;
-            }
-            if own.preview_audio != preview_audio {
-                own.preview_audio = preview_audio;
-                ov_changed = true;
-            }
-            if ov_changed {
-                b.userdata.set_overrides(&id, own);
-            }
             apply_pending_links(&b, &id, &pending_links);
             if pending_extra != irori_services::FetchedApply::default() {
                 b.apply_fetched_metadata(&id, pending_extra).await;
@@ -755,7 +751,8 @@ impl SideloadDialog {
                 }
             }
             let targets = ShortcutTargets::from_settings(&settings);
-            if (targets.desktop || targets.app_menu || targets.steam)
+            if !not_installed
+                && (targets.desktop || targets.app_menu || targets.steam)
                 && let Some(game) = store.game(&id.app_name)
                 && let Err(e) = shortcuts::add(&game, &settings, targets).await
             {

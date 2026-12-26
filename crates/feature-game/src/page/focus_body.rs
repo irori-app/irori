@@ -141,7 +141,8 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> (AnyElement, usize) {
         let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
-        let show_hltb = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
+        let show_hltb =
+            DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::effective_hidden(&self.id, cx));
         let count = 1 + usize::from(show_ach) + usize::from(show_hltb);
         let cols = if two_col {
             count
@@ -453,6 +454,7 @@ impl GamePage {
                     IconName::FolderOpen,
                     &path,
                     None,
+                    None,
                     move |_, w, cx| ops::open_install_folder(&id, w, cx),
                     cx,
                 )
@@ -462,7 +464,7 @@ impl GamePage {
         let prefix = if !show_prefix {
             None
         } else if super::menu::offers_wine_submenu(
-            self.id.runner,
+            self.id.runner.clone(),
             game.installed_platform(),
             irori_core::HostPlatform::current(),
         ) {
@@ -479,17 +481,23 @@ impl GamePage {
             None
         };
         let prefix_pill = prefix.map(|path| {
+            use irori_services_prefixes::PrefixServiceExt as _;
             let id = self.id.clone();
+            let managed_label = (!proton)
+                .then(|| b.prefix_display_name(&path).map(SharedString::from))
+                .flatten();
+            let nav_path = path.clone();
             path_pill(
                 ("setup-open-prefix", "setup-copy-prefix"),
                 IconName::Wine,
                 &path,
+                managed_label,
                 self.needs_prepare.then(|| t("game.focus.prefix_pending")),
                 move |_, w, cx| {
                     if proton {
                         ops::open_proton_prefix(&id, w, cx)
                     } else {
-                        ops::open_prefix_folder(&id, w, cx)
+                        irori_ui::navigate(irori_ui::Route::WinePrefix(nav_path.clone()), cx);
                     }
                 },
                 cx,

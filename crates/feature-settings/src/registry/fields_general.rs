@@ -370,6 +370,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "ea",
         "ubisoft",
         "rockstar",
+        "taptap",
         "xbox",
         "launcher",
         "rescan",
@@ -384,6 +385,16 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tag(Verbatim("Steam · GOG · Epic"))
     .keywords(&[
         "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
+    ]),
+    general(
+        "panel.removedGames",
+        "settings.field.panel_removed_games.label",
+        G_LIB,
+        Panel(PanelKind::RemovedGames),
+    )
+    .tooltip("settings.field.panel_removed_games.help")
+    .keywords(&[
+        "removed", "restore", "excluded", "store", "games", "library",
     ]),
     // ---- General: Notifications & achievements ----
     general(
@@ -573,7 +584,14 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.sunshine_big_picture.tip")
-    .keywords(&["sunshine", "apollo", "moonlight", "big picture", "couch"]),
+    .keywords(&[
+        "sunshine",
+        "apollo",
+        "moonlight",
+        "big screen",
+        "big picture",
+        "couch",
+    ]),
     sun(
         "iroriSunshine.address",
         "settings.field.sunshine_address.label",

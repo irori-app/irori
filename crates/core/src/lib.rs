@@ -64,8 +64,8 @@ pub use hud::{
     CustomPresetSnapshot, FpsLimitMethod, GameHudMode, GameHudSettings, GlobalHudMode,
     GlobalHudSettings, GpuSelection, HardwareVendor, HudBackend, HudColorPalette, HudOrientation,
     HudPosition, HudPreset, HudVsync, MangoHudProfile, MetalHudAlignment, MetalHudSettings,
-    ModifierSide, ResolvedHud, RtssDetectionLevel, RtssFramePacing, RtssLimiterOptions,
-    RtssLocalState, RtssSessionMarker, RtssSettings, RtssSource, ThemeHudColors,
+    ModifierSide, ResolvedHud, RtssFramePacing, RtssLimiterOptions, RtssLocalState, RtssSettings,
+    ThemeHudColors,
 };
 pub use install::*;
 pub use launch::*;
@@ -83,7 +83,7 @@ pub use status::{GameStatus, StatusKind};
 pub use store::{
     AchievementSignal, AureliaAuthRequired, AureliaUnavailable, ClientAction, DynStore,
     InstallInfoQuery, LoginApproval, LoginFlow, MAIN_ACCOUNT, OpContext, SessionExpired,
-    SettingsFn, Store, StoreAccount,
+    SettingsFn, Store, StoreAccount, StoreCapabilities, StoreDescriptor, StoreIconHint,
 };
 pub use user_actions::UserAction;
 

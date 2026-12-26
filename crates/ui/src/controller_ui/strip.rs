@@ -100,6 +100,7 @@ pub fn kind_label(kind: ControllerKind) -> &'static str {
         ControllerKind::PlayStation4 => "PlayStation 4",
         ControllerKind::PlayStation5 => "PlayStation 5",
         ControllerKind::Nintendo => "Nintendo",
+        ControllerKind::SteamController => "Steam Controller",
         ControllerKind::SteamDeck => "Steam Deck",
         ControllerKind::Generic => "Generic",
     }

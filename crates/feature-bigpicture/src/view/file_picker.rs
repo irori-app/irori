@@ -29,7 +29,9 @@ pub(crate) use irori_ui_bigpicture::types::{FilePickerMode, FilePickerTarget};
 
 mod drives;
 pub(crate) use drives::DriveChoice;
-pub(super) use drives::{configured_install_folders, probe_drive_choices};
+pub(super) use drives::{
+    configured_install_folders, probe_drive_choices, probe_drive_choices_with_extras,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerRow {
@@ -401,7 +403,15 @@ impl BigPictureView {
                 Some(Overlay::TransferSheet)
             }
             FilePickerTarget::PreviewVideo(id) | FilePickerTarget::ThemeMusic(id) => {
-                Some(Overlay::ManageGame { id, ix: 0 })
+                if self
+                    .page
+                    .as_ref()
+                    .is_some_and(|p| p.view == super::PageView::Options)
+                {
+                    None
+                } else {
+                    Some(Overlay::ManageGame { id, ix: 0 })
+                }
             }
             FilePickerTarget::CollectionMusic(_) | FilePickerTarget::LibraryMusic => {
                 if let Some(qa) = self.quick_access.as_ref() {

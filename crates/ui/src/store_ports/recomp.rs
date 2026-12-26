@@ -175,6 +175,7 @@ impl DetectedSource {
                 | Runner::Emulation
                 | Runner::Recomp
                 | Runner::Psn => "Local".to_owned(),
+                Runner::Extension(_) => runner.short_name().to_owned(),
             },
         }
     }

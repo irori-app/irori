@@ -20,7 +20,7 @@ pub const MAX_BADGES: usize = 3;
 pub enum BadgeMark {
     Store(Runner),
     /// A third-party launcher's game, by the launcher's id (`battlenet`,
-    /// `ea`, `ubisoft`, `rockstar`, `xbox`).
+    /// `ea`, `ubisoft`, `rockstar`, `taptap`, `xbox`).
     Launcher(SharedString),
     /// A ROM's emulator (`engine`, its id, when one is known), or its system.
     Emulator {
@@ -56,6 +56,7 @@ fn launcher_label(id: &str) -> &'static str {
         "ea" => "EA",
         "ubisoft" => "Ubisoft",
         "rockstar" => "Rockstar",
+        "taptap" => "TapTap",
         "xbox" => "Xbox",
         _ => Runner::Launchers.short_name(),
     }
@@ -89,7 +90,7 @@ pub struct StoreBadge {
 }
 
 impl StoreBadge {
-    pub fn new(runner: Runner) -> Self {
+    pub fn new(runner: &Runner) -> Self {
         match StoreLogo::of_runner(runner) {
             Some(logo) => Self::logo(logo),
             None => Self::text(runner.short_name()),
@@ -127,7 +128,7 @@ impl StoreBadge {
     /// The badge of `mark`.
     pub fn mark(mark: BadgeMark) -> Self {
         match mark {
-            BadgeMark::Store(runner) => Self::new(runner),
+            BadgeMark::Store(runner) => Self::new(&runner),
             BadgeMark::Launcher(id) => match StoreLogo::of_launcher(&id) {
                 Some(logo) => Self::logo(logo),
                 None => Self::text(launcher_label(&id)),
@@ -207,7 +208,7 @@ mod tests {
             Runner::Itch,
         ][..n]
             .iter()
-            .map(|r| BadgeMark::Store(*r))
+            .map(|r| BadgeMark::Store(r.clone()))
             .collect()
     }
 
@@ -224,15 +225,17 @@ mod tests {
 
     #[test]
     fn badges_show_a_mark_where_there_is_one_and_text_elsewhere() {
-        let steam = StoreBadge::new(Runner::Steam);
+        let steam = StoreBadge::new(&Runner::Steam);
         assert_eq!(steam.icon, Some(BadgeIcon::Logo(StoreLogo::Steam)));
         assert_eq!(steam.label, None);
-        let amazon = StoreBadge::new(Runner::Nile);
+        let amazon = StoreBadge::new(&Runner::Nile);
         assert_eq!((amazon.icon, amazon.label), (None, Some("Amazon".into())));
         let ubisoft = StoreBadge::mark(BadgeMark::Launcher("ubisoft".into()));
         assert_eq!(ubisoft.icon, Some(BadgeIcon::Logo(StoreLogo::Ubisoft)));
         let xbox = StoreBadge::mark(BadgeMark::Launcher("xbox".into()));
         assert_eq!((xbox.icon, xbox.label), (None, Some("Xbox".into())));
+        let taptap = StoreBadge::mark(BadgeMark::Launcher("taptap".into()));
+        assert_eq!((taptap.icon, taptap.label), (None, Some("TapTap".into())));
         let retroarch = StoreBadge::mark(BadgeMark::Emulator {
             name: "RetroArch · Snes9x".into(),
             engine: Some("retroarch".into()),

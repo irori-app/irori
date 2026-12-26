@@ -1,5 +1,13 @@
 use super::*;
 
+fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
+    installed_apps_for(installs, HostPlatform::current())
+}
+
+fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<InstalledApp> {
+    installed_apps_in_for(installs, &libraries(installs), host)
+}
+
 fn manifest(id: &str, name: &str, dir: &str, flags: u32) -> String {
     format!(
         "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"universe\"\t\t\"1\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"installdir\"\t\t\"{dir}\"\n\t\"LastUpdated\"\t\t\"1700000000\"\n\t\"SizeOnDisk\"\t\t\"123456\"\n\t\"buildid\"\t\t\"987\"\n\t\"UserConfig\"\n\t{{\n\t\t\"language\"\t\t\"english\"\n\t}}\n}}\n"

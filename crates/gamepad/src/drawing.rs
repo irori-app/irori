@@ -31,6 +31,8 @@ pub enum Shape {
     PlayStation,
     /// Nintendo Switch Pro Controller layout with parted matte grips and Home/Capture cluster.
     Nintendo,
+    /// Valve Steam Controller layout with dual upper circular touchpads, lower-left stick, and lower-right ABXY cluster.
+    SteamController,
 }
 
 impl Shape {
@@ -38,6 +40,7 @@ impl Shape {
         match kind {
             ControllerKind::PlayStation4 | ControllerKind::PlayStation5 => Shape::PlayStation,
             ControllerKind::Nintendo => Shape::Nintendo,
+            ControllerKind::SteamController => Shape::SteamController,
             _ => Shape::Offset,
         }
     }
@@ -85,6 +88,15 @@ pub(super) fn centres(shape: Shape) -> Centres {
             select: (418.0, 258.0 + shift),
             start: (582.0, 258.0 + shift),
             guide: (500.0, 178.0 + shift),
+        },
+        Shape::SteamController => Centres {
+            dpad: (266.0, 248.0 + shift),
+            face: (622.0, 412.0 + shift),
+            left_stick: (378.0, 398.0 + shift),
+            right_stick: (734.0, 248.0 + shift),
+            select: (424.0, 224.0 + shift),
+            start: (576.0, 224.0 + shift),
+            guide: (500.0, 224.0 + shift),
         },
     }
 }
@@ -246,7 +258,12 @@ mod tests {
 
     #[test]
     fn labels_sit_inside_the_drawing_and_apart() {
-        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
             for (i, a) in PARTS.iter().enumerate() {
                 let (x, y) = spot(shape, *a);
                 let (lx, ly) = label_spot(shape, *a);
@@ -321,13 +338,22 @@ mod tests {
     fn families_get_their_shape() {
         assert_eq!(Shape::of(ControllerKind::PlayStation5), Shape::PlayStation);
         assert_eq!(Shape::of(ControllerKind::Nintendo), Shape::Nintendo);
+        assert_eq!(
+            Shape::of(ControllerKind::SteamController),
+            Shape::SteamController
+        );
         assert_eq!(Shape::of(ControllerKind::SteamDeck), Shape::Offset);
     }
 
     #[test]
     fn front_view_separates_shoulders_and_triggers_and_highlights_active_trigger() {
         let colours = sample_colours();
-        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
             let (lsx, lsy) = centre(shape, Part::Button(PadButton::LeftShoulder));
             let (ltx, lty) = centre(shape, Part::Button(PadButton::LeftTrigger));
             let dist = ((lsx - ltx).powi(2) + (lsy - lty).powi(2)).sqrt();

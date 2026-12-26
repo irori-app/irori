@@ -87,7 +87,7 @@ fn recent_searches_dedup_and_cap_at_five() {
     assert!(!prefs.record_recent_search("Mario"));
 
     let parsed: BigPicturePrefs = serde_json::from_str(
-        r#"{"coverShape":"auto","recentSearches":["elden"],"autoAccent":true,"expandFocusedCover":true,"customSoundPack":"/tmp/pack"}"#,
+        r#"{"coverShape":"auto","recentSearches":["elden"],"autoAccent":true,"expandFocusedCover":true,"customSoundPack":"/tmp/pack","packAmbientEnabled":false}"#,
     )
     .unwrap();
     assert_eq!(parsed.cover_shape.as_deref(), Some("auto"));
@@ -95,4 +95,42 @@ fn recent_searches_dedup_and_cap_at_five() {
     assert!(parsed.auto_accent);
     assert!(parsed.expand_focused_cover);
     assert_eq!(parsed.custom_sound_pack.as_deref(), Some("/tmp/pack"));
+    assert!(!parsed.pack_ambient_enabled);
+
+    let default_prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
+    assert!(default_prefs.pack_ambient_enabled);
+    let val = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(
+        val.get("packAmbientEnabled"),
+        Some(&serde_json::json!(false))
+    );
+}
+
+#[test]
+fn backdrop_blur_and_opacity_round_trip_and_default_to_none() {
+    let default_prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(default_prefs.backdrop_blur, None);
+    assert_eq!(default_prefs.backdrop_opacity, None);
+    let default_val = serde_json::to_value(&default_prefs).unwrap();
+    assert_eq!(
+        default_val.get("backdropBlur"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(
+        default_val.get("backdropOpacity"),
+        Some(&serde_json::Value::Null)
+    );
+
+    let custom: BigPicturePrefs =
+        serde_json::from_str(r#"{"backdropBlur":"soft","backdropOpacity":65}"#).unwrap();
+    assert_eq!(custom.backdrop_blur.as_deref(), Some("soft"));
+    assert_eq!(custom.backdrop_opacity, Some(65));
+    let rt: BigPicturePrefs =
+        serde_json::from_value(serde_json::to_value(&custom).unwrap()).unwrap();
+    assert_eq!(rt, custom);
+
+    let unknown: BigPicturePrefs =
+        serde_json::from_str(r#"{"backdropBlur":"future_blur","backdropOpacity":255}"#).unwrap();
+    assert_eq!(unknown.backdrop_blur.as_deref(), Some("future_blur"));
+    assert_eq!(unknown.backdrop_opacity, Some(255));
 }

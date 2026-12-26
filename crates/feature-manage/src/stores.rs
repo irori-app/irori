@@ -68,7 +68,8 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
         | Runner::Sideload
         | Runner::Emulation
         | Runner::Launchers
-        | Runner::Recomp => {
+        | Runner::Recomp
+        | Runner::Extension(_) => {
             return None;
         }
     })

@@ -101,12 +101,44 @@ fn controller_map_overview_and_games_migrated_dropdowns_render_and_persist(
     let (h_ov, _ov) = open_at(1280., 800., cx, ButtonMapPanel::new_overview);
     let mut vcx_ov = VisualTestContext::from_window(h_ov, cx);
     draw_twice(&mut vcx_ov);
-    for sel in ["overview-stage-card", "overview-stage-footer"] {
+    for sel in [
+        "overview-stage-card",
+        "overview-stage-footer",
+        "overview-desktop-navigation",
+    ] {
         let b = vcx_ov
             .debug_bounds(sel)
             .unwrap_or_else(|| panic!("{sel} missing"));
         assert_bounds_in_viewport(sel, b, 1280., 800.);
     }
+    let toggle_bounds = vcx_ov
+        .debug_bounds("overview-desktop-navigation")
+        .expect("desktop navigation switch");
+    assert!(vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
+    vcx_ov.simulate_click(toggle_bounds.center(), Modifiers::default());
+    draw_twice(&mut vcx_ov);
+    assert!(!vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
+    vcx_ov.simulate_click(toggle_bounds.center(), Modifiers::default());
+    draw_twice(&mut vcx_ov);
+    assert!(vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
     vcx_ov.update(|_, cx| {
         irori_ui::backend(cx).settings.update_app(|a| {
             a.controller.confirm_button = ConfirmButton::East;
@@ -301,5 +333,21 @@ fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext)
             "bindsym Mod1+F10 exec irori --save-clip\nbindsym Mod1+F12 exec irori --screenshot"
                 .to_string()
         )
+    );
+}
+
+#[cfg(feature = "steam-controller")]
+#[gpui_kit::test]
+fn steam_controller_card_renders_in_games_panel_without_hardware(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, _panel) = open_at(1280., 800., cx, |window, cx| {
+        ButtonMapPanel::new_games(window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    assert!(
+        vcx.debug_bounds("controller-steam-controller-card")
+            .is_some(),
+        "Steam Controller configuration card should be visible on the Games tab"
     );
 }

@@ -243,6 +243,10 @@ impl SteamPort for SteamPortImpl {
         self.0.steam_dir_path()
     }
 
+    fn steam_library_folders(&self) -> Vec<PathBuf> {
+        self.0.steam_library_folders()
+    }
+
     fn local_remembered_steamids(&self) -> HashSet<String> {
         self.0.local_remembered_steamids()
     }

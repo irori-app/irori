@@ -1,4 +1,4 @@
-use super::primitives::{num_opt, num_raw, raw_opt, str_opt};
+use super::primitives::{null_opt, num_opt, num_raw, raw_opt, str_opt};
 use super::types::{
     ChoiceOption, ChoiceValue, Condition,
     Label::{Key, Verbatim},
@@ -63,6 +63,15 @@ pub(super) const THEME_MODE: &[ChoiceOption] = &[
     str_opt("light", "settings.option.theme_mode.light"),
 ];
 
+pub(super) const ANIMATED_ARTWORK: &[ChoiceOption] = &[
+    str_opt("off", "settings.option.animated_artwork.off"),
+    str_opt(
+        "hover_or_selection",
+        "settings.option.animated_artwork.hover",
+    ),
+    str_opt("always", "settings.option.animated_artwork.always"),
+];
+
 pub(super) const TRANSLUCENCY: &[ChoiceOption] = &[
     str_opt("auto", "settings.option.translucency.auto"),
     str_opt("off", "settings.option.translucency.off"),
@@ -76,6 +85,13 @@ pub(super) const BIG_PICTURE_SCALE: &[ChoiceOption] = &[
     num_raw(150, "150%"),
     num_raw(175, "175%"),
     num_raw(200, "200%"),
+];
+
+pub(super) const BP_BACKDROP_BLUR: &[ChoiceOption] = &[
+    null_opt("settings.option.bp_backdrop_blur.auto"),
+    str_opt("off", "settings.option.bp_backdrop_blur.off"),
+    str_opt("standard", "settings.option.bp_backdrop_blur.standard"),
+    str_opt("soft", "settings.option.bp_backdrop_blur.soft"),
 ];
 
 pub(super) const NAV_SOUNDS: &[ChoiceOption] = &[
@@ -141,10 +157,26 @@ pub(super) const DENSITY: &[ChoiceOption] = &[
     str_opt("spacious", "settings.option.density.spacious"),
 ];
 
+pub(super) const ABOUT_SECTION_SIZE: &[ChoiceOption] = &[
+    str_opt("compact", "settings.option.about_size.compact"),
+    str_opt("default", "settings.option.about_size.default"),
+    str_opt("tall", "settings.option.about_size.tall"),
+    str_opt("full", "settings.option.about_size.full"),
+];
+
 pub(super) const LIBRARY_BACKGROUND: &[ChoiceOption] = &[
     str_opt("none", "settings.option.library_background.none"),
     str_opt("game_art", "settings.option.library_background.game_art"),
     str_opt("picture", "settings.option.library_background.picture"),
+];
+
+pub(super) const LIBRARY_BACKGROUND_BLUR: &[ChoiceOption] = &[
+    str_opt("soft", "settings.option.library_background_blur.soft"),
+    str_opt(
+        "standard",
+        "settings.option.library_background_blur.standard",
+    ),
+    str_opt("sharp", "settings.option.library_background_blur.sharp"),
 ];
 
 pub(super) const STEAM_RUNTIME: &[ChoiceOption] = &[
@@ -164,6 +196,18 @@ pub(super) const SHARPNESS: &[ChoiceOption] = &[
     num_raw(3, "3"),
     num_raw(4, "4"),
     num_opt(5, "settings.option.sharpness.sharpest"),
+];
+
+/// `iroriWineDpi`: Windows DPI (`LogPixels`) applied to Linux Wine/Proton prefixes.
+pub(super) const WINE_DPI: &[ChoiceOption] = &[
+    num_opt(0, "settings.option.wine_dpi.default"),
+    num_raw(96, "100% (96 DPI)"),
+    num_raw(120, "125% (120 DPI)"),
+    num_raw(144, "150% (144 DPI)"),
+    num_raw(168, "175% (168 DPI)"),
+    num_raw(192, "200% (192 DPI)"),
+    num_raw(216, "225% (216 DPI)"),
+    num_raw(240, "250% (240 DPI)"),
 ];
 
 pub(super) const UPDATE_HOURS: &[ChoiceOption] = &[

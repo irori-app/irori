@@ -32,6 +32,7 @@ pub use registry::{
     set_auto_login_user_text, switch_bottle_account, sync_bottle_auto_login_live,
     write_auto_login_user,
 };
+pub(crate) use store::LocalScanResult;
 
 /// Official Valve Windows Steam installer URL (explicit 1-click user action only).
 pub const STEAM_SETUP_URL: &str =

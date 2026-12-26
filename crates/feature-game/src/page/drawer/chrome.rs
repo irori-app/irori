@@ -46,6 +46,7 @@ impl GamePage {
         let tip_tt = tip.clone();
         pill_shell(self.ink.panel, accent.opacity(0.45))
             .id(id)
+            .debug_selector(move || id.into())
             .gap_1()
             .px_2()
             .py_0p5()
@@ -77,7 +78,8 @@ impl GamePage {
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let image = match game.hero_art() {
+        let hero_url = game.hero_art();
+        let image = match hero_url {
             Some(url) => art_image(url, HERO_WIDTH, false, cx),
             None => ArtImage::Missing,
         };
@@ -94,7 +96,7 @@ impl GamePage {
         let store_pill = pill_shell(self.ink.panel, c.hairline)
             .id("drawer-hero-store")
             .text_color(self.ink.text);
-        let store_pill = match StoreLogo::of_runner(game.runner()) {
+        let store_pill = match StoreLogo::of_runner(&game.runner()) {
             Some(logo) => store_pill
                 .size(rems(1.65))
                 .flex_shrink_0()
@@ -111,26 +113,29 @@ impl GamePage {
         };
 
         let hc = self.hero_compat();
-        let proton_pill = hc.protondb_tier.map(|tier| {
-            let accent = super::super::compat::protondb_tier_accent(tier, cx);
-            let fg = legible(accent, &[self.ink.panel], TEXT_CONTRAST, cx);
-            let lbl = super::super::compat::tier_label(tier);
-            let tip = t_args("game.header.protondb", &[("tier", &lbl)]);
-            let lead = Some(
-                protondb_icon()
-                    .size(rems(0.75))
-                    .text_color(fg)
-                    .into_any_element(),
-            );
-            self.drawer_badge_pill(
-                ("drawer-hero-protondb", tip),
-                accent,
-                lbl.into(),
-                lead,
-                hc.protondb_url.and_then(irori_ui::web_url),
-                cx,
-            )
-        });
+        let proton_pill = super::super::compat::show_compat_ratings(cx)
+            .then_some(hc.protondb_tier)
+            .flatten()
+            .map(|tier| {
+                let accent = super::super::compat::protondb_tier_accent(tier, cx);
+                let fg = legible(accent, &[self.ink.panel], TEXT_CONTRAST, cx);
+                let lbl = super::super::compat::tier_label(tier);
+                let tip = t_args("game.header.protondb", &[("tier", &lbl)]);
+                let lead = Some(
+                    protondb_icon()
+                        .size(rems(0.75))
+                        .text_color(fg)
+                        .into_any_element(),
+                );
+                self.drawer_badge_pill(
+                    ("drawer-hero-protondb", tip),
+                    accent,
+                    lbl.into(),
+                    lead,
+                    hc.protondb_url.and_then(irori_ui::web_url),
+                    cx,
+                )
+            });
 
         let extra_score = self
             .extra
@@ -195,7 +200,11 @@ impl GamePage {
             .shadow_lg()
             .border_1()
             .border_color(cover_edge)
-            .child(GameCover::new(game.clone()).width(rems(DRAWER_COVER_REM)));
+            .child(
+                GameCover::new(game.clone())
+                    .width(rems(DRAWER_COVER_REM))
+                    .animated_active(true),
+            );
         let meta = self.render_meta_line(game, cx);
         let identity = h_flex().w_full().items_end().gap_3().child(cover).child(
             v_flex()
@@ -214,25 +223,7 @@ impl GamePage {
                 .children(meta.map(|m| xs(m, self.ink.muted).line_clamp(1))),
         );
         let top_radius = rems(DRAWER_RADIUS_REM);
-        let backdrop_layer: AnyElement = match image {
-            ArtImage::Ready(img) => img
-                .image_cache(&self.image_cache)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded_t(top_radius)
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            other => fill_layer()
-                .rounded_t(top_radius)
-                .overflow_hidden()
-                .child(match other {
-                    ArtImage::Loading => art_loading(),
-                    _ => art_missing(cx),
-                })
-                .into_any_element(),
-        };
+        let backdrop_layer = self.render_drawer_backdrop(image, hero_url, top_radius, cx);
         div()
             .relative()
             .w_full()
@@ -259,6 +250,52 @@ impl GamePage {
                     .child(identity),
             )
             .into_any_element()
+    }
+
+    fn render_drawer_backdrop(
+        &self,
+        image: ArtImage,
+        hero_url: Option<&str>,
+        top_radius: gpui_kit::Rems,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match image {
+            ArtImage::Ready(img) => {
+                let anim = hero_url.and_then(|u| {
+                    irori_ui::animated_backdrop::animated_art_overlay(
+                        u,
+                        (HERO_WIDTH, HERO_WIDTH),
+                        true,
+                        gpui_kit::Pixels::ZERO,
+                        ObjectFit::Cover,
+                        1.0,
+                        cx,
+                    )
+                });
+                fill_layer()
+                    .rounded_t(top_radius)
+                    .overflow_hidden()
+                    .child(
+                        img.image_cache(&self.image_cache)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .rounded_t(top_radius)
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .children(anim)
+                    .into_any_element()
+            }
+            other => fill_layer()
+                .rounded_t(top_radius)
+                .overflow_hidden()
+                .child(match other {
+                    ArtImage::Loading => art_loading(),
+                    _ => art_missing(cx),
+                })
+                .into_any_element(),
+        }
     }
 
     /// Centered circular SVG icon links for store page, compatibility sources,
@@ -290,8 +327,8 @@ impl GamePage {
 
         let mut buttons: Vec<AnyElement> = Vec::new();
         if let Some(url) = self.details_store_url(game) {
-            let runner = self.id.runner;
-            let icon = match StoreLogo::of_runner(runner) {
+            let runner = self.id.runner.clone();
+            let icon = match StoreLogo::of_runner(&runner) {
                 Some(logo) => logo.icon().small().into_any_element(),
                 None => Icon::new(IconName::Store).small().into_any_element(),
             };
@@ -300,7 +337,7 @@ impl GamePage {
             buttons.push(
                 circle(("drawer-link-store", 0), tip, icon)
                     .on_click(move |_, window, cx| {
-                        irori_ui::hooks::open_store_page(runner, url.clone(), window, cx)
+                        irori_ui::hooks::open_store_page(runner.clone(), url.clone(), window, cx)
                     })
                     .into_any_element(),
             );

@@ -521,13 +521,20 @@ install_user_appimage() {
     icon_src="usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
     legacy_icon_src="usr/share/icons/hicolor/scalable/apps/irori.svg"
     mkdir -p "$TMP_DIR/extract"
-    if (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$icon_src" >/dev/null 2>&1) \
-        && [ -f "$TMP_DIR/extract/squashfs-root/$icon_src" ]; then
-        install -m644 "$TMP_DIR/extract/squashfs-root/$icon_src" "$icon_dir/app.irori.Irori.svg"
-        rm -f "$icon_dir/irori.svg"
-    elif (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$legacy_icon_src" >/dev/null 2>&1) \
-        && [ -f "$TMP_DIR/extract/squashfs-root/$legacy_icon_src" ]; then
-        install -m644 "$TMP_DIR/extract/squashfs-root/$legacy_icon_src" "$icon_dir/app.irori.Irori.svg"
+    extracted_icon=""
+    for candidate_src in "$icon_src" "$legacy_icon_src"; do
+        if (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$candidate_src" >/dev/null 2>&1); then
+            for extract_root in squashfs-root AppDir; do
+                if [ -f "$TMP_DIR/extract/$extract_root/$candidate_src" ]; then
+                    extracted_icon="$TMP_DIR/extract/$extract_root/$candidate_src"
+                    break
+                fi
+            done
+        fi
+        [ -n "$extracted_icon" ] && break
+    done
+    if [ -n "$extracted_icon" ]; then
+        install -m644 "$extracted_icon" "$icon_dir/app.irori.Irori.svg"
         rm -f "$icon_dir/irori.svg"
     else
         warn "Could not extract application icon from $dest."

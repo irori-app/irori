@@ -314,7 +314,7 @@ impl DownloadsView {
                                                                     ),
                                                             )
                                                             .child(
-                                                                StoreBadge::new(id.runner).large(),
+                                                                StoreBadge::new(&id.runner).large(),
                                                             ),
                                                     )
                                                     .child(
@@ -553,13 +553,16 @@ impl DownloadsView {
                     page_id,
                     row.game.clone(),
                     row.item.title.clone(),
-                    div()
-                        .text_sm()
-                        .text_color(c.muted)
-                        .truncate()
-                        .child(meta)
-                        .into_any_element(),
-                    None,
+                    (
+                        div()
+                            .text_sm()
+                            .text_color(c.muted)
+                            .truncate()
+                            .child(meta)
+                            .into_any_element(),
+                        None,
+                    ),
+                    cx,
                 ))
                 .child(
                     h_flex()

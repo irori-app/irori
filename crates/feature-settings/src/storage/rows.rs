@@ -159,7 +159,7 @@ pub(super) fn game_row(
                                     div()
                                         .flex_shrink_0()
                                         .text_color(c.muted)
-                                        .child(row.game.id.runner.short_name()),
+                                        .child(row.game.id.runner.short_name().to_string()),
                                 )
                                 .when(show_drive_pill, |h| {
                                     h.child(

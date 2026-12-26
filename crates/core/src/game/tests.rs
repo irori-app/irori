@@ -285,3 +285,40 @@ fn cleared_art_tombstones_round_trip_and_affect_is_empty() {
     assert_eq!(back, o);
     assert!(crate::AppSettings::default().auto_fill_artwork);
 }
+
+#[test]
+fn preview_audio_main_track_round_trips_sanitizes_and_clears_on_audio_change() {
+    let mut o = GameOverrides::default();
+    assert!(o.is_empty());
+    assert!(
+        !serde_json::to_string(&o)
+            .unwrap()
+            .contains("preview_audio_main_track")
+    );
+
+    o.set_preview_audio(Some("/music/ost".into()));
+    o.set_preview_audio_main_track(Some("  01_Title.mp3  "));
+    assert_eq!(o.preview_audio_main_track.as_deref(), Some("01_Title.mp3"));
+    assert!(!o.is_empty());
+
+    let json = serde_json::to_string(&o).unwrap();
+    let back: GameOverrides = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, o);
+
+    // Reject path traversal, path separators, dot entries, and NUL bytes.
+    for bad in ["", "   ", ".", "..", "a/b.mp3", r"a\b.mp3", "bad\0.mp3"] {
+        assert_eq!(valid_track_filename(bad), None, "rejected {bad:?}");
+    }
+
+    // Setting the exact same folder keeps the main track; changing or clearing clears it.
+    o.set_preview_audio(Some(" /music/ost ".into()));
+    assert_eq!(o.preview_audio_main_track.as_deref(), Some("01_Title.mp3"));
+
+    o.set_preview_audio(Some("/music/other".into()));
+    assert_eq!(o.preview_audio_main_track, None);
+
+    o.set_preview_audio_main_track(Some("02_Boss.ogg"));
+    o.set_preview_audio(None);
+    assert_eq!(o.preview_audio, None);
+    assert_eq!(o.preview_audio_main_track, None);
+}

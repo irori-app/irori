@@ -17,6 +17,8 @@
 //! capture pattern; see [`microsoft`].
 
 use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -27,11 +29,16 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebViewBuilder};
 
+mod extension_auth;
 pub mod gamejolt;
 pub mod microsoft;
 mod pointer;
 pub mod steam;
 pub mod store;
+
+use extension_auth::{
+    cleanup_extension_data_dir, compile_capture_regex, extension_url_allowed, is_valid_allow_host,
+};
 
 /// Prefix on IPC messages carrying page/form text from the injected watcher.
 const IPC_PREFIX: &str = "page_text:";
@@ -87,6 +94,9 @@ struct Args {
     hint: Option<String>,
     after_sign_in: Option<String>,
     after_label: Option<String>,
+    extension_auth: bool,
+    allow_hosts: Vec<String>,
+    data_dir: Option<PathBuf>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
@@ -98,7 +108,21 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         mut hint,
         mut after_sign_in,
         mut after_label,
-    ) = (None, None, None, None, None, None, None);
+        mut extension_auth,
+        mut allow_hosts,
+        mut data_dir,
+    ) = (
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        false,
+        Vec::new(),
+        None,
+    );
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -136,17 +160,60 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
                     after_label = Some(trimmed.to_string());
                 }
             }
+            "--extension-auth" => extension_auth = true,
+            "--allow-hosts" => {
+                let raw = value(&mut it)?;
+                for entry in raw.split(',') {
+                    let host = entry.trim().to_ascii_lowercase();
+                    if host.is_empty() {
+                        continue;
+                    }
+                    if !is_valid_allow_host(&host) {
+                        bail!("invalid host in --allow-hosts: {entry}");
+                    }
+                    if !allow_hosts.contains(&host) {
+                        allow_hosts.push(host);
+                    }
+                }
+            }
+            "--data-dir" => {
+                let text = value(&mut it)?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    data_dir = Some(PathBuf::from(trimmed));
+                }
+            }
             other => bail!("unknown argument {other}"),
         }
     }
+    let url = url.context("--url is required")?;
+    let capture = capture.context("--capture is required")?;
+    let _compiled = compile_capture_regex(&capture)?;
+    if extension_auth {
+        if allow_hosts.is_empty() {
+            bail!("--allow-hosts is required with --extension-auth");
+        }
+        let Some(ref cap_url) = capture_url else {
+            bail!("--capture-url is required with --extension-auth");
+        };
+        if !extension_url_allowed(&url, &allow_hosts) {
+            bail!("--url host is not in --allow-hosts");
+        }
+        if !extension_url_allowed(cap_url, &allow_hosts) {
+            bail!("--capture-url host is not in --allow-hosts");
+        }
+    }
     Ok(Args {
-        url: url.context("--url is required")?,
-        capture: capture.context("--capture is required")?,
+        url,
+        capture,
         capture_url,
         title: title.unwrap_or_else(|| "Sign in".into()),
         hint,
         after_sign_in,
         after_label,
+        extension_auth,
+        allow_hosts,
+        data_dir,
     })
 }
 
@@ -192,12 +259,14 @@ fn is_sony_auth_url(address: &str) -> bool {
 /// Whether `address` indicates PlayStation returned the user to playstation.com
 /// after signing in on Sony's authentication pages, so we can automatically load
 /// `--after-sign-in` (e.g. `ssocookie`) using the freshly set session cookies.
+/// Always disabled in `--extension-auth` mode.
 fn should_auto_advance_after_sign_in(
+    extension_auth: bool,
     visited_sony_auth: bool,
     address: &str,
     after_sign_in: &str,
 ) -> bool {
-    if !visited_sony_auth {
+    if extension_auth || !visited_sony_auth {
         return false;
     }
     let lower = address.to_ascii_lowercase();
@@ -345,9 +414,19 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
             return 1;
         }
     };
+    let extension_auth = args.extension_auth;
+    let cleanup_dir = args.data_dir.clone();
     match run(args) {
-        Ok(()) => 0,
+        Ok(()) => {
+            if let Err(e) = cleanup_extension_data_dir(extension_auth, cleanup_dir.as_deref()) {
+                eprintln!("irori-sign-in: {e:#}");
+            }
+            0
+        }
         Err(e) => {
+            if let Err(ce) = cleanup_extension_data_dir(extension_auth, cleanup_dir.as_deref()) {
+                eprintln!("irori-sign-in: {ce:#}");
+            }
             eprintln!("irori-sign-in: {e:#}");
             1
         }
@@ -355,7 +434,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
 }
 
 fn run(args: Args) -> Result<()> {
-    let re = Regex::new(&args.capture).context("invalid --capture pattern")?;
+    let re = compile_capture_regex(&args.capture)?;
     let event_loop = EventLoopBuilder::<PageEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title(&args.title)
@@ -372,7 +451,22 @@ fn run(args: Args) -> Result<()> {
     let ipc_capture_url = args.capture_url.clone();
     let nav_capture_url = args.capture_url.clone();
     let load_capture_url = args.capture_url.clone();
-    let builder = WebViewBuilder::new()
+    let extension_auth = args.extension_auth;
+    let nav_allow_hosts: Option<Arc<[String]>> =
+        extension_auth.then(|| Arc::from(args.allow_hosts.as_slice()));
+    let popup_allow_hosts = nav_allow_hosts.clone();
+    let mut web_context = if cfg!(not(target_os = "macos")) {
+        args.data_dir
+            .clone()
+            .map(|dir| wry::WebContext::new(Some(dir)))
+    } else {
+        None
+    };
+    let builder = match web_context.as_mut() {
+        Some(ctx) => WebViewBuilder::new_with_web_context(ctx),
+        None => WebViewBuilder::new(),
+    };
+    let builder = builder
         .with_url(&args.url)
         // A fresh session each time: nothing from an earlier sign-in is kept.
         .with_incognito(true)
@@ -387,6 +481,13 @@ fn run(args: Args) -> Result<()> {
             }
         })
         .with_navigation_handler(move |address| {
+            if let Some(hosts) = nav_allow_hosts.as_deref()
+                && !matches!(address.as_str(), "about:blank" | "about:srcdoc")
+                && !extension_url_allowed(&address, hosts)
+            {
+                eprintln!("irori-sign-in: blocked navigation to {address}");
+                return false;
+            }
             if capture_allowed_for_url(nav_capture_url.as_deref(), Some(&address))
                 && matches(&nav_re, &address)
             {
@@ -402,7 +503,7 @@ fn run(args: Args) -> Result<()> {
                 let _ = loaded.send_event(PageEvent::Loaded(address));
             }
         })
-        .with_new_window_req_handler(popups::handler());
+        .with_new_window_req_handler(popups::handler_for(popup_allow_hosts));
 
     #[cfg(target_os = "linux")]
     let webview = {
@@ -425,6 +526,8 @@ fn run(args: Args) -> Result<()> {
     );
     let after_sign_in = args.after_sign_in;
     let capture_url = args.capture_url;
+    let data_dir = args.data_dir;
+    let mut webview = Some(webview);
     let mut current_url: Option<String> = None;
     let mut visited_sony_auth = false;
     let mut auto_advanced = false;
@@ -433,29 +536,42 @@ fn run(args: Args) -> Result<()> {
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 next_check = Instant::now() + RECHECK;
-                if capture_allowed_for_url(capture_url.as_deref(), current_url.as_deref()) {
-                    read_page_text(&webview, re.clone(), proxy.clone());
+                if let Some(wv) = webview.as_ref()
+                    && capture_allowed_for_url(capture_url.as_deref(), current_url.as_deref())
+                {
+                    read_page_text(wv, re.clone(), proxy.clone());
                 }
             }
             Event::UserEvent(PageEvent::Loaded(address)) => {
                 current_url = Some(address.clone());
-                if is_sony_auth_url(&address) {
-                    visited_sony_auth = true;
-                } else if !auto_advanced
-                    && let Some(target) = after_sign_in.as_deref()
-                    && should_auto_advance_after_sign_in(visited_sony_auth, &address, target)
-                {
-                    auto_advanced = true;
-                    if let Err(e) = webview.load_url(target) {
-                        eprintln!("irori-sign-in: advancing to after-sign-in failed: {e}");
+                if !extension_auth {
+                    if is_sony_auth_url(&address) {
+                        visited_sony_auth = true;
+                    } else if !auto_advanced
+                        && let Some(target) = after_sign_in.as_deref()
+                        && should_auto_advance_after_sign_in(
+                            extension_auth,
+                            visited_sony_auth,
+                            &address,
+                            target,
+                        )
+                    {
+                        auto_advanced = true;
+                        if let Some(wv) = webview.as_ref()
+                            && let Err(e) = wv.load_url(target)
+                        {
+                            eprintln!("irori-sign-in: advancing to after-sign-in failed: {e}");
+                        }
+                        return;
                     }
-                    return;
                 }
-                if let Err(e) = webview.evaluate_script(&helper_js) {
-                    eprintln!("irori-sign-in: injecting helper failed: {e}");
-                }
-                if capture_allowed_for_url(capture_url.as_deref(), Some(&address)) {
-                    read_page_text(&webview, re.clone(), proxy.clone());
+                if let Some(wv) = webview.as_ref() {
+                    if let Err(e) = wv.evaluate_script(&helper_js) {
+                        eprintln!("irori-sign-in: injecting helper failed: {e}");
+                    }
+                    if capture_allowed_for_url(capture_url.as_deref(), Some(&address)) {
+                        read_page_text(wv, re.clone(), proxy.clone());
+                    }
                 }
             }
             Event::UserEvent(PageEvent::Matched(text)) if matches(&re, &text) => {
@@ -463,12 +579,22 @@ fn run(args: Args) -> Result<()> {
                 let mut out = std::io::stdout().lock();
                 let _ = writeln!(out, "{line}");
                 let _ = out.flush();
+                drop(webview.take());
+                if let Err(e) = cleanup_extension_data_dir(extension_auth, data_dir.as_deref()) {
+                    eprintln!("irori-sign-in: {e:#}");
+                }
                 std::process::exit(0);
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => std::process::exit(i32::from(CANCELLED)),
+            } => {
+                drop(webview.take());
+                if let Err(e) = cleanup_extension_data_dir(extension_auth, data_dir.as_deref()) {
+                    eprintln!("irori-sign-in: {e:#}");
+                }
+                std::process::exit(i32::from(CANCELLED));
+            }
             _ => {}
         }
         let now = Instant::now();
@@ -494,21 +620,65 @@ fn read_page_text(webview: &wry::WebView, re: Regex, proxy: EventLoopProxy<PageE
 
 /// Pages the sign-in page opens as new windows, such as "Sign in with Google".
 mod popups {
+    use std::sync::Arc;
+
     use wry::{NewWindowFeatures, NewWindowResponse};
+
+    /// Whether a popup targeting `url` is allowed under `allow_hosts`.
+    /// Without an allowlist (native store sign-in), popups remain unrestricted.
+    /// In `--extension-auth` mode, only `https://` URLs whose exact host is in
+    /// `--allow-hosts` may open.
+    pub(crate) fn popup_url_allowed(url: &str, allow_hosts: Option<&[String]>) -> bool {
+        match allow_hosts {
+            None => true,
+            Some(hosts) => crate::extension_url_allowed(url, hosts),
+        }
+    }
+
+    pub fn handler() -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
+        handler_for(None)
+    }
 
     /// On Linux each pop-up is a window of its own, related to its opener so the
     /// two can talk, and it closes when the page closes it (`window.close()`).
     #[cfg(target_os = "linux")]
-    pub fn handler() -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
-        |url, features| {
+    pub fn handler_for(
+        allow_hosts: Option<Arc<[String]>>,
+    ) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
+        move |url, features| {
             use gtk::prelude::*;
             use webkit2gtk::{
-                PolicyDecisionExt as _, PolicyDecisionType, ResponsePolicyDecision,
-                ResponsePolicyDecisionExt as _, URIResponseExt as _, WebViewExt as _,
+                NavigationPolicyDecision, NavigationPolicyDecisionExt as _, PolicyDecisionExt as _,
+                PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt as _,
+                URIRequestExt as _, URIResponseExt as _, WebViewExt as _,
             };
 
+            if !popup_url_allowed(&url, allow_hosts.as_deref()) {
+                eprintln!("irori-sign-in: blocked popup to {url}");
+                return NewWindowResponse::Deny;
+            }
             let view = webkit2gtk::WebView::with_related_view(&features.opener.webview);
-            view.connect_decide_policy(|_, decision, policy_type| {
+            let policy_hosts = allow_hosts.clone();
+            view.connect_decide_policy(move |_, decision, policy_type| {
+                if let Some(hosts) = policy_hosts.as_deref()
+                    && matches!(
+                        policy_type,
+                        PolicyDecisionType::NavigationAction | PolicyDecisionType::NewWindowAction
+                    )
+                    && let Some(nav) = decision.dynamic_cast_ref::<NavigationPolicyDecision>()
+                {
+                    let target = nav
+                        .navigation_action()
+                        .and_then(|action| action.request())
+                        .and_then(|req| req.uri())
+                        .map(|u| u.to_string())
+                        .unwrap_or_default();
+                    if !crate::extension_url_allowed(&target, hosts) {
+                        eprintln!("irori-sign-in: blocked popup navigation to {target}");
+                        decision.ignore();
+                        return true;
+                    }
+                }
                 if policy_type == PolicyDecisionType::Response
                     && let Some(resp) = decision.dynamic_cast_ref::<ResponsePolicyDecision>()
                 {
@@ -548,8 +718,16 @@ mod popups {
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn handler() -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
-        |_, _| NewWindowResponse::Allow
+    pub fn handler_for(
+        allow_hosts: Option<Arc<[String]>>,
+    ) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
+        move |url, _| {
+            if !popup_url_allowed(&url, allow_hosts.as_deref()) {
+                eprintln!("irori-sign-in: blocked popup to {url}");
+                return NewWindowResponse::Deny;
+            }
+            NewWindowResponse::Allow
+        }
     }
 }
 
@@ -595,163 +773,5 @@ mod menu {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(list: &[&str]) -> Result<Args> {
-        parse_args(list.iter().map(|s| s.to_string()))
-    }
-
-    #[test]
-    fn arguments() {
-        let parsed = args(&[
-            "--url",
-            "https://x",
-            "--capture",
-            "c=(\\w+)",
-            "--capture-url",
-            "https://itch.io/user/settings/api-keys",
-            "--title",
-            "T",
-            "--hint",
-            "Click View on a key",
-            "--after-sign-in",
-            "https://ca.account.sony.com/api/v1/ssocookie",
-            "--after-label",
-            "Finish sign-in",
-        ])
-        .unwrap();
-        assert_eq!(parsed.url, "https://x");
-        assert_eq!(
-            parsed.capture_url.as_deref(),
-            Some("https://itch.io/user/settings/api-keys")
-        );
-        assert_eq!(parsed.title, "T");
-        assert_eq!(parsed.hint.as_deref(), Some("Click View on a key"));
-        assert_eq!(
-            parsed.after_sign_in.as_deref(),
-            Some("https://ca.account.sony.com/api/v1/ssocookie")
-        );
-        assert_eq!(parsed.after_label.as_deref(), Some("Finish sign-in"));
-        assert_eq!(
-            args(&["--url", "https://x", "--capture", "c", "--hint", "   "])
-                .unwrap()
-                .hint,
-            None
-        );
-        assert_eq!(
-            args(&["--url", "https://x", "--capture", "c"])
-                .unwrap()
-                .title,
-            "Sign in"
-        );
-        assert!(args(&["--url", "https://x"]).is_err());
-        assert!(args(&["--url"]).is_err());
-        assert!(args(&["--url", "https://x", "--capture", "c", "--hint"]).is_err());
-        assert!(args(&["--bogus"]).is_err());
-    }
-
-    #[test]
-    fn helper_script_safely_escapes_hint_and_watches_form_fields() {
-        let with_hint = build_page_helper_script(
-            Some("Click \"View\" </script>"),
-            Some("https://www.playstation.com/"),
-            Some("https://ca.account.sony.com/api/v1/ssocookie"),
-            Some("Finish sign-in"),
-        );
-        assert!(with_hint.contains(r#""Click \"View\" <\/script>""#));
-        assert!(!with_hint.contains("</script>"));
-        assert!(with_hint.contains("attachShadow"));
-        assert!(with_hint.contains("input, textarea, [data-clipboard-text]"));
-        assert!(with_hint.contains("MutationObserver"));
-        assert!(with_hint.contains("window.ipc.postMessage"));
-        assert!(with_hint.contains("https://ca.account.sony.com/api/v1/ssocookie"));
-        assert!(with_hint.contains("Finish sign-in"));
-        assert!(with_hint.contains("showAction"));
-        assert!(with_hint.contains(r#"type === "hidden" || type === "password""#));
-
-        let without_hint = build_page_helper_script(None, None, None, None);
-        assert!(without_hint.contains("const hintText = null;"));
-        assert!(PAGE_TEXT.contains("input, textarea, [data-clipboard-text]"));
-        assert!(PAGE_TEXT.contains(r#"type === "hidden" || type === "password""#));
-    }
-
-    #[test]
-    fn capture_url_prefix_gates_pages_and_ipc_payloads() {
-        let prefix = Some("https://itch.io/user/settings/api-keys");
-        assert!(capture_allowed_for_url(None, None));
-        assert!(!capture_allowed_for_url(prefix, None));
-        assert!(!capture_allowed_for_url(
-            prefix,
-            Some(
-                "https://itch.io/login?return_to=https%3A%2F%2Fitch.io%2Fuser%2Fsettings%2Fapi-keys"
-            )
-        ));
-        assert!(!capture_allowed_for_url(
-            prefix,
-            Some("https://itch.io/user/settings/api-keys-other")
-        ));
-        assert!(capture_allowed_for_url(
-            prefix,
-            Some("https://itch.io/user/settings/api-keys")
-        ));
-        assert!(capture_allowed_for_url(
-            prefix,
-            Some("https://itch.io/user/settings/api-keys?created=1#top")
-        ));
-
-        let (url, text) = parse_ipc_page_text(
-            r#"{"url":"https://itch.io/user/settings/api-keys","text":"API keys\nKEY"}"#,
-        );
-        assert_eq!(
-            url.as_deref(),
-            Some("https://itch.io/user/settings/api-keys")
-        );
-        assert_eq!(text, "API keys\nKEY");
-        let (plain_url, plain_text) = parse_ipc_page_text("legacy text");
-        assert_eq!(plain_url, None);
-        assert_eq!(plain_text, "legacy text");
-    }
-
-    #[test]
-    fn sony_auto_advance_only_triggers_after_visiting_sony_auth() {
-        let target = "https://ca.account.sony.com/api/v1/ssocookie";
-        assert!(!should_auto_advance_after_sign_in(
-            false,
-            "https://www.playstation.com/",
-            target,
-        ));
-        assert!(!should_auto_advance_after_sign_in(
-            false,
-            "https://www.playstation.com/pt-br/",
-            target,
-        ));
-        assert!(is_sony_auth_url(
-            "https://id.sonyentertainmentnetwork.com/signin/"
-        ));
-        assert!(!should_auto_advance_after_sign_in(true, target, target));
-        assert!(should_auto_advance_after_sign_in(
-            true,
-            "https://www.playstation.com/pt-br/",
-            target,
-        ));
-        assert!(should_auto_advance_after_sign_in(
-            true,
-            "https://www.playstation.com/en-us/",
-            target,
-        ));
-    }
-
-    #[test]
-    fn matching_needs_a_non_empty_group() {
-        let re = Regex::new(r#""authorizationCode"\s*:\s*"([0-9a-f]*)""#).unwrap();
-        assert!(matches(&re, r#"{"authorizationCode": "0123abcd"}"#));
-        assert!(!matches(&re, r#"{"authorizationCode": ""}"#));
-        assert!(!matches(&re, "nothing here"));
-
-        // Simulates PAGE_TEXT output when itch.io's View modal puts the key in an <input>.
-        let itch_re = Regex::new(r"\b([A-Za-z0-9]{40})\b").unwrap();
-        let combined = "API keys\nGenerate new API key\nAb3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7cDe0f";
-        assert!(matches(&itch_re, combined));
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;

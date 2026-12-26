@@ -322,10 +322,10 @@ impl SettingsForm {
         }
 
         let store_badge = match &self.target {
-            FormTarget::Game(id) => Some(SharedString::new_static(match id.runner {
-                Runner::Legendary => "Epic",
-                Runner::Gog => "GOG",
-                other => other.store_name(),
+            FormTarget::Game(id) => Some(SharedString::from(match &id.runner {
+                Runner::Legendary => "Epic".to_string(),
+                Runner::Gog => "GOG".to_string(),
+                other => other.store_name().to_string(),
             })),
             _ => None,
         };

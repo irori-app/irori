@@ -180,6 +180,433 @@ fn romm_games_use_single_native_platform_and_are_always_installable() {
     assert!(!nothing_to_install(&InstallInfo::default(), &romm));
 }
 
+#[test]
+fn steam_install_targets_use_steam_library_folders_and_ignore_default_install_path() {
+    let app = irori_core::AppSettings {
+        default_install_path: "/home/player/Games/Irori".into(),
+        library_folders: vec![irori_core::settings::LibraryFolder {
+            name: "Extra".into(),
+            path: "/mnt/non-steam/Games".into(),
+        }],
+        ..Default::default()
+    };
+    let steam_main = std::path::PathBuf::from("/home/player/.local/share/Steam");
+    let steam_extra = std::path::PathBuf::from("/mnt/ssd/SteamLibrary");
+    let steam_id = GameId::new(Runner::Steam, "361420");
+
+    let (default_path, targets) = build_install_targets(
+        &app,
+        &steam_id,
+        InstallMode::Install,
+        &[steam_main.clone(), steam_extra.clone(), steam_main.clone()],
+    );
+    assert_eq!(default_path, steam_main.display().to_string());
+    let paths: Vec<&str> = targets.iter().map(|t| t.base_path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            steam_main.display().to_string().as_str(),
+            steam_extra.display().to_string().as_str(),
+        ]
+    );
+    assert!(targets[0].is_default);
+    assert!(!targets[1].is_default);
+    assert_eq!(targets[1].label.as_ref(), "SteamLibrary");
+    assert!(!paths.iter().any(|p| p.contains("Games/Irori")));
+    assert!(!paths.iter().any(|p| p.contains("non-steam")));
+
+    // Modify mode emits no destination chips.
+    let (_, modify_targets) =
+        build_install_targets(&app, &steam_id, InstallMode::Modify, &[steam_main]);
+    assert!(modify_targets.is_empty());
+}
+
+#[test]
+fn steam_install_sheet_hides_wine_prefix_and_gates_compat_on_aurelia_launch() {
+    assert!(!sheet_shows_wine_prefix(&Runner::Steam));
+    for runner in [
+        Runner::Gog,
+        Runner::Legendary,
+        Runner::Nile,
+        Runner::Zoom,
+        Runner::Itch,
+    ] {
+        assert!(sheet_shows_wine_prefix(&runner));
+    }
+
+    // Steam never shows Wine/Proton in InstallSheet when steam_aurelia_launch is off.
+    assert!(!sheet_uses_wine(
+        &Runner::Steam,
+        InstallPlatform::Windows,
+        false
+    ));
+    assert!(!sheet_uses_wine(
+        &Runner::Steam,
+        InstallPlatform::Linux,
+        false
+    ));
+    // With steam_aurelia_launch enabled, Windows builds offer the compatibility selector
+    // on hosts that need Wine/Proton (Linux/macOS), while native Linux builds never do.
+    assert_eq!(
+        sheet_uses_wine(&Runner::Steam, InstallPlatform::Windows, true),
+        InstallPlatform::Windows.needs_wine()
+    );
+    assert!(!sheet_uses_wine(
+        &Runner::Steam,
+        InstallPlatform::Linux,
+        true
+    ));
+    // Non-Steam runners are unaffected by steam_aurelia_launch.
+    assert_eq!(
+        sheet_uses_wine(&Runner::Gog, InstallPlatform::Windows, false),
+        InstallPlatform::Windows.needs_wine()
+    );
+    assert!(!sheet_uses_wine(
+        &Runner::Emulation,
+        InstallPlatform::Windows,
+        true
+    ));
+}
+
+#[gpui_kit::test]
+fn steam_install_sheet_seeds_steam_libraries_and_never_renders_or_persists_wine_prefix(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+
+    use gpui_kit::{VisualTestContext, WindowOptions};
+    use irori_core::{
+        AppSettings, DynStore, ExtraInfo, InstallInfoQuery, LaunchPlan, LaunchRequest, LoginFlow,
+        MacSteamBottleConfig, OpContext, Outcome, RemoveArgs, Store, UserInfo, WineInstallation,
+        async_trait, process::CancellationToken,
+    };
+    use irori_runtime::aurelia::LocatedAurelia;
+    use irori_services::Backend;
+    use irori_ui::store_ports::steam::{
+        AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryMode,
+        ClientLibraryState, DetectedBottle, FriendLink, Friends, LaunchOptionsState,
+        SteamCollectionsInfo, SteamHiddenGames, SteamPort,
+    };
+
+    struct StubSteamPort {
+        libraries: Vec<PathBuf>,
+    }
+
+    #[async_trait]
+    impl SteamPort for StubSteamPort {
+        async fn launch_options(&self, _: &str) -> anyhow::Result<LaunchOptionsState> {
+            anyhow::bail!("unused")
+        }
+        async fn set_launch_options(&self, _: &str, _: Option<String>) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn close_steam(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn has_account(&self) -> bool {
+            false
+        }
+        async fn friends(&self, _: bool) -> anyhow::Result<Option<Friends>> {
+            Ok(None)
+        }
+        async fn open_friend_link(&self, _: FriendLink) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn client_library_state(&self) -> ClientLibraryState {
+            ClientLibraryState::default()
+        }
+        fn hidden_games(&self) -> SteamHiddenGames {
+            SteamHiddenGames::default()
+        }
+        fn collections_info(&self) -> SteamCollectionsInfo {
+            SteamCollectionsInfo::default()
+        }
+        async fn dismiss_client_library_hint(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn enable_client_library(&self, _: ClientLibraryMode) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn read_client_library(&self, _: bool) -> anyhow::Result<usize> {
+            Ok(0)
+        }
+        async fn disable_client_library(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn forget_client_library(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn steam_dir_path(&self) -> PathBuf {
+            self.libraries.first().cloned().unwrap_or_default()
+        }
+        fn steam_library_folders(&self) -> Vec<PathBuf> {
+            self.libraries.clone()
+        }
+        fn local_remembered_steamids(&self) -> HashSet<String> {
+            HashSet::new()
+        }
+        fn detected_local_steamid(&self, _: &AppSettings) -> Option<String> {
+            None
+        }
+        fn web_login_input(&self, _: &str) -> anyhow::Result<String> {
+            anyhow::bail!("unused")
+        }
+        fn api_key_login_input(&self, _: u64, _: &str) -> String {
+            String::new()
+        }
+        fn aurelia_session(&self) -> AureliaSessionState {
+            AureliaSessionState::Unknown
+        }
+        fn set_aurelia_session(&self, _: AureliaSessionState) {}
+        fn set_located_aurelia(&self, _: Option<LocatedAurelia>) {}
+        fn mark_aurelia_logged_out(&self) {}
+        async fn refresh_aurelia_binary(&self) -> Option<LocatedAurelia> {
+            None
+        }
+        async fn refresh_aurelia_session(&self) -> AureliaSessionState {
+            AureliaSessionState::Unknown
+        }
+        fn has_aurelia_client(&self) -> bool {
+            false
+        }
+        async fn aurelia_logout(&self, _: Option<LocatedAurelia>) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn aurelia_login_qr(
+            &self,
+            _: Option<LocatedAurelia>,
+            _: Box<dyn Fn(AureliaQrEvent) + Send + Sync>,
+            _: CancellationToken,
+        ) -> anyhow::Result<AureliaQrLoginResult> {
+            anyhow::bail!("unused")
+        }
+        async fn detect_mac_bottles(&self) -> Vec<DetectedBottle> {
+            Vec::new()
+        }
+        async fn list_mac_bottle_runtimes(&self) -> Vec<WineInstallation> {
+            Vec::new()
+        }
+        async fn create_managed_mac_bottle_with(
+            &self,
+            _: Option<WineInstallation>,
+            _: Option<String>,
+            _: &OpContext,
+        ) -> anyhow::Result<MacSteamBottleConfig> {
+            anyhow::bail!("unused")
+        }
+        async fn open_mac_bottle_steam(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn kill_mac_bottle(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct StubSteamStore {
+        game: Arc<GameInfo>,
+        default_dir: PathBuf,
+    }
+
+    #[async_trait]
+    impl Store for StubSteamStore {
+        fn runner(&self) -> Runner {
+            Runner::Steam
+        }
+        fn manages_installs(&self) -> bool {
+            true
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            vec![self.game.clone()]
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            (app_name == self.game.app_name).then(|| self.game.clone())
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                title: self.game.title.clone(),
+                platform,
+                download_size: 4096,
+                disk_size: 8192,
+                languages: vec!["english".into()],
+                default_install_dir: Some(self.default_dir.clone()),
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    cx.executor().allow_parking();
+    let root = crate::ui_tests::test_root();
+    let steam_main = root.join("SteamMain");
+    let steam_extra = root.join("SteamExtra");
+    std::fs::create_dir_all(&steam_main).unwrap();
+    std::fs::create_dir_all(&steam_extra).unwrap();
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "361420".into(),
+            title: "ASTRONEER".into(),
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let game_for_store = game.clone();
+    let default_dir = steam_main.clone();
+    let b = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(StubSteamStore {
+            game: game_for_store,
+            default_dir,
+        }) as DynStore]
+    })
+    .expect("backend");
+    b.settings.update_app(|a| a.steam_aurelia_launch = false);
+    b.settings.set_game_value(&game.id(), "winePrefix", None);
+
+    let shared = b.clone();
+    let port: Arc<dyn SteamPort> = Arc::new(StubSteamPort {
+        libraries: vec![steam_main.clone(), steam_extra.clone()],
+    });
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        irori_ui::store_ports::install_steam_port(Some(port), cx);
+        crate::init(cx);
+    });
+
+    // 1. steam_aurelia_launch = false: targets come from steam_library_folders() and wine block is disabled.
+    let (handle, sheet) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| InstallSheet::new(game.clone(), InstallMode::Install, window, cx))
+        })
+        .expect("open install sheet")
+    });
+    let vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        let s = sheet.read(cx);
+        assert_eq!(
+            s.path.read(cx).value().as_str(),
+            steam_main.display().to_string()
+        );
+        let paths: Vec<&str> = s
+            .install_targets
+            .iter()
+            .map(|t| t.base_path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                steam_main.display().to_string().as_str(),
+                steam_extra.display().to_string().as_str(),
+            ]
+        );
+        assert!(!s.uses_wine());
+        assert!(s.prefix.read(cx).value().is_empty());
+    });
+
+    // 2. steam_aurelia_launch = true: compat selector is gated on platform.needs_wine(),
+    //    Wine prefix folder is never rendered (`browse-prefix` absent) and never persisted.
+    b.settings.update_app(|a| a.steam_aurelia_launch = true);
+    let (handle2, sheet2) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut s = InstallSheet::new(game.clone(), InstallMode::Install, window, cx);
+                s.options_expanded = true;
+                s
+            })
+        })
+        .expect("open install sheet with aurelia launch")
+    });
+    let mut vcx2 = VisualTestContext::from_window(handle2, cx);
+    vcx2.run_until_parked();
+    vcx2.refresh().unwrap();
+
+    vcx2.read(|cx| {
+        let s = sheet2.read(cx);
+        assert_eq!(s.uses_wine(), InstallPlatform::Windows.needs_wine());
+        s.persist_wine(cx);
+    });
+    assert!(
+        b.settings.game(&game.id()).wine_prefix.is_empty(),
+        "Steam InstallSheet must never persist winePrefix"
+    );
+    assert!(
+        vcx2.debug_bounds("browse-prefix").is_none(),
+        "Steam InstallSheet must hide Wine prefix folder controls"
+    );
+    b.settings.update_app(|a| a.steam_aurelia_launch = false);
+}
+
 mod offline_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -231,11 +658,11 @@ mod offline_tests {
             Runner::Recomp,
         ] {
             assert!(can_run_offline_installer_for(
-                runner,
+                runner.clone(),
                 InstallPlatform::Windows
             ));
             assert!(can_run_offline_installer_for(
-                runner,
+                runner.clone(),
                 InstallPlatform::Linux
             ));
             assert!(!can_run_offline_installer_for(
@@ -292,13 +719,22 @@ mod offline_tests {
             fn validate_synced_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
+            fn validate_uninstalled_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
             async fn add_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
+                anyhow::bail!("unused in offline_detect tests")
+            }
+            async fn add_uninstalled_app(&self, _: SideloadApp) -> anyhow::Result<GameId> {
                 anyhow::bail!("unused in offline_detect tests")
             }
             async fn edit_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn edit_synced_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn edit_uninstalled_app(&self, _: &str, _: SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }
             async fn remove_app(&self, _: &str, _: bool) -> anyhow::Result<()> {
@@ -599,7 +1035,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.zip"),
                 ),
@@ -608,7 +1044,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Windows,
                     Path::new("/tmp/game.tar.gz"),
                 ),
@@ -617,7 +1053,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Windows,
                     Path::new("/tmp/Game-x86_64.AppImage"),
                 ),
@@ -626,7 +1062,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.7z"),
                 ),
@@ -635,7 +1071,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game.rar"),
                 ),
@@ -644,7 +1080,7 @@ mod offline_tests {
             assert_eq!(
                 native_installer_platform_on(
                     HostPlatform::Linux,
-                    runner,
+                    runner.clone(),
                     InstallPlatform::Linux,
                     Path::new("/tmp/game_binary"),
                 ),
@@ -673,7 +1109,7 @@ mod offline_tests {
                 assert_eq!(
                     native_installer_platform_on(
                         HostPlatform::Linux,
-                        runner,
+                        runner.clone(),
                         InstallPlatform::Linux,
                         Path::new(file),
                     ),

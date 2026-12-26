@@ -1241,3 +1241,179 @@ async fn ranged_chunk_enforces_exact_range_limit() {
     );
     assert_eq!(server.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn strict_budget_rejects_over_budget_without_adopting_larger_size() {
+    let body: Vec<u8> = (0..128 * 1024u32).map(|i| (i % 251) as u8).collect();
+    let served = body.clone();
+    let server = TestServer::start(move |req| {
+        if req.header("range") == Some("bytes=0-0") {
+            return Resp {
+                status: 206,
+                headers: vec![(
+                    "Content-Range".into(),
+                    format!("bytes 0-0/{}", served.len()),
+                )],
+                body: served[..1].to_vec(),
+                ..Default::default()
+            };
+        }
+        Resp {
+            status: 200,
+            headers: vec![("Content-Length".into(), served.len().to_string())],
+            body: served.clone(),
+            ..Default::default()
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let file = FileEntry::whole(
+        "strict.bin".into(),
+        100,
+        None,
+        vec![server.url("/strict.bin")],
+    );
+    let strict_opts = Options {
+        workers: 1,
+        retries: 2,
+        strict_budget: true,
+        ..Default::default()
+    };
+    let err = run(dir.path(), &[file], &[], &strict_opts)
+        .await
+        .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("of 100 bytes planned"),
+        "strict_budget must fail closed on OverBudget: {msg}"
+    );
+    assert!(!dir.path().join("strict.bin").exists());
+    let probes = server
+        .requests()
+        .iter()
+        .filter(|r| r.header("range") == Some("bytes=0-0"))
+        .count();
+    assert_eq!(
+        probes, 0,
+        "strict_budget must not re-probe or adopt larger size"
+    );
+    assert_eq!(
+        server.requests().len(),
+        1,
+        "strict_budget must fail closed without retrying OverBudget"
+    );
+}
+
+#[tokio::test]
+async fn decompression_bombs_rejected_for_chunks_and_deflated_streams() {
+    let bomb_plain = vec![0u8; 512 * 1024];
+
+    // 1. Zlib chunk bomb through assemble/support::decode
+    let mut z_enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z_enc.write_all(&bomb_plain).unwrap();
+    let zlib_bomb = z_enc.finish().unwrap();
+    let z_server = file_server(vec![("chunk.z", zlib_bomb.clone())]);
+    let z_chunk = Arc::new(Chunk {
+        key: "bomb.z".into(),
+        urls: vec![z_server.url("/f/chunk.z")],
+        download_size: zlib_bomb.len() as u64,
+        size: 1024,
+        hash: None,
+        codec: Codec::Zlib,
+        range: None,
+    });
+    let z_file = FileEntry {
+        path: "chunk-bomb.bin".into(),
+        size: 1024,
+        hash: None,
+        parts: vec![Part::new(z_chunk, 0, 1024)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let strict = Options {
+        workers: 1,
+        retries: 0,
+        strict_budget: true,
+        ..Default::default()
+    };
+    let err = run(dir.path(), &[z_file], &[], &strict).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("exceeded expected size"),
+        "zlib bomb must be rejected: {err:#}"
+    );
+    assert!(!dir.path().join("chunk-bomb.bin").exists());
+
+    // 2. Deflate whole-file bomb through stream_file/inflate_file
+    let mut d_enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    d_enc.write_all(&bomb_plain).unwrap();
+    let deflate_bomb = d_enc.finish().unwrap();
+    let d_server = file_server(vec![("stream.d", deflate_bomb.clone())]);
+    let d_chunk = Arc::new(Chunk {
+        key: "bomb.d".into(),
+        urls: vec![d_server.url("/f/stream.d")],
+        download_size: deflate_bomb.len() as u64,
+        size: 1024,
+        hash: None,
+        codec: Codec::Deflate,
+        range: None,
+    });
+    let d_file = FileEntry {
+        path: "stream-bomb.bin".into(),
+        size: 1024,
+        hash: None,
+        parts: vec![Part::new(d_chunk, 0, 1024)],
+        executable: false,
+    };
+    let err = run(dir.path(), &[d_file], &[], &strict).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("exceeded expected size"),
+        "deflate stream bomb must be rejected: {err:#}"
+    );
+    assert!(!dir.path().join("stream-bomb.bin").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn download_refuses_symlinks_on_writes_and_job_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    let root = dir.path().join("install");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let victim = outside.join("victim.txt");
+    std::fs::write(&victim, b"precious").unwrap();
+
+    // Symlink inside `root` pointing to `outside`
+    std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
+
+    // 1. job.remove through symlink directory must be refused without deleting victim
+    let err = run(&root, &[], &["escape/victim.txt".to_string()], &opts())
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("is a link"),
+        "job.remove must refuse symlink traversal: {err:#}"
+    );
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+
+    // 2. Direct symlink file in job.remove must also be refused
+    std::os::unix::fs::symlink(&victim, root.join("direct-link")).unwrap();
+    let err = run(&root, &[], &["direct-link".to_string()], &opts())
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("is a link"),
+        "job.remove must refuse direct symlink: {err:#}"
+    );
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+
+    // 3. File write through symlink directory must be refused without touching outside
+    let payload = b"overwritten".to_vec();
+    let server = file_server(vec![("escape/victim.txt", payload.clone())]);
+    let write_file = whole(&server, "escape/victim.txt", &payload);
+    let err = run(&root, &[write_file], &[], &opts()).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("is a link"),
+        "file write must refuse symlink directory: {err:#}"
+    );
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+}

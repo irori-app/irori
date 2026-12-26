@@ -262,7 +262,7 @@ pub fn chip_counts(inputs: &ChipCountInputs<'_>) -> ChipCountMap {
         if check_emulated {
             if g.runner() == Runner::Emulation {
                 emulated += usize::from(!hidden);
-            } else if let Some(copy) = inputs.library.copy_on(&id, Runner::Emulation) {
+            } else if let Some(copy) = inputs.library.copy_on(&id, &Runner::Emulation) {
                 write_key(&mut copy_key_buf, &copy.id());
                 emulated += usize::from(!inputs.user.hidden.contains(copy_key_buf.as_str()));
             }

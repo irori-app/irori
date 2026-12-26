@@ -87,7 +87,7 @@ async fn lists_nothing_until_turned_on_and_set_up() {
     on.init().await.unwrap();
     assert!(on.games().is_empty());
     let statuses = on.statuses();
-    assert_eq!(statuses.len(), 4);
+    assert_eq!(statuses.len(), Launcher::ALL.len());
     assert!(statuses.iter().all(|s| s.setup.is_none() && s.games == 0));
     assert!(
         on.default_prefix(Launcher::EaApp)
@@ -968,7 +968,12 @@ fn other_launchers_do_not_receive_battlenet_flags_or_overrides() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path(), true);
     let wine = fake_wine(dir.path(), false);
-    for launcher in [Launcher::Ubisoft, Launcher::EaApp, Launcher::Rockstar] {
+    for launcher in [
+        Launcher::Ubisoft,
+        Launcher::EaApp,
+        Launcher::Rockstar,
+        Launcher::TapTap,
+    ] {
         let setup = Setup {
             prefix: dir.path().join(format!("prefixes/{}", launcher.id())),
             wine: wine.clone(),
@@ -1011,7 +1016,12 @@ fn installer_argv_sets_installpath_only_for_battlenet() {
             r"--installpath=C:\Program Files (x86)\Battle.net".to_string(),
         ]
     );
-    for other in [Launcher::Ubisoft, Launcher::EaApp, Launcher::Rockstar] {
+    for other in [
+        Launcher::Ubisoft,
+        Launcher::EaApp,
+        Launcher::Rockstar,
+        Launcher::TapTap,
+    ] {
         assert_eq!(
             installer_argv(other, installer),
             vec!["/tmp/setup.exe".to_string()]
@@ -1755,6 +1765,117 @@ fn launcher_game_settings_does_not_inherit_wine_wayland() {
     assert!(!effective.enable_wine_wayland);
 }
 
+#[test]
+fn launcher_game_settings_preserves_wine_dpi_defaults_and_overrides() {
+    let defaults = GameSettings {
+        enable_wine_wayland: true,
+        wine_dpi: 144,
+        ..Default::default()
+    };
+    let setup = Setup {
+        prefix: "/p".into(),
+        wine: WineInstallation {
+            bin: "/opt/proton/proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    let inherited = game_settings(&defaults, &setup);
+    assert_eq!(inherited.wine_dpi, 144);
+    assert!(!inherited.enable_wine_wayland);
+
+    let mut per_launcher = setup;
+    per_launcher
+        .settings
+        .insert("iroriWineDpi".into(), serde_json::json!(192));
+    let overridden = game_settings(&defaults, &per_launcher);
+    assert_eq!(overridden.wine_dpi, 192);
+    assert!(!overridden.enable_wine_wayland);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn battlenet_command_appends_chromium_scale_factor_only_when_dpi_configured() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+    std::fs::create_dir_all(&prefix).unwrap();
+    let exe = prefix.join("drive_c/Program Files (x86)/Battle.net/Battle.net.exe");
+    let setup = Setup {
+        prefix,
+        wine: WineInstallation {
+            bin: "/usr/bin/wine".into(),
+            name: "Wine".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    let make_store = |dpi: u32| {
+        let app = Arc::new(AppSettings {
+            game: GameSettings {
+                wine_dpi: dpi,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        LaunchersStore::with_dirs(
+            EventBus::new(),
+            Arc::new(move || app.clone()),
+            dir.path().join("config"),
+            dir.path().join("cache"),
+        )
+    };
+
+    let off = make_store(0)
+        .command(Launcher::BattleNet, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(!off.args.iter().any(|a| {
+        a.to_string_lossy()
+            .starts_with("--force-device-scale-factor")
+    }));
+
+    let scaled = make_store(144)
+        .command(Launcher::BattleNet, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(
+        scaled
+            .args
+            .iter()
+            .any(|a| a == "--force-device-scale-factor=1.5")
+    );
+
+    let manual = make_store(144)
+        .command(
+            Launcher::BattleNet,
+            Some(&setup),
+            &exe,
+            vec!["--force-device-scale-factor=2".into()],
+        )
+        .unwrap();
+    assert_eq!(
+        manual
+            .args
+            .iter()
+            .filter(|a| a
+                .to_string_lossy()
+                .starts_with("--force-device-scale-factor"))
+            .count(),
+        1
+    );
+
+    // Non-Battle.net launchers do not get Chromium CLI flags injected blindly.
+    let ubi = make_store(144)
+        .command(Launcher::Ubisoft, Some(&setup), &exe, Vec::new())
+        .unwrap();
+    assert!(!ubi.args.iter().any(|a| {
+        a.to_string_lossy()
+            .starts_with("--force-device-scale-factor")
+    }));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn open_writes_launcher_log_and_warns_on_quick_failure() {
@@ -1818,4 +1939,105 @@ async fn open_writes_launcher_log_and_warns_on_quick_failure() {
     assert!(warned, "expected quick non-zero exit warning notice");
     let log = std::fs::read_to_string(dir.path().join("cache/logs/ubisoft.log")).unwrap();
     assert!(log.contains("simulated ubisoft crash"), "{log}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn taptap_adopt_scans_games_watches_and_launches_game_exe_or_launcher() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path(), true);
+    store.init().await.unwrap();
+
+    let prefix = dir.path().join("TapTap");
+    let drive = prefix.join("drive_c");
+    let taptap_exe = drive.join(Launcher::TapTap.exe_path());
+    std::fs::create_dir_all(taptap_exe.parent().unwrap()).unwrap();
+    std::fs::write(&taptap_exe, b"MZ").unwrap();
+
+    // Place a fallback game with a launchable exe AND a numeric game without an exe.
+    let nikki_exe = drive.join("TapTap/PC Games/247283/InfinityNikki Launcher/launcher.exe");
+    std::fs::create_dir_all(nikki_exe.parent().unwrap()).unwrap();
+    std::fs::write(&nikki_exe, b"MZ").unwrap();
+
+    let no_exe_dir = drive.join("TapTap/PC Games/100001");
+    std::fs::create_dir_all(&no_exe_dir).unwrap();
+    std::fs::write(no_exe_dir.join("data.pak"), b"data").unwrap();
+
+    let user_taptap = drive.join("users/steamuser/AppData/Roaming/TapTap");
+    std::fs::create_dir_all(&user_taptap).unwrap();
+
+    let wine = fake_wine(dir.path(), false);
+    store
+        .adopt(Launcher::TapTap, prefix.clone(), Some(wine))
+        .await
+        .unwrap();
+
+    let status = store
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::TapTap)
+        .unwrap();
+    assert!(status.installed);
+    assert_eq!(status.games, 2);
+
+    // Watch map watches taptap.db (file filter) and TapTap/PC Games (dir watch).
+    let setups = store.state.read().setups.clone();
+    let watch_map = watch::build_watch_map(&setups);
+    let canon_user_taptap = std::fs::canonicalize(&user_taptap).unwrap();
+    let canon_pc_games = std::fs::canonicalize(drive.join("TapTap/PC Games")).unwrap();
+    assert_eq!(
+        watch_map.get(&canon_user_taptap),
+        Some(&Some(std::collections::BTreeSet::from([
+            "taptap.db".to_string()
+        ])))
+    );
+    assert_eq!(watch_map.get(&canon_pc_games), Some(&None));
+
+    // Direct game exe launch inside TapTap prefix.
+    let plan = store
+        .launch(
+            "taptap:247283",
+            &dummy_request(dir.path()),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        plan.command.args.iter().any(|a| a
+            .to_string_lossy()
+            .ends_with("InfinityNikki Launcher/launcher.exe")),
+        "expected launcher.exe in args: {:?}",
+        plan.command.args
+    );
+    assert_eq!(plan.command.cwd, nikki_exe.parent().map(Path::to_path_buf));
+
+    // Game without a detected exe launches TapTap.exe cleanly.
+    let launcher_plan = store
+        .launch(
+            "taptap:100001",
+            &dummy_request(dir.path()),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        launcher_plan
+            .command
+            .args
+            .iter()
+            .any(|a| a.to_string_lossy().ends_with("TapTap.exe")),
+        "expected TapTap.exe in args: {:?}",
+        launcher_plan.command.args
+    );
+
+    // Traversal in GameExe is blocked.
+    let setup = store.state.read().setups.get(&Launcher::TapTap).cloned();
+    assert!(
+        store_impl::resolve_game_exe(
+            setup.as_ref(),
+            Path::new(r"C:\TapTap\PC Games\247283"),
+            "../../Program Files/TapTap/TapTap.exe",
+        )
+        .is_err()
+    );
 }

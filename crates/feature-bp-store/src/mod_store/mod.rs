@@ -6,13 +6,17 @@
 //! Thunderstore, GameBanana, Nexus, sort selector, pagination, quick install,
 //! and 10-foot Mod Detail popup).
 
+mod advanced;
 mod cards;
+mod collections;
 mod input;
+mod ops;
 mod rail;
 mod render;
+mod tools;
 mod types;
 
-pub use types::{InstalledModEntry, ModCardEntry, ModSourceTab, ModStoreFocus};
+pub use types::{InstalledModEntry, ModCardEntry, ModOverlaySheet, ModSourceTab, ModStoreFocus};
 pub(crate) use types::{format_version, next_sort, push_stat_counts, sort_label};
 
 use std::collections::HashMap;
@@ -68,6 +72,16 @@ pub struct ModStoreState {
     pub loading_more: bool,
     pub items: Vec<ModCardEntry>,
     pub installed_items: Vec<InstalledModEntry>,
+    pub mods_view: Option<irori_services_mods::ModsView>,
+    pub updates: HashMap<String, irori_services_mods::StoreModUpdateInfo>,
+    pub checking_updates: bool,
+    pub sorting_loot: bool,
+    pub collections: Vec<irori_services_mods::CollectionSummary>,
+    pub nexus_is_premium: bool,
+    pub sheet: Option<ModOverlaySheet>,
+    pub tool_prefix_status: HashMap<String, irori_services_mods::ModToolPrefixStatus>,
+    pub checking_tool_id: Option<String>,
+    pub tool_output: Option<(String, usize)>,
     pub ix: usize,
     pub loading: bool,
     pub busy_id: Option<String>,
@@ -83,6 +97,7 @@ pub struct ModStoreState {
     pub mods_scroll: UniformScrollCompat,
     pub(super) _counts_task: Option<Task<()>>,
     pub(super) _debounce_task: Option<Task<()>>,
+    pub(super) _events_task: Option<Task<()>>,
     pub(super) _task: Option<Task<()>>,
 }
 
@@ -133,14 +148,18 @@ impl ModStoreState {
     pub(crate) fn right_item_count(&self) -> usize {
         if self.tab == ModSourceTab::Installed {
             self.filtered_installed_indices().len()
+        } else if self.tab == ModSourceTab::Collections {
+            self.collections.len()
         } else {
             self.items.len() + usize::from(self.has_more && !self.items.is_empty())
         }
     }
 
     pub fn is_load_more_ix(&self, ix: usize) -> bool {
-        self.tab != ModSourceTab::Installed
-            && self.has_more
+        !matches!(
+            self.tab,
+            ModSourceTab::Installed | ModSourceTab::Collections
+        ) && self.has_more
             && !self.items.is_empty()
             && ix == self.items.len()
     }
@@ -148,7 +167,11 @@ impl ModStoreState {
 
 enum ReloadResult {
     Catalog(Vec<ModCardEntry>, bool, Option<String>),
-    Installed(Vec<InstalledModEntry>),
+    Installed(
+        Vec<InstalledModEntry>,
+        Option<Box<irori_services_mods::ModsView>>,
+    ),
+    Collections(Vec<irori_services_mods::CollectionSummary>, bool),
 }
 
 impl BpStoreView {
@@ -207,6 +230,7 @@ impl BpStoreView {
             ..Default::default()
         });
         self.set_overlay(Some(Overlay::ModStore), cx);
+        self.spawn_mod_store_events(cx);
         self.refresh_mod_store_counts_inner(true, cx);
         self.reload_mod_store(cx);
         cx.notify();
@@ -288,6 +312,10 @@ impl BpStoreView {
         self.with_mod_store(|ms| {
             ms.ix = 0;
             ms.confirm_remove = None;
+            ms.sheet = None;
+            ms.updates.clear();
+            ms.tool_prefix_status.clear();
+            ms.tool_output = None;
             ms.error = None;
             ms.loading = true;
             ms._task = None;
@@ -310,7 +338,10 @@ impl BpStoreView {
 
     pub(super) fn load_more_mod_store(&mut self, cx: &mut Context<Self>) {
         let Some(ms) = self.mod_store.as_mut().filter(|ms| {
-            ms.tab != ModSourceTab::Installed && ms.has_more && !ms.loading && !ms.loading_more
+            !matches!(ms.tab, ModSourceTab::Installed | ModSourceTab::Collections)
+                && ms.has_more
+                && !ms.loading
+                && !ms.loading_more
         }) else {
             return;
         };
@@ -347,8 +378,9 @@ impl BpStoreView {
             match tab {
                 ModSourceTab::Installed => {
                     let mut out = Vec::new();
-                    if let Ok(view) = b.mods(&id).await {
-                        out.extend(view.list.mods.into_iter().map(|entry| {
+                    let mods_view = b.mods(&id).await.ok();
+                    if let Some(view) = &mods_view {
+                        out.extend(view.list.mods.iter().cloned().map(|entry| {
                             let icon = view.icons.get(&entry.id).cloned();
                             InstalledModEntry::Local {
                                 entry: Box::new(entry),
@@ -364,7 +396,20 @@ impl BpStoreView {
                                 .map(|c| InstalledModEntry::Workshop(Box::new(c))),
                         );
                     }
-                    Ok(ReloadResult::Installed(out))
+                    Ok(ReloadResult::Installed(out, mods_view.map(Box::new)))
+                }
+                ModSourceTab::Collections => {
+                    let is_premium = b.nexus_user().await.is_some_and(|u| u.is_premium);
+                    let page = b
+                        .search_collections(
+                            &id,
+                            &query,
+                            irori_services_mods::CollectionSort::Endorsements,
+                            false,
+                            0,
+                        )
+                        .await?;
+                    Ok(ReloadResult::Collections(page.items, is_premium))
                 }
                 ModSourceTab::Workshop => {
                     if id.runner != Runner::Steam {
@@ -429,12 +474,22 @@ impl BpStoreView {
                             ms.error = None;
                             ms.aurelia_unavailable = false;
                         }
-                        Ok(ReloadResult::Installed(items)) => {
+                        Ok(ReloadResult::Installed(items, view)) => {
                             ms.installed_items = items;
+                            ms.mods_view = view.map(|v| *v);
                             ms.ix = ms.ix.min(ms.right_item_count().saturating_sub(1));
                             ms.error = None;
                             ms.aurelia_unavailable = false;
                             refresh_counts = true;
+                        }
+                        Ok(ReloadResult::Collections(items, is_premium)) => {
+                            ms.collections = items;
+                            ms.nexus_is_premium = is_premium;
+                            ms.ix = 0;
+                            ms.mods_scroll.scroll_to_item(0);
+                            ms.has_more = false;
+                            ms.error = None;
+                            ms.aurelia_unavailable = false;
                         }
                         Err(e) => {
                             if !append {

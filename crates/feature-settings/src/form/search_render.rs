@@ -171,13 +171,13 @@ impl SettingsForm {
             && (self.hardware_blocked(f)
                 || super::control_helpers::hidden_for_saves_context(
                     f,
-                    id.runner,
+                    id.runner.clone(),
                     self.supports_cloud_saves,
                     self.offers_save_backups,
                 )
                 || super::control_helpers::hidden_for_search_context(
                     f,
-                    id.runner,
+                    id.runner.clone(),
                     self.native,
                     &self.effective.wine_version,
                 ))

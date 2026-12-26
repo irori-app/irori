@@ -24,15 +24,18 @@ pub enum LauncherKind {
     Ubisoft,
     #[serde(rename = "rockstar")]
     Rockstar,
+    #[serde(rename = "taptap")]
+    TapTap,
 }
 
 impl LauncherKind {
     /// Every launcher, in the order Irori shows them.
-    pub const ALL: [LauncherKind; 4] = [
+    pub const ALL: [LauncherKind; 5] = [
         LauncherKind::BattleNet,
         LauncherKind::EaApp,
         LauncherKind::Ubisoft,
         LauncherKind::Rockstar,
+        LauncherKind::TapTap,
     ];
 
     /// Stable id; Irori's app names for this launcher's games are `<id>:<game id>`.
@@ -42,6 +45,7 @@ impl LauncherKind {
             LauncherKind::EaApp => "ea",
             LauncherKind::Ubisoft => "ubisoft",
             LauncherKind::Rockstar => "rockstar",
+            LauncherKind::TapTap => "taptap",
         }
     }
 
@@ -57,6 +61,7 @@ impl LauncherKind {
             LauncherKind::EaApp => "EA app",
             LauncherKind::Ubisoft => "Ubisoft Connect",
             LauncherKind::Rockstar => "Rockstar Games Launcher",
+            LauncherKind::TapTap => "TapTap",
         }
     }
 }

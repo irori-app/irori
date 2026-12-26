@@ -4,6 +4,7 @@
 //! cleanup for unused prefixes, and integrated Steam/Proton/folder settings.
 
 mod catalog;
+mod clone_prefix_modal;
 mod data;
 mod header;
 mod installed;
@@ -12,12 +13,20 @@ mod installed_rows;
 mod modals;
 #[cfg(test)]
 pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
+mod move_prefix_modal;
+mod new_prefix_modal;
+mod prefix_detail;
+mod prefix_menu;
 mod prefix_mode_bar;
 mod prefixes;
 mod release_card;
 mod settings_tab;
 mod sources;
 mod ui;
+
+pub use move_prefix_modal::open_move_to_prefix_modal;
+pub use new_prefix_modal::open_new_prefix_modal;
+pub use prefix_detail::PrefixDetailView;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};

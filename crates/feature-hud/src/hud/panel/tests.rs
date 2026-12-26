@@ -982,40 +982,117 @@ fn three_shortcut_conflict_checks_csv_logging_when_enabled(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn rtss_panel_renders_global_tab_and_persists_settings(cx: &mut TestAppContext) {
+fn rtss_panel_renders_unified_status_card_across_all_states(cx: &mut TestAppContext) {
+    use irori_services_media_tuning::rtss::shared_memory::RtssAccessState;
+    use irori_services_media_tuning::rtss::{RtssState, RtssStatusSnapshot};
+    use std::path::PathBuf;
+
     let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::Rtss));
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |p, cx| {
-            // Collapsed Off state renders cleanly with compact RTSS card.
-            p.set_global_mode(GlobalHudMode::Off, window, cx);
-            assert!(!p.is_editing_profile());
-            assert!(p.display.steam_snippet.is_none());
-        });
-        window.refresh();
-        let _ = window.draw(cx);
+    let ext_dir = PathBuf::from(r"C:\Program Files (x86)\RivaTuner Statistics Server");
 
-        panel.update(cx, |p, cx| {
-            p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
-            assert!(p.is_editing_profile());
-            p.set_tab_by_id("rtss", cx);
-            assert_eq!(p.active_tab, super::HudTab::Rtss);
-            p.edit_rtss(window, cx, |r| {
-                r.detection_level = irori_core::RtssDetectionLevel::High;
-                r.stealth_mode = true;
-                r.auto_update = false;
+    let states = [
+        RtssStatusSnapshot::from_probes(
+            None,
+            String::new(),
+            RtssAccessState::NotRunning,
+            None,
+            false,
+            false,
+            false,
+        ),
+        RtssStatusSnapshot::from_probes(
+            Some(ext_dir.clone()),
+            String::new(),
+            RtssAccessState::NotRunning,
+            None,
+            false,
+            false,
+            false,
+        ),
+        RtssStatusSnapshot::from_probes(
+            Some(ext_dir.clone()),
+            String::new(),
+            RtssAccessState::Connected,
+            Some(false),
+            false,
+            false,
+            false,
+        ),
+        RtssStatusSnapshot::from_probes(
+            Some(ext_dir.clone()),
+            String::new(),
+            RtssAccessState::ElevationBlocked,
+            Some(true),
+            false,
+            false,
+            false,
+        ),
+        RtssStatusSnapshot::from_probes(
+            Some(ext_dir.clone()),
+            String::new(),
+            RtssAccessState::Connected,
+            Some(true),
+            true,
+            false,
+            false,
+        ),
+        RtssStatusSnapshot::from_probes(
+            Some(ext_dir),
+            String::new(),
+            RtssAccessState::Connected,
+            Some(false),
+            true,
+            false,
+            false,
+        ),
+    ];
+
+    cx.update_window(handle, |_, window, cx| {
+        for snap in &states {
+            let desc = super::rtss_card::describe_rtss_card(snap);
+            assert!(!desc.title.is_empty());
+            assert!(!desc.desc.is_empty());
+            assert!(!desc.badge.is_empty());
+            match snap.state {
+                RtssState::NotInstalled => {
+                    assert!(!desc.show_open_rtss);
+                }
+                RtssState::InstalledNotRunning => {
+                    assert!(desc.show_open_rtss);
+                    assert!(desc.open_is_primary);
+                }
+                RtssState::RunningStandard => {
+                    assert!(desc.show_open_rtss);
+                    assert!(!desc.open_is_primary);
+                }
+                RtssState::RunningElevated | RtssState::ElevationMismatchForGame => {
+                    assert!(desc.show_open_rtss);
+                }
+            }
+            panel.update(cx, |p, cx| {
+                p.set_rtss_status_for_test(snap.clone(), cx);
+                p.set_global_mode(GlobalHudMode::Off, window, cx);
+                assert!(!p.is_editing_profile());
+                assert!(p.display.steam_snippet.is_none());
             });
-            let saved = irori_ui::backend(cx).settings.app().hud.rtss.clone();
-            assert_eq!(saved.detection_level, irori_core::RtssDetectionLevel::High);
-            assert!(saved.stealth_mode);
-            assert!(!saved.auto_update);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
+            window.refresh();
+            let _ = window.draw(cx);
+
+            panel.update(cx, |p, cx| {
+                p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+                assert!(p.is_editing_profile());
+                // Legacy "rtss" tab id falls back cleanly to Metrics (no managed RTSS tab).
+                p.set_tab_by_id("rtss", cx);
+                assert_eq!(p.active_tab, super::HudTab::Metrics);
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        }
     })
     .unwrap();
 
-    // Per-game scope hides the RTSS tab and falls back to Metrics.
+    // Per-game scope also renders the unified status card cleanly.
     let (g_handle, g_panel) = open_hud(
         cx,
         HudPanelScope::PerGame {
@@ -1027,6 +1104,7 @@ fn rtss_panel_renders_global_tab_and_persists_settings(cx: &mut TestAppContext) 
     );
     cx.update_window(g_handle, |_, window, cx| {
         g_panel.update(cx, |p, cx| {
+            p.set_rtss_status_for_test(states[5].clone(), cx);
             p.set_tab_by_id("rtss", cx);
             assert_eq!(p.active_tab, super::HudTab::Metrics);
             assert!(p.display.steam_snippet.is_none());

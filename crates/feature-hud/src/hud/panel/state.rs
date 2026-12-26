@@ -264,9 +264,9 @@ impl HudPanel {
         }
     }
 
-    /// Whether a live HUD preview test or RTSS operation is active.
+    /// Whether a live HUD preview test is active.
     pub(crate) fn has_active_work(&self, cx: &App) -> bool {
-        self.preview.read(cx).has_active_work() || self.rtss.has_active_work()
+        self.preview.read(cx).has_active_work()
     }
 
     pub(super) fn on_color_popover_change(
@@ -634,55 +634,6 @@ pub(super) fn init_label_input(
             set_input_if_changed(state, clean.clone(), w, cx);
             if clean != get(this.active_mangohud()) {
                 this.edit_mangohud(w, cx, |p| set(p, clean));
-            }
-        },
-    )
-}
-
-pub(super) fn init_fps_cap_input(
-    scope: &HudPanelScope,
-    subs: &mut Vec<Subscription>,
-    window: &mut Window,
-    cx: &mut Context<HudPanel>,
-) -> Entity<InputState> {
-    let initial = {
-        let b = backend(cx);
-        let gs = match scope {
-            HudPanelScope::PerGame { id, .. } => b.settings.game(id),
-            HudPanelScope::Global => b.settings.app().game.clone(),
-        };
-        if gs.enable_dxvk_fps_limit {
-            irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap)
-                .map(|v| v.to_string())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        }
-    };
-    make_committed_input(
-        "FPS".into(),
-        initial,
-        subs,
-        window,
-        cx,
-        |this, state, w, cx| {
-            let raw = state.read(cx).value().trim().to_string();
-            let next = if raw.is_empty() || raw == "0" {
-                None
-            } else {
-                irori_runtime::frame_limit::parse_fps(&raw)
-            };
-            if next.is_some() || raw.is_empty() || raw == "0" {
-                this.apply_rtss_fps_cap(next, w, cx);
-            } else {
-                let cur = this
-                    .read_rtss_fps_cap(cx)
-                    .0
-                    .map(|v| v.to_string())
-                    .unwrap_or_default();
-                this.syncing_controls = true;
-                state.update(cx, |s, cx| s.set_value(cur, w, cx));
-                this.syncing_controls = false;
             }
         },
     )

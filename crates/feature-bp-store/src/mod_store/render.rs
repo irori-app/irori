@@ -13,6 +13,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::rise_in;
 
 use super::rail::store_meta_row;
+use super::types::{ModOverlaySheet, is_ultrawide};
 use super::{InstalledModEntry, ModSourceTab, ModStoreFocus, ModStoreState, sort_label};
 use crate::BpStoreView;
 use irori_ui::gamepad::GamepadInput;
@@ -47,12 +48,21 @@ impl BpStoreView {
 
         let games_pane = (!m.compact || ms.focus == ModStoreFocus::Games)
             .then(|| self.render_mod_games_rail(ms, c, m, cx));
-        let mods_pane = (!m.compact || ms.focus == ModStoreFocus::Mods)
-            .then(|| self.render_mod_browser_pane(ms, c, m, cx));
+        let mods_pane = (!m.compact
+            || matches!(
+                ms.focus,
+                ModStoreFocus::Mods | ModStoreFocus::InstalledBar(_)
+            ))
+        .then(|| self.render_mod_browser_pane(ms, c, m, cx));
         let confirm_el = ms
             .confirm_remove
             .as_ref()
             .map(|entry| self.render_mod_remove_confirm(entry, ms.confirm_remove_ix, c, cx));
+        let sheet_el = ms.sheet.as_ref().map(|sheet| match sheet {
+            ModOverlaySheet::Advanced { ix } => self.render_advanced_sheet(ms, *ix, c, m, cx),
+            ModOverlaySheet::Tools { .. } => self.render_tools_sheet(ms, c, m, cx),
+            ModOverlaySheet::CollectionAction { .. } => self.render_collection_sheet(ms, c, m, cx),
+        });
         let osk_el = ms
             .osk
             .is_some()
@@ -61,6 +71,8 @@ impl BpStoreView {
 
         let dialog_w = if m.compact {
             (m.width - 2.0 * m.gutter).max(24.0)
+        } else if is_ultrawide(m) {
+            116.0_f32.min((m.width - 2.0 * m.gutter).max(40.0))
         } else {
             78.0_f32.min((m.width - 2.0 * m.gutter).max(40.0))
         };
@@ -71,6 +83,7 @@ impl BpStoreView {
             bp_tint(c.foreground, c, 0.11, 0.14),
         )
         .id("bp-mod-store")
+        .debug_selector(|| "bp-mod-store".into())
         .role(Role::Dialog)
         .aria_label(t("bigpicture.drawer.mods"))
         .relative()
@@ -81,7 +94,8 @@ impl BpStoreView {
         .on_click(|_, _, cx| cx.stop_propagation())
         .when_some(games_pane, |d, rail| d.child(rail))
         .when_some(mods_pane, |d, pane| d.child(pane))
-        .when_some(confirm_el, |d, modal| d.child(modal));
+        .when_some(confirm_el, |d, modal| d.child(modal))
+        .when_some(sheet_el, |d, modal| d.child(modal));
 
         div()
             .absolute()
@@ -92,6 +106,55 @@ impl BpStoreView {
             .child(rise_in("bp-mod-store-in", dialog, 12.0))
             .when_some(osk_el, |d, osk| d.child(osk))
             .into_any_element()
+    }
+
+    fn render_mod_tab_rail(
+        &self,
+        ms: &ModStoreState,
+        is_steam: bool,
+        installed_count: usize,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let kind = active_kind(cx);
+        let tab_items: Vec<TabRailItem> = ModSourceTab::visible_for_game(is_steam)
+            .iter()
+            .copied()
+            .map(|tab| TabRailItem {
+                id: SharedString::from(format!("bp-mod-tab-{tab:?}")),
+                label: tab.label(),
+                icon: match tab {
+                    ModSourceTab::Workshop => Some(StoreLogo::Steam.icon()),
+                    ModSourceTab::Thunderstore => Some(StoreLogo::Thunderstore.icon()),
+                    ModSourceTab::GameBanana => Some(StoreLogo::GameBanana.icon()),
+                    ModSourceTab::Nexus => Some(StoreLogo::NexusMods.icon()),
+                    ModSourceTab::All | ModSourceTab::Installed | ModSourceTab::Collections => None,
+                },
+                badge: (tab == ModSourceTab::Installed && installed_count > 0)
+                    .then(|| SharedString::from(installed_count.to_string())),
+                active: ms.tab == tab,
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                    this.with_mod_store(|ms| {
+                        ms.tab = tab;
+                        ms.focus = ModStoreFocus::Mods;
+                    });
+                    this.emit_cue(Cue::Tab, cx);
+                    this.reload_mod_store(cx);
+                    this.refocus(window, cx);
+                    cx.notify();
+                })),
+            })
+            .collect();
+        render_tab_rail(
+            "bp-mods-tabs",
+            tab_items,
+            2.05,
+            bp_tint(c.foreground, c, 0.055, 0.045),
+            kind,
+            c,
+            cx,
+        )
+        .into_any_element()
     }
 
     fn render_mod_browser_pane(
@@ -176,20 +239,23 @@ impl BpStoreView {
                     .flex_shrink_0()
                     .gap_2()
                     .items_center()
-                    .when(ms.tab != ModSourceTab::Installed, |d| {
-                        d.child(bp_toolbar_chip(
-                            "bp-mods-sort-btn",
-                            IconName::ArrowDownUp,
-                            sort_label(ms.sort),
-                            false,
-                            None,
-                            c,
-                            Box::new(cx.listener(|this, _, window, cx| {
-                                this.cycle_mod_store_sort(cx);
-                                this.refocus(window, cx);
-                            })),
-                        ))
-                    })
+                    .when(
+                        !matches!(ms.tab, ModSourceTab::Installed | ModSourceTab::Collections),
+                        |d| {
+                            d.child(bp_toolbar_chip(
+                                "bp-mods-sort-btn",
+                                IconName::ArrowDownUp,
+                                sort_label(ms.sort),
+                                false,
+                                None,
+                                c,
+                                Box::new(cx.listener(|this, _, window, cx| {
+                                    this.cycle_mod_store_sort(cx);
+                                    this.refocus(window, cx);
+                                })),
+                            ))
+                        },
+                    )
                     .child(bp_toolbar_chip(
                         "bp-mods-search-btn",
                         IconName::Search,
@@ -210,43 +276,10 @@ impl BpStoreView {
                     .when(ms.loading, |d| d.child(Spinner::new())),
             );
 
-        let tab_items: Vec<TabRailItem> = ModSourceTab::visible_for_game(is_steam)
-            .iter()
-            .copied()
-            .map(|tab| TabRailItem {
-                id: SharedString::from(format!("bp-mod-tab-{tab:?}")),
-                label: tab.label(),
-                icon: match tab {
-                    ModSourceTab::Workshop => Some(StoreLogo::Steam.icon()),
-                    ModSourceTab::Thunderstore => Some(StoreLogo::Thunderstore.icon()),
-                    ModSourceTab::GameBanana => Some(StoreLogo::GameBanana.icon()),
-                    ModSourceTab::Nexus => Some(StoreLogo::NexusMods.icon()),
-                    ModSourceTab::All | ModSourceTab::Installed => None,
-                },
-                badge: (tab == ModSourceTab::Installed && installed_count > 0)
-                    .then(|| SharedString::from(installed_count.to_string())),
-                active: ms.tab == tab,
-                on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                    this.with_mod_store(|ms| {
-                        ms.tab = tab;
-                        ms.focus = ModStoreFocus::Mods;
-                    });
-                    this.emit_cue(Cue::Tab, cx);
-                    this.reload_mod_store(cx);
-                    this.refocus(window, cx);
-                    cx.notify();
-                })),
-            })
-            .collect();
-        let tab_rail = render_tab_rail(
-            "bp-mods-tabs",
-            tab_items,
-            2.05,
-            bp_tint(c.foreground, c, 0.055, 0.045),
-            kind,
-            c,
-            cx,
-        );
+        let tab_rail = self.render_mod_tab_rail(ms, is_steam, installed_count, c, cx);
+
+        let installed_bar = (ms.tab == ModSourceTab::Installed)
+            .then(|| self.render_installed_action_bar(ms, c, cx));
 
         v_flex()
             .id("bp-mods-browser-pane")
@@ -257,6 +290,7 @@ impl BpStoreView {
             .gap_3()
             .child(header)
             .child(tab_rail)
+            .when_some(installed_bar, |d, bar| d.child(bar))
             .when_some(ms.nexus_download.clone(), |d, (name, pct)| {
                 let clamped = pct.min(100);
                 d.child(
@@ -310,11 +344,16 @@ impl BpStoreView {
         }
 
         let is_installed = ms.tab == ModSourceTab::Installed;
+        let is_collections = ms.tab == ModSourceTab::Collections;
         let installed_indices =
             is_installed.then(|| std::rc::Rc::new(ms.filtered_installed_indices()));
-        let item_count = installed_indices
-            .as_ref()
-            .map_or(ms.items.len(), |i| i.len());
+        let item_count = if let Some(indices) = installed_indices.as_ref() {
+            indices.len()
+        } else if is_collections {
+            ms.collections.len()
+        } else {
+            ms.items.len()
+        };
         if ms.aurelia_unavailable && ms.tab == ModSourceTab::Workshop {
             return v_flex()
                 .flex_1()
@@ -385,6 +424,8 @@ impl BpStoreView {
                 IconName::Layers,
                 t(if is_installed {
                     "bigpicture.mods.empty_installed"
+                } else if is_collections {
+                    "bigpicture.mods.collections.empty"
                 } else {
                     "bigpicture.mods.empty_mods"
                 }),
@@ -393,7 +434,7 @@ impl BpStoreView {
         }
 
         let grid_rows = item_count.div_ceil(cols);
-        let has_load_more = !is_installed && ms.has_more && !ms.items.is_empty();
+        let has_load_more = !is_installed && !is_collections && ms.has_more && !ms.items.is_empty();
         let total_rows = grid_rows + usize::from(has_load_more);
 
         gpui_kit::uniform_list(
@@ -456,6 +497,12 @@ impl BpStoreView {
                                         row.child(this.render_installed_card(
                                             entry, item_ix, focused, ms, c, cx,
                                         ));
+                                }
+                            } else if is_collections {
+                                if let Some(summary) = ms.collections.get(item_ix) {
+                                    row = row.child(this.render_collection_card(
+                                        summary, item_ix, focused, ms, c, cx,
+                                    ));
                                 }
                             } else if let Some(entry) = ms.items.get(item_ix) {
                                 row = row.child(

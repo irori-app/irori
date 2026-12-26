@@ -7,7 +7,8 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    Window, px,
 };
 use irori_core::{AppSettings, HostPlatform, Runner};
 use irori_ui::components::runner_icon;
@@ -27,9 +28,8 @@ pub(crate) enum StoreSandboxFlag {
 /// Supported storefronts shown in the per-store sandbox defaults panel for `host`.
 pub(crate) fn supported_sandbox_runners_for(host: HostPlatform) -> Vec<Runner> {
     Runner::ALL
-        .iter()
-        .copied()
-        .filter(|&runner| irori_runtime::sandbox::applies_to_on(host, runner))
+        .into_iter()
+        .filter(|runner| irori_runtime::sandbox::applies_to_on(host, runner))
         .collect()
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn toggle_store_sandbox(
     flag: StoreSandboxFlag,
     checked: bool,
 ) {
-    let mut entry = app.store_sandbox_for(runner);
+    let mut entry = app.store_sandbox_for(&runner);
     match flag {
         StoreSandboxFlag::NoNetwork => entry.no_network = checked,
         StoreSandboxFlag::NoHome => entry.no_home = checked,
@@ -60,7 +60,7 @@ pub(crate) fn reset_store_sandbox(app: &mut AppSettings, runner: Runner) {
 /// `iroriStoreSandbox` overlaid onto `sandbox` (used by `FormTarget::Game`).
 pub(crate) fn game_defaults_for(app: &AppSettings, runner: Runner) -> irori_core::GameSettings {
     let mut defaults = app.game.clone();
-    defaults.sandbox = app.store_sandbox_for(runner);
+    defaults.sandbox = app.store_sandbox_for(&runner);
     defaults
 }
 
@@ -87,14 +87,18 @@ impl StoreSandboxPanel {
         cx: &mut Context<Self>,
     ) {
         self.update_store(
-            runner,
+            runner.clone(),
             move |app| toggle_store_sandbox(app, runner, flag, checked),
             cx,
         );
     }
 
     fn reset_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        self.update_store(runner, move |app| reset_store_sandbox(app, runner), cx);
+        self.update_store(
+            runner.clone(),
+            move |app| reset_store_sandbox(app, runner),
+            cx,
+        );
     }
 
     fn update_store(
@@ -177,8 +181,9 @@ impl Render for StoreSandboxPanel {
 
         let rows = runners.into_iter().enumerate().map(|(index, runner)| {
             let customized = app.store_sandbox.contains_key(runner.id());
-            let effective = app.store_sandbox_for(runner);
-            let runner_id = runner.id();
+            let effective = app.store_sandbox_for(&runner);
+            let runner_id = SharedString::from(runner.id().to_string());
+            let reset_runner = runner.clone();
             let store_header = h_flex()
                 .w_full()
                 .flex_wrap()
@@ -191,7 +196,7 @@ impl Render for StoreSandboxPanel {
                         .gap_2()
                         .min_w_0()
                         .child(
-                            runner_icon(runner, IconName::Folder)
+                            runner_icon(&runner, IconName::Folder)
                                 .small()
                                 .text_color(c.muted),
                         )
@@ -200,7 +205,7 @@ impl Render for StoreSandboxPanel {
                                 .text_sm()
                                 .font_medium()
                                 .text_color(c.fg)
-                                .child(runner.store_name()),
+                                .child(runner.store_name().to_string()),
                         )
                         .when(customized, |r| {
                             r.child(semantic_pill_tag(
@@ -212,14 +217,14 @@ impl Render for StoreSandboxPanel {
                 )
                 .when(customized, |row| {
                     row.child(
-                        Button::new((runner_id, 1u32))
+                        Button::new(SharedString::from(format!("{runner_id}-reset")))
                             .ghost()
                             .xsmall()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::RotateCcw)
                             .label(t("settings.store_sandbox.reset"))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.reset_store(runner, cx);
+                                this.reset_store(reset_runner.clone(), cx);
                             })),
                     )
                 });
@@ -246,12 +251,13 @@ impl Render for StoreSandboxPanel {
                     ]
                     .into_iter()
                     .map(|(sub_id, checked, key, flag)| {
-                        Switch::new((runner_id, sub_id))
+                        let toggle_runner = runner.clone();
+                        Switch::new(SharedString::from(format!("{runner_id}-{sub_id}")))
                             .small()
                             .checked(checked)
                             .label(t(key))
                             .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.toggle_flag(runner, flag, *checked, cx);
+                                this.toggle_flag(toggle_runner.clone(), flag, *checked, cx);
                             }))
                     }),
                 );
@@ -278,134 +284,5 @@ impl Render for StoreSandboxPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::SandboxSettings;
-
-    #[test]
-    fn supported_runners_include_expected_storefronts_only() {
-        for host in [HostPlatform::Linux, HostPlatform::Windows] {
-            let runners = supported_sandbox_runners_for(host);
-            assert!(runners.contains(&Runner::Gog));
-            assert!(runners.contains(&Runner::Legendary));
-            assert!(runners.contains(&Runner::Nile));
-            assert!(runners.contains(&Runner::Zoom));
-            assert!(runners.contains(&Runner::Itch));
-            assert!(runners.contains(&Runner::Sideload));
-            assert!(runners.contains(&Runner::Xbox));
-            assert!(!runners.contains(&Runner::Steam));
-            assert!(!runners.contains(&Runner::Emulation));
-        }
-        assert!(supported_sandbox_runners_for(HostPlatform::Mac).is_empty());
-
-        let current = supported_sandbox_runners();
-        assert_eq!(!current.is_empty(), cfg!(any(target_os = "linux", windows)));
-    }
-
-    #[test]
-    fn toggle_and_reset_inherit_global_sandbox_defaults() {
-        let mut app = AppSettings {
-            game: irori_core::GameSettings {
-                sandbox: SandboxSettings {
-                    no_network: true,
-                    no_home: false,
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-
-        assert_eq!(
-            app.store_sandbox_for(Runner::Gog),
-            SandboxSettings {
-                no_network: true,
-                no_home: false,
-            }
-        );
-
-        toggle_store_sandbox(&mut app, Runner::Gog, StoreSandboxFlag::NoHome, true);
-        assert_eq!(
-            app.store_sandbox.get(Runner::Gog.id()).copied(),
-            Some(SandboxSettings {
-                no_network: true,
-                no_home: true,
-            })
-        );
-
-        toggle_store_sandbox(&mut app, Runner::Gog, StoreSandboxFlag::NoNetwork, false);
-        assert_eq!(
-            app.store_sandbox.get(Runner::Gog.id()).copied(),
-            Some(SandboxSettings {
-                no_network: false,
-                no_home: true,
-            })
-        );
-
-        reset_store_sandbox(&mut app, Runner::Gog);
-        assert!(!app.store_sandbox.contains_key(Runner::Gog.id()));
-        assert_eq!(
-            app.store_sandbox_for(Runner::Gog),
-            SandboxSettings {
-                no_network: true,
-                no_home: false,
-            }
-        );
-    }
-
-    #[test]
-    fn game_defaults_overlay_store_sandbox_and_preserve_false_override() {
-        use crate::value::{effective_overrides, get_path, plan_game_write};
-        use irori_core::GameId;
-        use irori_core::settings::GameSettingsOverrides;
-
-        let mut app = AppSettings::default();
-        let store_sb = SandboxSettings {
-            no_network: true,
-            no_home: false,
-        };
-        app.store_sandbox.insert(Runner::Gog.id().into(), store_sb);
-
-        let id = GameId::new(Runner::Gog, "witcher");
-        let defaults = game_defaults_for(&app, id.runner);
-        assert_eq!(defaults.sandbox, store_sb);
-
-        let mut overrides = GameSettingsOverrides::default();
-        let effective = overrides.apply(&defaults);
-        assert!(effective.sandbox.no_network);
-        assert!(effective_overrides(&defaults, &overrides).is_empty());
-
-        // Toggling `noNetwork` off persists explicit `false` override against store default.
-        let plan = plan_game_write(
-            &defaults,
-            &effective,
-            "iroriSandbox.noNetwork",
-            false.into(),
-        )
-        .expect("valid write")
-        .expect("explicit false override");
-        overrides.set("iroriSandbox", plan);
-        let overridden = overrides.apply(&defaults);
-        assert!(!overridden.sandbox.no_network);
-        assert_eq!(
-            effective_overrides(&defaults, &overrides),
-            vec!["iroriSandbox"]
-        );
-
-        // Resetting `iroriSandbox.noNetwork` to store default (`defaults_json`) clears override.
-        let defaults_json = serde_json::to_value(&defaults).expect("defaults json");
-        let default_flag = get_path(&defaults_json, "iroriSandbox.noNetwork")
-            .cloned()
-            .expect("default flag");
-        let reset_plan = plan_game_write(
-            &defaults,
-            &overridden,
-            "iroriSandbox.noNetwork",
-            default_flag,
-        )
-        .expect("valid reset");
-        assert_eq!(reset_plan, None);
-        overrides.reset("iroriSandbox");
-        assert!(effective_overrides(&defaults, &overrides).is_empty());
-        assert_eq!(overrides.apply(&defaults).sandbox, store_sb);
-    }
-}
+#[path = "store_sandbox_tests.rs"]
+mod tests;

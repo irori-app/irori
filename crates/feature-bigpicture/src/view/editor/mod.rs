@@ -24,6 +24,7 @@ use crate::theme::looks::LookPreset;
 use crate::theme::store::{self, ThemeRef};
 use crate::theme::{CoverShape, Rgb, ShelfKind, ThemeError, gallery};
 use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::backdrop_style::{BACKDROP_OPACITY_PRESETS, BackdropBlur};
 
 /// Width of the editor sheet, in rem.
 const SHEET_W: f32 = 30.0;
@@ -106,6 +107,9 @@ impl BigPictureView {
             expand_focused_cover: self.look.expand_focused_cover,
             sound_pack: self.look.custom_sound_pack.clone(),
             backdrop_override: self.look.backdrop.clone(),
+            backdrop_blur: self.look.backdrop_blur,
+            backdrop_opacity: self.look.backdrop_opacity,
+            animated_artwork: self.look.animated_artwork,
             shelves_override: self.look.shelves.clone(),
             ix: 0,
             history: Vec::new(),
@@ -202,6 +206,21 @@ impl BigPictureView {
             });
         }
         self.refresh(cx);
+        cx.notify();
+    }
+
+    /// Apply a live opacity override from the visual Artwork Opacity slider.
+    pub(crate) fn editor_apply_backdrop_opacity(
+        &mut self,
+        opacity: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let next = opacity.map(|p| p.min(100));
+        if let Some(ed) = &mut self.look.editor
+            && ed.backdrop_opacity != next
+        {
+            ed.record(false, |s| s.backdrop_opacity = next);
+        }
         cx.notify();
     }
 
@@ -321,6 +340,27 @@ impl BigPictureView {
                         }
                     }
                 }
+                EditorRow::BackdropBlur => {
+                    if let Some(&blur) = BackdropBlur::ALL.get(ix)
+                        && ed.backdrop_blur != blur
+                    {
+                        ed.record(false, |s| s.backdrop_blur = blur);
+                    }
+                }
+                EditorRow::BackdropOpacity => {
+                    if let Some(&pct) = BACKDROP_OPACITY_PRESETS.get(ix)
+                        && ed.backdrop_opacity != pct
+                    {
+                        ed.record(false, |s| s.backdrop_opacity = pct);
+                    }
+                }
+                EditorRow::AnimatedArtwork => {
+                    if let Some(mode) = irori_ui_bigpicture::animated_art::mode_at_index(ix)
+                        && ed.animated_artwork != mode
+                    {
+                        ed.record(false, |s| s.animated_artwork = mode);
+                    }
+                }
                 EditorRow::HomeShelves => {
                     if let Some(&k) = ShelfKind::PRIMARY.get(ix) {
                         ed.record(true, |s| {
@@ -407,6 +447,9 @@ impl BigPictureView {
         self.look.auto_accent = editor.auto_accent;
         self.look.expand_focused_cover = editor.expand_focused_cover;
         self.look.backdrop = editor.backdrop_override.clone();
+        self.look.backdrop_blur = editor.backdrop_blur;
+        self.look.backdrop_opacity = editor.backdrop_opacity;
+        self.look.animated_artwork = editor.animated_artwork;
         self.look.shelves = editor.shelves_override.clone();
         self.look.resolve();
 
@@ -414,12 +457,15 @@ impl BigPictureView {
         let theme_setting = editor.source.setting();
         let accent = editor.accent_override.map(Rgb::hex).unwrap_or_default();
         let backdrop = editor.backdrop_override.unwrap_or_default();
+        let animated_artwork = editor.animated_artwork;
         let shelves = editor
             .shelves_override
             .map(|list| list.into_iter().map(|k| k.id().to_owned()).collect());
         let cover_shape = editor.cover_shape_override.map(|s| s.id().to_owned());
         let auto_accent = editor.auto_accent;
         let expand_cover = editor.expand_focused_cover;
+        let backdrop_blur = editor.backdrop_blur.to_pref();
+        let backdrop_opacity = editor.backdrop_opacity;
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move {
             b.settings.update_app(|app| {
@@ -427,10 +473,13 @@ impl BigPictureView {
                 app.ui.big_picture_theme = theme_setting;
                 app.ui.big_picture_accent = accent;
                 app.ui.big_picture_backdrop = backdrop;
+                app.ui.animated_artwork = animated_artwork;
                 app.ui.big_picture_shelves = shelves;
                 app.big_picture.cover_shape = cover_shape;
                 app.big_picture.auto_accent = auto_accent;
                 app.big_picture.expand_focused_cover = expand_cover;
+                app.big_picture.backdrop_blur = backdrop_blur;
+                app.big_picture.backdrop_opacity = backdrop_opacity;
             });
         })
         .detach();

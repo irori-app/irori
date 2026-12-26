@@ -29,7 +29,8 @@ impl InstallSheet {
         if self.is_modify() {
             return;
         }
-        let is_romm = crate::is_romm_game(&self.id);
+        let skip_extra_drives =
+            crate::is_romm_game(&self.id) || self.id.runner == irori_core::Runner::Steam;
         let configured: Vec<PathBuf> = self
             .install_targets
             .iter()
@@ -62,7 +63,7 @@ impl InstallSheet {
                         target.label = format!("{default_name} ({disk_label})").into();
                     }
                 }
-                if !is_romm {
+                if !skip_extra_drives {
                     for drive in probe.extras {
                         let already = this.install_targets.iter().any(|t| {
                             let expanded = irori_core::paths::expand_home(t.base_path.trim());
@@ -102,7 +103,7 @@ impl InstallSheet {
         };
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(id.runner)
+                .store(&id.runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
             store.install_info(&id.app_name, platform, &query).await
         });
@@ -241,11 +242,15 @@ impl InstallSheet {
         if dlcs.is_empty() {
             return;
         }
-        let (rev, b, runner, platform) =
-            (self.info_rev, backend(cx), self.id.runner, self.platform);
+        let (rev, b, runner, platform) = (
+            self.info_rev,
+            backend(cx),
+            self.id.runner.clone(),
+            self.platform,
+        );
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(runner)
+                .store(&runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(runner))?;
             let sizes: Vec<_> = futures::stream::iter(dlcs)
                 .map(|dlc| {
@@ -281,7 +286,10 @@ impl InstallSheet {
     /// Replace a saved prefix that no longer exists with the one the
     /// defaults give, unless the user already typed another.
     pub(super) fn check_prefix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modify() || self.id.runner == irori_core::Runner::Emulation {
+        if self.is_modify()
+            || self.id.runner == irori_core::Runner::Emulation
+            || !super::sheet_shows_wine_prefix(&self.id.runner)
+        {
             return;
         }
         let b = backend(cx);

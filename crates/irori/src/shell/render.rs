@@ -10,6 +10,7 @@ use gpui_kit::{
     SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
     rems,
 };
+use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::glass;
 use irori_ui::i18n::t;
 use irori_ui::models::models;
@@ -311,6 +312,7 @@ impl AppShell {
             ))
             .child(sidebar::footer(collapsed, cx))
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+            .child(focus_zones::track_zone_bounds(ZoneSlot::Sidebar))
             .with_spring(
                 "sidebar-width-spring",
                 SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_width_px),
@@ -336,23 +338,14 @@ impl Render for AppShell {
             route,
             Route::BigPicture | Route::Onboarding | Route::YearInReview(_)
         );
-        // Clear any stale sub-navigation zone (e.g. Settings category rail)
-        // before the active page renders and registers its own zones.
-        irori_ui::focus_zones::clear_sub_nav(window, cx);
+        // Clear stale sub-nav/sidebar zones before the active page renders.
+        focus_zones::clear_sub_nav(window, cx);
         if show_sidebar {
-            irori_ui::focus_zones::register_zone(
-                irori_ui::focus_zones::ZoneSlot::Sidebar,
-                &self.sidebar_focus,
-                window,
-                cx,
-            );
+            focus_zones::register_zone(ZoneSlot::Sidebar, &self.sidebar_focus, window, cx);
+        } else {
+            focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
         }
-        irori_ui::focus_zones::register_zone(
-            irori_ui::focus_zones::ZoneSlot::Content,
-            &self.content_focus,
-            window,
-            cx,
-        );
+        focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
         let content_tl = show_sidebar.then_some(rems(0.95));
         irori_ui::surface::set_content_top_left_radius(content_tl, cx);
         let content = self.pages.view(&route, window, cx);
@@ -456,6 +449,7 @@ impl Render for AppShell {
                             })
                             .child(
                                 div()
+                                    .relative()
                                     .track_focus(&self.content_focus)
                                     .size_full()
                                     .when_some(content_tl, |d, r| d.rounded_tl(r).overflow_hidden())
@@ -470,7 +464,11 @@ impl Render for AppShell {
                                             0.45,
                                         ),
                                     ))
-                                    .child(content),
+                                    .child(focus_zones::track_zone_bounds(ZoneSlot::Content))
+                                    .child(content)
+                                    .children(irori_ui::controller_hint::render_desktop_bar(
+                                        &route, cx,
+                                    )),
                             ),
                     ),
             )
@@ -479,6 +477,10 @@ impl Render for AppShell {
             })
             .child(self.hold_hint.clone())
             .child(self.middle_scroll.element(middle_scroll))
+            .child(
+                self.pointer_activity
+                    .element(irori_ui::controller_hint::clear),
+            )
             .when(irori_ui::tour::running(cx), |this| {
                 this.child(irori_ui::tour::tour(cx))
             })

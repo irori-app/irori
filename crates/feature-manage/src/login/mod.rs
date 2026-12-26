@@ -62,10 +62,11 @@ fn microsoft_profile() -> std::path::PathBuf {
 /// The account the dialog signs in to: the store's, except for the other
 /// launchers, whose only account is the Xbox one (their launchers keep
 /// their own).
-fn login_name(runner: Runner) -> &'static str {
+fn login_name(runner: &Runner, cx: &App) -> SharedString {
     match runner {
-        Runner::Launchers => "Xbox",
-        _ => runner.store_name(),
+        Runner::Launchers => "Xbox".into(),
+        Runner::Extension(_) => crate::accounts::model::store_display_name(runner, cx),
+        _ => runner.store_name().to_string().into(),
     }
 }
 
@@ -89,17 +90,18 @@ pub fn open_account_login_dialog(
         && irori_ui::models(cx)
             .accounts
             .read(cx)
-            .accounts(runner)
+            .accounts(&runner)
             .iter()
             .any(|a| a.signed_in);
-    let dialog = cx.new(|cx| LoginDialog::new(runner, slot, adding, window, cx));
+    let dialog = cx.new(|cx| LoginDialog::new(runner.clone(), slot, adding, window, cx));
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
     let width = if runner == Runner::Steam { 36. } else { 34. };
+    let store_label = login_name(&runner, cx);
     let title = if adding {
-        t_args("manage.login.add_title", &[("store", login_name(runner))])
+        t_args("manage.login.add_title", &[("store", store_label.as_ref())])
     } else {
-        t_args("manage.login.title", &[("store", login_name(runner))])
+        t_args("manage.login.title", &[("store", store_label.as_ref())])
     };
     let on_close = dialog.clone();
     open_modal_shell(
@@ -207,7 +209,7 @@ impl LoginDialog {
             }),
         ];
         let initial = cx.read_from_clipboard().and_then(|c| c.text());
-        let store = backend(cx).store(runner);
+        let store = backend(cx).store(&runner);
         let mut this = Self {
             runner,
             slot: slot.clone(),
@@ -228,9 +230,10 @@ impl LoginDialog {
         };
         match store {
             None => {
+                let store_label = login_name(&this.runner, cx);
                 this.flow = FlowState::unavailable(t_args(
                     "manage.login.not_in_build",
-                    &[("store", login_name(runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             Some(store) => {
@@ -261,9 +264,10 @@ impl LoginDialog {
     fn set_flow(&mut self, flow: LoginFlow, window: &mut Window, cx: &mut Context<Self>) {
         match flow {
             LoginFlow::None => {
+                let store_label = login_name(&self.runner, cx);
                 self.flow = FlowState::unavailable(t_args(
                     "manage.login.no_account",
-                    &[("store", login_name(self.runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             LoginFlow::InApp if self.runner == Runner::Steam => {
@@ -278,9 +282,10 @@ impl LoginDialog {
                 self.flow = FlowState::InApp(view);
             }
             LoginFlow::InApp => {
+                let store_label = login_name(&self.runner, cx);
                 self.flow = FlowState::unavailable(t_args(
                     "manage.login.not_in_build",
-                    &[("store", login_name(self.runner))],
+                    &[("store", store_label.as_ref())],
                 ));
             }
             LoginFlow::MicrosoftAccount { url } => {
@@ -288,11 +293,12 @@ impl LoginDialog {
                     // The page needs the window's host bridge: a browser
                     // can't sign in to it.
                     tracing::warn!("No sign-in window (irori-sign-in is not installed)");
+                    let store_label = login_name(&self.runner, cx);
                     self.flow = FlowState::Unavailable {
                         title: Some(t("manage.login.microsoft.no_window_title")),
                         message: t_args(
                             "manage.login.microsoft.no_window",
-                            &[("store", login_name(self.runner))],
+                            &[("store", store_label.as_ref())],
                         ),
                     };
                     return;
@@ -311,6 +317,25 @@ impl LoginDialog {
                     return;
                 }
                 let capture = compile_capture(&capture);
+                if let Runner::Extension(ext_id) = &self.runner {
+                    let valid_url = backend(cx)
+                        .ext_host
+                        .validate_extension_sign_in_url(ext_id, &url);
+                    if capture.is_none() || valid_url.is_err() {
+                        if let Err(err) = valid_url {
+                            tracing::warn!(
+                                ext_id = %ext_id,
+                                "rejected unsafe extension sign-in URL: {err:#}"
+                            );
+                        }
+                        let store_label = login_name(&self.runner, cx);
+                        self.flow = FlowState::unavailable(t_args(
+                            "manage.login.not_in_build",
+                            &[("store", store_label.as_ref())],
+                        ));
+                        return;
+                    }
+                }
                 // The sign-in window can only finish by itself with a pattern to
                 // recognise the result by.
                 let use_window = capture.is_some();
@@ -344,7 +369,8 @@ impl LoginDialog {
     /// Microsoft account, which can only sign in in the window.
     fn open_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = CancellationToken::new();
-        let title = t_args("manage.login.title", &[("store", login_name(self.runner))]).to_string();
+        let store_label = login_name(&self.runner, cx);
+        let title = t_args("manage.login.title", &[("store", store_label.as_ref())]).to_string();
         let hint = self.window_hint().map(|s| s.to_string());
         let task = match &self.flow {
             FlowState::Ready {
@@ -377,7 +403,38 @@ impl LoginDialog {
                     self.use_browser(window, cx);
                     return;
                 };
-                if self.runner == Runner::GameJolt {
+                if let Runner::Extension(ext_id) = &self.runner {
+                    let (allow_hosts, ext_capture_url) = match backend(cx)
+                        .ext_host
+                        .validate_extension_sign_in_url(ext_id, url)
+                    {
+                        Ok(validated) => validated,
+                        Err(err) => {
+                            tracing::warn!(ext_id = %ext_id, "blocked extension sign-in window: {err:#}");
+                            self.error = Some(format!("{err:#}").into());
+                            cx.notify();
+                            return;
+                        }
+                    };
+                    irori_ui::run(
+                        cx,
+                        window::sign_in_extension(
+                            helper,
+                            backend(cx).clone(),
+                            window::SignInRequest {
+                                url: start_url,
+                                capture: pattern,
+                                capture_url: Some(ext_capture_url.clone()),
+                                title,
+                                hint,
+                                after_sign_in: None,
+                            },
+                            allow_hosts,
+                            ext_capture_url,
+                            cancel.clone(),
+                        ),
+                    )
+                } else if self.runner == Runner::GameJolt {
                     irori_ui::run(
                         cx,
                         window::sign_in_gamejolt(helper, url.clone(), title, cancel.clone()),
@@ -470,6 +527,16 @@ impl LoginDialog {
         let FlowState::Ready { url, capture, .. } = &self.flow else {
             return;
         };
+        if let Runner::Extension(ext_id) = &self.runner
+            && let Err(err) = backend(cx)
+                .ext_host
+                .validate_extension_sign_in_url(ext_id, url)
+        {
+            tracing::warn!(ext_id = %ext_id, "blocked extension browser sign-in URL: {err:#}");
+            self.error = Some(format!("{err:#}").into());
+            cx.notify();
+            return;
+        }
         cx.open_url(url);
         if capture.is_some() {
             self.start_watching(window, cx);
@@ -545,15 +612,16 @@ impl LoginDialog {
         self.submitting = true;
         self.error = None;
         cx.notify();
-        let runner = self.runner;
+        let runner = self.runner.clone();
         let slot = self.slot.clone();
         let b = irori_ui::backend(cx);
+        let task_runner = runner.clone();
         let task = irori_ui::run(cx, async move {
             let user = store.account_login(slot.as_deref(), &text).await?;
-            if let Err(e) = b.sync_store_playtime_for(runner).await {
+            if let Err(e) = b.sync_store_playtime_for(&task_runner).await {
                 tracing::warn!(
                     "syncing {} playtime after sign-in: {e:#}",
-                    runner.store_name()
+                    task_runner.store_name()
                 );
             }
             Ok(user)
@@ -566,15 +634,15 @@ impl LoginDialog {
                     Ok(user) => {
                         this.close(cx);
                         window.close_dialog(cx);
-                        irori_ui::backend(cx).forget_expired_login(runner);
+                        irori_ui::backend(cx).forget_expired_login(&runner);
                         let name = user.display_name.trim();
-                        let store = login_name(runner);
+                        let store = login_name(&runner, cx);
                         let message = if name.is_empty() {
-                            t_args("manage.login.signed_in", &[("store", store)])
+                            t_args("manage.login.signed_in", &[("store", store.as_ref())])
                         } else {
                             t_args(
                                 "manage.login.signed_in_as",
-                                &[("store", store), ("name", name)],
+                                &[("store", store.as_ref()), ("name", name)],
                             )
                         };
                         notify_success(message, window, cx);

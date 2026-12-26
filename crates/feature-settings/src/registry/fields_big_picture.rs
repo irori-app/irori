@@ -1,8 +1,8 @@
 //! Registry specs for Big Picture settings (hosted under `General -> App`).
 
 use super::options::{
-    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS, NEEDS_GAME_PREVIEWS,
-    NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
+    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, BP_BACKDROP_BLUR, IDLE_SCREEN, NAV_SOUNDS,
+    NEEDS_GAME_PREVIEWS, NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
 };
 use super::types::{
     CustomKind,
@@ -23,6 +23,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.bp_layout.tip")
     .keywords(&[
+        "big screen",
         "big picture",
         "layout",
         "shelves",
@@ -39,6 +40,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.bp_cover_shape.tip")
     .keywords(&[
+        "big screen",
         "big picture",
         "cover",
         "shape",
@@ -56,6 +58,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.bp_theme.tip")
     .keywords(&[
+        "big screen",
         "big picture",
         "theme",
         "noir",
@@ -70,6 +73,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.bp_accent.tip")
     .keywords(&[
+        "big screen",
         "big picture",
         "accent",
         "color",
@@ -83,7 +87,46 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.bp_expand_cover.tip")
-    .keywords(&["big picture", "expand", "cover", "banner", "shelves"]),
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "expand",
+        "cover",
+        "banner",
+        "shelves",
+    ]),
+    bp(
+        "iroriBigPicture.backdropBlur",
+        "settings.field.bp_backdrop_blur.label",
+        Choice(BP_BACKDROP_BLUR),
+    )
+    .tooltip("settings.field.bp_backdrop_blur.tip")
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "backdrop",
+        "background",
+        "artwork",
+        "blur",
+        "soft",
+        "crisp",
+    ]),
+    bp(
+        "iroriBigPicture.backdropOpacity",
+        "settings.field.bp_backdrop_opacity.label",
+        Custom(CustomKind::Percent),
+    )
+    .tooltip("settings.field.bp_backdrop_opacity.tip")
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "backdrop",
+        "background",
+        "artwork",
+        "opacity",
+        "dim",
+        "fade",
+    ]),
     bp(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",
@@ -91,6 +134,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.ui_big_picture_scale.tip")
     .keywords(&[
+        "big screen",
         "big picture",
         "tv",
         "console",
@@ -104,7 +148,13 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.start_in_console_mode.tip")
-    .keywords(&["console", "gamepad", "fullscreen", "big picture"]),
+    .keywords(&[
+        "console",
+        "gamepad",
+        "fullscreen",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriUi.bigPictureInGameMode",
         "settings.field.big_picture_in_game_mode.label",
@@ -116,6 +166,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "game mode",
         "gamescope",
         "console",
+        "big screen",
         "big picture",
     ]),
     bp(
@@ -124,14 +175,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.big_picture_on_controller.tip")
-    .keywords(&["controller", "gamepad", "console", "big picture", "connect"]),
+    .keywords(&[
+        "controller",
+        "gamepad",
+        "console",
+        "big screen",
+        "big picture",
+        "connect",
+    ]),
     bp(
         "iroriUi.bigPictureFullscreen",
         "settings.field.big_picture_fullscreen.label",
         Toggle,
     )
     .tooltip("settings.field.big_picture_fullscreen.help")
-    .keywords(&["fullscreen", "window", "console", "big picture"]),
+    .keywords(&[
+        "fullscreen",
+        "window",
+        "console",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriBigPicture.sounds",
         "settings.field.nav_sounds.label",
@@ -144,6 +208,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "audio",
         "beep",
         "navigation",
+        "big screen",
         "big picture",
     ]),
     bp(
@@ -152,7 +217,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Text(TextKind::Number { min: 1, max: 100 }),
     )
     .tooltip("settings.field.nav_sound_volume.help")
-    .keywords(&["sound", "volume", "loudness", "big picture"]),
+    .keywords(&["sound", "volume", "loudness", "big screen", "big picture"]),
     bp(
         "iroriBigPicture.customSoundPack",
         "settings.field.bp_sound_pack.label",
@@ -165,6 +230,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "audioloader",
         "wav",
         "custom",
+        "big screen",
         "big picture",
     ]),
     bp(
@@ -179,6 +245,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "attract",
         "slideshow",
         "dim",
+        "big screen",
         "big picture",
     ]),
     bp(
@@ -187,7 +254,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Choice(IDLE_SCREEN),
     )
     .tooltip("settings.field.idle_screen.tip")
-    .keywords(&["idle", "screensaver", "slideshow", "dim", "big picture"]),
+    .keywords(&[
+        "idle",
+        "screensaver",
+        "slideshow",
+        "dim",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriAmbientMedia.scope",
         "settings.field.ambient_scope.label",
@@ -199,6 +273,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "ambient",
         "preview",
         "audio",
+        "big screen",
         "big picture",
         "desktop",
     ]),
@@ -208,7 +283,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.game_previews.tip")
-    .keywords(&["video", "preview", "hover", "autoplay", "big picture"]),
+    .keywords(&[
+        "video",
+        "preview",
+        "hover",
+        "autoplay",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriAmbientMedia.previewDelayMs",
         "settings.field.preview_delay.label",
@@ -216,7 +298,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .requires(NEEDS_GAME_PREVIEWS)
     .tooltip("settings.field.preview_delay.tip")
-    .keywords(&["preview", "delay", "wait", "hover", "big picture"]),
+    .keywords(&[
+        "preview",
+        "delay",
+        "wait",
+        "hover",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriAmbientMedia.storeTrailerFallback",
         "settings.field.store_trailers.label",
@@ -230,6 +319,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "steam",
         "preview",
         "video",
+        "big screen",
         "big picture",
     ]),
     bp(
@@ -239,7 +329,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .requires(NEEDS_GAME_PREVIEWS)
     .tooltip("settings.field.preview_sound.tip")
-    .keywords(&["preview", "sound", "audio", "mute", "big picture"]),
+    .keywords(&[
+        "preview",
+        "sound",
+        "audio",
+        "mute",
+        "big screen",
+        "big picture",
+    ]),
     bp(
         "iroriAmbientMedia.previewVolume",
         "settings.field.preview_volume.label",
@@ -247,7 +344,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .requires(NEEDS_PREVIEW_SOUND)
     .tooltip("settings.field.preview_volume.tip")
-    .keywords(&["preview", "volume", "audio", "big picture"]),
+    .keywords(&["preview", "volume", "audio", "big screen", "big picture"]),
     bp(
         "iroriAmbientMedia.collectionMusic",
         "settings.field.collection_music.label",
