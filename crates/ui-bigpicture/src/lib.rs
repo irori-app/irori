@@ -52,7 +52,8 @@ use irori_ui::nav::{self, navigator};
 pub use backdrop_style::{
     ART_OPACITY, BACKDROP_OPACITY_PRESETS, BackdropArtInputs, BackdropArtSource, BackdropBlur,
     BackdropViewKind, REDUCE_TRANSPARENCY_VEIL, ResolvedBackdropArt, VEIL, art_opacity,
-    backdrop_opacity_label, pack_dim_to_opacity_pct, resolve_backdrop_art, resolve_backdrop_source,
+    backdrop_opacity_label, pack_dim_to_opacity_pct, pack_game_art_params, resolve_backdrop_art,
+    resolve_backdrop_source,
 };
 pub use colors::Colors;
 pub use glyphs::{GlyphAssetFormat, GlyphFamily, GlyphPackCache};

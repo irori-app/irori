@@ -1,13 +1,15 @@
 //! Pure blur and opacity compositing policy for Big Picture game artwork
 //! backdrops across Home, Library, and Game Details.
 //!
-//! Combines artwork defaults and explicit `BigPicturePrefs` settings with WCAG 2.1 top-bar
+//! Composes cleanly with declarative pack v2 `WallpaperSpec::GameArt` defaults,
+//! explicit `BigPicturePrefs` settings, `BpUserOverrides`, WCAG 2.1 top-bar
 //! legibility clamping (`strongest_legible_weight`), and `reduce_transparency`
 //! accessibility floors. Reuses existing disk-cached `AmbientBlur::Standard`
 //! (sigma 1.1) and `AmbientBlur::Soft` (sigma 4.0) with zero extra idle CPU or
 //! GPU cost.
 
 use gpui_kit::{Hsla, SharedString};
+use irori_packs::manifest::WallpaperSpec;
 use irori_ui::art::AmbientBlur;
 use irori_ui::components::strongest_legible_weight;
 use irori_ui::i18n::t;
@@ -140,6 +142,16 @@ pub fn pack_dim_to_opacity_pct(dim: f32) -> Option<u8> {
     }
     let clamped = dim.clamp(0.0, 0.95);
     Some(((1.0 - clamped) * 100.0).round().clamp(0.0, 100.0) as u8)
+}
+
+/// Extract `(blur_px, dim)` from a pack's optional [`WallpaperSpec`] when it
+/// targets game artwork (`WallpaperSpec::GameArt`). Non-art wallpapers return
+/// `None` so solid/gradient/image wallpapers stay independent.
+pub fn pack_game_art_params(spec: Option<&WallpaperSpec>) -> Option<(Option<f32>, Option<f32>)> {
+    match spec {
+        Some(WallpaperSpec::GameArt { blur_px, dim }) => Some((*blur_px, *dim)),
+        _ => None,
+    }
 }
 
 /// Which Big Picture view is painting the game artwork backdrop.

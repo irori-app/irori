@@ -337,3 +337,96 @@ fn focus_knobs_clamp_extreme_or_nan_values() {
     }));
     assert_eq!(nan_fallback, ResolvedFocusStyle::default());
 }
+
+#[test]
+fn backdrop_blur_and_opacity_compose_with_pack_game_art_precedence() {
+    use crate::backdrop_style::{BackdropArtSource, BackdropBlur, BackdropViewKind};
+    use irori_packs::manifest::WallpaperSpec;
+    use irori_ui::art::AmbientBlur;
+
+    let bp = BigPicturePackConfig {
+        background: Some(WallpaperSpec::GameArt {
+            blur_px: Some(24.0),
+            dim: Some(0.35),
+        }),
+        ..Default::default()
+    };
+    let seed = ember_seed();
+
+    // 1. Pack defaults apply when prefs and overrides are Auto/None.
+    let from_pack = ResolvedBpPack::resolve(
+        base_dark_colors(),
+        BpPackResolveInput {
+            pack_id: "community.art",
+            seed: &seed,
+            bp_config: Some(&bp),
+            controls: &DerivationControls::default(),
+            prefs: &BigPicturePrefs::default(),
+            overrides: &BpUserOverrides::default(),
+            system_dark: Some(true),
+            game_art_accent: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(from_pack.backdrop_blur, BackdropBlur::Soft);
+    assert_eq!(from_pack.backdrop_opacity, Some(65));
+    let home_art = from_pack.resolve_backdrop_art(BackdropViewKind::Home, false, None);
+    assert_eq!(
+        home_art.source,
+        BackdropArtSource::Ambient(AmbientBlur::Soft)
+    );
+    assert!((home_art.image_opacity - 0.65).abs() < 1e-4);
+
+    // 2. Explicit BigPicturePrefs win over pack GameArt defaults.
+    let prefs = BigPicturePrefs {
+        backdrop_blur: Some("standard".into()),
+        backdrop_opacity: Some(40),
+        ..BigPicturePrefs::default()
+    };
+    let from_prefs = ResolvedBpPack::resolve(
+        base_dark_colors(),
+        BpPackResolveInput {
+            pack_id: "community.art",
+            seed: &seed,
+            bp_config: Some(&bp),
+            controls: &DerivationControls::default(),
+            prefs: &prefs,
+            overrides: &BpUserOverrides::default(),
+            system_dark: Some(true),
+            game_art_accent: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(from_prefs.backdrop_blur, BackdropBlur::Standard);
+    assert_eq!(from_prefs.backdrop_opacity, Some(40));
+
+    // 3. Explicit BpUserOverrides win over both prefs and pack defaults.
+    let overrides = BpUserOverrides {
+        backdrop_blur: Some(BackdropBlur::Off),
+        backdrop_opacity: Some(100),
+        ..Default::default()
+    };
+    let from_override = ResolvedBpPack::resolve(
+        base_dark_colors(),
+        BpPackResolveInput {
+            pack_id: "community.art",
+            seed: &seed,
+            bp_config: Some(&bp),
+            controls: &DerivationControls::default(),
+            prefs: &prefs,
+            overrides: &overrides,
+            system_dark: Some(true),
+            game_art_accent: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(from_override.backdrop_blur, BackdropBlur::Off);
+    assert_eq!(from_override.backdrop_opacity, Some(100));
+    let details_art = from_override.resolve_backdrop_art(
+        BackdropViewKind::GameDetails { subview: false },
+        false,
+        None,
+    );
+    assert_eq!(details_art.source, BackdropArtSource::Crisp);
+    assert!((details_art.image_opacity - 1.0).abs() < 1e-4);
+}
