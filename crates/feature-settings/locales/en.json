@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Hero banner strength",
   "settings.field.ui_hero_banner_strength.tip": "Adjusts game page hero banner visibility; 0% hides the banner artwork.",
   "settings.field.ui_show_hero_logos.label": "Game logos",
-  "settings.field.ui_show_hero_logos.tip": "Shows each game's logo artwork above the action bar instead of plain title text."
+  "settings.field.ui_show_hero_logos.tip": "Shows each game's logo artwork above the action bar instead of plain title text.",
+  "settings.field.ui_animated_artwork.label": "Animated artwork",
+  "settings.field.ui_animated_artwork.tip": "Play animated GIF and WebP covers and banners. Pauses automatically when Irori is unfocused, hidden, running a game, or Reduce motion is on.",
+  "settings.option.animated_artwork.off": "Off",
+  "settings.option.animated_artwork.hover": "Hover or focus",
+  "settings.option.animated_artwork.always": "Always"
 }

@@ -63,6 +63,15 @@ pub(super) const THEME_MODE: &[ChoiceOption] = &[
     str_opt("light", "settings.option.theme_mode.light"),
 ];
 
+pub(super) const ANIMATED_ARTWORK: &[ChoiceOption] = &[
+    str_opt("off", "settings.option.animated_artwork.off"),
+    str_opt(
+        "hover_or_selection",
+        "settings.option.animated_artwork.hover",
+    ),
+    str_opt("always", "settings.option.animated_artwork.always"),
+];
+
 pub(super) const TRANSLUCENCY: &[ChoiceOption] = &[
     str_opt("auto", "settings.option.translucency.auto"),
     str_opt("off", "settings.option.translucency.off"),

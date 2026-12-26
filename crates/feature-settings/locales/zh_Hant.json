@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "頂部橫幅強度",
   "settings.field.ui_hero_banner_strength.tip": "調整遊戲頁面頂部橫幅的可見度；設為 0% 會隱藏橫幅圖片。",
   "settings.field.ui_show_hero_logos.label": "遊戲標誌",
-  "settings.field.ui_show_hero_logos.tip": "在操作列上方顯示遊戲標誌圖像，而非純文字標題。"
+  "settings.field.ui_show_hero_logos.tip": "在操作列上方顯示遊戲標誌圖像，而非純文字標題。",
+  "settings.field.ui_animated_artwork.label": "動態封面與橫幅",
+  "settings.field.ui_animated_artwork.tip": "播放動態 GIF 與 WebP 封面與橫幅。當 Irori 失去焦點、隱藏、執行遊戲或開啟減少動態效果時會自動暫停。",
+  "settings.option.animated_artwork.off": "關閉",
+  "settings.option.animated_artwork.hover": "懸停或選取時",
+  "settings.option.animated_artwork.always": "一律"
 }

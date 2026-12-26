@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Výraznost banneru hry",
   "settings.field.ui_hero_banner_strength.tip": "Upravuje viditelnost horního banneru na stránce hry; 0 % obrázek skryje.",
   "settings.field.ui_show_hero_logos.label": "Loga her",
-  "settings.field.ui_show_hero_logos.tip": "Zobrazí logo hry nad panelem akcí místo obyčejného textu názvu."
+  "settings.field.ui_show_hero_logos.tip": "Zobrazí logo hry nad panelem akcí místo obyčejného textu názvu.",
+  "settings.field.ui_animated_artwork.label": "Animovaná grafika",
+  "settings.field.ui_animated_artwork.tip": "Přehrávat animované obaly a bannery GIF a WebP. Automaticky se pozastaví, když je Irori na pozadí, skryté, běží hra nebo je zapnuto Omezení pohybu.",
+  "settings.option.animated_artwork.off": "Vypnuto",
+  "settings.option.animated_artwork.hover": "Najetí nebo výběr",
+  "settings.option.animated_artwork.always": "Vždy"
 }

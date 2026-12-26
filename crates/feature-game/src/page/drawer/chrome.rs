@@ -77,7 +77,8 @@ impl GamePage {
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let image = match game.hero_art() {
+        let hero_url = game.hero_art();
+        let image = match hero_url {
             Some(url) => art_image(url, HERO_WIDTH, false, cx),
             None => ArtImage::Missing,
         };
@@ -195,7 +196,11 @@ impl GamePage {
             .shadow_lg()
             .border_1()
             .border_color(cover_edge)
-            .child(GameCover::new(game.clone()).width(rems(DRAWER_COVER_REM)));
+            .child(
+                GameCover::new(game.clone())
+                    .width(rems(DRAWER_COVER_REM))
+                    .animated_active(true),
+            );
         let meta = self.render_meta_line(game, cx);
         let identity = h_flex().w_full().items_end().gap_3().child(cover).child(
             v_flex()
@@ -214,25 +219,7 @@ impl GamePage {
                 .children(meta.map(|m| xs(m, self.ink.muted).line_clamp(1))),
         );
         let top_radius = rems(DRAWER_RADIUS_REM);
-        let backdrop_layer: AnyElement = match image {
-            ArtImage::Ready(img) => img
-                .image_cache(&self.image_cache)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded_t(top_radius)
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            other => fill_layer()
-                .rounded_t(top_radius)
-                .overflow_hidden()
-                .child(match other {
-                    ArtImage::Loading => art_loading(),
-                    _ => art_missing(cx),
-                })
-                .into_any_element(),
-        };
+        let backdrop_layer = self.render_drawer_backdrop(image, hero_url, top_radius, cx);
         div()
             .relative()
             .w_full()
@@ -259,6 +246,52 @@ impl GamePage {
                     .child(identity),
             )
             .into_any_element()
+    }
+
+    fn render_drawer_backdrop(
+        &self,
+        image: ArtImage,
+        hero_url: Option<&str>,
+        top_radius: gpui_kit::Rems,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match image {
+            ArtImage::Ready(img) => {
+                let anim = hero_url.and_then(|u| {
+                    irori_ui::animated_backdrop::animated_art_overlay(
+                        u,
+                        (HERO_WIDTH, HERO_WIDTH),
+                        true,
+                        gpui_kit::Pixels::ZERO,
+                        ObjectFit::Cover,
+                        1.0,
+                        cx,
+                    )
+                });
+                fill_layer()
+                    .rounded_t(top_radius)
+                    .overflow_hidden()
+                    .child(
+                        img.image_cache(&self.image_cache)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .rounded_t(top_radius)
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .children(anim)
+                    .into_any_element()
+            }
+            other => fill_layer()
+                .rounded_t(top_radius)
+                .overflow_hidden()
+                .child(match other {
+                    ArtImage::Loading => art_loading(),
+                    _ => art_missing(cx),
+                })
+                .into_any_element(),
+        }
     }
 
     /// Centered circular SVG icon links for store page, compatibility sources,

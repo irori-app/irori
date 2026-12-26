@@ -72,6 +72,7 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
         backdrop_override: None,
         backdrop_blur: BackdropBlur::Auto,
         backdrop_opacity: None,
+        animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
         shelves_override: None,
         ix: 0,
         history: Vec::new(),

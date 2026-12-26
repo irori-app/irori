@@ -183,6 +183,7 @@ pub fn clear_art_store_cache(cx: &mut App) {
     if let Some(store) = cx.try_global::<ArtStoreHandle>().map(|h| h.0.clone()) {
         store.update(cx, |s, _| s.clear_volatile());
     }
+    crate::animated_backdrop::clear_cache(cx);
 }
 
 pub(crate) fn install(cx: &mut App) {
@@ -531,6 +532,7 @@ impl ArtStore {
             return;
         }
         let url_list: Vec<String> = urls.iter().cloned().collect();
+        crate::animated_backdrop::forget_urls(&url_list, cx);
         let job = backend(cx).spawn_blocking(move || {
             irori_services::art_cache::paths::forget_files(&url_list);
             irori_services_media_tuning::logo_art::forget_logo_files(&url_list);
@@ -597,6 +599,7 @@ impl ArtStore {
         self.aspects.clear();
         self.aspects_by_digest.clear();
         self.shown.clear();
+        crate::animated_backdrop::clear_cache(cx);
         cx.notify();
     }
 

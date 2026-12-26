@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Intensitate banner joc",
   "settings.field.ui_hero_banner_strength.tip": "Reglează vizibilitatea bannerului de pe pagina jocului; 0% ascunde imaginea.",
   "settings.field.ui_show_hero_logos.label": "Sigle jocuri",
-  "settings.field.ui_show_hero_logos.tip": "Afișează sigla jocului deasupra barei de acțiuni în locul titlului text."
+  "settings.field.ui_show_hero_logos.tip": "Afișează sigla jocului deasupra barei de acțiuni în locul titlului text.",
+  "settings.field.ui_animated_artwork.label": "Grafică animată",
+  "settings.field.ui_animated_artwork.tip": "Redă coperți și bannere animate GIF și WebP. Se pune automat pe pauză când Irori nu este focalizat, este ascuns, rulează un joc sau Reducere mișcare este activă.",
+  "settings.option.animated_artwork.off": "Oprit",
+  "settings.option.animated_artwork.hover": "La trecere sau selecție",
+  "settings.option.animated_artwork.always": "Întotdeauna"
 }

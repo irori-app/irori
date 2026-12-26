@@ -40,9 +40,9 @@ use parts::ellipsize_caption;
 pub use sources::shown;
 use sources::web_search_suffix;
 pub use sources::{
-    ART_PICKER_CONTEXT, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle, gamedb_images,
-    igdb_images, launchbox_images, lutris_images, pick_game, search_outcome, source_counts,
-    steam_images, step_cursor, vndb_images, web_search_query,
+    ART_PICKER_CONTEXT, ArtAnimationFilter, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle,
+    gamedb_images, igdb_images, launchbox_images, lutris_images, pick_game, search_outcome,
+    source_counts, steam_images, step_cursor, vndb_images, web_search_query,
 };
 pub(crate) use sources::{ArtKindExt, ArtSourceExt, art_kind_title};
 
@@ -102,6 +102,9 @@ pub struct ArtPicker {
     captions: HashMap<String, SharedString>,
     _task: Option<Task<()>>,
     filter: Option<ArtSource>,
+    anim_filter: ArtAnimationFilter,
+    active_sgdb_game: Option<SgdbGame>,
+    hovered_tile: Option<usize>,
     sizes: HashMap<String, (u32, u32)>,
     _sizes_task: Option<Task<()>>,
     cursor: Option<usize>,
@@ -352,6 +355,9 @@ impl ArtPicker {
             captions: HashMap::new(),
             _task: None,
             filter: None,
+            anim_filter: ArtAnimationFilter::All,
+            active_sgdb_game: None,
+            hovered_tile: None,
             sizes: HashMap::new(),
             _sizes_task: None,
             cursor: None,
@@ -378,6 +384,30 @@ impl ArtPicker {
         self.sync_filtered_indices();
     }
 
+    pub(super) fn set_anim_filter(
+        &mut self,
+        anim_filter: ArtAnimationFilter,
+        cx: &mut Context<Self>,
+    ) {
+        if self.anim_filter == anim_filter {
+            return;
+        }
+        self.anim_filter = anim_filter;
+        self.cursor = None;
+        if self.source == ArtSource::SteamGridDb
+            && let Some(game) = self.active_sgdb_game.clone()
+        {
+            self.load_images(game, cx);
+            return;
+        }
+        if self.source == ArtSource::All && anim_filter == ArtAnimationFilter::Animated {
+            self.search(cx);
+            return;
+        }
+        self.sync_filtered_indices();
+        cx.notify();
+    }
+
     fn sync_filtered_indices(&mut self) {
         self.filtered_indices.clear();
         if let Phase::Images(_, found) = &self.phase {
@@ -385,7 +415,10 @@ impl ArtPicker {
                 found
                     .iter()
                     .enumerate()
-                    .filter(|(_, item)| self.filter.is_none_or(|s| s == item.source))
+                    .filter(|(_, item)| {
+                        self.filter.is_none_or(|s| s == item.source)
+                            && self.anim_filter.matches(item)
+                    })
                     .map(|(ix, _)| ix),
             );
         }

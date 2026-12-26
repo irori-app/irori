@@ -136,11 +136,14 @@ fn cleared_sideload_cover_does_not_bleed_background_into_cover_slot() {
 fn only_images_are_accepted() {
     assert!(is_image(Path::new("/a/b/Cover.PNG")));
     assert!(is_image(Path::new("shot.webp")));
+    assert!(is_image(Path::new("cover.gif")));
+    assert!(is_image(Path::new("BANNER.GIF")));
     assert!(!is_image(Path::new("game.exe")));
     assert!(!is_image(Path::new("icon.ico")));
     assert!(!is_image(Path::new("noext")));
 
     assert!(is_icon_file(Path::new("icon.png")));
+    assert!(is_icon_file(Path::new("icon.gif")));
     assert!(is_icon_file(Path::new("icon.ICO")));
     assert!(is_icon_file(Path::new("GTAIV.EXE")));
     assert!(!is_icon_file(Path::new("readme.txt")));

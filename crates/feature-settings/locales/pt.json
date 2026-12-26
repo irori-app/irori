@@ -3664,5 +3664,10 @@
   "settings.field.ui_hero_banner_strength.label": "Intensidade do banner",
   "settings.field.ui_hero_banner_strength.tip": "Ajusta a visibilidade do banner na página do jogo; 0% oculta a imagem.",
   "settings.field.ui_show_hero_logos.label": "Logótipos de jogos",
-  "settings.field.ui_show_hero_logos.tip": "Mostra o logótipo do jogo acima da barra de ações em vez do título em texto."
+  "settings.field.ui_show_hero_logos.tip": "Mostra o logótipo do jogo acima da barra de ações em vez do título em texto.",
+  "settings.field.ui_animated_artwork.label": "Arte animada",
+  "settings.field.ui_animated_artwork.tip": "Reproduz capas e faixas animadas em GIF e WebP. Pausa automaticamente quando o Irori está desfocado, oculto, a executar um jogo ou com Reduzir movimento ativo.",
+  "settings.option.animated_artwork.off": "Desativado",
+  "settings.option.animated_artwork.hover": "Ao passar ou focar",
+  "settings.option.animated_artwork.always": "Sempre"
 }

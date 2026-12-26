@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Oprește",
   "bigpicture.wifi.turn_on": "Pornește",
   "bigpicture.wifi.unavailable": "Niciun adaptor Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Indisponibil"
+  "bigpicture.wifi.unavailable_short": "Indisponibil",
+  "bigpicture.editor.animated_art": "Grafică animată",
+  "bigpicture.editor.animated_art_off": "Oprit",
+  "bigpicture.editor.animated_art_hover": "La trecere sau selecție",
+  "bigpicture.editor.animated_art_always": "Întotdeauna"
 }

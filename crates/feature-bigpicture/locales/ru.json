@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Выключить",
   "bigpicture.wifi.turn_on": "Включить",
   "bigpicture.wifi.unavailable": "Нет адаптера Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Недоступно"
+  "bigpicture.wifi.unavailable_short": "Недоступно",
+  "bigpicture.editor.animated_art": "Анимированные обложки",
+  "bigpicture.editor.animated_art_off": "Выкл.",
+  "bigpicture.editor.animated_art_hover": "При наведении или выборе",
+  "bigpicture.editor.animated_art_always": "Всегда"
 }

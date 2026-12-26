@@ -15,8 +15,20 @@ fn filter_query() {
     let f = ImageFilter {
         dimensions: vec!["600x900".into(), "342x482".into()],
         styles: vec!["alternate".into()],
+        types: Vec::new(),
     };
     assert_eq!(f.query(), "?dimensions=600x900%2C342x482&styles=alternate");
+    let anim = ImageFilter {
+        dimensions: vec!["600x900".into()],
+        styles: Vec::new(),
+        types: vec!["static".into(), "animated".into()],
+    };
+    assert_eq!(anim.query(), "?dimensions=600x900&types=static%2Canimated");
+    let only_anim = ImageFilter {
+        types: vec!["animated".into()],
+        ..Default::default()
+    };
+    assert_eq!(only_anim.query(), "?types=animated");
 }
 
 #[test]
@@ -43,11 +55,19 @@ fn envelopes() {
     assert_eq!(imgs[0].thumb, "https://x/t.png");
     assert_eq!(imgs[0].size(), None);
     let sized: Vec<SgdbImage> = unwrap_envelope(
-        br#"{"success":true,"data":[{"id":6,"url":"u","thumb":"t","width":600,"height":900}]}"#,
+        br#"{"success":true,"data":[{"id":6,"url":"u","thumb":"t","width":600,"height":900,"mime":"image/webp"}]}"#,
         "grids",
     )
     .unwrap();
     assert_eq!(sized[0].size(), Some((600, 900)));
+    assert!(sized[0].is_animated());
+    assert!(!imgs[0].is_animated());
+    let gif_url: Vec<SgdbImage> = unwrap_envelope(
+        br#"{"success":true,"data":[{"id":7,"url":"https://cdn2.steamgriddb.com/grid/a.gif","thumb":"t"}]}"#,
+        "grids",
+    )
+    .unwrap();
+    assert!(gif_url[0].is_animated());
     let err = unwrap_envelope::<Vec<SgdbGame>>(
         br#"{"success":false,"errors":["Game not found"]}"#,
         "grids",
@@ -124,6 +144,14 @@ async fn resolve_missing_art_uses_steam_id_and_only_fetches_empty_slots() {
         Some("https://cdn2.steamgriddb.com/grid/2.png")
     );
     assert!(info.art_background.is_none());
+    assert!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.path.starts_with("/grids/") || r.path.starts_with("/logos/"))
+            .all(|r| r.path.contains("types=static")),
+        "auto gap-fill must query types=static only"
+    );
 
     // Second call replays cached per-slot hits and misses with zero HTTP traffic.
     let before = server.requests().len();

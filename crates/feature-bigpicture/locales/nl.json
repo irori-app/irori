@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Uitschakelen",
   "bigpicture.wifi.turn_on": "Inschakelen",
   "bigpicture.wifi.unavailable": "Geen Wi-Fi-adapter",
-  "bigpicture.wifi.unavailable_short": "Niet beschikbaar"
+  "bigpicture.wifi.unavailable_short": "Niet beschikbaar",
+  "bigpicture.editor.animated_art": "Geanimeerde illustraties",
+  "bigpicture.editor.animated_art_off": "Uit",
+  "bigpicture.editor.animated_art_hover": "Aanwijzen of focus",
+  "bigpicture.editor.animated_art_always": "Altijd"
 }

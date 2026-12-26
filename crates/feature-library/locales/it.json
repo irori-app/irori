@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Sfocatura",
   "library.look.bg_blur_soft": "Morbida",
   "library.look.bg_blur_standard": "Predefinita",
-  "library.look.bg_blur_sharp": "Nitida"
+  "library.look.bg_blur_sharp": "Nitida",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Tutto",
+  "library.art.filter_static": "Statico",
+  "library.art.filter_animated": "Animato"
 }

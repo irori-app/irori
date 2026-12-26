@@ -293,6 +293,7 @@ pub enum EditorRow {
     Backdrop,
     BackdropBlur,
     BackdropOpacity,
+    AnimatedArtwork,
     HomeShelves,
     SoundPack,
     Reset,
@@ -307,6 +308,7 @@ impl EditorRow {
             EditorRow::ExpandCover => "bp-editor-expand-cover".into(),
             EditorRow::BackdropBlur => "bp-editor-backdrop-blur".into(),
             EditorRow::BackdropOpacity => "bp-editor-backdrop-opacity".into(),
+            EditorRow::AnimatedArtwork => "bp-editor-animated-art".into(),
             EditorRow::SoundPack => "bp-editor-sound-pack".into(),
             other => format!("bp-editor-{other:?}").to_lowercase().into(),
         }
@@ -323,6 +325,7 @@ impl EditorRow {
             EditorRow::Backdrop => "bigpicture.editor.backdrop",
             EditorRow::BackdropBlur => "bigpicture.editor.backdrop_blur",
             EditorRow::BackdropOpacity => "bigpicture.editor.backdrop_opacity",
+            EditorRow::AnimatedArtwork => "bigpicture.editor.animated_art",
             EditorRow::HomeShelves => "bigpicture.editor.home_shelves",
             EditorRow::SoundPack => "bigpicture.editor.sound_pack",
             EditorRow::Reset => "bigpicture.editor.reset_defaults",
