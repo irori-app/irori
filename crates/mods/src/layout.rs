@@ -159,7 +159,7 @@ fn is_content_anchor(
             if root_has_dir(game_dir, mod_tree, name)
                 || lower == "fomod"
                 || MOD_LOADER_ROOTS.contains(&lower.as_str())
-                || is_recomp_mods_dir(dir, name)
+                || is_recomp_mods_dir(dir, name, game_dir, mod_tree, data)
             {
                 return true;
             }
@@ -186,7 +186,7 @@ fn is_content_anchor(
     }
     unreal_prefix(top, game_dir).is_some()
         || psarc_prefix(top, game_dir).is_some()
-        || recomp_prefix(dir, top, game_dir).is_some()
+        || recomp_prefix(dir, top, game_dir, mod_tree, data).is_some()
         || marker_prefix(top, game_dir, mod_tree).is_some()
 }
 
@@ -399,31 +399,75 @@ pub fn recomp_mods_dir(game_dir: &Path) -> String {
         .unwrap_or_else(|| "mods".to_string())
 }
 
-fn has_mod_ini(top: &[(String, bool)]) -> bool {
-    top.iter()
-        .any(|(n, is_dir)| !*is_dir && n.eq_ignore_ascii_case("mod.ini"))
+/// Whether `top` contains entries signaling a non-recomp game root, mod loader,
+/// Bethesda, Unreal, or PSARC layout that must not be rerouted into `mods/`.
+fn has_non_recomp_content(
+    top: &[(String, bool)],
+    game_dir: &Path,
+    mod_tree: &ModTree,
+    data: Option<&str>,
+) -> bool {
+    let is_unreal = unreal_project(game_dir).is_some();
+    let is_psarc_game = psarc_dir(game_dir).is_some();
+    for (name, is_dir) in top {
+        let lower = name.to_ascii_lowercase();
+        if *is_dir {
+            if root_has_dir(game_dir, mod_tree, name)
+                || lower == "fomod"
+                || MOD_LOADER_ROOTS.contains(&lower.as_str())
+            {
+                return true;
+            }
+            if let Some(d) = data
+                && (DATA_FOLDERS.contains(&lower.as_str()) || game_has_dir(&game_dir.join(d), name))
+            {
+                return true;
+            }
+        } else if root_has_file(game_dir, mod_tree, name)
+            || is_root_loader_binary(name)
+            || (data.is_some() && is_bethesda_plugin(name))
+            || (is_unreal && is_unreal_package(name))
+            || (is_psarc_game && is_psarc(name))
+        {
+            return true;
+        }
+    }
+    unreal_prefix(top, game_dir).is_some()
+        || psarc_prefix(top, game_dir).is_some()
+        || marker_prefix(top, game_dir, mod_tree).is_some()
 }
 
 /// Whether `dir/name` is a `mods/` directory holding standalone recompilation
 /// packages (`.nrm`, `.otr`, `.o2r`) or HedgeModManager-style `<folder>/mod.ini`
 /// mods.
-fn is_recomp_mods_dir(dir: &Path, name: &str) -> bool {
+fn is_recomp_mods_dir(
+    dir: &Path,
+    name: &str,
+    game_dir: &Path,
+    mod_tree: &ModTree,
+    data: Option<&str>,
+) -> bool {
     if !name.eq_ignore_ascii_case("mods") {
         return false;
     }
-    let inside = entries(&dir.join(name));
+    let mods_path = dir.join(name);
+    let inside = entries(&mods_path);
     inside.iter().any(|(child, is_dir)| {
         if *is_dir {
-            has_mod_ini(&entries(&dir.join(name).join(child)))
+            let child_dir = mods_path.join(child);
+            let child_top = entries(&child_dir);
+            parse_hedge_mod_ini(&child_dir, &child_top).is_some()
+                && !has_non_recomp_content(&child_top, game_dir, mod_tree, data)
         } else {
             crate::recomp::is_standalone_package_name(child)
         }
     })
 }
 
-/// Read `Title=...` from a HedgeModManager-style `mod.ini` (`[Desc]` section)
-/// and sanitize it as a safe single folder name.
-fn mod_ini_title_folder(dir: &Path, top: &[(String, bool)]) -> Option<String> {
+/// Parse a HedgeModManager-style `mod.ini` file (must contain a `[Desc]` or
+/// `[Main]` section header). Returns `Some(title_folder)` when recognized,
+/// where `title_folder` is the sanitized `[Desc] Title=...` value if present.
+fn parse_hedge_mod_ini(dir: &Path, top: &[(String, bool)]) -> Option<Option<String>> {
     let (ini_name, _) = top
         .iter()
         .find(|(n, is_dir)| !*is_dir && n.eq_ignore_ascii_case("mod.ini"))?;
@@ -431,17 +475,28 @@ fn mod_ini_title_folder(dir: &Path, top: &[(String, bool)]) -> Option<String> {
     let file = std::fs::File::open(dir.join(ini_name)).ok()?;
     std::io::Read::read_to_end(&mut std::io::Read::take(file, 64 * 1024), &mut buf).ok()?;
     let text = String::from_utf8_lossy(&buf);
-    let mut in_desc = true;
+    let mut is_hedge_ini = false;
+    let mut in_desc = false;
+    let mut title: Option<String> = None;
     for raw_line in text.lines() {
         let line = raw_line.trim().trim_start_matches('\u{feff}');
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
             continue;
         }
         if let Some(section) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            in_desc = section.trim().eq_ignore_ascii_case("desc");
+            let sec = section.trim();
+            if sec.eq_ignore_ascii_case("desc") {
+                is_hedge_ini = true;
+                in_desc = true;
+            } else if sec.eq_ignore_ascii_case("main") {
+                is_hedge_ini = true;
+                in_desc = false;
+            } else {
+                in_desc = false;
+            }
             continue;
         }
-        if !in_desc {
+        if !in_desc || title.is_some() {
             continue;
         }
         if let Some((key, val)) = line.split_once('=')
@@ -451,17 +506,23 @@ fn mod_ini_title_folder(dir: &Path, top: &[(String, bool)]) -> Option<String> {
             if !trimmed.is_empty() {
                 let safe = irori_core::paths::sanitize(trimmed);
                 if safe != "_" {
-                    return Some(safe);
+                    title = Some(safe);
                 }
             }
         }
     }
-    None
+    is_hedge_ini.then_some(title)
 }
 
 /// Where standalone recompilation mods (`.nrm`, `.otr`, `.o2r`) and
 /// HedgeModManager-style `mod.ini` layouts go inside `game_dir`.
-fn recomp_prefix(content: &Path, top: &[(String, bool)], game_dir: &Path) -> Option<String> {
+fn recomp_prefix(
+    content: &Path,
+    top: &[(String, bool)],
+    game_dir: &Path,
+    mod_tree: &ModTree,
+    data: Option<&str>,
+) -> Option<String> {
     if top.is_empty() {
         return None;
     }
@@ -476,17 +537,22 @@ fn recomp_prefix(content: &Path, top: &[(String, bool)], game_dir: &Path) -> Opt
         return Some(recomp_mods_dir(game_dir));
     }
 
-    // Loose `mod.ini` at archive root without a wrapping `<ModFolder>/` or `mods/`
-    // directory: place under `mods/<Title>` (or `mods/mod`) so it never overwrites
-    // `game_dir/mod.ini`.
-    if has_mod_ini(top) && !game_has_file(game_dir, "mod.ini") {
+    if has_non_recomp_content(top, game_dir, mod_tree, data) {
+        return None;
+    }
+
+    // Loose HedgeModManager `mod.ini` at archive root without a wrapping
+    // `<ModFolder>/` or `mods/` directory: place under `mods/<Title>` (or
+    // `mods/mod`) so it never overwrites `game_dir/mod.ini`.
+    if let Some(title) = parse_hedge_mod_ini(content, top) {
         let mods_dir = recomp_mods_dir(game_dir);
-        let folder = mod_ini_title_folder(content, top).unwrap_or_else(|| "mod".to_string());
+        let folder = title.unwrap_or_else(|| "mod".to_string());
         return Some(format!("{mods_dir}/{folder}"));
     }
 
-    // One or more `<ModFolder>/mod.ini` folders at root (with optional sidecar
-    // docs), not already wrapped in `mods/` and not colliding with a game root dir.
+    // One or more HedgeModManager `<ModFolder>/mod.ini` folders at root (with
+    // optional sidecar docs), not already wrapped in `mods/` and not colliding
+    // with game root or non-recomp loader layouts.
     let dirs: Vec<&str> = top
         .iter()
         .filter(|(_, is_dir)| *is_dir)
@@ -499,9 +565,13 @@ fn recomp_prefix(content: &Path, top: &[(String, bool)], game_dir: &Path) -> Opt
     if !dirs.is_empty()
         && files_ok
         && dirs.iter().all(|d| {
-            !d.eq_ignore_ascii_case("mods")
-                && !game_has_dir(game_dir, d)
-                && has_mod_ini(&entries(&content.join(d)))
+            if d.eq_ignore_ascii_case("mods") || root_has_dir(game_dir, mod_tree, d) {
+                return false;
+            }
+            let child_dir = content.join(d);
+            let child_top = entries(&child_dir);
+            parse_hedge_mod_ini(&child_dir, &child_top).is_some()
+                && !has_non_recomp_content(&child_top, game_dir, mod_tree, data)
         })
     {
         return Some(recomp_mods_dir(game_dir));
@@ -574,11 +644,12 @@ pub fn target_prefix_with_mods(content: &Path, game_dir: &Path, mod_files: &[Str
     if let Some(prefix) = psarc_prefix(&top, game_dir) {
         return prefix;
     }
-    if let Some(prefix) = recomp_prefix(content, &top, game_dir) {
+    let mod_tree = ModTree::from_paths(mod_files);
+    let data = data_dir(game_dir);
+    if let Some(prefix) = recomp_prefix(content, &top, game_dir, &mod_tree, data.as_deref()) {
         return prefix;
     }
-    let mod_tree = ModTree::from_paths(mod_files);
-    let Some(data) = data_dir(game_dir) else {
+    let Some(data) = data else {
         return marker_prefix(&top, game_dir, &mod_tree).unwrap_or_default();
     };
     if top.iter().any(|(n, is_dir)| {

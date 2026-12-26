@@ -554,21 +554,52 @@ fn recomp_nrm_otr_and_o2r_packages_route_to_mods_and_preserve_casing() {
     );
 }
 
+fn write_file(root: &Path, rel: &str, contents: &[u8]) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, contents).unwrap();
+}
+
+fn import_files(
+    root: &Path,
+    game: &Path,
+    name: &str,
+    files: &[(&str, &[u8])],
+    mod_files: &[&str],
+) -> Vec<String> {
+    let unpacked = root.join(format!("unpacked_{name}"));
+    for (rel, body) in files {
+        write_file(&unpacked, rel, body);
+    }
+    let existing: Vec<String> = mod_files.iter().map(|s| (*s).to_string()).collect();
+    let content = content_root_with_mods(&unpacked, game, &existing);
+    let prefix = target_prefix_with_mods(&content, game, &existing);
+    let tree = root.join(format!("tree_{name}"));
+    import(&content, &tree, game, |rel| Some(prefixed(&prefix, rel))).unwrap();
+    walk_files(&tree)
+        .unwrap()
+        .into_iter()
+        .map(|(rel, _)| rel)
+        .collect()
+}
+
 #[test]
 fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
     let tmp = tempfile::tempdir().unwrap();
     let game = tmp.path().join("unleashed");
     touch(&game, "UnleashedRecomp");
+    let hedge_titled = b"[Desc]\nTitle=\"Shadow Unleashed\"\nVersion=\"1.0\"\n";
+    let hedge_main = b"[Main]\nIncludeDir0=\".\"\n";
 
     // Existing mods/<folder>/mod.ini stays untouched.
     assert_eq!(
-        import_paths(
+        import_files(
             tmp.path(),
             &game,
             "existing_mods_folder",
             &[
-                "mods/ShadowUnleashed/mod.ini",
-                "mods/ShadowUnleashed/disk/bb.ar",
+                ("mods/ShadowUnleashed/mod.ini", hedge_titled),
+                ("mods/ShadowUnleashed/disk/bb.ar", b"x"),
             ],
             &[],
         ),
@@ -580,11 +611,14 @@ fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
 
     // <ModFolder>/mod.ini without mods/ wrapper lands inside mods/<ModFolder>/.
     assert_eq!(
-        import_paths(
+        import_files(
             tmp.path(),
             &game,
             "unwrapped_mod_folder",
-            &["ShadowUnleashed/mod.ini", "ShadowUnleashed/disk/bb.ar"],
+            &[
+                ("ShadowUnleashed/mod.ini", hedge_titled),
+                ("ShadowUnleashed/disk/bb.ar", b"x"),
+            ],
             &[],
         ),
         [
@@ -595,13 +629,13 @@ fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
 
     // Version wrapper around <ModFolder>/mod.ini unwraps only the version folder.
     assert_eq!(
-        import_paths(
+        import_files(
             tmp.path(),
             &game,
             "version_wrapped_mod_folder",
             &[
-                "Release_v1.2/ShadowUnleashed/mod.ini",
-                "Release_v1.2/ShadowUnleashed/disk/bb.ar",
+                ("Release_v1.2/ShadowUnleashed/mod.ini", hedge_titled),
+                ("Release_v1.2/ShadowUnleashed/disk/bb.ar", b"x"),
             ],
             &[],
         ),
@@ -611,30 +645,28 @@ fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
         ]
     );
 
-    // Loose mod.ini at archive root never overwrites game_dir/mod.ini.
-    let loose = tmp.path().join("unpacked_loose_ini_titled");
-    std::fs::create_dir_all(loose.join("disk")).unwrap();
-    std::fs::write(
-        loose.join("mod.ini"),
-        "[Desc]\nTitle=\"Shadow Unleashed\"\nVersion=\"1.0\"\n",
-    )
-    .unwrap();
-    std::fs::write(loose.join("disk/bb.ar"), b"x").unwrap();
-    let content = content_root(&loose, &game);
-    let prefix = target_prefix(&content, &game);
-    assert_eq!(prefix, "mods/Shadow Unleashed");
-    let tree = tmp.path().join("tree_loose_ini_titled");
-    import(&content, &tree, &game, |rel| Some(prefixed(&prefix, rel))).unwrap();
-    assert!(tree.join("mods/Shadow Unleashed/mod.ini").is_file());
-    assert!(tree.join("mods/Shadow Unleashed/disk/bb.ar").is_file());
-
-    // Loose mod.ini without a Title falls back safely to mods/mod/.
+    // Loose HedgeModManager mod.ini at archive root never overwrites game_dir/mod.ini.
     assert_eq!(
-        import_paths(
+        import_files(
+            tmp.path(),
+            &game,
+            "loose_ini_titled",
+            &[("mod.ini", hedge_titled), ("disk/bb.ar", b"x")],
+            &[],
+        ),
+        [
+            "mods/Shadow Unleashed/disk/bb.ar",
+            "mods/Shadow Unleashed/mod.ini",
+        ]
+    );
+
+    // Loose HedgeModManager mod.ini with [Main] and no Title falls back safely to mods/mod/.
+    assert_eq!(
+        import_files(
             tmp.path(),
             &game,
             "loose_ini_untitled",
-            &["mod.ini", "disk/bb.ar"],
+            &[("mod.ini", hedge_main), ("disk/bb.ar", b"x")],
             &[],
         ),
         ["mods/mod/disk/bb.ar", "mods/mod/mod.ini"]
@@ -645,13 +677,193 @@ fn recomp_mod_ini_layouts_preserve_safe_mods_hierarchy() {
     touch(&cased, "UnleashedRecomp");
     touch(&cased, "Mods/keep.txt");
     assert_eq!(
-        import_paths(
+        import_files(
             tmp.path(),
             &cased,
             "cased_mod_folder",
-            &["ShadowUnleashed/mod.ini"],
+            &[("ShadowUnleashed/mod.ini", hedge_titled)],
             &[],
         ),
         ["Mods/ShadowUnleashed/mod.ini"]
+    );
+}
+
+#[test]
+fn non_recomp_archives_with_mod_ini_are_not_hijacked_into_mods() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hedge_ini = b"[Desc]\nTitle=\"Metadata\"\n";
+    let generic_ini = b"[Settings]\nEnabled=1\n";
+
+    // Plain config mod.ini without [Desc] or [Main] is left untouched.
+    let plain = tmp.path().join("plain");
+    touch(&plain, "Game.exe");
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "generic_ini",
+            &[("mod.ini", generic_ini), ("assets/a.bin", b"x")],
+            &[],
+        ),
+        ["assets/a.bin", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "generic_ini_subdir",
+            &[
+                ("ConfigMod/mod.ini", generic_ini),
+                ("ConfigMod/a.bin", b"x")
+            ],
+            &[],
+        ),
+        ["ConfigMod/a.bin", "ConfigMod/mod.ini"]
+    );
+
+    // Bethesda game: Data/foo.esp (root or wrapped) and loose foo.esp must NOT route into mods/.
+    let skyrim = tmp.path().join("skyrim");
+    touch(&skyrim, "SkyrimSE.exe");
+    touch(&skyrim, "Data/Skyrim.esm");
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &skyrim,
+            "bethesda_data_with_ini",
+            &[("mod.ini", hedge_ini), ("Data/foo.esp", b"x")],
+            &[],
+        ),
+        ["Data/foo.esp", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &skyrim,
+            "bethesda_wrapped_data_with_ini",
+            &[("MyMod/mod.ini", hedge_ini), ("MyMod/Data/foo.esp", b"x")],
+            &[],
+        ),
+        ["Data/foo.esp", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &skyrim,
+            "bethesda_loose_esp_with_ini",
+            &[("mod.ini", hedge_ini), ("foo.esp", b"x")],
+            &[],
+        ),
+        ["Data/foo.esp", "Data/mod.ini"]
+    );
+
+    // Proxy DLL (dinput8.dll) with mod.ini (root or wrapped) stays at game root.
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "proxy_dll_with_ini",
+            &[("mod.ini", hedge_ini), ("dinput8.dll", b"x")],
+            &[],
+        ),
+        ["dinput8.dll", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "wrapped_proxy_dll_with_ini",
+            &[("MyMod/mod.ini", hedge_ini), ("MyMod/dinput8.dll", b"x")],
+            &[],
+        ),
+        ["dinput8.dll", "mod.ini"]
+    );
+
+    // BepInEx archive with mod.ini (root or wrapped) stays at game root.
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "bepinex_with_ini",
+            &[("mod.ini", hedge_ini), ("BepInEx/plugins/Test.dll", b"x"),],
+            &[],
+        ),
+        ["BepInEx/plugins/Test.dll", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &plain,
+            "wrapped_bepinex_with_ini",
+            &[
+                ("MyMod/mod.ini", hedge_ini),
+                ("MyMod/BepInEx/plugins/Test.dll", b"x"),
+            ],
+            &[],
+        ),
+        ["BepInEx/plugins/Test.dll", "mod.ini"]
+    );
+
+    // Unreal Engine archive with mod.ini (mirrored or loose .pak) never routes into mods/.
+    let unreal = unreal_game(tmp.path());
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &unreal,
+            "unreal_mirrored_with_ini",
+            &[
+                ("mod.ini", hedge_ini),
+                ("Pal/Content/Paks/~mods/x.pak", b"x"),
+            ],
+            &[],
+        ),
+        ["Pal/Content/Paks/~mods/x.pak", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &unreal,
+            "unreal_wrapped_mirrored_with_ini",
+            &[
+                ("MyMod/mod.ini", hedge_ini),
+                ("MyMod/Pal/Content/Paks/~mods/x.pak", b"x"),
+            ],
+            &[],
+        ),
+        ["Pal/Content/Paks/~mods/x.pak", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &unreal,
+            "unreal_loose_pak_with_ini",
+            &[("mod.ini", hedge_ini), ("x.pak", b"x")],
+            &[],
+        ),
+        ["mod.ini", "x.pak"]
+    );
+
+    // PSARC archive with mod.ini (mirrored or loose .psarc) never routes into mods/.
+    let tsushima = tmp.path().join("tsushima_ini");
+    touch(&tsushima, "GhostOfTsushima.exe");
+    touch(&tsushima, "cache_pc/psarc/base.psarc");
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &tsushima,
+            "psarc_mirrored_with_ini",
+            &[("mod.ini", hedge_ini), ("cache_pc/psarc/a.psarc", b"x")],
+            &[],
+        ),
+        ["cache_pc/psarc/a.psarc", "mod.ini"]
+    );
+    assert_eq!(
+        import_files(
+            tmp.path(),
+            &tsushima,
+            "psarc_loose_with_ini",
+            &[("mod.ini", hedge_ini), ("a.psarc", b"x")],
+            &[],
+        ),
+        ["a.psarc", "mod.ini"]
     );
 }
