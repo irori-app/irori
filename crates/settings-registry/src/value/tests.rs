@@ -294,3 +294,30 @@ fn row_edits() {
     assert_eq!(rows, serde_json::json!([{"key": "C"}, {"key": "B"}]));
     assert_eq!(remove_row(&rows, 1), serde_json::json!([{"key": "C"}]));
 }
+
+#[test]
+fn sandbox_leaf_write_preserves_inherited_network_flag() {
+    let defaults = GameSettings {
+        sandbox: irori_core::SandboxSettings {
+            no_network: true,
+            no_home: true,
+        },
+        ..GameSettings::default()
+    };
+    let plan = plan_game_write(&defaults, &defaults, "iroriSandbox.noHome", false.into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(plan, serde_json::json!({"noHome": false}));
+
+    let mut overrides = GameSettingsOverrides::default();
+    overrides.set("iroriSandbox", plan);
+    let eff = overrides.apply(&defaults);
+    assert!(eff.sandbox.no_network);
+    assert!(!eff.sandbox.no_home);
+
+    // Changing global `noNetwork` off is not frozen by the `noHome` override.
+    let mut updated = defaults;
+    updated.sandbox.no_network = false;
+    assert!(!overrides.apply(&updated).sandbox.no_network);
+    assert!(!overrides.apply(&updated).sandbox.no_home);
+}

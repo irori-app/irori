@@ -20,25 +20,21 @@ fn defaults_for_game(app: &AppSettings, runner: &Runner) -> GameSettings {
     defaults
 }
 
-fn effective_no_network(
-    app: &AppSettings,
-    runner: &Runner,
-    overrides: &GameSettingsOverrides,
+fn sandbox_firewall_reconcile_needed(
+    prev: irori_core::SandboxSettings,
+    next: irori_core::SandboxSettings,
 ) -> bool {
-    if overrides.is_overridden("iroriSandbox") {
-        overrides.apply(&app.game).sandbox.no_network
-    } else {
-        app.store_sandbox_for(runner).no_network
-    }
+    prev.no_network && (!next.no_network || prev.no_home != next.no_home)
 }
 
 fn store_no_network_disabled(prev: &AppSettings, next: &AppSettings) -> bool {
     prev.store_sandbox.iter().any(|(runner_id, prev_sb)| {
-        prev_sb.no_network
-            && !next
-                .store_sandbox
-                .get(runner_id)
-                .map_or(next.game.sandbox.no_network, |s| s.no_network)
+        let next_sb = next
+            .store_sandbox
+            .get(runner_id)
+            .copied()
+            .unwrap_or(next.game.sandbox);
+        sandbox_firewall_reconcile_needed(*prev_sb, next_sb)
     })
 }
 
@@ -182,9 +178,9 @@ impl SettingsService {
         }
         let switched_to_temp = prev.firewall_mode == FirewallMode::Persistent
             && snapshot.firewall_mode == FirewallMode::Temporary;
-        let global_no_network_off =
-            prev.game.sandbox.no_network && !snapshot.game.sandbox.no_network;
-        if switched_to_temp || global_no_network_off || store_no_network_disabled(&prev, &snapshot)
+        let global_sandbox_changed =
+            sandbox_firewall_reconcile_needed(prev.game.sandbox, snapshot.game.sandbox);
+        if switched_to_temp || global_sandbox_changed || store_no_network_disabled(&prev, &snapshot)
         {
             self.notify_firewall_reconcile(FirewallCleanupAction::ModeOrGlobalChanged {
                 new_mode: snapshot.firewall_mode,
@@ -430,7 +426,7 @@ impl SettingsService {
     fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
         let defaults = defaults_for_game(&app, &id.runner);
-        let (prev_no_network, wine_changed) = {
+        let (prev_sb, next_sb, wine_changed) = {
             let prev = self.overrides(id);
             let prev_eff = prev.apply(&defaults);
             let next_eff = o.apply(&defaults);
@@ -438,9 +434,8 @@ impl SettingsService {
                 && (prev_eff.wine_version.bin != next_eff.wine_version.bin
                     || prev_eff.wine_version.name != next_eff.wine_version.name
                     || prev_eff.wine_version.kind != next_eff.wine_version.kind);
-            (effective_no_network(&app, &id.runner, &prev), changed)
+            (prev_eff.sandbox, next_eff.sandbox, changed)
         };
-        let next_no_network = effective_no_network(&app, &id.runner, &o);
         let path = Paths::get().game_settings_file(id);
         // Legacy group objects express a complete snapshot. Keep an untouched,
         // per-game recovery copy before the first edit to these groups.
@@ -474,7 +469,7 @@ impl SettingsService {
         self.overrides.write().insert(id.clone(), o);
         self.game_settings_rev
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if prev_no_network && !next_no_network {
+        if sandbox_firewall_reconcile_needed(prev_sb, next_sb) {
             self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
                 game_key: id.key(),
             });

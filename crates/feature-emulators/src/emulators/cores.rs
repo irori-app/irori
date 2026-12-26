@@ -70,6 +70,7 @@ pub(super) struct CoresDialog {
     seen_revision: u64,
     ticking: bool,
     language: LanguageStamp,
+    pub(super) _load: Option<Task<()>>,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -107,6 +108,7 @@ impl CoresDialog {
             seen_revision,
             ticking: false,
             language: LanguageStamp::new(),
+            _load: None,
             _ticker: None,
             _subscriptions: subscriptions,
         };
@@ -123,7 +125,8 @@ impl CoresDialog {
                 .into_iter()
                 .find(|s| s.manifest.id == "retroarch"))
         });
-        cx.spawn_in(window, async move |this, cx| {
+        // A stale scan must not overwrite a newer result.
+        self._load = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(status) = task.await else {
                 return;
             };
@@ -131,8 +134,7 @@ impl CoresDialog {
                 this.status = status;
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {

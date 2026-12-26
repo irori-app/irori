@@ -416,7 +416,7 @@ impl Backend {
         }
         // Start RTSS (Windows) and optional Linux `/dev/uinput` virtual Xbox 360 pad
         // before spawning so Direct3D/Vulkan/input enumeration see them at startup.
-        self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox.is_some())
+        self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox)
             .await;
         let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
         let SpawnedGame {

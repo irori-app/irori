@@ -85,6 +85,32 @@ impl SandboxSystem for FakeSystem {
         Ok(())
     }
 
+    fn firewall_app_block(&self, exe: &Path, persistent: bool) -> Result<()> {
+        if self.fail_firewall {
+            bail!("firewall refused");
+        }
+        let mode = if persistent {
+            "persistent"
+        } else {
+            "temporary"
+        };
+        self.log
+            .lock()
+            .push(format!("firewall-app-block {mode} {}", exe.display()));
+        Ok(())
+    }
+
+    fn firewall_app_clear(&self, exes: &[PathBuf]) -> Result<()> {
+        let list: Vec<String> = exes.iter().map(|p| p.display().to_string()).collect();
+        let suffix = if list.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", list.join(","))
+        };
+        self.log.lock().push(format!("firewall-app-clear{suffix}"));
+        Ok(())
+    }
+
     fn teardown(&self, rules: &[String]) -> Result<()> {
         for r in rules {
             self.log.lock().push(format!("teardown-rule {r}"));
@@ -669,7 +695,7 @@ fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
         "persistent exit must not clear WFP filters"
     );
 
-    // Second persistent noNetwork=true launch triggers zero firewall helper calls.
+    // Second persistent noNetwork=true, noHome=true launch triggers zero firewall helper calls.
     fake.log.lock().clear();
     let p2 = prepare_launch(
         &sys,
@@ -680,7 +706,7 @@ fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
         sandbox_home,
         SandboxSettings {
             no_network: true,
-            no_home: false,
+            no_home: true,
         },
         FirewallMode::Persistent,
         None,

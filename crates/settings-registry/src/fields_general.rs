@@ -370,6 +370,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "ea",
         "ubisoft",
         "rockstar",
+        "taptap",
         "xbox",
         "launcher",
         "rescan",

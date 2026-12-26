@@ -20,7 +20,7 @@ pub const MAX_BADGES: usize = 3;
 pub enum BadgeMark {
     Store(Runner),
     /// A third-party launcher's game, by the launcher's id (`battlenet`,
-    /// `ea`, `ubisoft`, `rockstar`, `xbox`).
+    /// `ea`, `ubisoft`, `rockstar`, `taptap`, `xbox`).
     Launcher(SharedString),
     /// A ROM's emulator (`engine`, its id, when one is known), or its system.
     Emulator {
@@ -56,6 +56,7 @@ fn launcher_label(id: &str) -> &'static str {
         "ea" => "EA",
         "ubisoft" => "Ubisoft",
         "rockstar" => "Rockstar",
+        "taptap" => "TapTap",
         "xbox" => "Xbox",
         _ => Runner::Launchers.short_name(),
     }
@@ -233,6 +234,8 @@ mod tests {
         assert_eq!(ubisoft.icon, Some(BadgeIcon::Logo(StoreLogo::Ubisoft)));
         let xbox = StoreBadge::mark(BadgeMark::Launcher("xbox".into()));
         assert_eq!((xbox.icon, xbox.label), (None, Some("Xbox".into())));
+        let taptap = StoreBadge::mark(BadgeMark::Launcher("taptap".into()));
+        assert_eq!((taptap.icon, taptap.label), (None, Some("TapTap".into())));
         let retroarch = StoreBadge::mark(BadgeMark::Emulator {
             name: "RetroArch · Snes9x".into(),
             engine: Some("retroarch".into()),

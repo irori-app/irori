@@ -1,13 +1,13 @@
 //! Reads the local data of official third-party PC launchers so Irori can list
 //! the games they installed, without ever touching their accounts.
 //!
-//! * [`Launcher`]: Battle.net, EA app, Ubisoft Connect and the Rockstar Games
-//!   Launcher, with their ids, vendor installer links and where their program
-//!   lives inside a Wine prefix.
+//! * [`Launcher`]: Battle.net, EA app, Ubisoft Connect, Rockstar Games
+//!   Launcher and TapTap, with their ids, vendor installer links and where
+//!   their program lives inside a Wine prefix.
 //! * One module per launcher ([`battlenet`], [`ea`], [`ubisoft`],
-//!   [`rockstar`]) holds where its data lives (relative to `drive_c`, which is
-//!   also `C:\` on Windows), a parser from that data to [`InstalledGame`]s, and
-//!   a scan of a prefix.
+//!   [`rockstar`], [`taptap`]) holds where its data lives (relative to
+//!   `drive_c`, which is also `C:\` on Windows), a parser from that data to
+//!   [`InstalledGame`]s, and a scan of a prefix.
 //! * [`registry`]: a reader for Wine's `.reg` files, which Ubisoft Connect and
 //!   Rockstar use to record installs.
 //! * [`xbox`]: games the Xbox app or the Microsoft Store installed as Windows
@@ -22,10 +22,12 @@
 #![forbid(unsafe_code)]
 
 pub mod battlenet;
+pub mod bbolt;
 pub mod ea;
 mod exe;
 pub mod registry;
 pub mod rockstar;
+pub mod taptap;
 pub mod ubisoft;
 pub mod wine_config;
 pub mod xbox;
@@ -36,8 +38,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub use exe::resolve_in_drive;
-pub(crate) use exe::{join_path_case_insensitive, resolve_windows_path};
+pub(crate) use exe::join_path_case_insensitive;
+pub use exe::{resolve_in_drive, resolve_windows_path};
 pub use registry::{RegValue, Registry};
 
 /// A third-party launcher whose installed games Irori can list.
@@ -51,15 +53,18 @@ pub enum Launcher {
     Ubisoft,
     #[serde(rename = "rockstar")]
     Rockstar,
+    #[serde(rename = "taptap")]
+    TapTap,
 }
 
 impl Launcher {
     /// Every launcher, in the order Irori shows them.
-    pub const ALL: [Launcher; 4] = [
+    pub const ALL: [Launcher; 5] = [
         Launcher::BattleNet,
         Launcher::EaApp,
         Launcher::Ubisoft,
         Launcher::Rockstar,
+        Launcher::TapTap,
     ];
 
     /// Stable id; Irori's app names for this launcher's games are `<id>:<game id>`.
@@ -69,6 +74,7 @@ impl Launcher {
             Launcher::EaApp => "ea",
             Launcher::Ubisoft => "ubisoft",
             Launcher::Rockstar => "rockstar",
+            Launcher::TapTap => "taptap",
         }
     }
 
@@ -84,6 +90,7 @@ impl Launcher {
             Launcher::EaApp => "EA app",
             Launcher::Ubisoft => "Ubisoft Connect",
             Launcher::Rockstar => "Rockstar Games Launcher",
+            Launcher::TapTap => "TapTap",
         }
     }
 
@@ -102,6 +109,7 @@ impl Launcher {
             Launcher::Rockstar => {
                 "https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe"
             }
+            Launcher::TapTap => "https://d.taptap.cn/pc/latest",
         }
     }
 
@@ -115,6 +123,7 @@ impl Launcher {
                 "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"
             }
             Launcher::Rockstar => "Program Files/Rockstar Games/Launcher/Launcher.exe",
+            Launcher::TapTap => "Program Files/TapTap/TapTap.exe",
         }
     }
 
@@ -146,6 +155,7 @@ impl Launcher {
             Launcher::EaApp => ea::scan_prefix(prefix),
             Launcher::Ubisoft => ubisoft::scan_prefix(prefix),
             Launcher::Rockstar => rockstar::scan_prefix(prefix),
+            Launcher::TapTap => taptap::scan_prefix(prefix),
         }
     }
 
@@ -157,6 +167,7 @@ impl Launcher {
             Launcher::EaApp => ea::scan_drive_with_registry(drive, registry),
             Launcher::Ubisoft => ubisoft::scan_drive(drive, registry),
             Launcher::Rockstar => rockstar::scan_drive(drive, registry),
+            Launcher::TapTap => taptap::scan_drive(drive, registry),
         }
     }
 
@@ -166,7 +177,9 @@ impl Launcher {
     pub fn sign_in(self, documents: &[PathBuf]) -> SignIn {
         match self {
             Launcher::Rockstar => rockstar::sign_in(documents),
-            Launcher::BattleNet | Launcher::EaApp | Launcher::Ubisoft => SignIn::Unknown,
+            Launcher::BattleNet | Launcher::EaApp | Launcher::Ubisoft | Launcher::TapTap => {
+                SignIn::Unknown
+            }
         }
     }
 
@@ -203,6 +216,16 @@ impl Launcher {
                 for docs in user_documents(drive) {
                     paths.push(docs.join(rockstar::DOCUMENTS_DIR));
                 }
+            }
+            Launcher::TapTap => {
+                if let Some(root) = wine_root {
+                    paths.push(root.join(registry::SYSTEM_REG));
+                    paths.push(root.join(registry::USER_REG));
+                }
+                for user in user_homes(drive) {
+                    paths.push(user.join(taptap::USER_DB));
+                }
+                paths.push(drive.join(taptap::GAMES_DIR));
             }
         }
         paths
@@ -250,7 +273,8 @@ pub fn user_documents(drive: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// How Irori starts a launcher's game: always through the launcher itself.
+/// How Irori starts a launcher's game: through the launcher itself or via the
+/// game's own executable inside the launcher's prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LaunchSpec {
@@ -260,14 +284,22 @@ pub enum LaunchSpec {
     /// Open this link with the launcher. Under Wine, pass it as the launcher
     /// program's only argument; on Windows the shell can open it directly.
     Uri(String),
+    /// Run `executable` (relative to the game's `install_dir`) directly inside
+    /// the launcher's prefix (or natively on Windows) with `args`.
+    GameExe {
+        executable: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
 }
 
 impl LaunchSpec {
-    /// The arguments to give the launcher's program to start the game.
+    /// The arguments to give the target program to start the game.
     pub fn launcher_args(&self) -> Vec<String> {
         match self {
             LaunchSpec::LauncherArgs(args) => args.clone(),
             LaunchSpec::Uri(uri) => vec![uri.clone()],
+            LaunchSpec::GameExe { args, .. } => args.clone(),
         }
     }
 }
@@ -358,10 +390,14 @@ pub fn drive_c(prefix: &Path) -> PathBuf {
 pub fn scan_prefix(prefix: &Path) -> ScanReport {
     let mut report = ScanReport::default();
     let registry = registry::load_machine(prefix, &mut report.warnings);
+    let user_reg = registry::load_user(prefix, &mut report.warnings);
     let drive = drive_c(prefix);
     for launcher in Launcher::ALL {
         let sub = match launcher {
             Launcher::EaApp => ea::scan_with_registry(Some(prefix), &drive, &registry),
+            Launcher::TapTap => {
+                taptap::scan_with_registries(Some(prefix), &drive, &registry, &user_reg)
+            }
             other => other.scan_drive(&drive, &registry),
         };
         report.merge(sub);
@@ -525,6 +561,13 @@ mod tests {
         fs::create_dir_all(drive.join("Program Files/Rockstar Games/Grand Theft Auto V"))
             .expect("mkdir");
 
+        // TapTap PC: BoltDB database with 247283 (无限暖暖) and present folder.
+        write(
+            &drive.join("users/steamuser").join(taptap::USER_DB),
+            &taptap::tests::sample_taptap_db(None),
+        );
+        fs::create_dir_all(drive.join("TapTap/PC Games/247283")).expect("mkdir");
+
         let report = scan_prefix(prefix);
         let names: Vec<String> = report.games.iter().map(InstalledGame::app_name).collect();
         assert_eq!(
@@ -537,6 +580,7 @@ mod tests {
                 "rockstar:gta5",
                 // On drive D:, which a prefix scan can't check.
                 "rockstar:some-new-game-deluxe",
+                "taptap:247283",
             ]
         );
         assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
@@ -556,6 +600,10 @@ mod tests {
                     .join(ubisoft::USER_CONFIGURATIONS)
             )
         );
+
+        let taptap_targets = Launcher::TapTap.watch_targets(Some(prefix), &drive);
+        assert!(taptap_targets.contains(&drive.join("users/steamuser").join(taptap::USER_DB)));
+        assert!(taptap_targets.contains(&drive.join(taptap::GAMES_DIR)));
 
         let single = Launcher::EaApp.scan_prefix(prefix);
         assert_eq!(single.games.len(), 1);

@@ -1006,6 +1006,7 @@ fn platform_dialog_marks_a_core_from_the_users_retroarch_ready_without_offering_
     vcx.run_until_parked();
     vcx.update(|w, cx| {
         cores_dlg.update(cx, |d, cx| {
+            d._load = None;
             d.status = Some(status);
             d.filter = cores::CoreFilter::Installed;
             cx.notify();
