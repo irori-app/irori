@@ -276,6 +276,7 @@ define_irori_icons!(
     Tent,
     Terminal,
     TextWrap,
+    ThumbsUp,
     Timer,
     Trash,
     Trees,

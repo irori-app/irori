@@ -13,10 +13,10 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
     }
     use PaletteTarget as P;
     match target {
-        P::Open(id) => irori_ui::navigate(Route::Game(id), cx),
-        P::OpenGameSettings(id) => irori_ui::navigate(Route::GameSettings(id, "".into()), cx),
+        P::Open(id) => navigate_clear_addon(Route::Game(id), cx),
+        P::OpenGameSettings(id) => navigate_clear_addon(Route::GameSettings(id, "".into()), cx),
         P::OpenSetting(path) => {
-            irori_ui::navigate(Route::Settings(format!("field:{path}").into()), cx)
+            navigate_clear_addon(Route::Settings(format!("field:{path}").into()), cx)
         }
         P::ToggleSidebar => window.defer(cx, |w, cx| {
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
@@ -27,7 +27,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_library::open_categories_dialog(None, w, cx)
         }),
         P::ManageViews => window.defer(cx, irori_library::open_manage_views_dialog),
-        P::Route(r) => irori_ui::navigate(r, cx),
+        P::Route(r) => navigate_clear_addon(r, cx),
         P::Refresh => irori_ui::models::refresh_library(false, cx),
         P::Random => irori_library::open_random_game(window, cx),
         #[cfg(feature = "feature-emulators")]
@@ -82,11 +82,14 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::CapturesFolder(id) => irori_game::ops::open_captures_folder(&id, window, cx),
         P::GameActions(_) | P::Back | P::RandomFrom(_) => {}
         P::PlayStatus(id, status) => irori_ui::play_status::set(&id, status, cx),
-        P::View(id) => irori_library::apply_view(id, cx),
+        P::View(id) => {
+            crate::sidebar::clear_active_addon_page(cx);
+            irori_library::apply_view(id, cx);
+        }
         P::AddFolder => irori_library::open_add_folder_dialog(window, cx),
         P::ManageFields => window.defer(cx, irori_library::open_fields_dialog),
         P::SaveView => {
-            irori_ui::navigate(Route::Library, cx);
+            navigate_clear_addon(Route::Library, cx);
             window.defer(cx, irori_library::open_save_view_dialog);
         }
         P::SyncSaves(id) => irori_game::sync_saves_now(&id, window, cx),
@@ -119,9 +122,13 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         }
         P::AppUpdate { ready: false } => {
             irori_ui::app_update::install_update(cx);
-            irori_ui::navigate(Route::Downloads, cx);
+            navigate_clear_addon(Route::Downloads, cx);
         }
         P::AppUpdateTerminal => irori_ui::app_update::run_update_in_terminal(window, cx),
+        P::OpenAddons => {
+            irori_manage::request_stores_tab("addons", cx);
+            navigate_clear_addon(Route::Stores, cx);
+        }
         P::SteamLink(id) => window.defer(cx, move |w, cx| {
             irori_game::open_steam_link_dialog(id, w, cx)
         }),
@@ -144,7 +151,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             show_library_after(cx, |cx| irori_library::set_favourites_only(on, cx))
         }
         P::Hidden(mode) => {
-            irori_ui::navigate(Route::Library, cx);
+            navigate_clear_addon(Route::Library, cx);
             window.defer(cx, move |w, cx| irori_library::set_hidden_mode(mode, w, cx));
         }
         P::LockHidden => irori_ui::hidden_lock::lock(cx),
@@ -161,7 +168,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::GroupBy(group) => show_library_after(cx, |cx| irori_library::set_grouping(group, cx)),
         P::Category(category) => irori_library::show_category(category, cx),
         P::NewSmartCategory => {
-            irori_ui::navigate(Route::Library, cx);
+            navigate_clear_addon(Route::Library, cx);
             window.defer(cx, |w, cx| {
                 irori_library::open_collection_dialog(None, w, cx)
             });
@@ -196,9 +203,14 @@ fn run_backup_or_sync(is_sync: bool, window: &mut Window, cx: &mut App) {
     report(task, done, failed, window, cx);
 }
 
+fn navigate_clear_addon(route: Route, cx: &mut App) {
+    crate::sidebar::clear_active_addon_page(cx);
+    irori_ui::navigate(route, cx);
+}
+
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
     f(cx);
-    irori_ui::navigate(Route::Library, cx);
+    navigate_clear_addon(Route::Library, cx);
 }
 
 /// Tell how a command run in the background went.

@@ -1063,3 +1063,132 @@ fn dragging_pinned_games_in_sidebar_reorders_them_and_ignores_recent_rows(cx: &m
     assert!(y_of(sel_b, cx) < y_of(sel_c, cx));
     assert!(y_of(sel_c, cx) < y_of(sel_a, cx));
 }
+
+struct StubAddonView(&'static str);
+
+impl Render for StubAddonView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = self.0;
+        gpui_kit::div()
+            .id(sel)
+            .debug_selector(move || sel.into())
+            .size_full()
+    }
+}
+
+#[gpui_kit::test]
+fn shell_mounts_capped_addon_sidebar_pages_and_conditional_trial_bar(cx: &mut TestAppContext) {
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (_backend, _store) = title_bar_tests::start(cx);
+    let show_trial = Arc::new(AtomicBool::new(false));
+    let show_trial_hook = show_trial.clone();
+
+    cx.update(|cx| {
+        irori_manage::init(cx);
+        irori_downloads::init(cx);
+        irori_onboarding::init(cx);
+        irori_settings::init(cx);
+        irori_library::init(cx);
+        #[cfg(feature = "feature-stats")]
+        irori_stats::init();
+        let mut hooks = cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .cloned()
+            .unwrap_or_default();
+        hooks.addons.sidebar_pages = Some(Arc::new(|_| {
+            (0..8)
+                .map(|i| irori_ui::hooks::AddonSidebarEntry {
+                    ext_id: format!("ext-{i}"),
+                    title: format!("Addon {i}").into(),
+                    render_page: Rc::new(move |_, cx| {
+                        let sel: &'static str =
+                            Box::leak(format!("stub-addon-page-{i}").into_boxed_str());
+                        cx.new(|_| StubAddonView(sel)).into()
+                    }),
+                })
+                .collect()
+        }));
+        hooks.addons.trial_bar_view = Some(Arc::new(move |_, cx| {
+            show_trial_hook
+                .load(Ordering::Relaxed)
+                .then(|| cx.new(|_| StubAddonView("stub-trial-bar")).into())
+        }));
+        irori_ui::hooks::install(hooks, cx);
+        super::clear_active_addon_page(cx);
+        navigator(cx).update(cx, |n, cx| n.replace(Route::Library, cx));
+    });
+
+    let (handle, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1440.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| crate::shell::AppShell::new(window, cx)),
+            )
+        })
+        .expect("shell window opens");
+
+    let redraw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    redraw(cx);
+
+    // 1. Sidebar caps declarative pages at MAX_ADDON_SIDEBAR_PAGES (6) and mounts no TrialBar when inactive.
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        for i in 0..super::MAX_ADDON_SIDEBAR_PAGES {
+            let sel: &'static str = Box::leak(format!("nav-addon-ext-{i}").into_boxed_str());
+            assert!(
+                vcx.debug_bounds(sel).is_some(),
+                "expected {sel} within cap {}",
+                super::MAX_ADDON_SIDEBAR_PAGES
+            );
+        }
+        assert!(
+            vcx.debug_bounds("nav-addon-ext-6").is_none(),
+            "entries beyond MAX_ADDON_SIDEBAR_PAGES must be capped"
+        );
+        assert!(vcx.debug_bounds("stub-trial-bar").is_none());
+
+        // 2. Clicking an addon sidebar page activates and renders it.
+        let btn = vcx
+            .debug_bounds("nav-addon-ext-1")
+            .expect("nav-addon-ext-1 bounds");
+        vcx.simulate_click(btn.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+    }
+    redraw(cx);
+    assert_eq!(cx.read(super::active_addon_page).as_deref(), Some("ext-1"));
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        assert!(vcx.debug_bounds("stub-addon-page-1").is_some());
+    }
+
+    // 3. Enabling TrialBar hook mounts the floating TrialBar overlay.
+    show_trial.store(true, Ordering::Relaxed);
+    redraw(cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        assert!(vcx.debug_bounds("stub-trial-bar").is_some());
+    }
+
+    // 4. Core navigation clears the active addon page.
+    cx.update(|cx| irori_ui::nav::navigate(Route::Downloads, cx));
+    redraw(cx);
+    assert!(cx.read(super::active_addon_page).is_none());
+}
