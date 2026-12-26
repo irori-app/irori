@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, SharedString, Task, Window};
 use irori_ui::i18n::{t, t_args};
-pub(super) use irori_ui::toast::{notify_error, notify_success};
+pub(crate) use irori_ui::toast::{notify_error, notify_success};
 
 /// State of data fetched from the backend.
 #[derive(Debug, Clone, Default)]
-pub(super) enum Load<T> {
+pub(crate) enum Load<T> {
     #[default]
     Idle,
     Loading,
@@ -18,14 +18,14 @@ pub(super) enum Load<T> {
 }
 
 impl<T> Load<T> {
-    pub(super) fn ready(&self) -> Option<&T> {
+    pub(crate) fn ready(&self) -> Option<&T> {
         match self {
             Load::Ready(v) => Some(v),
             _ => None,
         }
     }
 
-    pub(super) fn from_result(r: anyhow::Result<T>) -> Self {
+    pub(crate) fn from_result(r: anyhow::Result<T>) -> Self {
         match r {
             Ok(v) => Load::Ready(v),
             Err(e) => Load::Failed(format!("{e:#}").into()),
@@ -33,7 +33,7 @@ impl<T> Load<T> {
     }
 }
 
-pub(super) fn run_reporting<T, F>(
+pub(crate) fn run_reporting<T, F>(
     window: &Window,
     cx: &mut App,
     failure: impl Into<SharedString>,
@@ -69,7 +69,7 @@ fn reveals_instead(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("app"))
 }
 
-pub(super) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
+pub(crate) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let opened = if reveals_instead(&path) {
         irori_ui::file_picker::reveal_in_finder(&path)
     } else {
