@@ -25,6 +25,10 @@ use irori_packs::manifest::{
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 use serde::{Deserialize, Serialize};
 
+use crate::backdrop_style::{
+    BackdropArtInputs, BackdropBlur, BackdropViewKind, ResolvedBackdropArt,
+    pack_dim_to_opacity_pct, pack_game_art_params, resolve_backdrop_art,
+};
 use crate::colors::Colors;
 use crate::layout::{FOCUS_SCALE, HomeLayout};
 use crate::shelves::BpShelfSlot;
@@ -141,6 +145,8 @@ pub struct BpUserOverrides {
     pub launch_splash: Option<LaunchSplashLayout>,
     pub startup_intro: Option<StartupIntroMode>,
     pub shelves: Option<Vec<BpShelfSlot>>,
+    pub backdrop_blur: Option<BackdropBlur>,
+    pub backdrop_opacity: Option<u8>,
 }
 
 /// Inputs required to resolve a [`ResolvedBpPack`] deterministically offline.
@@ -184,6 +190,8 @@ pub struct ResolvedBpPack {
     pub shelves: Vec<BpShelfSlot>,
     pub font: Option<String>,
     pub background: Option<WallpaperSpec>,
+    pub backdrop_blur: BackdropBlur,
+    pub backdrop_opacity: Option<u8>,
 }
 
 /// Canonical 4 core pack layout presets in [`HomeLayout::VISIBLE`].
@@ -328,6 +336,12 @@ impl ResolvedBpPack {
             },
         );
 
+        let background = bp.and_then(|b| b.background.clone());
+        let pack_art = pack_game_art_params(background.as_ref());
+        let backdrop_blur = resolve_pack_backdrop_blur(pack_art, input.prefs, input.overrides);
+        let backdrop_opacity =
+            resolve_pack_backdrop_opacity(pack_art, input.prefs, input.overrides);
+
         Ok(Self {
             pack_id: input.pack_id.to_owned(),
             is_dark: derived.is_dark,
@@ -344,7 +358,29 @@ impl ResolvedBpPack {
             startup_intro,
             shelves,
             font: bp.and_then(|b| b.font.clone()),
-            background: bp.and_then(|b| b.background.clone()),
+            background,
+            backdrop_blur,
+            backdrop_opacity,
+        })
+    }
+
+    /// Resolve game artwork backdrop compositing parameters for `view` using
+    /// this pack's resolved blur/opacity settings and WCAG-clamped palette.
+    pub fn resolve_backdrop_art(
+        &self,
+        view: BackdropViewKind,
+        reduce_transparency: bool,
+        tones: Option<[[u8; 3]; 2]>,
+    ) -> ResolvedBackdropArt {
+        resolve_backdrop_art(&BackdropArtInputs {
+            view,
+            user_blur: self.backdrop_blur,
+            user_opacity: self.backdrop_opacity,
+            pack_game_art: None,
+            reduce_transparency,
+            bg: self.colors.background,
+            inks: &[self.colors.foreground, self.colors.muted_foreground],
+            tones,
         })
     }
 }
@@ -518,6 +554,40 @@ fn resolve_shelves(
         }
     }
     BpShelfSlot::default_slots()
+}
+
+fn resolve_pack_backdrop_blur(
+    pack_art: Option<(Option<f32>, Option<f32>)>,
+    prefs: &BigPicturePrefs,
+    overrides: &BpUserOverrides,
+) -> BackdropBlur {
+    if let Some(explicit) = overrides.backdrop_blur {
+        return explicit;
+    }
+    let from_prefs = BackdropBlur::from_pref(prefs.backdrop_blur.as_deref());
+    if from_prefs != BackdropBlur::Auto {
+        return from_prefs;
+    }
+    pack_art
+        .and_then(|(blur_px, _)| blur_px)
+        .map(BackdropBlur::from_pack_blur_px)
+        .unwrap_or(BackdropBlur::Auto)
+}
+
+fn resolve_pack_backdrop_opacity(
+    pack_art: Option<(Option<f32>, Option<f32>)>,
+    prefs: &BigPicturePrefs,
+    overrides: &BpUserOverrides,
+) -> Option<u8> {
+    overrides
+        .backdrop_opacity
+        .map(|p| p.min(100))
+        .or_else(|| prefs.backdrop_opacity.map(|p| p.min(100)))
+        .or_else(|| {
+            pack_art
+                .and_then(|(_, dim)| dim)
+                .and_then(pack_dim_to_opacity_pct)
+        })
 }
 
 type RgbTuple = (u8, u8, u8);

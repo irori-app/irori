@@ -528,10 +528,13 @@ impl SettingsForm {
                     CustomKind::FontSize => (12., 24., 1.),
                     _ => (0., 100., 5.),
                 };
-                let current = self
-                    .value(spec.path)
-                    .and_then(Value::as_f64)
-                    .unwrap_or(min as f64) as f32;
+                let current = self.value(spec.path).and_then(Value::as_f64).unwrap_or(
+                    if spec.path == "iroriBigPicture.backdropOpacity" {
+                        100.0
+                    } else {
+                        min as f64
+                    },
+                ) as f32;
                 let state = cx.new(|_| {
                     SliderState::new()
                         .min(min)
@@ -629,11 +632,15 @@ impl SettingsForm {
             if self.slider_writes.contains_key(path) {
                 continue;
             }
-            if let Some(v) = get_path(&self.snapshot, path).and_then(Value::as_f64) {
-                let v = v as f32;
-                if (slider.read(cx).value().start() - v).abs() > f32::EPSILON {
-                    slider.update(cx, |s, cx| s.set_value(v, window, cx));
-                }
+            let next = match get_path(&self.snapshot, path).and_then(Value::as_f64) {
+                Some(v) => Some(v as f32),
+                None if *path == "iroriBigPicture.backdropOpacity" => Some(100.0),
+                None => None,
+            };
+            if let Some(v) = next
+                && (slider.read(cx).value().start() - v).abs() > f32::EPSILON
+            {
+                slider.update(cx, |s, cx| s.set_value(v, window, cx));
             }
         }
         self.sync_wine_select(window, cx);

@@ -460,10 +460,13 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                     let v = val.and_then(Value::as_f64)?;
                     Some(format!("{:.0}%", v / 16.0 * 100.0).into())
                 }
-                CustomKind::Percent => {
-                    let v = val.and_then(Value::as_f64)?;
-                    Some(format!("{v:.0}%").into())
-                }
+                CustomKind::Percent => match val.and_then(Value::as_f64) {
+                    Some(v) => Some(format!("{v:.0}%").into()),
+                    None if spec.path == "iroriBigPicture.backdropOpacity" => {
+                        Some(t("settings.option.bp_backdrop_opacity.auto"))
+                    }
+                    None => None,
+                },
                 CustomKind::ThemeName | CustomKind::FontFamily => {
                     let s = val.and_then(Value::as_str).unwrap_or_default().trim();
                     if s.is_empty() {

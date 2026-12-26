@@ -134,6 +134,7 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriLudusaviInterval"
             | "iroriBigPicture.sounds"
             | "iroriBigPicture.idleScreen"
+            | "iroriBigPicture.backdropBlur"
             | "iroriSessionTrackMode"
     )
 }
@@ -157,6 +158,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.bigPictureTheme"
         | "iroriUi.bigPictureAccent"
         | "iroriBigPicture.expandFocusedCover"
+        | "iroriBigPicture.backdropBlur"
+        | "iroriBigPicture.backdropOpacity"
         | "iroriBigPicture.customSoundPack"
         | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
@@ -272,6 +275,10 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         | "iroriUi.libraryBackgroundBlur" => matches!(
             get_path(snapshot, "iroriUi.libraryBackground").and_then(Value::as_str),
             None | Some("" | "none")
+        ),
+        "iroriBigPicture.backdropBlur" | "iroriBigPicture.backdropOpacity" => matches!(
+            get_path(snapshot, "iroriUi.bigPictureBackdrop").and_then(Value::as_str),
+            Some("gradient" | "solid")
         ),
         _ => false,
     }

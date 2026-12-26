@@ -490,6 +490,9 @@ fn general_redesign_relocations_and_inverted_toggles() {
 fn choice_values_match_stored_json() {
     assert!(ChoiceValue::False.matches(&Value::Bool(false)));
     assert!(ChoiceValue::False.matches(&Value::Null));
+    assert!(ChoiceValue::Null.matches(&Value::Null));
+    assert!(!ChoiceValue::Null.matches(&Value::from("off")));
+    assert_eq!(ChoiceValue::Null.to_json(), Value::Null);
     assert!(ChoiceValue::Str("fsr").matches(&Value::from("fsr")));
     assert!(ChoiceValue::Num(3).matches(&Value::from(3)));
     assert!(!ChoiceValue::Num(3).matches(&Value::from("3")));

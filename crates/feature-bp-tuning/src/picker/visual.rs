@@ -15,6 +15,9 @@ use irori_ui::components::{
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
+use irori_ui_bigpicture::backdrop_style::{
+    BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label,
+};
 use irori_ui_bigpicture::glyphs::{active_kind, glyph};
 use irori_ui_bigpicture::hooks::BpHostAction;
 use irori_ui_bigpicture::layout::{HomeLayout, Metrics};
@@ -29,6 +32,7 @@ use irori_ui_bigpicture::types::{EditorRow, PickerKind};
 use crate::BpTuningView;
 
 const HUE_SEGMENTS: u16 = 36;
+const OPACITY_SEGMENTS: u8 = 21;
 
 /// Whether `kind` uses the ludic visual card drawer instead of a plain text list.
 pub(super) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
@@ -39,7 +43,9 @@ pub(super) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
                 | EditorRow::Layout
                 | EditorRow::CoverShape
                 | EditorRow::Theme
-                | EditorRow::Accent,
+                | EditorRow::Accent
+                | EditorRow::BackdropBlur
+                | EditorRow::BackdropOpacity,
         }
     )
 }
@@ -55,6 +61,7 @@ pub(super) fn visual_picker_cols(row: EditorRow, m: Metrics) -> usize {
         EditorRow::Layout => (if m.compact { 7.6 } else { 8.6 }, 5.0),
         EditorRow::CoverShape => (if m.compact { 6.8 } else { 7.8 }, 4.0),
         EditorRow::Theme => (7.4, 6.0),
+        EditorRow::BackdropBlur => (if m.compact { 8.5 } else { 10.5 }, 4.0),
         _ => (2.0, 16.0),
     };
     ((inner + gap) / (card_w + gap))
@@ -87,10 +94,29 @@ impl BpTuningView {
         cx.notify();
     }
 
+    pub(super) fn editor_apply_backdrop_opacity(
+        &mut self,
+        opacity: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped = opacity.map(|p| p.min(100));
+        if let Some(p) = self.picker.as_mut()
+            && let Some(pct) = clamped
+        {
+            p.backdrop_opacity_pct = pct;
+        }
+        self.host.run_app_action(
+            BpHostAction::ApplyEditorBackdropOpacity { opacity: clamped },
+            cx,
+        );
+        cx.notify();
+    }
+
     fn visual_picker_cards(
         &self,
         row: EditorRow,
         state: &super::PickerState,
+        c: Colors,
         m: Metrics,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -220,8 +246,252 @@ impl BpTuningView {
                 }
                 swatches
             }
+            EditorRow::BackdropBlur => self.render_backdrop_blur_cards(active_ix, c, cx),
+            EditorRow::BackdropOpacity => self.render_backdrop_opacity_chips(
+                active_ix,
+                !state.backdrop_opacity_slider_focus,
+                c,
+                cx,
+            ),
             _ => Vec::new(),
         }
+    }
+
+    fn render_backdrop_blur_cards(
+        &self,
+        active_ix: usize,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let kind = PickerKind::EditorChoice {
+            row: EditorRow::BackdropBlur,
+        };
+        BackdropBlur::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(ix, blur)| {
+                let k = kind.clone();
+                let active = ix == active_ix;
+                let (bg, bd) = if active {
+                    (c.primary.opacity(0.18), c.primary)
+                } else {
+                    (c.foreground.opacity(0.05), c.border.opacity(0.6))
+                };
+                let bars: [f32; 3] = match blur {
+                    BackdropBlur::Auto => [0.75, 0.45, 0.25],
+                    BackdropBlur::Off => [0.95, 0.95, 0.95],
+                    BackdropBlur::Standard => [0.60, 0.45, 0.30],
+                    BackdropBlur::Soft => [0.30, 0.22, 0.14],
+                };
+                v_flex()
+                    .id(("bp-vpick-blur", ix))
+                    .flex_1()
+                    .min_w_0()
+                    .p_3()
+                    .gap_2()
+                    .rounded_xl()
+                    .bg(bg)
+                    .border_2()
+                    .border_color(bd)
+                    .cursor_pointer()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_1()
+                            .h(px(6.))
+                            .children(bars.into_iter().map(|alpha| {
+                                div().flex_1().h_full().rounded_full().bg(if active {
+                                    c.primary.opacity(alpha)
+                                } else {
+                                    c.foreground.opacity(alpha * 0.65)
+                                })
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_bold()
+                            .text_color(c.foreground)
+                            .truncate()
+                            .child(blur.label()),
+                    )
+                    .child(bp_muted_xs(blur.description(), c).line_clamp(2))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.apply_picker_selection(k.clone(), ix, window, cx);
+                        this.host.refocus(window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    fn render_backdrop_opacity_chips(
+        &self,
+        active_ix: usize,
+        chip_focus: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let kind = PickerKind::EditorChoice {
+            row: EditorRow::BackdropOpacity,
+        };
+        BACKDROP_OPACITY_PRESETS
+            .into_iter()
+            .enumerate()
+            .map(|(ix, pct)| {
+                let k = kind.clone();
+                let active = chip_focus && ix == active_ix;
+                let (bg, bd, fg) = if active {
+                    (c.primary, c.primary, c.primary_foreground)
+                } else {
+                    (
+                        c.foreground.opacity(0.07),
+                        c.border.opacity(0.65),
+                        c.foreground,
+                    )
+                };
+                h_flex()
+                    .id(("bp-vpick-opacity", ix))
+                    .flex_1()
+                    .min_w(rems(4.5))
+                    .px_3()
+                    .py_2()
+                    .justify_center()
+                    .items_center()
+                    .rounded_full()
+                    .bg(bg)
+                    .border_2()
+                    .border_color(bd)
+                    .text_sm()
+                    .font_bold()
+                    .text_color(fg)
+                    .cursor_pointer()
+                    .child(backdrop_opacity_label(pct))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.apply_picker_selection(k.clone(), ix, window, cx);
+                        this.host.refocus(window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    fn render_backdrop_opacity_bar(
+        &self,
+        pct: u8,
+        focused: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let clamped = pct.min(100);
+        let frac = f32::from(clamped) / 100.0;
+        let segments = (0..OPACITY_SEGMENTS).map(|s| {
+            let seg_pct = s.saturating_mul(5).min(100);
+            let fill = c
+                .primary
+                .opacity(0.12 + 0.88 * (f32::from(seg_pct) / 100.0));
+            div()
+                .id(("bp-opacity-seg", s as usize))
+                .flex_1()
+                .h_full()
+                .bg(fill)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(p) = this.picker.as_mut() {
+                        p.backdrop_opacity_slider_focus = true;
+                    }
+                    this.editor_apply_backdrop_opacity(Some(seg_pct), cx);
+                    this.host.refocus(window, cx);
+                }))
+        });
+
+        let kind = active_kind(cx);
+        let hint_row = h_flex()
+            .items_center()
+            .gap_1p5()
+            .child(glyph(GamepadInput::Left, kind, c, cx))
+            .child(glyph(GamepadInput::Right, kind, c, cx))
+            .child(bp_muted_xs("±5%".into(), c))
+            .child(glyph(GamepadInput::PrevPage, kind, c, cx))
+            .child(glyph(GamepadInput::NextPage, kind, c, cx))
+            .child(bp_muted_xs("±1%".into(), c));
+        v_flex()
+            .id("bp-backdrop-opacity-section")
+            .w_full()
+            .gap_2()
+            .p_2p5()
+            .rounded_xl()
+            .border_2()
+            .border_color(if focused {
+                c.primary
+            } else {
+                c.border.opacity(0.6)
+            })
+            .bg(if focused {
+                c.primary.opacity(0.08)
+            } else {
+                c.background.opacity(0.28)
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(bp_dot(0.85, c.primary.opacity(0.2 + 0.8 * frac)))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.foreground)
+                                    .child(t("bigpicture.editor.backdrop_opacity_custom")),
+                            )
+                            .child(bp_chip(
+                                SharedString::from(format!("{clamped}%")),
+                                c.muted,
+                                c.foreground,
+                            )),
+                    )
+                    .child(hint_row),
+            )
+            .child(
+                div()
+                    .id("bp-backdrop-opacity-track-wrap")
+                    .relative()
+                    .w_full()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .h(px(14.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(c.foreground.opacity(0.18))
+                            .children(segments),
+                    )
+                    .child(
+                        div()
+                            .id("bp-backdrop-opacity-thumb")
+                            .absolute()
+                            .left(relative(frac))
+                            .ml(px(-11.))
+                            .size(px(22.))
+                            .rounded_full()
+                            .bg(c.primary)
+                            .border_2()
+                            .border_color(gpui_kit::white())
+                            .shadow_md()
+                            .when(focused, |d| d.size(px(24.)).ml(px(-12.))),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn render_accent_hue_bar(
@@ -358,9 +628,11 @@ impl BpTuningView {
             EditorRow::Layout => Some(t("bigpicture.editor.layout_visual_desc")),
             EditorRow::CoverShape => Some(t("bigpicture.editor.cover_shape_desc")),
             EditorRow::Accent => Some(t("bigpicture.editor.accent_visual_desc")),
+            EditorRow::BackdropBlur => Some(t("bigpicture.editor.backdrop_blur_desc")),
+            EditorRow::BackdropOpacity => Some(t("bigpicture.editor.backdrop_opacity_desc")),
             _ => None,
         };
-        let cards = self.visual_picker_cards(row, state, m, cx);
+        let cards = self.visual_picker_cards(row, state, c, m, cx);
         let body: AnyElement = if row == EditorRow::Accent {
             v_flex()
                 .w_full()
@@ -376,6 +648,25 @@ impl BpTuningView {
                 .child(self.render_accent_hue_bar(
                     state.accent_hue_deg,
                     state.accent_hue_focus,
+                    c,
+                    cx,
+                ))
+                .into_any_element()
+        } else if row == EditorRow::BackdropOpacity {
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .flex_wrap()
+                        .items_center()
+                        .children(cards),
+                )
+                .child(self.render_backdrop_opacity_bar(
+                    state.backdrop_opacity_pct,
+                    state.backdrop_opacity_slider_focus,
                     c,
                     cx,
                 ))

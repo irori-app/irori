@@ -1,8 +1,8 @@
 //! Registry specs for Big Picture settings (hosted under `General -> App`).
 
 use super::options::{
-    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS, NEEDS_GAME_PREVIEWS,
-    NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
+    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, BP_BACKDROP_BLUR, IDLE_SCREEN, NAV_SOUNDS,
+    NEEDS_GAME_PREVIEWS, NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
 };
 use super::types::{
     CustomKind,
@@ -94,6 +94,38 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "cover",
         "banner",
         "shelves",
+    ]),
+    bp(
+        "iroriBigPicture.backdropBlur",
+        "settings.field.bp_backdrop_blur.label",
+        Choice(BP_BACKDROP_BLUR),
+    )
+    .tooltip("settings.field.bp_backdrop_blur.tip")
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "backdrop",
+        "background",
+        "artwork",
+        "blur",
+        "soft",
+        "crisp",
+    ]),
+    bp(
+        "iroriBigPicture.backdropOpacity",
+        "settings.field.bp_backdrop_opacity.label",
+        Custom(CustomKind::Percent),
+    )
+    .tooltip("settings.field.bp_backdrop_opacity.tip")
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "backdrop",
+        "background",
+        "artwork",
+        "opacity",
+        "dim",
+        "fade",
     ]),
     bp(
         "iroriUi.bigPictureScale",

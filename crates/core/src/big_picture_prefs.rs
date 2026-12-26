@@ -64,6 +64,14 @@ pub struct BigPicturePrefs {
     /// default).
     #[serde(default = "default_true")]
     pub pack_ambient_enabled: bool,
+    /// Optional Big Picture game-artwork backdrop blur override (`"off"`,
+    /// `"standard"`, `"soft"`; `None` preserves per-view / pack defaults).
+    #[serde(default)]
+    pub backdrop_blur: Option<String>,
+    /// Optional Big Picture game-artwork backdrop opacity override (`0..=100`%;
+    /// `None` preserves per-view / pack defaults).
+    #[serde(default)]
+    pub backdrop_opacity: Option<u8>,
 }
 
 fn default_true() -> bool {
@@ -90,6 +98,8 @@ impl Default for BigPicturePrefs {
             expand_focused_cover: false,
             custom_sound_pack: None,
             pack_ambient_enabled: true,
+            backdrop_blur: None,
+            backdrop_opacity: None,
         }
     }
 }

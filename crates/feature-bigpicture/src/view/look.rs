@@ -6,6 +6,7 @@
 use irori_core::UiPrefs;
 use irori_core::big_picture_prefs::BigPicturePrefs;
 pub(crate) use irori_ui_bigpicture::Colors;
+use irori_ui_bigpicture::backdrop_style::BackdropBlur;
 
 use super::editor::{Editor, EditorSnapshot, apply_appearance_overrides};
 use crate::layout::HomeLayout;
@@ -32,6 +33,10 @@ pub(crate) struct Look {
     pub expand_focused_cover: bool,
     /// Optional custom UI sound pack directory (`BigPicturePrefs::custom_sound_pack`).
     pub custom_sound_pack: Option<String>,
+    /// Optional game-artwork backdrop blur mode (`BigPicturePrefs::backdrop_blur`).
+    pub backdrop_blur: BackdropBlur,
+    /// Optional game-artwork backdrop opacity percent (`BigPicturePrefs::backdrop_opacity`).
+    pub backdrop_opacity: Option<u8>,
     /// The active theme, resolved with overrides applied.
     pub theme: Theme,
     /// Genuine external `.irori-theme.json` themes read from disk.
@@ -81,6 +86,8 @@ impl Look {
             auto_accent: false,
             expand_focused_cover: false,
             custom_sound_pack: None,
+            backdrop_blur: BackdropBlur::Auto,
+            backdrop_opacity: None,
             theme: Theme::default(),
             user: Vec::new(),
             loaded: false,
@@ -154,6 +161,22 @@ impl Look {
         }
     }
 
+    /// Active game-artwork backdrop blur mode (editor draft while open).
+    pub fn backdrop_blur(&self) -> BackdropBlur {
+        match &self.editor {
+            Some(editor) => editor.backdrop_blur,
+            None => self.backdrop_blur,
+        }
+    }
+
+    /// Active game-artwork backdrop opacity override (editor draft while open).
+    pub fn backdrop_opacity(&self) -> Option<u8> {
+        match &self.editor {
+            Some(editor) => editor.backdrop_opacity,
+            None => self.backdrop_opacity,
+        }
+    }
+
     /// Take up changed `BigPicturePrefs` appearance overrides.
     pub fn follow_big_picture_prefs(&mut self, bp: &BigPicturePrefs) -> bool {
         let shape = bp.cover_shape.as_deref().and_then(CoverShape::from_id);
@@ -163,10 +186,14 @@ impl Look {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
+        let blur = BackdropBlur::from_pref(bp.backdrop_blur.as_deref());
+        let opacity = bp.backdrop_opacity.map(|p| p.min(100));
         if shape == self.cover_shape
             && bp.auto_accent == self.auto_accent
             && bp.expand_focused_cover == self.expand_focused_cover
             && sound_pack == self.custom_sound_pack
+            && blur == self.backdrop_blur
+            && opacity == self.backdrop_opacity
         {
             return false;
         }
@@ -174,6 +201,8 @@ impl Look {
         self.auto_accent = bp.auto_accent;
         self.expand_focused_cover = bp.expand_focused_cover;
         self.custom_sound_pack = sound_pack;
+        self.backdrop_blur = blur;
+        self.backdrop_opacity = opacity;
         self.resolve();
         true
     }
