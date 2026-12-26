@@ -19,7 +19,8 @@ mod system_logo;
 
 pub use irori_ui_kit::components::{
     action_button, bp_layout_preview, capsule_controls, dialog_controls, dialog_helpers, ext_slot,
-    form_controls, layout, modal_shell, pill, section_card, setting_row, status_card,
+    form_controls, layout, modal_shell, pill, restore_list_dialog, section_card, setting_row,
+    status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -85,6 +86,12 @@ pub use page::{PageHeader, SectionTitle};
 pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
 pub use protondb::{
     protondb_badge_pill, protondb_tier_accent, protondb_tier_fg, protondb_tier_label,
+};
+pub use restore_list_dialog::{
+    RestoreAllFn, RestoreBatchFn, RestoreCountLabelFn, RestoreHintFn, RestoreLabelsFn,
+    RestoreListDialog, RestoreListDialogSpec, RestoreListLabels, RestoreListRow,
+    RestoreSuccessMsgFn, RestoreSummaryView, matching_restore_rows, open_restore_list_dialog,
+    restore_summary_row, restore_summary_view,
 };
 pub use section_card::{SectionCard, divided_stack};
 pub use setting_row::{

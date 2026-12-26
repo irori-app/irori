@@ -283,7 +283,42 @@ fn extension_store_games_can_be_removed_and_restored() {
         b.userdata.snapshot().removed["ext.custom-store:ext-demo"].title,
         "Ext Demo"
     );
+    assert!(b.removed_games().iter().any(|e| e.id == id));
 
     assert_eq!(b.restore_removed(std::slice::from_ref(&id)), 1);
     assert!(in_library(&b, &id));
+}
+
+#[test]
+fn the_removed_list_reads_sorted_by_title_with_the_saved_title() {
+    let b = backend(vec![(
+        Runner::Zoom,
+        vec![
+            game(Runner::Zoom, "rm-list-b", "rm list Beta", false),
+            game(Runner::Zoom, "rm-list-a", "Rm List Alpha", false),
+        ],
+    )]);
+    let beta = GameId::new(Runner::Zoom, "rm-list-b");
+    let alpha = GameId::new(Runner::Zoom, "rm-list-a");
+    b.remove_from_library(&[beta.clone(), alpha.clone()]);
+    // A key no store can read stays on the list but is not shown.
+    b.userdata.update(None, |d| {
+        d.removed.insert(
+            "nowhere:rm-list".into(),
+            irori_services::RemovedGame::default(),
+        );
+    });
+
+    let listed: Vec<_> = b
+        .removed_games()
+        .into_iter()
+        .filter(|e| e.id.app_name.starts_with("rm-list"))
+        .collect();
+    let ids: Vec<&GameId> = listed.iter().map(|e| &e.id).collect();
+    assert_eq!(ids, [&alpha, &beta]);
+    assert_eq!(listed[0].title, "Rm List Alpha");
+    assert!(!listed[0].removed_at.is_empty());
+
+    b.restore_removed(std::slice::from_ref(&alpha));
+    assert!(!b.removed_games().iter().any(|e| e.id == alpha));
 }

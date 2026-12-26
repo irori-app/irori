@@ -156,6 +156,19 @@ impl SettingsForm {
                 cx.new(|cx| crate::library_folders::LibraryFoldersPanel::new(window, cx))
                     .into(),
             ),
+            PanelKind::RemovedGames => {
+                let lib = irori_ui::models(cx).library.clone();
+                self.removed_games_visible =
+                    irori_services_backups::has_removed_games(&lib.read(cx).user);
+                self._subscriptions.push(cx.observe(&lib, |this, lib, cx| {
+                    let visible = irori_services_backups::has_removed_games(&lib.read(cx).user);
+                    if this.removed_games_visible != visible {
+                        this.removed_games_visible = visible;
+                        cx.notify();
+                    }
+                }));
+                Some(crate::removed_games::panel(cx))
+            }
             PanelKind::LibraryLookShortcut => Some(cx.new(LibraryLookShortcut::new).into()),
             PanelKind::AchievementDetails => Some(
                 cx.new(crate::general_widgets::AchievementDetailsPanel::new)

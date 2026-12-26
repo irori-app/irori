@@ -194,7 +194,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriDeals"
         | "iroriRecomps"
         | "iroriRecompsCatalogUrl"
-        | "disablePlaytimeSync" => Some("library"),
+        | "disablePlaytimeSync"
+        | "panel.removedGames" => Some("library"),
         "maxDownloadSpeed"
         | "downloadNoHttps"
         | "iroriWebDownloads.defaultFolder"
