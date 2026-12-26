@@ -70,6 +70,8 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertNotRegex(pkgbuild, r"(?m)^\s*(export\s+)?(CFLAGS|CXXFLAGS|LDFLAGS|RUSTFLAGS)=")
         self.assertIn("app.irori.Irori-symbolic.svg", pkgbuild)
         self.assertIn("app.irori.Irori.metainfo.xml", pkgbuild)
+        self.assertIn("libgcc", pkgbuild)
+        self.assertNotIn("gcc-libs", pkgbuild)
 
         nvchecker = tomllib.loads((ROOT / "packaging/cachyos/.nvchecker.toml").read_text(encoding="utf-8"))
         self.assertEqual(nvchecker["irori"]["source"], "github")

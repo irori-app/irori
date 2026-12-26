@@ -84,7 +84,7 @@ source=("{source}")
 sha256sums=('{linux_sha}')
 
 package_{name}() {{
-  depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon libxkbcommon-x11 libxcb wayland
+  depends=(libgcc glibc fontconfig freetype2 libxkbcommon libxkbcommon-x11 libxcb wayland
            vulkan-icd-loader systemd-libs aria2)
   optdepends=('{sign_in}: sign in to stores in a window instead of the browser'
               '{session}: standalone Wayland gaming session at the login screen'
