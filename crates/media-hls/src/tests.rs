@@ -5,10 +5,14 @@ use std::time::Duration;
 use reqwest::Url;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Notify;
+use tokio::sync::watch;
+
+/// Generous per-operation I/O timeout for loopback streaming tests under heavy
+/// CI/Nix sandbox CPU contention (completes in milliseconds on the happy path).
+const TEST_IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 use crate::disk_cache;
-use crate::proxy::{SegmentCache, ensure_proxy, proxy_state, start_test_proxy};
+use crate::proxy::{SegmentCache, proxy_state, start_test_proxy};
 use crate::{
     MIN_REMAINING_SEGMENTS, ResolvedHls, is_hls_url, parse_master, parse_media_playlist,
     playlist_cache, prepare_pair, select_variant, slice_offset,
@@ -106,7 +110,7 @@ fn detects_only_https_m3u8_urls() {
 fn loopback_proxy_enforces_token_and_serves_cached_segments() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let proxy = ensure_proxy().await.unwrap();
+        let proxy = start_test_proxy().await.unwrap();
         let base = Url::parse("https://cdn.example/t/v.m3u8").unwrap();
         let media = parse_media_playlist(SAMPLE_MEDIA, &base).unwrap();
         proxy.state.cache.lock().insert(
@@ -205,13 +209,11 @@ fn disk_lead_cache_strips_query_and_enforces_budget() {
     assert_eq!(std::fs::read(segs[0].path()).unwrap(), vec![2u8; 10]);
 }
 
-// One producer per test. notify_one retains a permit if the reader signals
-// before the upstream task reaches its wait after writing the first chunk.
 async fn spawn_gated_upstream(
     chunk1: Vec<u8>,
     chunk2: Vec<u8>,
     chunked_response: bool,
-    gate: Arc<Notify>,
+    gate_rx: watch::Receiver<bool>,
     requests: Arc<AtomicUsize>,
 ) -> std::net::SocketAddr {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -220,7 +222,7 @@ async fn spawn_gated_upstream(
         while let Ok((mut stream, _)) = listener.accept().await {
             let c1 = chunk1.clone();
             let c2 = chunk2.clone();
-            let gate = Arc::clone(&gate);
+            let mut gate = gate_rx.clone();
             let reqs = Arc::clone(&requests);
             tokio::spawn(async move {
                 reqs.fetch_add(1, Ordering::SeqCst);
@@ -247,7 +249,9 @@ async fn spawn_gated_upstream(
                     {
                         return;
                     }
-                    gate.notified().await;
+                    if gate.wait_for(|&open| open).await.is_err() {
+                        return;
+                    }
                     let c2_hdr = format!("{:x}\r\n", c2.len());
                     if write_half.write_all(c2_hdr.as_bytes()).await.is_err()
                         || write_half.write_all(&c2).await.is_err()
@@ -266,7 +270,9 @@ async fn spawn_gated_upstream(
                     {
                         return;
                     }
-                    gate.notified().await;
+                    if gate.wait_for(|&open| open).await.is_err() {
+                        return;
+                    }
                     if write_half.write_all(&c2).await.is_err() {
                         return;
                     }
@@ -336,33 +342,19 @@ async fn read_chunked_eof(reader: &mut BufReader<TcpStream>) -> Vec<u8> {
     out
 }
 
-// Receiving the last bytes can precede the producer publishing its cache entry.
-async fn completed_segment(state: &crate::proxy::ProxyState, url: &str) -> Arc<[u8]> {
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if let Some(bytes) = state.cache.lock().get(url) {
-                return bytes;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("completed segment must land in RAM LRU")
-}
-
 #[test]
 fn progressive_delivery_streams_first_chunk_before_upstream_completes() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let chunk1 = vec![0xAAu8; 64 * 1024];
         let chunk2 = vec![0xBBu8; 64 * 1024];
-        let gate = Arc::new(Notify::new());
+        let (gate_tx, gate_rx) = watch::channel(false);
         let reqs = Arc::new(AtomicUsize::new(0));
         let upstream = spawn_gated_upstream(
             chunk1.clone(),
             chunk2.clone(),
             false,
-            Arc::clone(&gate),
+            gate_rx,
             Arc::clone(&reqs),
         )
         .await;
@@ -382,7 +374,7 @@ fn progressive_delivery_streams_first_chunk_before_upstream_completes() {
         let mut reader = BufReader::new(stream);
 
         let (status, headers) =
-            tokio::time::timeout(Duration::from_secs(2), read_http_headers(&mut reader))
+            tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut reader))
                 .await
                 .expect("headers should arrive before upstream finishes");
         assert_eq!(status, "HTTP/1.1 200 OK");
@@ -395,7 +387,7 @@ fn progressive_delivery_streams_first_chunk_before_upstream_completes() {
 
         // Must receive chunk 1 BEFORE releasing the upstream gate.
         let mut got1 = vec![0u8; chunk1.len()];
-        tokio::time::timeout(Duration::from_secs(2), reader.read_exact(&mut got1))
+        tokio::time::timeout(TEST_IO_TIMEOUT, reader.read_exact(&mut got1))
             .await
             .expect("first chunk must arrive progressively before upstream completes")
             .unwrap();
@@ -406,18 +398,29 @@ fn progressive_delivery_streams_first_chunk_before_upstream_completes() {
         );
 
         // Release upstream to send chunk 2 and finish.
-        gate.notify_one();
+        let _ = gate_tx.send(true);
         let mut got2 = vec![0u8; chunk2.len()];
-        tokio::time::timeout(Duration::from_secs(2), reader.read_exact(&mut got2))
+        tokio::time::timeout(TEST_IO_TIMEOUT, reader.read_exact(&mut got2))
             .await
             .expect("second chunk should arrive after gate opens")
             .unwrap();
         assert_eq!(got2, chunk2);
 
         let mut eof_buf = [0u8; 1];
-        assert_eq!(reader.read(&mut eof_buf).await.unwrap(), 0);
+        assert_eq!(
+            tokio::time::timeout(TEST_IO_TIMEOUT, reader.read(&mut eof_buf))
+                .await
+                .expect("proxy should close connection after segment finishes")
+                .unwrap(),
+            0
+        );
 
-        let cached = completed_segment(&proxy.state, &upstream_url).await;
+        let cached = proxy
+            .state
+            .cache
+            .lock()
+            .get(&upstream_url)
+            .expect("completed segment must land in RAM LRU");
         let mut expected = chunk1;
         expected.extend_from_slice(&chunk2);
         assert_eq!(cached.as_ref(), expected.as_slice());
@@ -431,13 +434,13 @@ fn progressive_delivery_uses_chunked_encoding_when_content_length_absent() {
     rt.block_on(async {
         let chunk1 = vec![0x11u8; 32 * 1024];
         let chunk2 = vec![0x22u8; 32 * 1024];
-        let gate = Arc::new(Notify::new());
+        let (gate_tx, gate_rx) = watch::channel(false);
         let reqs = Arc::new(AtomicUsize::new(0));
         let upstream = spawn_gated_upstream(
             chunk1.clone(),
             chunk2.clone(),
             true,
-            Arc::clone(&gate),
+            gate_rx,
             Arc::clone(&reqs),
         )
         .await;
@@ -457,7 +460,7 @@ fn progressive_delivery_uses_chunked_encoding_when_content_length_absent() {
         let mut reader = BufReader::new(stream);
 
         let (status, headers) =
-            tokio::time::timeout(Duration::from_secs(2), read_http_headers(&mut reader))
+            tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut reader))
                 .await
                 .expect("chunked headers should arrive before upstream finishes");
         assert_eq!(status, "HTTP/1.1 200 OK");
@@ -469,20 +472,25 @@ fn progressive_delivery_uses_chunked_encoding_when_content_length_absent() {
         );
 
         let got1 = tokio::time::timeout(
-            Duration::from_secs(2),
+            TEST_IO_TIMEOUT,
             read_chunked_until(&mut reader, chunk1.len()),
         )
         .await
         .expect("first chunked payload must arrive before gate opens");
         assert_eq!(got1, chunk1);
 
-        gate.notify_one();
-        let got2 = tokio::time::timeout(Duration::from_secs(2), read_chunked_eof(&mut reader))
+        let _ = gate_tx.send(true);
+        let got2 = tokio::time::timeout(TEST_IO_TIMEOUT, read_chunked_eof(&mut reader))
             .await
             .expect("second chunked payload and terminator should arrive");
         assert_eq!(got2, chunk2);
 
-        let cached = completed_segment(&proxy.state, &upstream_url).await;
+        let cached = proxy
+            .state
+            .cache
+            .lock()
+            .get(&upstream_url)
+            .expect("completed chunked segment must land in RAM LRU");
         let mut expected = chunk1;
         expected.extend_from_slice(&chunk2);
         assert_eq!(cached.as_ref(), expected.as_slice());
@@ -496,13 +504,13 @@ fn concurrent_readers_share_inflight_stream_without_duplicating_upstream() {
     rt.block_on(async {
         let chunk1 = vec![0x33u8; 48 * 1024];
         let chunk2 = vec![0x44u8; 48 * 1024];
-        let gate = Arc::new(Notify::new());
+        let (gate_tx, gate_rx) = watch::channel(false);
         let reqs = Arc::new(AtomicUsize::new(0));
         let upstream = spawn_gated_upstream(
             chunk1.clone(),
             chunk2.clone(),
             false,
-            Arc::clone(&gate),
+            gate_rx,
             Arc::clone(&reqs),
         )
         .await;
@@ -521,12 +529,12 @@ fn concurrent_readers_share_inflight_stream_without_duplicating_upstream() {
         let mut s_a = TcpStream::connect(proxy.addr).await.unwrap();
         s_a.write_all(req.as_bytes()).await.unwrap();
         let mut r_a = BufReader::new(s_a);
-        let (st_a, _) = tokio::time::timeout(Duration::from_secs(2), read_http_headers(&mut r_a))
+        let (st_a, _) = tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut r_a))
             .await
             .unwrap();
         assert_eq!(st_a, "HTTP/1.1 200 OK");
         let mut a1 = vec![0u8; chunk1.len()];
-        tokio::time::timeout(Duration::from_secs(2), r_a.read_exact(&mut a1))
+        tokio::time::timeout(TEST_IO_TIMEOUT, r_a.read_exact(&mut a1))
             .await
             .unwrap()
             .unwrap();
@@ -536,36 +544,53 @@ fn concurrent_readers_share_inflight_stream_without_duplicating_upstream() {
         let mut s_b = TcpStream::connect(proxy.addr).await.unwrap();
         s_b.write_all(req.as_bytes()).await.unwrap();
         let mut r_b = BufReader::new(s_b);
-        let (st_b, _) = tokio::time::timeout(Duration::from_secs(2), read_http_headers(&mut r_b))
+        let (st_b, _) = tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut r_b))
             .await
             .unwrap();
         assert_eq!(st_b, "HTTP/1.1 200 OK");
         let mut b1 = vec![0u8; chunk1.len()];
-        tokio::time::timeout(Duration::from_secs(2), r_b.read_exact(&mut b1))
+        tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read_exact(&mut b1))
             .await
             .expect("second concurrent reader must also receive chunk 1 progressively")
             .unwrap();
         assert_eq!(b1, chunk1);
 
         // Release upstream; both clients finish identically with only 1 upstream request.
-        gate.notify_one();
+        let _ = gate_tx.send(true);
         let mut a2 = vec![0u8; chunk2.len()];
         let mut b2 = vec![0u8; chunk2.len()];
         let (res_a, res_b) = tokio::join!(
-            tokio::time::timeout(Duration::from_secs(2), r_a.read_exact(&mut a2)),
-            tokio::time::timeout(Duration::from_secs(2), r_b.read_exact(&mut b2)),
+            tokio::time::timeout(TEST_IO_TIMEOUT, r_a.read_exact(&mut a2)),
+            tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read_exact(&mut b2)),
         );
         res_a.unwrap().unwrap();
         res_b.unwrap().unwrap();
         assert_eq!(a2, chunk2);
         assert_eq!(b2, chunk2);
 
+        // Wait for the proxy to close both `Connection: close` responses, which
+        // happens strictly after the producer observes upstream EOF and commits
+        // the segment to the RAM LRU cache.
+        let mut eof_a = [0u8; 1];
+        let mut eof_b = [0u8; 1];
+        let (close_a, close_b) = tokio::join!(
+            tokio::time::timeout(TEST_IO_TIMEOUT, r_a.read(&mut eof_a)),
+            tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read(&mut eof_b)),
+        );
+        assert_eq!(close_a.unwrap().unwrap(), 0);
+        assert_eq!(close_b.unwrap().unwrap(), 0);
+
         assert_eq!(
             reqs.load(Ordering::SeqCst),
             1,
             "concurrent readers must deduplicate into one upstream request"
         );
-        let cached = completed_segment(&proxy.state, &upstream_url).await;
+        let cached = proxy
+            .state
+            .cache
+            .lock()
+            .get(&upstream_url)
+            .expect("shared segment must be cached in RAM LRU on completion");
         let mut expected = chunk1;
         expected.extend_from_slice(&chunk2);
         assert_eq!(cached.as_ref(), expected.as_slice());
@@ -578,13 +603,13 @@ fn client_disconnect_does_not_abort_shared_download() {
     rt.block_on(async {
         let chunk1 = vec![0x55u8; 32 * 1024];
         let chunk2 = vec![0x66u8; 32 * 1024];
-        let gate = Arc::new(Notify::new());
+        let (gate_tx, gate_rx) = watch::channel(false);
         let reqs = Arc::new(AtomicUsize::new(0));
         let upstream = spawn_gated_upstream(
             chunk1.clone(),
             chunk2.clone(),
             false,
-            Arc::clone(&gate),
+            gate_rx,
             Arc::clone(&reqs),
         )
         .await;
@@ -602,32 +627,53 @@ fn client_disconnect_does_not_abort_shared_download() {
         let mut s_a = TcpStream::connect(proxy.addr).await.unwrap();
         s_a.write_all(req.as_bytes()).await.unwrap();
         let mut r_a = BufReader::new(s_a);
-        let (st_a, _) = read_http_headers(&mut r_a).await;
+        let (st_a, _) = tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut r_a))
+            .await
+            .unwrap();
         assert_eq!(st_a, "HTTP/1.1 200 OK");
         let mut a1 = vec![0u8; chunk1.len()];
-        r_a.read_exact(&mut a1).await.unwrap();
+        tokio::time::timeout(TEST_IO_TIMEOUT, r_a.read_exact(&mut a1))
+            .await
+            .unwrap()
+            .unwrap();
 
         let mut s_b = TcpStream::connect(proxy.addr).await.unwrap();
         s_b.write_all(req.as_bytes()).await.unwrap();
         let mut r_b = BufReader::new(s_b);
-        let (st_b, _) = read_http_headers(&mut r_b).await;
+        let (st_b, _) = tokio::time::timeout(TEST_IO_TIMEOUT, read_http_headers(&mut r_b))
+            .await
+            .unwrap();
         assert_eq!(st_b, "HTTP/1.1 200 OK");
         let mut b1 = vec![0u8; chunk1.len()];
-        r_b.read_exact(&mut b1).await.unwrap();
+        tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read_exact(&mut b1))
+            .await
+            .unwrap()
+            .unwrap();
 
         // Client A disconnects mid-stream; Client B must still complete cleanly.
         drop(r_a);
-        gate.notify_one();
+        let _ = gate_tx.send(true);
 
         let mut b2 = vec![0u8; chunk2.len()];
-        tokio::time::timeout(Duration::from_secs(2), r_b.read_exact(&mut b2))
+        tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read_exact(&mut b2))
             .await
             .unwrap()
             .unwrap();
         assert_eq!(b2, chunk2);
+
+        // Wait for EOF so the producer has observed upstream completion and
+        // committed the segment to the RAM LRU cache before inspecting it.
+        let mut eof_b = [0u8; 1];
+        assert_eq!(
+            tokio::time::timeout(TEST_IO_TIMEOUT, r_b.read(&mut eof_b))
+                .await
+                .unwrap()
+                .unwrap(),
+            0
+        );
         assert_eq!(reqs.load(Ordering::SeqCst), 1);
 
-        let cached = completed_segment(&proxy.state, &upstream_url).await;
+        let cached = proxy.state.cache.lock().get(&upstream_url).unwrap();
         let mut expected = chunk1;
         expected.extend_from_slice(&chunk2);
         assert_eq!(cached.as_ref(), expected.as_slice());

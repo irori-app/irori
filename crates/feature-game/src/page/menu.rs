@@ -475,7 +475,9 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
         menu = menu.separator().item(item);
         has_danger = true;
     }
-    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer) {
+    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer)
+        || helpers::offers_store_remove(&ctx.id, &ctx.game, ctx.flags.viewer)
+    {
         if !has_danger {
             menu = menu.separator();
         }
@@ -487,7 +489,7 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
                 !ctx.flags.idle,
             )
             .on_click(move |_, window, cx| {
-                manage::open_remove_romm_dialog((*i).clone(), window, cx)
+                manage::open_remove_from_library_dialog((*i).clone(), window, cx)
             }),
         );
     }

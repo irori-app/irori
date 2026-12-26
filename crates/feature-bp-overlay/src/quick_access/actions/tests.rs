@@ -94,19 +94,19 @@ fn picker_backed_quick_rows_fall_back_to_inline_step_without_tuning_satellite() 
     ));
 }
 
-#[test]
-fn quick_access_skips_empty_performance_tab_without_tuning_satellite() {
+#[gpui_kit::test]
+fn quick_access_skips_empty_performance_tab_without_tuning_satellite(
+    cx: &mut gpui_kit::TestAppContext,
+) {
     use gpui_kit::AppContext as _;
     use irori_ui::gamepad::GamepadInput;
     use irori_ui_bigpicture::hooks::BpHost;
 
-    let dir = tempfile::tempdir().expect("tempdir");
-    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
-    let backend =
-        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
-    // Drop the UI and its appearance watcher before the temporary config
-    // directory. Inotify must not wake the test scheduler during cleanup.
-    let mut cx = gpui_kit::TestAppContext::single();
+    // `irori_ui::init` attaches real Tokio and `notify-rs` watcher threads
+    // (`appearance::follow` / `wallpaper::Watch`) that wake GPUI tasks off the
+    // test thread, so allow parking and keep the `Paths` root process-wide.
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend.clone(), cx);
@@ -142,5 +142,4 @@ fn quick_access_skips_empty_performance_tab_without_tuning_satellite() {
         });
     })
     .expect("drawer assertions");
-    cx.quit();
 }

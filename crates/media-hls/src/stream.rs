@@ -99,13 +99,20 @@ impl StreamingSegment {
         self.inner.lock().chunks.clone()
     }
 
-    /// Mark the stream complete and return `(cacheable, persist_lead)`.
-    /// Caller must invoke [`Self::notify_waiters`] after releasing outer locks.
-    pub(crate) fn mark_done(&self, full: Arc<[u8]>) -> (bool, bool) {
+    /// Return `(cacheable, persist_lead)` while the caller holds
+    /// `ProxyState::in_flight` so no concurrent `attach_reader` can mutate them.
+    pub(crate) fn completion_flags(&self) -> (bool, bool) {
+        let guard = self.inner.lock();
+        (guard.cacheable, guard.persist_lead)
+    }
+
+    /// Mark the stream complete. Caller must populate `ProxyState::cache` and
+    /// remove the entry from `ProxyState::in_flight` first, then invoke
+    /// [`Self::notify_waiters`] after releasing outer locks.
+    pub(crate) fn mark_done(&self, full: Arc<[u8]>) {
         let mut guard = self.inner.lock();
         guard.completed = Some(full);
         guard.state = StreamState::Done;
-        (guard.cacheable, guard.persist_lead)
     }
 
     /// Mark the stream failed if still active.

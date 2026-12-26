@@ -12,7 +12,7 @@ mod ui_tests;
 
 pub use playtime_dialog::open_playtime_dialog;
 pub use stats::StatsView;
-pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
+pub use stats::year::{YEAR_REVIEW_CONTEXT, YearReviewView};
 
 /// Scoped `library.` catalog reused by the Activity and Year in Review views.
 pub static CATALOGS: Catalogs = WORKSPACE_CATALOGS.scoped("library.");

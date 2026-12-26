@@ -34,13 +34,14 @@ pub(crate) fn panel(cx: &mut App) -> AnyView {
 }
 
 fn open_removed_games_dialog(entries: &[RemovedEntry], window: &mut Window, cx: &mut App) {
+    let reg = backend(cx).stores_registry();
     let rows = entries
         .iter()
         .map(|e| {
             let day = irori_ui::dates::localized_day(&e.removed_at);
             let sub = (!day.is_empty())
                 .then(|| t_args("settings.removed_games.removed_on", &[("date", &day)]));
-            let store = e.id.runner.store_name().to_string();
+            let store = backups::store_display_name(&reg, &e.id.runner);
             dlg::RestoreListRow::new(e.id.key(), e.title.clone(), sub, store, false)
         })
         .collect();

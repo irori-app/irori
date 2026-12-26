@@ -63,6 +63,8 @@ pub struct WindowsWindowState {
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
+    pub touch: RefCell<TouchState>,
+    pub touch_keyboard: TouchKeyboard,
 
     pub renderer: RefCell<DirectXRenderer>,
     /// Set when the next `draw_window` call must be treated as a forced
@@ -195,6 +197,8 @@ impl WindowsWindowState {
             invalidate_devices,
             draw_coordinator,
             direct_manipulation,
+            touch: RefCell::new(TouchState::new()),
+            touch_keyboard: TouchKeyboard::new(),
             a11y: RefCell::new(None),
         })
     }
@@ -321,6 +325,7 @@ impl WindowsWindowInner {
         if self.destroyed.replace(true) {
             return;
         }
+        self.state.touch_keyboard.clear_cache();
         unsafe { RevokeDragDrop(self.hwnd).log_err() };
     }
 
@@ -1094,6 +1099,20 @@ impl PlatformWindow for WindowsWindow {
         };
 
         self.0.update_ime_position(self.0.hwnd, caret_position);
+    }
+
+    fn show_soft_keyboard(&self) {
+        self.state.touch_keyboard.show(self.0.hwnd);
+    }
+
+    fn hide_soft_keyboard(&self) {
+        self.state.touch_keyboard.hide(self.0.hwnd);
+    }
+
+    fn text_input_state_changed(&self, change: TextInputStateChange) {
+        self.state
+            .touch_keyboard
+            .on_text_input_state_changed(self.0.hwnd, change);
     }
 
     fn play_system_bell(&self) {

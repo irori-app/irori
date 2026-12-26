@@ -13,7 +13,7 @@
 //! are forgotten or excluded by their store), so only store games go here.
 
 use irori_core::{GameId, Runner, util};
-use irori_services::{Backend, RemovedGame, UserData};
+use irori_services::{Backend, RemovedGame, StoreRegistryHandle, UserData};
 
 /// What [`RemovedGamesServiceExt::remove_from_library`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -73,6 +73,14 @@ pub fn parse_removed_keys(keys: &[impl AsRef<str>]) -> Vec<GameId> {
 /// Whether `user` has at least one parseable removed store game.
 pub fn has_removed_games(user: &UserData) -> bool {
     user.removed.keys().any(|k| id_of_key(k).is_some())
+}
+
+/// Human-readable display name for `runner`, preferring a registered store descriptor's
+/// `display_name` (needed for extension stores) and falling back to [`Runner::store_name`].
+pub fn store_display_name(reg: &StoreRegistryHandle, runner: &Runner) -> String {
+    reg.descriptor(runner)
+        .map(|d| d.display_name)
+        .unwrap_or_else(|| runner.store_name().to_string())
 }
 
 /// Build the title-sorted removed-games list directly from an in-memory [`UserData`] snapshot.

@@ -210,11 +210,16 @@ fn installed_added_and_emulation_games_are_not_removed() {
             Runner::Emulation,
             vec![game(Runner::Emulation, "rm-keep-rom", "Rm Rom", false)],
         ),
+        (
+            Runner::Recomp,
+            vec![game(Runner::Recomp, "rm-keep-recomp", "Rm Recomp", false)],
+        ),
     ]);
     let ids = [
         GameId::new(Runner::Gog, "rm-keep-installed"),
         GameId::new(Runner::Sideload, "rm-keep-added"),
         GameId::new(Runner::Emulation, "rm-keep-rom"),
+        GameId::new(Runner::Recomp, "rm-keep-recomp"),
         GameId::new(Runner::Gog, "rm-not-owned"),
     ];
 
@@ -225,12 +230,12 @@ fn installed_added_and_emulation_games_are_not_removed() {
         RemovalReport {
             removed: 0,
             installed: 1,
-            not_removable: 3,
+            not_removable: 4,
         }
     );
     let user = b.userdata.snapshot();
     assert!(ids.iter().all(|id| !user.removed.contains_key(&id.key())));
-    for id in &ids[..3] {
+    for id in &ids[..4] {
         assert!(in_library(&b, id), "{id:?}");
     }
 }
@@ -260,8 +265,33 @@ fn restoring_brings_a_game_back_and_unhides_it() {
 }
 
 #[test]
-fn recomp_games_are_not_store_removals() {
-    assert!(!super::is_store(&Runner::Recomp));
+fn extension_store_games_can_be_removed_and_restored() {
+    let ext_runner = Runner::extension("custom-store").unwrap();
+    let b = backend(vec![(
+        ext_runner.clone(),
+        vec![game(ext_runner.clone(), "ext-demo", "Ext Demo", false)],
+    )]);
+    let id = GameId::new(ext_runner, "ext-demo");
+    assert!(in_library(&b, &id));
+
+    let report = b.remove_from_library(std::slice::from_ref(&id));
+    assert_eq!(
+        report,
+        RemovalReport {
+            removed: 1,
+            ..Default::default()
+        }
+    );
+    assert!(!in_library(&b, &id));
+    assert!(!genres(&b).contains(&"Ext Demo genre".to_string()));
+    assert_eq!(
+        b.userdata.snapshot().removed["ext.custom-store:ext-demo"].title,
+        "Ext Demo"
+    );
+    assert!(b.removed_games().iter().any(|e| e.id == id));
+
+    assert_eq!(b.restore_removed(std::slice::from_ref(&id)), 1);
+    assert!(in_library(&b, &id));
 }
 
 #[test]

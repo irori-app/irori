@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
 //! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies, local trophy sets written by PlayStation console
-//! emulators ([`emulators`]: RPCS3 and shadPS4), and local unlock files
-//! written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
+//! offline copies, local trophy and achievement sets written by console
+//! emulators ([`emulators`]: RPCS3, shadPS4, and Xenia), and local unlock
+//! files written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
 
 pub mod discover;
 pub mod emulators;

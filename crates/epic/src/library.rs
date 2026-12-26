@@ -27,10 +27,15 @@ fn is_kept_custom_attr(key: &str) -> bool {
         "ThirdPartyManagedApp"
             | "ThirdPartyManagedProvider"
             | "partnerLinkType"
+            | "partnerLinkId"
+            | "GameID"
+            | "RegistryPath"
+            | "RegistryKey"
             | "CanRunOffline"
             | "OwnershipToken"
             | "FolderName"
             | "AdditionalCommandLine"
+            | "AdditionalCommandline"
             | "CloudSaveFolder"
             | "CloudSaveFolder_MAC"
             | "CloudIncludeList"
@@ -303,6 +308,11 @@ impl GameRecord {
 
     pub fn third_party_store(&self) -> Option<&str> {
         self.attr("ThirdPartyManagedApp")
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.attr("ThirdPartyManagedProvider")
+                    .filter(|s| !s.is_empty())
+            })
     }
 
     pub fn is_origin_game(&self) -> bool {
@@ -311,8 +321,45 @@ impl GameRecord {
         })
     }
 
+    pub fn is_ubisoft_game(&self) -> bool {
+        self.third_party_store().is_some_and(|s| {
+            let norm: String = s
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            matches!(norm.as_str(), "ubisoftconnect" | "uplay")
+        })
+    }
+
     pub fn partner_link_type(&self) -> Option<&str> {
         self.attr("partnerLinkType")
+    }
+
+    pub fn partner_link_id(&self) -> Option<&str> {
+        self.attr("partnerLinkId")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn registry_path(&self) -> Option<&str> {
+        self.attr("RegistryPath")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Numeric Ubisoft Connect product ID from `GameID`, falling back to the
+    /// trailing numeric segment of `RegistryPath` (for example
+    /// `SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\410`).
+    pub fn ubisoft_game_id(&self) -> Option<&str> {
+        if let Some(id) = self
+            .attr("GameID")
+            .map(str::trim)
+            .filter(|s| is_ubisoft_product_id(s))
+        {
+            return Some(id);
+        }
+        self.registry_path().and_then(ubisoft_id_from_registry_path)
     }
 
     pub fn can_run_offline(&self) -> bool {
@@ -332,6 +379,7 @@ impl GameRecord {
 
     pub fn additional_command_line(&self) -> Option<&str> {
         self.attr("AdditionalCommandLine")
+            .or_else(|| self.attr("AdditionalCommandline"))
             .filter(|s| !s.trim().is_empty())
     }
 
@@ -396,6 +444,35 @@ impl GameRecord {
     /// The sidecar's `deploymentId` (EOS deployment passed to games).
     pub fn deployment_id(&self) -> Option<&str> {
         self.sidecar.as_ref()?.config.get("deploymentId")?.as_str()
+    }
+}
+
+fn is_ubisoft_product_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && s.parse::<u32>().is_ok_and(|id| id > 0)
+}
+
+fn ubisoft_id_from_registry_path(path: &str) -> Option<&str> {
+    let mut segments = path
+        .split(['\\', '/'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut last = segments.next_back()?;
+    if last.eq_ignore_ascii_case("InstallDir") {
+        last = segments.next_back()?;
+    }
+    if !is_ubisoft_product_id(last) {
+        return None;
+    }
+    let prev_is_installs = segments
+        .next_back()
+        .is_some_and(|s| s.eq_ignore_ascii_case("Installs"));
+    let lower = path.to_ascii_lowercase();
+    if prev_is_installs || lower.contains("ubisoft") || lower.contains("uplay") {
+        Some(last)
+    } else {
+        None
     }
 }
 
