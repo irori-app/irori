@@ -287,6 +287,23 @@ impl StoragePanel {
             .collect()
     }
 
+    fn disk_palette(selected: bool, cx: &gpui_kit::App) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+        let c = UiColors::of(cx);
+        // Blend both stops before interpolation to avoid a saturated midtone.
+        let tint = c.secondary.blend(if selected {
+            c.primary.opacity(0.12)
+        } else {
+            cx.theme().blue.opacity(0.08)
+        });
+        let primary_fg = legible(
+            c.primary,
+            &[c.secondary, tint, tint.blend(c.primary.opacity(0.11))],
+            TEXT_CONTRAST + 0.15,
+            cx,
+        );
+        (tint, primary_fg)
+    }
+
     fn render_disk(
         &self,
         ix: usize,
@@ -297,9 +314,9 @@ impl StoragePanel {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let charts = chart_colors(cx);
-        let primary_fg = legible(c.primary, &[c.secondary, c.bg], TEXT_CONTRAST, cx);
         let drive = &disk.drive;
         let selected = self.selected_drive == Some(ix);
+        let (tint, primary_fg) = Self::disk_palette(selected || show_mapped_cue, cx);
         let target =
             irori_core::paths::expand_home(&models(cx).settings.read(cx).app.default_install_path);
         let destination = report
@@ -340,7 +357,12 @@ impl StoragePanel {
             .gap_x_3()
             .gap_y_1()
             .text_xs()
-            .text_color(c.muted)
+            .text_color(legible(
+                c.muted,
+                &[c.secondary, tint],
+                TEXT_CONTRAST + 0.15,
+                cx,
+            ))
             .children(parts.iter().filter(|(_, b, _)| *b > 0).map(|(l, b, col)| {
                 h_flex()
                     .gap_1p5()
@@ -367,14 +389,7 @@ impl StoragePanel {
             .rounded(rems(1.))
             .bg(gpui_kit::linear_gradient(
                 125.,
-                gpui_kit::linear_color_stop(
-                    if selected || show_mapped_cue {
-                        c.primary.opacity(0.12)
-                    } else {
-                        cx.theme().blue.opacity(0.08)
-                    },
-                    0.,
-                ),
+                gpui_kit::linear_color_stop(tint, 0.),
                 gpui_kit::linear_color_stop(c.secondary, 1.),
             ))
             .border_1()

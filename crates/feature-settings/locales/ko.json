@@ -3530,6 +3530,7 @@
   "settings.subtab.controller.in_game_remaps": "재매핑",
   "settings.subtab.controller.overlay": "단축키",
   "settings.subtab.controller.overview": "개요",
+  "settings.subtab.upscaling.overview": "개요",
   "settings.subtab.controller.test": "테스트",
   "settings.subtab.defaults.launch": "실행",
   "settings.subtab.defaults.performance": "화면 및 성능",

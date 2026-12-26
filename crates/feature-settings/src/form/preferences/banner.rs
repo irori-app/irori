@@ -209,7 +209,7 @@ impl SettingsForm {
             .min_w(rems(12.))
             .flex_1()
             .gap_1()
-            .child(div().text_sm().text_color(ink.muted).child(label))
+            .child(div().text_sm().text_color(ink.text).child(label))
             .child(
                 div()
                     .text_size(rems(1.15 * zoom.min(1.6)))
@@ -224,7 +224,7 @@ impl SettingsForm {
                     d.child(
                         div()
                             .text_xs()
-                            .text_color(ink.muted)
+                            .text_color(ink.text)
                             .child(game.runner().store_name()),
                     )
                 },

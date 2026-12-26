@@ -17,6 +17,42 @@ use gpui_kit::{
     ParentElement as _, Pixels, Rems, Rgba, SharedString, Size, Styled as _, div, point, px, size,
 };
 
+/// Text on an interactive row, including a translucent badge or search hit.
+/// The hover fill replaces the row background while the overlay stays put.
+pub fn row_ink(color: Hsla, row: Option<Hsla>, overlay: Option<Hsla>, cx: &App) -> Hsla {
+    let t = cx.theme();
+    let wash = row.unwrap_or(Hsla::transparent_black());
+    let surfaces = [
+        t.background.blend(wash),
+        t.secondary.blend(wash),
+        t.background.blend(t.list_hover),
+        t.secondary.blend(t.list_hover),
+    ];
+    let tint = overlay.unwrap_or(Hsla::transparent_black());
+    let on = surfaces.map(|bg| bg.blend(tint));
+    legible(color, &on, TEXT_CONTRAST + 0.15, cx)
+}
+
+/// Render search hits over text, leaving the enclosing row in charge of text colour.
+pub fn highlighted_text(
+    text: String,
+    ranges: Vec<std::ops::Range<usize>>,
+    tint: Hsla,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::{FontWeight, HighlightStyle, StyledText};
+    if ranges.is_empty() {
+        return SharedString::from(text).into_any_element();
+    }
+    let style = HighlightStyle {
+        background_color: Some(tint),
+        font_weight: Some(FontWeight::SEMIBOLD),
+        ..Default::default()
+    };
+    StyledText::new(text)
+        .with_highlights(ranges.into_iter().map(|r| (r, style)))
+        .into_any_element()
+}
+
 /// A game's art colour made fit for the chrome around it: its hue kept, its
 /// saturation and lightness pulled into a band that reads on the theme's
 /// background without competing with the content.

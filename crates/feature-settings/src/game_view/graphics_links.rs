@@ -385,15 +385,19 @@ impl GameSettingsView {
                 .rounded_sm()
                 .bg(if real { th.blue } else { th.yellow })
         }));
+        let surfaces = [th.background, th.secondary].map(|bg| bg.blend(th.blue.opacity(0.075)));
+        let ink = |color| {
+            irori_ui::style::legible(color, &surfaces, irori_ui::style::TEXT_CONTRAST + 0.15, cx)
+        };
         let mut legend = h_flex().gap_2().text_xs().child(
             div()
-                .text_color(th.blue)
+                .text_color(ink(th.blue))
                 .child(t("settings.framegen.cadence.real")),
         );
         if output > self.preview_fps {
             legend = legend.child(
                 div()
-                    .text_color(th.yellow)
+                    .text_color(ink(th.yellow))
                     .child(t("settings.framegen.cadence.generated")),
             );
         }
@@ -406,7 +410,7 @@ impl GameSettingsView {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().text_xs().text_color(th.blue).child(title))
+                    .child(div().text_xs().text_color(ink(th.blue)).child(title))
                     .child(div().text_lg().font_semibold().child(rate)),
             )
             .child(v_flex().gap_1().child(bars).child(legend));

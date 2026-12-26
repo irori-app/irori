@@ -86,6 +86,7 @@ pub struct GameSettingsView {
     running: HashSet<Tool>,
     image_cache: Entity<LruImageCache>,
     pub(super) nav_focus: gpui_kit::FocusHandle,
+    nav_scroll: sidebar::SidebarScroll,
     pub(super) content_focus: gpui_kit::FocusHandle,
     language: LanguageStamp,
     /// Set when another screen shows the view in place: Back calls it, and
@@ -241,6 +242,7 @@ impl GameSettingsView {
             running: HashSet::new(),
             image_cache: LruImageCache::new(16, cx),
             nav_focus: cx.focus_handle(),
+            nav_scroll: Default::default(),
             content_focus: cx.focus_handle(),
             language: LanguageStamp::new(),
             on_close: None,
@@ -515,7 +517,7 @@ impl Render for GameSettingsView {
         let overridden = self.form.read(cx).overridden_count();
         let known = backend(cx).game(&self.id).is_some();
         let wide_header = self.wide_header(window);
-        let nav = self.render_sidebar(searching, overridden, wide_header, cx);
+        let nav = self.render_sidebar(searching, overridden, wide_header, window, cx);
         let header_bar = self.render_header(overridden, window, cx);
 
         if !known {

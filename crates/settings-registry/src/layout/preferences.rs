@@ -1,0 +1,90 @@
+//! Group placement shared by the preference cards and field navigation.
+use crate::FieldSpec;
+
+pub fn area(f: &FieldSpec) -> &'static str {
+    match f.path {
+        "iroriUi.heroBannerStrength" | "iroriUi.showHeroLogos" => "settings.pref.game",
+        "panel.web-debrid" => "settings.pref.debrid",
+        "iroriWebDownloads.bittorrent" | "iroriWebDownloads.aria2Path" | "downloadNoHttps" => {
+            "settings.pref.torrents"
+        }
+        "noTrayIcon" | "exitToTray" | "startInTray" | "minimizeOnLaunch" => "settings.pref.tray",
+        "panel.removedGames" => "settings.field.panel_removed_games.label",
+        "iroriUi.translucency" => "settings.field.ui_translucency.label",
+        "iroriUi.accentColor" => "settings.field.ui_accent_color.label",
+        "iroriUi.wallpaperColors" | "iroriUi.wallpaperColorsFile" => {
+            "settings.field.ui_wallpaper_colors.label"
+        }
+        "iroriBigPicture.sounds"
+        | "iroriBigPicture.soundVolume"
+        | "iroriBigPicture.customSoundPack" => "settings.field.nav_sounds.label",
+        "iroriBigPicture.idleMinutes" | "iroriBigPicture.idleScreen" => {
+            "settings.field.idle_screen.label"
+        }
+        "iroriUi.bigPictureScale" | "iroriUi.bigPictureFullscreen" => "settings.group.display",
+        "panel.big-screen-navigation" => "settings.big_screen.navigation",
+        "panel.overlay" | "iroriOverlay.toggleTrigger" => "settings.big_screen.during",
+        "iroriUi.bigPictureHoldButton"
+        | "startInConsoleMode"
+        | "iroriUi.bigPictureOnController"
+        | "iroriUi.bigPictureInGameMode" => "settings.big_screen.access",
+        "iroriNews"
+        | "iroriDeals"
+        | "iroriRecomps"
+        | "iroriRecompsCatalogUrl"
+        | "iroriLaunchersRescan"
+        | "disablePlaytimeSync"
+        | "iroriUi.trailerAutoplay" => "settings.pref.stores",
+        _ => f.group,
+    }
+}
+
+pub fn tab(key: &str) -> usize {
+    match key {
+        "settings.group.background"
+        | "settings.field.ui_translucency.label"
+        | "settings.group.big_picture" => 1,
+        "settings.group.interface"
+        | "settings.group.library_look"
+        | "settings.big_screen.navigation" => 2,
+        "settings.big_screen.during" | "settings.pref.game" => 3,
+        _ => 0,
+    }
+}
+
+pub fn folded(key: &str) -> bool {
+    matches!(
+        key,
+        "settings.group.paths_system"
+            | "settings.pref.torrents"
+            | "settings.group.danger_zone"
+            | "settings.group.new_installs"
+            | "settings.pref.stores"
+            | "settings.field.panel_removed_games.label"
+    )
+}
+
+/// Sort by row first, so small displays keep primary groups ahead of disclosures.
+pub fn position(key: &str) -> (u8, bool) {
+    match key {
+        "settings.group.discord" | "settings.group.updates" => (1, false),
+        "settings.group.web_downloads" | "settings.group.sunshine" => (2, true),
+        "settings.pref.debrid" | "settings.group.github" => (3, true),
+        "settings.pref.torrents" => (4, true),
+        "settings.pref.tray"
+        | "settings.group.library"
+        | "settings.field.nav_sounds.label"
+        | "settings.field.ui_accent_color.label"
+        | "settings.field.ui_translucency.label"
+        | "settings.group.library_look" => (0, true),
+        "settings.group.paths_system"
+        | "settings.group.new_installs"
+        | "settings.group.display" => (1, false),
+        "settings.group.quick_launch"
+        | "settings.field.ui_wallpaper_colors.label"
+        | "settings.field.idle_screen.label"
+        | "settings.pref.stores" => (1, true),
+        "settings.field.panel_removed_games.label" | "settings.group.danger_zone" => (2, false),
+        _ => (0, false),
+    }
+}

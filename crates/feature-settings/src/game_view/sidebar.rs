@@ -9,7 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, rems,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::hooks::FrameGenDot;
@@ -22,6 +22,12 @@ use crate::widgets::{
     HighlightChangedBtnSpec, NavStatus, highlight_changed_button, nav_button,
     nav_button_with_status, sidebar_section_label,
 };
+
+#[derive(Default)]
+pub(super) struct SidebarScroll {
+    handle: gpui_kit::ScrollHandle,
+    revealed: Option<(GameSection, usize, Pixels)>,
+}
 
 /// One labeled group of sections in the per-game settings sidebar.
 #[derive(Debug, Clone, Copy)]
@@ -66,8 +72,23 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
     },
 ];
 
+fn graphics_child(section: GameSection) -> bool {
+    matches!(
+        section,
+        GameSection::OptiScaler
+            | GameSection::Upscaling
+            | GameSection::FrameGen
+            | GameSection::ShadersHdr
+    )
+}
+
 impl GameSettingsView {
     pub(super) fn init_observers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._subscriptions
+            .push(cx.observe_window_bounds(window, |this, _, cx| {
+                this.nav_scroll.revealed = None;
+                cx.notify();
+            }));
         self._subscriptions
             .push(cx.observe(&self.winetricks, |_, _, cx| cx.notify()));
         let library = models(cx).library.clone();
@@ -273,25 +294,27 @@ impl GameSettingsView {
         }
     }
     pub(super) fn render_sidebar(
-        &self,
+        &mut self,
         searching: bool,
         overridden: usize,
         wide_header: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let applicable = self.sections(cx);
         let show_changed = (overridden > 0 || self.section == GameSection::Changed)
             && applicable.contains(&GameSection::Changed);
 
-        let mut list = v_flex()
-            .id("game-settings-nav-list")
-            .flex_1()
-            .min_h_0()
-            .gap_0p5()
-            .overflow_y_scrollbar();
-
+        let mut rows = Vec::new();
+        let mut target = None;
         if show_changed {
-            list = list.child(self.changed_button(searching, overridden, cx));
+            if self.section == GameSection::Changed {
+                target = Some(rows.len());
+            }
+            rows.push(
+                self.changed_button(searching, overridden, cx)
+                    .into_any_element(),
+            );
         }
         let combined = self.combined_upscaling(cx);
         let mut rendered_group = show_changed;
@@ -305,74 +328,74 @@ impl GameSettingsView {
             if items.is_empty() {
                 continue;
             }
-            list = list.child(sidebar_section_label(
-                t(group.label_key),
-                !rendered_group,
-                cx,
-            ));
+            rows.push(
+                sidebar_section_label(t(group.label_key), !rendered_group, cx).into_any_element(),
+            );
             rendered_group = true;
             let mut graphics_heading = false;
             for s in items {
-                if matches!(
-                    s,
-                    GameSection::OptiScaler
-                        | GameSection::Upscaling
-                        | GameSection::FrameGen
-                        | GameSection::ShadersHdr
-                ) {
+                if graphics_child(s) {
                     if !graphics_heading {
                         graphics_heading = true;
-                        list = list.child(nav_button(
-                            ElementId::Name("game-graphics-group".into()),
-                            if self.graphics_open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            },
-                            t("settings.visual.enhancements"),
-                            !self.graphics_open
-                                && matches!(
-                                    self.section,
-                                    GameSection::OptiScaler
-                                        | GameSection::Upscaling
-                                        | GameSection::FrameGen
-                                        | GameSection::ShadersHdr
-                                ),
-                            cx,
-                            cx.listener(|this, _, _, cx| {
-                                this.graphics_open = !this.graphics_open;
-                                cx.notify()
-                            }),
-                        ));
+                        let collapsed = !self.graphics_open && graphics_child(self.section);
+                        if collapsed {
+                            target = Some(rows.len());
+                        }
+                        rows.push(
+                            nav_button(
+                                ElementId::Name("game-graphics-group".into()),
+                                if self.graphics_open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                },
+                                t("settings.visual.enhancements"),
+                                collapsed,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.graphics_open = !this.graphics_open;
+                                    cx.notify()
+                                }),
+                            )
+                            .into_any_element(),
+                        );
                     }
                     if !self.graphics_open {
                         continue;
                     }
                 }
-                if s == GameSection::Wine && self.section == s && !searching {
-                    list = list.child(self.wine_navigation(cx));
+                let parent = combined && s == GameSection::Upscaling;
+                let selected =
+                    s == self.section || (parent && self.section == GameSection::OptiScaler);
+                if selected {
+                    target = Some(rows.len());
+                }
+                if s == GameSection::Wine && selected && !searching {
+                    rows.push(self.wine_navigation(cx).into_any_element());
                     continue;
                 }
-                let parent = combined && s == GameSection::Upscaling;
                 let status =
                     self.section_status(if parent { GameSection::OptiScaler } else { s }, cx);
                 let changed_dot = self.changed_index.as_ref().is_some_and(|idx| {
                     idx.has_section(s) || (parent && idx.has_section(GameSection::OptiScaler))
                 });
-                list = list.child(nav_button_with_status(
-                    ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),
-                    s.icon(),
-                    self.section_label(s, cx),
-                    !searching
-                        && (s == self.section
-                            || (parent && self.section == GameSection::OptiScaler)),
-                    (status, changed_dot),
-                    cx,
-                    cx.listener(move |this, _, window, cx| this.open(s, window, cx)),
-                ));
+                rows.push(
+                    nav_button_with_status(
+                        ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),
+                        s.icon(),
+                        self.section_label(s, cx),
+                        !searching && selected,
+                        (status, changed_dot),
+                        cx,
+                        cx.listener(move |this, _, window, cx| this.open(s, window, cx)),
+                    )
+                    .debug_selector(move || format!("game-settings-row-{}", s.id()))
+                    .into_any_element(),
+                );
             }
         }
 
+        let list = self.nav_viewport(rows, target.filter(|_| !searching), window, cx);
         let hairline = irori_ui::surface::hairline_color(cx);
         let highlight_tip = self.highlight_tip(overridden);
         let highlight_footer = h_flex()
@@ -466,6 +489,44 @@ impl GameSettingsView {
 }
 
 impl GameSettingsView {
+    fn nav_viewport(
+        &mut self,
+        rows: Vec<AnyElement>,
+        target: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        // Reveal after GPUI has measured the new viewport, then leave the
+        // scroll position alone until the section, row or layout changes.
+        let next = target.map(|i| (self.section, i, window.rem_size()));
+        if self.nav_scroll.revealed != next {
+            self.nav_scroll.revealed = next;
+            if let Some(index) = target {
+                cx.defer_in(window, move |this, _, cx| {
+                    if this.nav_scroll.revealed == next {
+                        this.nav_scroll.handle.scroll_to_item(index);
+                        cx.notify();
+                    }
+                });
+            }
+        }
+        let list = v_flex()
+            .id("game-settings-nav-list")
+            .debug_selector(|| "game-settings-nav-list".into())
+            .flex_1()
+            .min_h_0()
+            .gap_0p5()
+            .overflow_y_scroll()
+            .track_scroll(&self.nav_scroll.handle)
+            .children(rows);
+        v_flex()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(list)
+            .vertical_scrollbar(&self.nav_scroll.handle)
+    }
+
     fn highlight_tip(&self, overridden: usize) -> gpui_kit::SharedString {
         let highlight_on = self.changed_index.is_some();
         if !highlight_on {

@@ -3530,6 +3530,7 @@
   "settings.subtab.controller.in_game_remaps": "重新映射",
   "settings.subtab.controller.overlay": "快捷键",
   "settings.subtab.controller.overview": "概览",
+  "settings.subtab.upscaling.overview": "概述",
   "settings.subtab.controller.test": "测试",
   "settings.subtab.defaults.launch": "启动",
   "settings.subtab.defaults.performance": "显示与性能",

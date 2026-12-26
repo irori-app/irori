@@ -214,7 +214,7 @@ impl GameSettingsView {
                 vec![
                     crate::layout::tabs::tab(
                         "upscalers",
-                        "settings.subtab.controller.overview",
+                        "settings.subtab.upscaling.overview",
                         IconName::Monitor,
                     ),
                     crate::layout::tabs::tab(

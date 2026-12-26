@@ -3093,6 +3093,47 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
 
+        // A game with overrides has an extra row above the groups.
+        vcx.update(|window, cx| {
+            gpui_kit::component::Theme::global_mut(cx).font_size =
+                gpui_kit::px(16. * irori_ui::theme::DESKTOP_INTERFACE_SCALE);
+            let form = view.read(cx).form().clone();
+            form.update(cx, |f, cx| {
+                f.write_for_test("launcherArgs", Value::String("--test".into()), window, cx)
+            });
+        });
+        vcx.run_until_parked();
+        // Keep the active row between search and the pinned footer when the
+        // view shrinks, switches to a later group or returns to the first one.
+        for (section, selector, width, height) in [
+            ("shaders", "game-settings-row-shaders", 1440., 900.),
+            ("shaders", "game-settings-row-shaders", 960., 600.),
+            ("mods", "game-settings-row-mods", 960., 600.),
+            ("art", "game-settings-row-art", 960., 600.),
+            ("log", "game-settings-row-log", 960., 600.),
+            ("launch", "game-settings-row-launch", 960., 600.),
+        ] {
+            vcx.update(|window, cx| {
+                if view.read(cx).section().id() != section {
+                    view.update(cx, |v, cx| v.set_section(section, window, cx));
+                }
+            });
+            // This window contains only the settings view. Reserve the shell toolbar.
+            vcx.simulate_resize(gpui_kit::size(
+                gpui_kit::px(width),
+                gpui_kit::px(height - 46.),
+            ));
+            vcx.run_until_parked();
+            let nav = vcx.debug_bounds("game-settings-nav-list").unwrap();
+            let footer = vcx.debug_bounds("game-settings-highlight-changed").unwrap();
+            let row = vcx.debug_bounds(selector).expect("selected sidebar item");
+            assert_eq!(vcx.read(|cx| view.read(cx).section().id()), section);
+            assert!(
+                row.top() >= nav.top() && row.bottom() <= nav.bottom().min(footer.top()),
+                "{section} at {width}x{height}: row {row:?} outside {nav:?} or behind {footer:?}",
+            );
+        }
+
         // Searching "winetricks" on a Windows/Wine game surfaces Tools.
         vcx.update(|w, cx| {
             let search = view.read(cx).search_input();

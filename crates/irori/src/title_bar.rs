@@ -298,6 +298,7 @@ fn brand_rail(
 /// The command-palette trigger pill centred over the content area: left search
 /// icon + short "Search" placeholder, right shortcut badge (`Ctrl K` / `⌘K`).
 fn search_pill(
+    compact: bool,
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -371,7 +372,11 @@ fn search_pill(
                 .items_center()
                 .gap_2()
                 .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
-                .child(div().min_w_0().truncate().child(t("shell.search.short"))),
+                .child(div().min_w_0().truncate().child(t(if compact {
+                    "ui.controller_hint.search"
+                } else {
+                    "shell.search.short"
+                }))),
         )
         .child(
             div()
@@ -457,6 +462,7 @@ pub(crate) fn content(
     let viewer_mode = irori_ui::models::viewer_mode(cx);
     let playing = crate::playing::pill(cx);
     let rem_px = f32::from(window.rem_size());
+    let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
     let rail_el = rail.show.then(|| {
         let width = brand_rail_width(rail.collapsed, rail.left_inset_px, rem_px);
         brand_rail(rail.collapsed, width, on_toggle_sidebar, cx)
@@ -525,7 +531,9 @@ pub(crate) fn content(
                         .min_w_0()
                         .items_center()
                         .justify_center()
-                        .when(!onboarding, |d| d.child(search_pill(open_palette, cx))),
+                        .when(!onboarding, |d| {
+                            d.child(search_pill(compact, open_palette, cx))
+                        }),
                 )
                 .child(
                     h_flex()
