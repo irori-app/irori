@@ -286,11 +286,9 @@ impl SandboxSystem for SystemSandbox {
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
-        let mut args: Vec<&str> = Vec::with_capacity(1 + owned.len());
-        args.push("firewall-app-clear");
-        for path in &owned {
-            args.push(path.as_str());
-        }
+        let args: Vec<&str> = std::iter::once("firewall-app-clear")
+            .chain(owned.iter().map(String::as_str))
+            .collect();
         run_elevated_and_wait(&args)
     }
 
@@ -493,18 +491,10 @@ pub fn helper_main(args: impl Iterator<Item = String>) -> i32 {
             }
         }
         HelperAction::FirewallAppBlock { persistent, exe } => {
-            if helper_firewall_app_block(&exe, persistent).is_ok() {
-                exit::OK
-            } else {
-                exit::FIREWALL_FAILED
-            }
+            helper_firewall_app_block(&exe, persistent).map_or(exit::FIREWALL_FAILED, |()| exit::OK)
         }
         HelperAction::FirewallAppClear { exes } => {
-            if helper_firewall_app_clear(&exes).is_ok() {
-                exit::OK
-            } else {
-                exit::FIREWALL_FAILED
-            }
+            helper_firewall_app_clear(&exes).map_or(exit::FIREWALL_FAILED, |()| exit::OK)
         }
         HelperAction::Teardown { rules } => helper_teardown(&rules),
     }

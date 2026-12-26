@@ -428,7 +428,7 @@ mod launch_tests {
         );
 
         let resolved = launch_sandbox(
-            Runner::Gog,
+            &Runner::Gog,
             InstallPlatform::Windows,
             true,
             effective,
