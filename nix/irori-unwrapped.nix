@@ -46,6 +46,7 @@
   zenity,
   zstd,
   withWebLogin ? true, # Linux only: if false, Xbox login does not work
+  bnetGamelogin ? null, # Optional prebuilt irori-bnet-gamelogin.exe Windows helper
 }:
 
 let
@@ -116,11 +117,17 @@ rustPlatform.buildRustPackage {
       install -Dm644 packaging/app.irori.Irori-symbolic.svg -t $out/share/icons/hicolor/symbolic/apps
       install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml -t $out/share/metainfo
     ''
+    + lib.optionalString (isLinux && bnetGamelogin != null) ''
+      install -Dm644 ${bnetGamelogin} $out/libexec/irori/irori-bnet-gamelogin.exe
+    ''
     + lib.optionalString isDarwin ''
       app=$out/Applications/Irori.app
       mkdir -p $app/Contents/{MacOS,Resources}
       mv $out/bin/* $app/Contents/MacOS
       install -Dm644 packaging/irori.icns -t $app/Contents/Resources
+      ${lib.optionalString (bnetGamelogin != null) ''
+        install -Dm644 ${bnetGamelogin} $app/Contents/Resources/irori-bnet-gamelogin.exe
+      ''}
       # The same Info.plist as the release disk images
       python3 -c '
       import plistlib, sys

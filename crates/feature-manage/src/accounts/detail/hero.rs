@@ -76,6 +76,13 @@ pub(super) fn render_store_hero(
         } else {
             t("manage.accounts.kpi.accounts")
         };
+        let accounts_val: SharedString = if props.accounts_count > 0 {
+            props.accounts_count.to_string().into()
+        } else if props.runner.has_optional_account() {
+            t("manage.accounts.state.local")
+        } else {
+            "0".into()
+        };
         let mut cells = vec![(
             props.games.to_string().into(),
             t("manage.accounts.kpi.games"),
@@ -86,7 +93,7 @@ pub(super) fn render_store_hero(
                 t("manage.accounts.kpi.installed"),
             ));
         }
-        cells.push((props.accounts_count.to_string().into(), account_label));
+        cells.push((accounts_val, account_label));
         cells.push((priority_val, t("manage.accounts.kpi.priority")));
         cells
     });
@@ -177,6 +184,14 @@ fn store_capability_tags(runner: Runner) -> Vec<(IconName, SharedString)> {
             (IconName::Eye, t("manage.accounts.cap.read_only")),
             (IconName::Gamepad2, t("manage.accounts.cap.ps_consoles")),
             (IconName::Clock, t("manage.accounts.cap.playtime")),
+        ],
+        Runner::BattleNet => vec![
+            (IconName::Users, t("manage.accounts.cap.multi_account")),
+            (
+                IconName::Download,
+                t("manage.accounts.cap.direct_downloads"),
+            ),
+            (IconName::Globe, t("manage.accounts.cap.regions")),
         ],
         _ => Vec::new(),
     }

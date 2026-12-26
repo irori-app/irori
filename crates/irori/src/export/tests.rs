@@ -159,6 +159,7 @@ fn client_run_games_are_opt_in_and_emulation_stays_excluded() {
         Runner::Zoom,
         Runner::Itch,
         Runner::Xbox,
+        Runner::BattleNet,
         Runner::Sideload,
         Runner::Recomp,
     ] {

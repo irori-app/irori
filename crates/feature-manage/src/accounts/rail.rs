@@ -138,7 +138,10 @@ impl AccountsView {
         let dot = if has_expired {
             Some(c.warning)
         } else if is_connected {
-            if card_data.accounts.iter().any(|a| a.signed_in) || card_data.xbox_live_connected {
+            if card_data.accounts.iter().any(|a| a.signed_in)
+                || (!card_data.local && card_data.user.is_some())
+                || card_data.xbox_live_connected
+            {
                 Some(c.success)
             } else {
                 Some(c.info)

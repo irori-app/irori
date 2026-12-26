@@ -102,7 +102,7 @@ pub(crate) fn reordered_after_shift(
 pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
     let theme = cx.theme();
     match runner {
-        Runner::Steam | Runner::Psn => theme.info,
+        Runner::Steam | Runner::Psn | Runner::BattleNet => theme.info,
         Runner::Xbox => theme.success,
         Runner::Legendary
         | Runner::Gog
@@ -232,7 +232,12 @@ pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Di
 pub(super) fn store_is_opt_in(runner: Runner) -> bool {
     matches!(
         runner,
-        Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Xbox | Runner::Psn
+        Runner::Zoom
+            | Runner::Itch
+            | Runner::GameJolt
+            | Runner::Xbox
+            | Runner::Psn
+            | Runner::BattleNet
     )
 }
 

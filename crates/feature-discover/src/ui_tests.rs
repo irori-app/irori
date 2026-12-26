@@ -306,6 +306,7 @@ fn steam_friends_window_lists_friends_and_offers_only_real_joins(cx: &mut TestAp
                 crate::friends::FriendsDialog::new(
                     Some(port),
                     None,
+                    None,
                     crate::FriendsSource::Steam,
                     window,
                     cx,
@@ -411,6 +412,7 @@ fn xbox_friends_have_a_tab_of_their_own(cx: &mut TestAppContext) {
                 crate::friends::FriendsDialog::new(
                     None,
                     Some(port),
+                    None,
                     crate::FriendsSource::Xbox,
                     window,
                     cx,

@@ -42,7 +42,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Shared UI bridge | `crates/ui/src/state.rs`, `crates/ui/src/models.rs` | Exposes `backend(cx)`, `run`, `run_infallible`, `models(cx)`, `art` (backed by `irori_services::art_cache`), and observable `Event::LibraryUpdated`. |
 | Pure UI primitives | `crates/ui-kit/src/lib.rs` | Backend-free GPUI controls, `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, and `tooltip` (`gpui-kit` only; re-exported by `irori-ui`). |
 | Shared UI components | `crates/ui/src/components/mod.rs` | Domain-aware components (logos, covers, backdrops, dialogs) plus re-exports of `irori-ui-kit` (`UiColors` in `crates/ui/src/theme.rs`). |
-| Sign-in helper | `crates/sign-in/src/main.rs` | Standalone Wry/Tao OAuth helper (separate process on Linux to keep WebKitGTK out of `irori`). |
+| Sign-in helper | `crates/sign-in/src/main.rs` | Standalone Wry/Tao OAuth and web-session helper (Microsoft, Battle.net, Game Jolt, PSN, store windows; separate process on Linux to keep WebKitGTK out of `irori`). |
 | Linux gaming session | `crates/session/src/main.rs` | Standalone Wayland session launcher (`kwin_wayland`, `sway`, `gamescope`). |
 
 ## Global Keyboard Shortcuts

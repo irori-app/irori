@@ -89,13 +89,12 @@ impl AureliaUnavailable {
     }
 }
 
-/// Microsoft wants the user to approve a sign-in on a page of its own before
-/// it hands out the account's tokens. [`Store::login`] returns it (anywhere in
-/// an `anyhow` chain) for [`LoginFlow::MicrosoftAccount`]: the login dialog
-/// opens the sign-in window at `url` and calls `login` again with what that
-/// window captured. The store keeps whatever the second call needs.
+/// A store wants the user to approve a sign-in on a page of its own before
+/// handing out or accepting account tokens (e.g. Microsoft approval or a
+/// Battle.net checkpoint). [`Store::login`], refresh, friends, or launch may
+/// return it anywhere in an `anyhow` chain.
 #[derive(Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Microsoft needs you to approve this sign-in")]
+#[error("Sign-in approval is required to continue")]
 pub struct LoginApproval {
     /// The approval page. It may carry a sign-in token: never log it.
     pub url: String,
@@ -251,6 +250,12 @@ pub trait Store: Send + Sync + 'static {
 
     fn is_logged_in(&self) -> bool {
         self.user().is_some()
+    }
+
+    /// Whether optional game auto-login services (e.g. Battle.net) currently
+    /// hold an active auto-login token for at least one signed-in account.
+    fn auto_login_authorized(&self) -> bool {
+        false
     }
 
     fn login_flow(&self) -> LoginFlow;

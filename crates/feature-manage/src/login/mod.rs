@@ -84,6 +84,27 @@ pub fn open_account_login_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_login_dialog_with(runner, slot, false, window, cx);
+}
+
+/// Open the Battle.net login dialog explicitly in Login Services (auto-login)
+/// mode so the user can capture an `ST` token immediately after opting in,
+/// without racing async `SettingsModel` propagation.
+pub(crate) fn open_battlenet_services_login_dialog(
+    slot: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_login_dialog_with(Runner::BattleNet, slot, true, window, cx);
+}
+
+fn open_login_dialog_with(
+    runner: Runner,
+    slot: Option<String>,
+    force_battlenet_services: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     crate::i18n::register();
     let adding = slot.is_none()
         && irori_ui::models(cx)
@@ -92,7 +113,8 @@ pub fn open_account_login_dialog(
             .accounts(runner)
             .iter()
             .any(|a| a.signed_in);
-    let dialog = cx.new(|cx| LoginDialog::new(runner, slot, adding, window, cx));
+    let dialog =
+        cx.new(|cx| LoginDialog::new(runner, slot, adding, force_battlenet_services, window, cx));
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
     let width = if runner == Runner::Steam { 36. } else { 34. };
@@ -177,8 +199,13 @@ pub(crate) struct LoginDialog {
     submitting: bool,
     error: Option<SharedString>,
     poll: Option<Task<()>>,
-    /// The approval page Microsoft asked for; the window shows it instead of
-    /// the sign-in page until the sign-in finishes or starts over.
+    /// Force `--battlenet-services` mode for Battle.net sign-ins launched from
+    /// the opt-in toggle or "Authorize auto-login" action, or after a
+    /// `LoginApproval` checkpoint response.
+    force_battlenet_services: bool,
+    /// The approval/checkpoint page Microsoft or Battle.net asked for; the
+    /// window shows it instead of the sign-in page until the sign-in finishes
+    /// or starts over.
     approval: Option<String>,
     /// Approval pages shown for this sign-in.
     approvals: u8,
@@ -191,6 +218,7 @@ impl LoginDialog {
         runner: Runner,
         slot: Option<String>,
         adding: bool,
+        force_battlenet_services: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -221,6 +249,7 @@ impl LoginDialog {
             submitting: false,
             error: None,
             poll: None,
+            force_battlenet_services,
             approval: None,
             approvals: 0,
             _load: None,
@@ -310,6 +339,16 @@ impl LoginDialog {
                     self.flow = FlowState::unavailable(instructions);
                     return;
                 }
+                let (url, capture, instructions) = if self.runner == Runner::BattleNet {
+                    window::resolve_battlenet_flow(
+                        self.force_battlenet_services,
+                        url,
+                        capture,
+                        instructions,
+                    )
+                } else {
+                    (url, capture, instructions)
+                };
                 let capture = compile_capture(&capture);
                 // The sign-in window can only finish by itself with a pattern to
                 // recognise the result by.
@@ -381,6 +420,24 @@ impl LoginDialog {
                     irori_ui::run(
                         cx,
                         window::sign_in_gamejolt(helper, url.clone(), title, cancel.clone()),
+                    )
+                } else if self.runner == Runner::BattleNet {
+                    let services = self.use_battlenet_services(cx);
+                    let target_url = if services {
+                        window::battlenet_services_url(self.approval.as_deref(), url)
+                            .map(str::to_string)
+                    } else {
+                        Some(url.clone())
+                    };
+                    irori_ui::run(
+                        cx,
+                        window::sign_in_battlenet(
+                            helper,
+                            services,
+                            target_url,
+                            title,
+                            cancel.clone(),
+                        ),
                     )
                 } else {
                     irori_ui::run(
@@ -470,7 +527,8 @@ impl LoginDialog {
         let FlowState::Ready { url, capture, .. } = &self.flow else {
             return;
         };
-        cx.open_url(url);
+        let target = window::browser_target_url(self.approval.as_deref(), url).to_string();
+        cx.open_url(&target);
         if capture.is_some() {
             self.start_watching(window, cx);
         }
@@ -597,8 +655,19 @@ impl LoginDialog {
         .detach();
     }
 
-    /// Microsoft asked to approve the sign-in: show its page in the window.
-    /// False when `error` is something else or approvals keep coming.
+    fn use_battlenet_services(&self, cx: &App) -> bool {
+        self.runner == Runner::BattleNet
+            && (self.force_battlenet_services
+                || irori_ui::models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .battlenet_services)
+    }
+
+    /// Microsoft or Battle.net asked to approve the sign-in (or complete a
+    /// security checkpoint): show its page in the window. False when `error` is
+    /// something else or approvals keep coming.
     fn ask_for_approval(
         &mut self,
         error: &anyhow::Error,
@@ -608,15 +677,46 @@ impl LoginDialog {
         let Some(approval) = LoginApproval::of(error) else {
             return false;
         };
-        if !matches!(self.flow, FlowState::Microsoft { .. }) {
+        let supports_approval =
+            matches!(self.flow, FlowState::Microsoft { .. }) || self.runner == Runner::BattleNet;
+        if !supports_approval {
             return false;
         }
         if self.approvals >= MAX_APPROVALS {
-            tracing::warn!("Microsoft asked for approval {MAX_APPROVALS} times; giving up");
+            tracing::warn!(
+                "{} asked for approval {MAX_APPROVALS} times; giving up",
+                login_name(self.runner)
+            );
             self.approval = None;
             self.approvals = 0;
-            self.error = Some(t("manage.login.microsoft.approval_loop"));
+            self.error = Some(if self.runner == Runner::BattleNet {
+                t("manage.login.battlenet.approval_loop")
+            } else {
+                t("manage.login.microsoft.approval_loop")
+            });
             return true;
+        }
+        if self.runner == Runner::BattleNet {
+            self.force_battlenet_services = true;
+            if let FlowState::Ready {
+                url,
+                instructions,
+                capture,
+            } = &mut self.flow
+            {
+                let (next_url, next_cap, next_inst) = window::resolve_battlenet_flow(
+                    true,
+                    url.clone(),
+                    capture
+                        .as_ref()
+                        .map(|r| r.as_str().to_string())
+                        .unwrap_or_default(),
+                    instructions.clone(),
+                );
+                *url = next_url;
+                *instructions = next_inst;
+                *capture = compile_capture(&next_cap);
+            }
         }
         self.approvals += 1;
         self.approval = Some(approval.url.clone());
@@ -626,14 +726,16 @@ impl LoginDialog {
 
     fn copy_link(&mut self, cx: &mut Context<Self>) {
         if let FlowState::Ready { url, .. } = &self.flow {
-            self.watcher.ignore(url);
-            cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+            let target = window::browser_target_url(self.approval.as_deref(), url).to_string();
+            self.watcher.ignore(&target);
+            cx.write_to_clipboard(ClipboardItem::new_string(target));
         }
     }
 
     fn reopen(&mut self, cx: &mut Context<Self>) {
         if let FlowState::Ready { url, .. } = &self.flow {
-            cx.open_url(url);
+            let target = window::browser_target_url(self.approval.as_deref(), url).to_string();
+            cx.open_url(&target);
         }
     }
 }

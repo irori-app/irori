@@ -61,6 +61,7 @@ STRICT_RATIO_SLACK = 0.05
 UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
 FORBID_UNSAFE_CRATES = frozenset({
+    "crates/battlenet",
     "crates/ext-host",
     "crates/extensions",
     "crates/feature-bigpicture",
@@ -77,6 +78,8 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-media-tuning",
     "crates/services-mods",
     "crates/steam-controller",
+    "crates/store-battlenet",
+    "crates/tact",
     "crates/ui-bigpicture",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
@@ -85,6 +88,7 @@ LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text"
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
+    "crates/battlenet",
     "crates/epic",
     "crates/gamejolt",
     "crates/gog",
@@ -98,6 +102,7 @@ LAYER_2_PROTOCOL = frozenset({
     "crates/retroachievements",
     "crates/romm",
     "crates/steam",
+    "crates/tact",
     "crates/xbox",
 })
 LAYER_3_DOMAIN = frozenset({
@@ -141,7 +146,12 @@ ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bp-store",
     "crates/irori",
 })
-LAYER_5_STANDALONE = frozenset({"crates/ext-host", "crates/session", "crates/sign-in"})
+LAYER_5_STANDALONE = frozenset({
+    "crates/bnet-gamelogin",
+    "crates/ext-host",
+    "crates/session",
+    "crates/sign-in",
+})
 ALLOWED_STANDALONE_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "crates/ext-host": frozenset({"irori-helper-ipc"}),
 }

@@ -27,6 +27,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebViewBuilder};
 
+pub mod battlenet;
 pub mod gamejolt;
 pub mod microsoft;
 mod pointer;
@@ -337,6 +338,20 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
     {
         args.next();
         return gamejolt::main(args);
+    }
+    if args
+        .peek()
+        .is_some_and(|a| a == battlenet::BATTLENET_ACCOUNT_FLAG)
+    {
+        args.next();
+        return battlenet::main(args);
+    }
+    if args
+        .peek()
+        .is_some_and(|a| a == battlenet::BATTLENET_SERVICES_FLAG)
+    {
+        args.next();
+        return battlenet::main_services(args);
     }
     let args = match parse_args(args) {
         Ok(args) => args,

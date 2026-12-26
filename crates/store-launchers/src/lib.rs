@@ -69,6 +69,13 @@ pub fn is_xbox_game(app_name: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(':'))
 }
 
+/// Whether `app_name` belongs to Battle.net (`battlenet:<id>`).
+pub fn is_battlenet_game(app_name: &str) -> bool {
+    app_name
+        .strip_prefix(Launcher::BattleNet.id())
+        .is_some_and(|rest| rest.starts_with(':'))
+}
+
 pub(crate) const MANAGED_BY_LAUNCHER: &str =
     "This game belongs to its launcher; install, update and remove it there";
 

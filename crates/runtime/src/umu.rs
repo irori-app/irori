@@ -263,27 +263,80 @@ pub async fn database() -> Option<Arc<Vec<UmuEntry>>> {
     read_cached(&file, false).await.map(|(_, rows)| rows)
 }
 
+/// Synthesize a Battle.net fallback umu id (`umu-<product>`) from a Battle.net
+/// product code when no explicit user override, umu API entry, Steam app id,
+/// or unique title match exists.
+pub fn battlenet_fallback_id(app_name: &str) -> Option<String> {
+    let code = app_name.trim().to_ascii_lowercase();
+    if code.is_empty()
+        || !code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    if code == "d2lod" {
+        return Some("umu-d2".to_string());
+    }
+    Some(format!("umu-{code}"))
+}
+
+fn battlenet_fallback(id: &GameId) -> Option<UmuMatch> {
+    (id.runner == Runner::BattleNet)
+        .then(|| battlenet_fallback_id(&id.app_name))
+        .flatten()
+        .map(|id| UmuMatch {
+            id,
+            source: UmuSource::Store,
+        })
+}
+
 /// The id `id` runs with under umu, and where it came from. Store games
 /// ask the database by their store id first; a title match is looked for
 /// only when nothing else gives one, so the download happens only for
-/// games that need it.
+/// games that need it. Battle.net games fall back to `umu-<product>` when
+/// none of those sources yield a match.
 pub async fn resolve(
     id: &GameId,
     title: &str,
     settings: &irori_core::GameSettings,
 ) -> Option<UmuMatch> {
-    if let Some(found) = pick(&settings.umu_id, None, &settings.steam_app_id, title, None) {
+    resolve_with_sources(
+        id,
+        title,
+        settings,
+        || async { crate::hooks::hooks().umu_id(id).await },
+        database,
+    )
+    .await
+}
+
+async fn resolve_with_sources<F, Fut, D, DFut>(
+    id: &GameId,
+    title: &str,
+    settings: &irori_core::GameSettings,
+    lookup_store: F,
+    load_database: D,
+) -> Option<UmuMatch>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Option<String>>,
+    D: FnOnce() -> DFut,
+    DFut: std::future::Future<Output = Option<Arc<Vec<UmuEntry>>>>,
+{
+    if let Some(found) = pick(&settings.umu_id, None, "", title, None) {
         return Some(found);
     }
     let store_id = match id.runner {
         Runner::Sideload | Runner::Emulation | Runner::Steam => None,
-        _ => crate::hooks::hooks().umu_id(id).await,
+        _ => lookup_store().await,
     };
-    if store_id.is_some() {
-        return pick("", store_id, "", title, None);
+    if let Some(found) = pick("", store_id, &settings.steam_app_id, title, None) {
+        return Some(found);
     }
-    let entries = database().await;
+    let entries = load_database().await;
     pick("", None, "", title, entries.as_deref().map(Vec::as_slice))
+        .or_else(|| battlenet_fallback(id))
 }
 
 #[cfg(test)]

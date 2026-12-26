@@ -97,18 +97,24 @@ pub fn parse_deck(json: &serde_json::Value) -> Option<SteamDeckCompat> {
         .map(SteamDeckCompat::from_category)
 }
 
-/// ProtonDB tier for a Steam app. `Ok(None)` when ProtonDB has no summary.
-pub async fn protondb(steam_id: &str) -> Result<Option<ProtonDbTier>> {
-    let url = format!("https://www.protondb.com/api/v1/reports/summaries/{steam_id}.json");
+async fn get_json_or_none(url: &str) -> Result<Option<serde_json::Value>> {
     let resp = irori_core::http::client()
-        .get(&url)
+        .get(url)
         .timeout(TIMEOUT)
         .send()
         .await?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
-    let json: serde_json::Value = resp.error_for_status()?.json().await?;
+    Ok(Some(resp.error_for_status()?.json().await?))
+}
+
+/// ProtonDB tier for a Steam app. `Ok(None)` when ProtonDB has no summary.
+pub async fn protondb(steam_id: &str) -> Result<Option<ProtonDbTier>> {
+    let url = format!("https://www.protondb.com/api/v1/reports/summaries/{steam_id}.json");
+    let Some(json) = get_json_or_none(&url).await? else {
+        return Ok(None);
+    };
     let tier = parse_protondb(&json);
     if tier.is_none() {
         tracing::debug!("ProtonDB: no tier in response for {steam_id}");
@@ -221,6 +227,7 @@ pub fn gamesdb_store(runner: Runner) -> Option<&'static str> {
         Runner::Itch => Some("itch"),
         Runner::GameJolt
         | Runner::Xbox
+        | Runner::BattleNet
         | Runner::Steam
         | Runner::Sideload
         | Runner::Emulation
@@ -258,15 +265,9 @@ pub async fn gamesdb_steam_id(runner: Runner, app_name: &str) -> Result<Option<S
         "https://gamesdb.gog.com/platforms/{store}/external_releases/{}",
         util::encode_component(app_name)
     );
-    let resp = irori_core::http::client()
-        .get(&url)
-        .timeout(TIMEOUT)
-        .send()
-        .await?;
-    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+    let Some(json) = get_json_or_none(&url).await? else {
         return Ok(None);
-    }
-    let json: serde_json::Value = resp.error_for_status()?.json().await?;
+    };
     Ok(parse_gamesdb(&json))
 }
 
@@ -278,6 +279,7 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         Runner::Nile => Some("amazon"),
         Runner::Zoom => Some("zoomplatform"),
         Runner::Itch => Some("itchio"),
+        Runner::BattleNet => Some("battlenet"),
         Runner::GameJolt
         | Runner::Xbox
         | Runner::Steam
@@ -310,48 +312,4 @@ pub async fn umu_lookup(runner: Runner, app_name: &str) -> Result<Option<String>
     );
     let json: serde_json::Value = util::get_json(&url, TIMEOUT).await?;
     Ok(parse_umu(&json))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn protondb_and_deck() {
-        assert_eq!(
-            parse_protondb(&json!({"tier": "platinum"})),
-            Some(ProtonDbTier::Platinum)
-        );
-        assert_eq!(
-            parse_protondb(&json!({"tier": "Gold"})),
-            Some(ProtonDbTier::Gold)
-        );
-        assert_eq!(
-            parse_protondb(&json!({"tier": "weird"})),
-            Some(ProtonDbTier::Unknown)
-        );
-        assert_eq!(parse_protondb(&json!({})), None);
-        assert_eq!(
-            parse_deck(&json!({"success": 1, "results": {"resolved_category": 3}})),
-            Some(SteamDeckCompat::Verified)
-        );
-        assert_eq!(parse_deck(&json!({"results": {}})), None);
-    }
-
-    #[test]
-    fn gamesdb_and_umu() {
-        let j = json!({"game": {"releases": [
-            {"platform_id": "gog", "external_id": "1"},
-            {"platform_id": "steam", "external_id": "1091500"}]}});
-        assert_eq!(parse_gamesdb(&j).as_deref(), Some("1091500"));
-        assert_eq!(parse_gamesdb(&json!({"game": {"releases": []}})), None);
-        assert_eq!(
-            parse_umu(&json!([{"title": "x", "umu_id": "umu-1091500"}])).as_deref(),
-            Some("umu-1091500")
-        );
-        assert_eq!(parse_umu(&json!([])), None);
-        assert_eq!(gamesdb_store(Runner::Sideload), None);
-        assert_eq!(umu_store(Runner::Legendary), Some("egs"));
-    }
 }

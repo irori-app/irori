@@ -18,7 +18,9 @@ use irori_core::{InstallInfo, InstallInfoQuery, LaunchPlan, Paths, json_store};
 use irori_launchers_data::ubisoft;
 
 use crate::setup::launcher_program;
-use crate::{LaunchersStore, MANAGED_BY_LAUNCHER, StateFile, is_xbox_game, xbox_account};
+use crate::{
+    LaunchersStore, MANAGED_BY_LAUNCHER, StateFile, is_battlenet_game, is_xbox_game, xbox_account,
+};
 
 /// The command that hands `target` (a link, or a `shell:` address) to the
 /// Windows shell, as the Start menu and Run box do. `ShellExec_RunDLL`
@@ -237,7 +239,15 @@ impl Store for LaunchersStore {
         if !self.enabled() {
             return Vec::new();
         }
-        let games = self.state.read().games.clone();
+        let hide_battlenet = (self.settings)().battlenet;
+        let games: Vec<Arc<GameInfo>> = self
+            .state
+            .read()
+            .games
+            .iter()
+            .filter(|g| !(hide_battlenet && is_battlenet_game(&g.app_name)))
+            .cloned()
+            .collect();
         debug_assert!(
             {
                 let mut names: Vec<&str> = games.iter().map(|g| g.app_name.as_str()).collect();

@@ -1,21 +1,6 @@
-//! Several accounts of one store.
-//!
-//! [`MultiAccountStore`] runs one instance of a store per account (a *slot*),
-//! each with its own config and cache directories, and presents them as one
-//! [`Store`]. The first slot ([`MAIN_ACCOUNT`]) uses the store's usual
-//! directories, so a single-account setup from earlier versions is that
-//! slot, unchanged; further slots live in
-//! [`Paths::account_config_dir`]/[`Paths::account_cache_dir`].
-//!
-//! The library is the union of the slots' games, keyed by app name as
-//! before: a game installed with an account comes from that account, else
-//! from the first account owning it. Every per-game call goes to that same
-//! account, so an installed game keeps launching, updating and syncing
-//! saves with the account it was installed with.
-//!
-//! `accounts.json` beside the main slot's files remembers each slot's
-//! account. An account that logs out while games installed with it remain
-//! stays listed, signed out, so logging in to it again brings them back.
+//! Multi-account wrapper running one [`Store`] slot per account.
+//! The main slot ([`MAIN_ACCOUNT`]) uses the store's usual directories;
+//! extra slots live in `account_config_dir`/`account_cache_dir`, tracked in `accounts.json`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
@@ -67,30 +52,18 @@ struct Index {
     accounts: BTreeMap<String, Remembered>,
 }
 
-/// Non-generic core backing [`MultiAccountStore`] so the [`Store`] trait
-/// implementation and its async state machines are compiled once rather than
-/// once per concrete store type.
 struct MultiAccountInner {
     runner: Runner,
     bus: EventBus,
-    /// The main slot's config dir: `accounts.json` and `accounts/<slot>`.
     config_root: PathBuf,
-    /// Directories of an extra slot.
     dirs_of: Arc<dyn Fn(&str) -> SlotDirs + Send + Sync>,
     make: MakeDynSlot,
-    /// Main slot, always retained as the first entry of `slots`.
     main: Arc<Slot>,
-    /// Main slot first, then the others by number. Replaced, never mutated.
     slots: RwLock<Arc<Vec<Arc<Slot>>>>,
-    /// The instance a new account is signing in with, between
-    /// [`Store::account_login_flow`] and [`Store::account_login`].
     pending: Mutex<Option<Arc<Slot>>>,
     index: Mutex<Index>,
-    /// Slots whose saved login the store refused, with its reason.
     expired: RwLock<BTreeMap<String, String>>,
-    /// Optional app settings reader for default and per-game account preferences.
     settings: RwLock<Option<SettingsFn>>,
-    /// Serialises adding, removing and rediscovering slots.
     ops: tokio::sync::Mutex<()>,
 }
 
@@ -179,9 +152,7 @@ impl<S: Store> MultiAccountStore<S> {
         self.main.clone()
     }
 
-    /// The instance a game belongs to: the account it was installed with,
-    /// else any per-game override or store default owning it, else the first
-    /// account owning it, else the main one.
+    /// The instance a game belongs to: installed account, else per-game/default, else first, else main.
     pub fn store_for(&self, app_name: &str) -> Arc<S> {
         self.inner
             .slot_for(app_name)
@@ -193,13 +164,45 @@ impl<S: Store> MultiAccountStore<S> {
 
     #[cfg(test)]
     fn slot(&self, id: &str) -> Result<TestSlot<S>> {
-        let slot = self.inner.slot(id)?;
-        let store = slot
+        let store = self
+            .inner
+            .slot(id)?
             .typed
             .clone()
             .downcast::<S>()
             .map_err(|_| anyhow::anyhow!("slot type mismatch"))?;
         Ok(TestSlot { store })
+    }
+}
+
+/// Iterate account slot stores, placing the configured `store_default_accounts` slot first.
+impl<S: Store> IntoIterator for &MultiAccountStore<S> {
+    type Item = Arc<S>;
+    type IntoIter = std::vec::IntoIter<Arc<S>>;
+    fn into_iter(self) -> Self::IntoIter {
+        let slots = self.inner.slots();
+        let def = self.inner.settings.read().clone().and_then(|f| {
+            f().store_default_accounts
+                .get(self.inner.runner.id())
+                .cloned()
+        });
+        let mut out: Vec<Arc<S>> = Vec::with_capacity(slots.len());
+        if let Some(id) = def.as_deref()
+            && let Some(slot) = slots
+                .iter()
+                .find(|s| self.inner.slot_matches_account(s, id))
+            && let Ok(s) = slot.typed.clone().downcast::<S>()
+        {
+            out.push(s);
+        }
+        for slot in slots.iter() {
+            if let Ok(s) = slot.typed.clone().downcast::<S>()
+                && !out.iter().any(|e| Arc::ptr_eq(e, &s))
+            {
+                out.push(s);
+            }
+        }
+        out.into_iter()
     }
 }
 
@@ -370,11 +373,8 @@ impl MultiAccountInner {
     }
 
     async fn save_index(&self) {
-        let index = self.index.lock().clone();
-        let file = self.index_file();
-        let written =
-            irori_core::task::spawn_blocking(move || json_store::write(&file, &index)).await;
-        match written {
+        let (index, file) = (self.index.lock().clone(), self.index_file());
+        match irori_core::task::spawn_blocking(move || json_store::write(&file, &index)).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!("saving the {} accounts: {e:#}", self.runner),
             Err(e) => tracing::warn!("saving the {} accounts: {e}", self.runner),
@@ -427,15 +427,14 @@ impl MultiAccountInner {
         (last.max(1) + 1).to_string()
     }
 
-    /// Delete an extra slot's directories (an account that logged out with
-    /// nothing installed, or a new login that was refused).
+    /// Delete an extra slot's directories (logged out with nothing installed, or refused login).
     async fn remove_slot_dirs(&self, id: &str) {
         if id == MAIN_ACCOUNT || id.parse::<u32>().is_err() {
             return;
         }
         let dirs = self.dirs(id);
         for dir in [dirs.config, dirs.cache] {
-            let removed =
+            let res =
                 irori_core::task::spawn_blocking(
                     move || match irori_core::fs_guard::remove_dir_all(&dir) {
                         Ok(()) => Ok(()),
@@ -444,7 +443,7 @@ impl MultiAccountInner {
                     },
                 )
                 .await;
-            if let Ok(Err(e)) = removed {
+            if let Ok(Err(e)) = res {
                 tracing::warn!("{e:#}");
             }
         }

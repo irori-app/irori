@@ -104,6 +104,23 @@ fn window_status_card(
         .into_any_element()
 }
 
+impl LoginDialog {
+    fn ready_window_status(&self, open: bool) -> SharedString {
+        if self.submitting {
+            t("manage.login.window.finishing")
+        } else if open && self.approval.is_some() && self.runner == Runner::BattleNet {
+            t("manage.login.battlenet.approving")
+        } else if open {
+            t_args(
+                "manage.login.window.waiting",
+                &[("store", login_name(self.runner))],
+            )
+        } else {
+            t("manage.login.window.closed")
+        }
+    }
+}
+
 impl Render for LoginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
@@ -166,16 +183,7 @@ impl Render for LoginDialog {
                 let hint = (open && !self.submitting)
                     .then(|| self.window_hint())
                     .flatten();
-                let status = if self.submitting {
-                    t("manage.login.window.finishing")
-                } else if open {
-                    t_args(
-                        "manage.login.window.waiting",
-                        &[("store", login_name(self.runner))],
-                    )
-                } else {
-                    t("manage.login.window.closed")
-                };
+                let status = self.ready_window_status(open);
                 window_status_card(self.runner, open || self.submitting, status, hint, cx)
             }
             FlowState::Ready {

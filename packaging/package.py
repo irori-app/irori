@@ -102,6 +102,7 @@ def make_dmg(app: Path, dmg: Path, identity: str) -> None:
 # (for emulated programs), so arm64 packages ship without it.
 WINDOWS_CRT_FILES = ("vcruntime140.dll", "vcruntime140_1.dll")
 WINDOWS_ARM64_CRT_FILES = ("vcruntime140.dll",)
+BNET_GAMELOGIN_NAME = "irori-bnet-gamelogin.exe"
 
 
 def windows_crt_files(arch: str) -> tuple[str, ...]:
@@ -404,7 +405,7 @@ def appimagetool_command(appdir: Path, appimage: Path, arch: str) -> list[str]:
 
 
 def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, arch: str,
-                  aria2: Path | None = None) -> Path:
+                  aria2: Path | None = None, bnet_gamelogin: Path | None = None) -> Path:
     """`Irori-X.Y.Z-<arch>.AppImage` and, for AppImageUpdate, its `.zsync`.
     It carries `irori`'s libraries the excludelist leaves out (`APPIMAGE_BUNDLED`)."""
     appimage = output / f"Irori-{version}-{arch}.AppImage"
@@ -421,6 +422,12 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
         bundle_libraries(appdir, appimage_libraries(irori, arch))
         if aria2 is not None:
             bundle_aria2_appimage(appdir, aria2, arch)
+        if bnet_gamelogin is not None:
+            libexec = appdir / "usr/libexec/irori"
+            libexec.mkdir(parents=True, exist_ok=True)
+            helper_dst = libexec / BNET_GAMELOGIN_NAME
+            shutil.copy2(bnet_gamelogin, helper_dst)
+            helper_dst.chmod(0o644)
         shutil.copy2(root / "packaging/app.irori.Irori.desktop", appdir / "usr/share/applications/app.irori.Irori.desktop")
         shutil.copy2(root / "packaging/app.irori.Irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", appdir / "usr/share/metainfo")
@@ -492,6 +499,15 @@ def validate_windows(binaries: list[Path], arch: str) -> None:
             raise ValueError(f"{binary.name} is {found}, but the package is {arch}: {binary}")
 
 
+def validate_bnet_gamelogin_x64(binary: Path) -> None:
+    """Linux and macOS run `irori-bnet-gamelogin.exe` inside x86-64 Wine/Proton/GPTK prefixes."""
+    found = windows_arch(binary)
+    if found != "x64":
+        raise ValueError(
+            f"{binary.name} is {found}, but Linux and macOS require the x64 helper: {binary}"
+        )
+
+
 def windows_crt_directory(arch: str = "x64") -> Path:
     """Find the installed toolchain's redistributable for `arch`, never
     arbitrary system DLLs."""
@@ -542,8 +558,29 @@ def resolve_aria2_binary(aria2: Path | None) -> Path | None:
     return raw
 
 
+def resolve_bnet_gamelogin_binary(
+    bnet_gamelogin: Path | None, binary_dir: Path, required: bool
+) -> Path | None:
+    """Return `irori-bnet-gamelogin.exe` from `--bnet-gamelogin`,
+    `IRORI_BNET_GAMELOGIN_BIN`, or `binary_dir / irori-bnet-gamelogin.exe`."""
+    raw = bnet_gamelogin if bnet_gamelogin is not None else (
+        Path(val) if (val := os.environ.get("IRORI_BNET_GAMELOGIN_BIN", "").strip()) else None
+    )
+    if raw is not None:
+        if not raw.is_file():
+            raise FileNotFoundError(f"Bundled {BNET_GAMELOGIN_NAME} binary not found: {raw}")
+        return raw
+    fallback = binary_dir / BNET_GAMELOGIN_NAME
+    if fallback.is_file():
+        return fallback
+    if required:
+        raise FileNotFoundError(f"Build irori-bnet-gamelogin first: {fallback}")
+    return None
+
+
 def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
-            appimage: bool = False, portable: bool = False, aria2: Path | None = None) -> Path:
+            appimage: bool = False, portable: bool = False, aria2: Path | None = None,
+            bnet_gamelogin: Path | None = None) -> Path:
     """Package the binaries and return the archive. Next to it, `dmg` also writes
     a macOS disk image, `appimage` a Linux AppImage and `portable` a portable
     Windows zip."""
@@ -557,6 +594,9 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         if not binary.is_file():
             raise FileNotFoundError(f"Build Irori, its sign-in helper, and irori-ext-host first: {binary}")
     aria2_bin = resolve_aria2_binary(aria2)
+    bnet_gamelogin_bin = resolve_bnet_gamelogin_binary(
+        bnet_gamelogin, binary_dir, required=(platform == "windows")
+    )
     if platform == "macos":
         for binary in binaries:
             validate_macos_dependencies(binary)
@@ -566,16 +606,21 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             aria2_arch = macos_arch(aria2_bin)
             if aria2_arch != irori_arch:
                 raise ValueError(f"aria2c is {aria2_arch}, but irori is {irori_arch}: {aria2_bin}")
+        if bnet_gamelogin_bin is not None:
+            validate_bnet_gamelogin_x64(bnet_gamelogin_bin)
     linux_session = binary_dir / "irori-session" if platform == "linux" else None
     if linux_session is not None and not linux_session.is_file():
         raise FileNotFoundError(f"Build irori-session first for Linux packages: {linux_session}")
     linux_arch = validate_linux([*binaries, linux_session]) if linux_session is not None else None
+    if platform == "linux" and bnet_gamelogin_bin is not None:
+        validate_bnet_gamelogin_x64(bnet_gamelogin_bin)
     windows_runtime = []
     if platform == "windows":
+        assert bnet_gamelogin_bin is not None
         arch = windows_arch(binaries[0])
         runtime_directory = windows_crt_directory(arch)
         windows_runtime = [runtime_directory / name for name in windows_crt_files(arch)]
-        validate_windows([*binaries, *windows_runtime], arch)
+        validate_windows([*binaries, bnet_gamelogin_bin, *windows_runtime], arch)
     output.mkdir(parents=True, exist_ok=True)
     staging = output / ("Irori.app" if platform == "macos" else "Irori")
     staging.mkdir()  # Never overwrite an existing package or unrelated files.
@@ -594,6 +639,13 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         resources = staging / "Contents/Resources"
         resources.mkdir()
         shutil.copy2(root / "packaging/app.irori.Irori.svg", resources / "irori.svg")
+        if bnet_gamelogin_bin is not None:
+            # Kept in Contents/Resources/ (never Contents/MacOS/) and never
+            # passed to codesign as a Mach-O binary so --deep --strict and
+            # notarytool treat it as a sealed resource.
+            helper_dest = resources / BNET_GAMELOGIN_NAME
+            shutil.copy2(bnet_gamelogin_bin, helper_dest)
+            helper_dest.chmod(0o644)
         info = macos_info(version)
         icon = root / "packaging/irori.icns"
         if icon.is_file():
@@ -618,6 +670,8 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         if dmg:
             make_dmg(staging, output / f"Irori-{version}-macos-{arch}.dmg", identity)
     elif platform == "windows":
+        assert bnet_gamelogin_bin is not None
+        shutil.copy2(bnet_gamelogin_bin, staging / BNET_GAMELOGIN_NAME)
         for library in windows_runtime:
             shutil.copy2(library, staging / library.name)
         shutil.copy2(root / "packaging/install-windows.ps1", staging / "install.ps1")
@@ -634,6 +688,10 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     else:
         assert linux_session is not None
         shutil.copy2(linux_session, destination / linux_session.name)
+        if bnet_gamelogin_bin is not None:
+            helper_dest = staging / BNET_GAMELOGIN_NAME
+            shutil.copy2(bnet_gamelogin_bin, helper_dest)
+            helper_dest.chmod(0o644)
         shutil.copy2(root / "packaging/session/irori-session.desktop", staging)
         shutil.copy2(root / "packaging/app.irori.Irori.desktop", staging)
         shutil.copy2(root / "packaging/app.irori.Irori.svg", staging)
@@ -643,7 +701,8 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         with tarfile.open(archive, "x:gz") as tar:
             tar.add(staging, arcname="Irori")
         if appimage:
-            make_appimage(root, binaries, output, version, linux_arch, aria2=aria2_bin)
+            make_appimage(root, binaries, output, version, linux_arch, aria2=aria2_bin,
+                          bnet_gamelogin=bnet_gamelogin_bin)
     return archive
 
 
@@ -657,7 +716,10 @@ if __name__ == "__main__":
     parser.add_argument("--portable", action="store_true", help="Windows: also build the portable zip")
     parser.add_argument("--aria2", type=Path, default=None,
                         help="Optional aria2c binary to bundle inside AppImage or macOS app")
+    parser.add_argument("--bnet-gamelogin", type=Path, default=None,
+                        help="Optional irori-bnet-gamelogin.exe helper (required on Windows unless in --binary-dir)")
     args = parser.parse_args()
     print(package(args.platform, args.binary_dir.resolve(), args.output.resolve(),
                   args.dmg, args.appimage, args.portable,
-                  args.aria2.resolve() if args.aria2 else None))
+                  args.aria2.resolve() if args.aria2 else None,
+                  args.bnet_gamelogin.resolve() if args.bnet_gamelogin else None))
