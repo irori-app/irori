@@ -1,28 +1,45 @@
 //! Shared PC recompilation mod UI helpers: supported package extension checks,
 //! loader format pills, and N64Recomp portable-mode guidance banners.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, div,
 };
+use irori_services_mods::mod_batch::is_archive_path;
 use irori_services_mods::{RecompLoaderKind, RecompModHint};
 use irori_ui::components::{PillTone, pill_div, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::tooltip::info_tip;
 
-/// Whether `path` has a supported mod archive or standalone recompilation
-/// package extension listed in [`irori_mods::archive::EXTENSIONS`].
-pub(crate) fn is_supported_mod_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| {
-            irori_mods::archive::EXTENSIONS
-                .iter()
-                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+/// Filter dropped paths to supported mod archives and recompilation packages
+/// (checking extension in memory first, then validating `is_file()` off the
+/// GPUI UI thread so slow/network mounts never block rendering).
+pub(crate) fn filter_dropped_mod_files(
+    paths: &[PathBuf],
+    cx: &App,
+) -> Option<irori_ui::BackendTask<Option<Vec<PathBuf>>>> {
+    let candidates: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| is_archive_path(p))
+        .cloned()
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let b = irori_ui::backend(cx);
+    Some(irori_ui::state::run_infallible(cx, async move {
+        b.spawn_blocking(move || {
+            candidates
+                .into_iter()
+                .filter(|p| p.is_file())
+                .collect::<Vec<_>>()
         })
+        .await
+        .unwrap_or_default()
+    }))
 }
 
 /// Comma-separated list of supported mod extensions derived directly from
@@ -110,6 +127,8 @@ pub(crate) fn render_recomp_portable_banner(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
@@ -121,12 +140,12 @@ mod tests {
             );
             let lower = format!("/tmp/mod.{ext}");
             let upper = format!("/tmp/mod.{}", ext.to_ascii_uppercase());
-            assert!(is_supported_mod_file(Path::new(&lower)));
-            assert!(is_supported_mod_file(Path::new(&upper)));
+            assert!(is_archive_path(Path::new(&lower)));
+            assert!(is_archive_path(Path::new(&upper)));
         }
-        assert!(!is_supported_mod_file(Path::new("/tmp/readme.txt")));
-        assert!(!is_supported_mod_file(Path::new("/tmp/game.exe")));
-        assert!(!is_supported_mod_file(Path::new("/tmp/no_extension")));
+        assert!(!is_archive_path(Path::new("/tmp/readme.txt")));
+        assert!(!is_archive_path(Path::new("/tmp/game.exe")));
+        assert!(!is_archive_path(Path::new("/tmp/no_extension")));
     }
 
     #[test]

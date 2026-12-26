@@ -1,6 +1,6 @@
-//! Headless sequential queue for installing multiple local mod archives
-//! (`.zip`, `.7z`, `.rar`), shared by the Game Page Mods tab and Game Settings
-//! Mods quick panel.
+//! Headless sequential queue for installing multiple local mod archives and
+//! standalone recompilation packages, shared by the Game Page Mods tab and
+//! Game Settings Mods quick panel.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -26,13 +26,16 @@ pub fn deploy_method_key(method: irori_mods::DeployMethod) -> &'static str {
     }
 }
 
-/// Whether `path` has a supported local mod archive extension (`.zip`, `.7z`, `.rar`).
+/// Whether `path` has a supported local mod archive or recompilation package
+/// extension listed in [`irori_mods::archive::EXTENSIONS`].
 pub fn is_archive_path(path: &Path) -> bool {
-    path.extension().is_some_and(|e| {
-        e.eq_ignore_ascii_case("zip")
-            || e.eq_ignore_ascii_case("7z")
-            || e.eq_ignore_ascii_case("rar")
-    })
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            irori_mods::archive::EXTENSIONS
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+        })
 }
 
 /// Final summary produced once an [`ArchiveBatch`] finishes.
@@ -264,10 +267,20 @@ mod tests {
 
     #[test]
     fn recognizes_supported_archive_extensions() {
+        for ext in irori_mods::archive::EXTENSIONS {
+            let lower = format!("/tmp/mod.{ext}");
+            let upper = format!("/tmp/mod.{}", ext.to_ascii_uppercase());
+            assert!(is_archive_path(Path::new(&lower)), "expected .{ext}");
+            assert!(is_archive_path(Path::new(&upper)), "expected upper .{ext}");
+        }
         assert!(is_archive_path(Path::new("/tmp/a.zip")));
         assert!(is_archive_path(Path::new("/tmp/b.7Z")));
         assert!(is_archive_path(Path::new("/tmp/c.Rar")));
+        assert!(is_archive_path(Path::new("/tmp/d.nrm")));
+        assert!(is_archive_path(Path::new("/tmp/e.OTR")));
+        assert!(is_archive_path(Path::new("/tmp/f.o2r")));
         assert!(!is_archive_path(Path::new("/tmp/readme.txt")));
+        assert!(!is_archive_path(Path::new("/tmp/game.exe")));
         assert!(!is_archive_path(Path::new("/tmp/noext")));
     }
 

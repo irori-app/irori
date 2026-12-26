@@ -18,9 +18,9 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_services_mods::InstallOutcome;
@@ -118,36 +118,6 @@ impl ModStoreSection {
             window,
             cx,
         );
-    }
-
-    pub(super) fn on_paths_dropped(
-        &mut self,
-        paths: &ExternalPaths,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if window.has_active_dialog(cx)
-            || self.is_selected_running(cx)
-            || self.bulk.is_some()
-            || !self.selected_game_info().is_some_and(|g| g.is_installed)
-        {
-            return;
-        }
-        let archives: Vec<PathBuf> = paths
-            .paths()
-            .iter()
-            .filter(|p| p.is_file() && crate::recomp::is_supported_mod_file(p))
-            .cloned()
-            .collect();
-        match archives.len() {
-            0 => {}
-            1 => {
-                if let Some(path) = archives.into_iter().next() {
-                    self.install_local_archive(path, window, cx);
-                }
-            }
-            _ => self.request_bulk_install_archives(archives, window, cx),
-        }
     }
 
     pub(super) fn install_local_archive(
