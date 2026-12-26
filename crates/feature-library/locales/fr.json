@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Toujours",
   "library.look.badges_hover_short": "Au survol",
   "library.look.balanced": "Équilibré",
+  "library.look.bg_blur": "Flou",
+  "library.look.bg_blur_sharp": "Net",
+  "library.look.bg_blur_soft": "Doux",
+  "library.look.bg_blur_standard": "Standard",
   "library.look.bg_dim": "Assombrissement",
   "library.look.bg_strength": "Intensité",
   "library.look.button": "Affichage",
@@ -711,6 +715,8 @@
   "library.media.file": "Fichier",
   "library.media.folder": "Dossier",
   "library.media.library_music": "Musique de la bibliothèque",
+  "library.media.main_track": "Piste principale",
+  "library.media.main_track_none": "Aucune (aléatoire)",
   "library.media.missing": "Manquant",
   "library.media.missing_tip": "Fichier introuvable. Sélectionnez-le à nouveau ou videz cet emplacement.",
   "library.media.music_volume": "Volume de la musique",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "nouveau jeu commencé",
   "library.year.word.new_games_other": "nouveaux jeux commencés",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessions",
-  "library.look.bg_blur": "Flou",
-  "library.look.bg_blur_soft": "Doux",
-  "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Net"
+  "library.year.word.sessions_other": "sessions"
 }

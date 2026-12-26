@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Vždy",
   "library.look.badges_hover_short": "Při najetí",
   "library.look.balanced": "Vyvážené",
+  "library.look.bg_blur": "Rozmazání",
+  "library.look.bg_blur_sharp": "Ostré",
+  "library.look.bg_blur_soft": "Jemné",
+  "library.look.bg_blur_standard": "Standardní",
   "library.look.bg_dim": "Ztmavení",
   "library.look.bg_strength": "Intenzita",
   "library.look.button": "Zobrazení",
@@ -711,6 +715,8 @@
   "library.media.file": "Soubor",
   "library.media.folder": "Složka",
   "library.media.library_music": "Hudba knihovny",
+  "library.media.main_track": "Hlavní skladba",
+  "library.media.main_track_none": "Žádná (náhodně)",
   "library.media.missing": "Chybí",
   "library.media.missing_tip": "Soubor nebyl nalezen. Vyberte jej znovu nebo toto pole vymažte.",
   "library.media.music_volume": "Hlasitost hudby",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "nová rozehraná hra",
   "library.year.word.new_games_other": "nových rozehraných her",
   "library.year.word.sessions_one": "relace",
-  "library.year.word.sessions_other": "relací",
-  "library.look.bg_blur": "Rozmazání",
-  "library.look.bg_blur_soft": "Jemné",
-  "library.look.bg_blur_standard": "Standardní",
-  "library.look.bg_blur_sharp": "Ostré"
+  "library.year.word.sessions_other": "relací"
 }

@@ -185,6 +185,17 @@ impl BigPictureView {
             OptionItem::RefreshDetails => {
                 self.refresh_page_details(id, game.title.clone(), window, cx);
             }
+            OptionItem::ThemeMusic => self.open_game_media_picker(id, false, cx),
+            OptionItem::ThemeMainTrack => {
+                let tracks = self
+                    .page
+                    .as_ref()
+                    .map(|p| p.extras.theme_tracks.clone())
+                    .unwrap_or_default();
+                if tracks.len() >= 2 {
+                    self.open_picker(PickerKind::ThemeMainTrack { id, tracks }, cx);
+                }
+            }
             OptionItem::ExportSettings => self.open_bp_export_settings(id, window, cx),
             OptionItem::ImportSettings => self.open_bp_import_settings(id, window, cx),
             OptionItem::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),

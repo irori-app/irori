@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Always",
   "library.look.badges_hover_short": "On hover",
   "library.look.balanced": "Balanced",
+  "library.look.bg_blur": "Blur",
+  "library.look.bg_blur_sharp": "Sharp",
+  "library.look.bg_blur_soft": "Soft",
+  "library.look.bg_blur_standard": "Standard",
   "library.look.bg_dim": "Darkening",
   "library.look.bg_strength": "Intensity",
   "library.look.button": "View",
@@ -711,6 +715,8 @@
   "library.media.file": "File",
   "library.media.folder": "Folder",
   "library.media.library_music": "Library music",
+  "library.media.main_track": "Main track",
+  "library.media.main_track_none": "None (shuffle)",
   "library.media.missing": "Missing",
   "library.media.missing_tip": "File not found. Pick it again or clear this slot.",
   "library.media.music_volume": "Music volume",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "new game started",
   "library.year.word.new_games_other": "new games started",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessions",
-  "library.look.bg_blur": "Blur",
-  "library.look.bg_blur_soft": "Soft",
-  "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Sharp"
+  "library.year.word.sessions_other": "sessions"
 }

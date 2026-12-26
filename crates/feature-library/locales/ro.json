@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Mereu",
   "library.look.badges_hover_short": "La trecere",
   "library.look.balanced": "Echilibrat",
+  "library.look.bg_blur": "Estompare",
+  "library.look.bg_blur_sharp": "Clar",
+  "library.look.bg_blur_soft": "Fină",
+  "library.look.bg_blur_standard": "Standard",
   "library.look.bg_dim": "Întunecare",
   "library.look.bg_strength": "Intensitate",
   "library.look.button": "Vizualizare",
@@ -711,6 +715,8 @@
   "library.media.file": "Fișier",
   "library.media.folder": "Dosar",
   "library.media.library_music": "Muzica bibliotecii",
+  "library.media.main_track": "Piesă principală",
+  "library.media.main_track_none": "Niciuna (aleatoriu)",
   "library.media.missing": "Lipsește",
   "library.media.missing_tip": "Fișierul nu a fost găsit. Alege-l din nou sau golește acest câmp.",
   "library.media.music_volume": "Volum muzică",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "joc nou început",
   "library.year.word.new_games_other": "jocuri noi începute",
   "library.year.word.sessions_one": "sesiune",
-  "library.year.word.sessions_other": "sesiuni",
-  "library.look.bg_blur": "Estompare",
-  "library.look.bg_blur_soft": "Fină",
-  "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Clar"
+  "library.year.word.sessions_other": "sesiuni"
 }

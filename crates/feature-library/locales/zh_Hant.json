@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "始終顯示",
   "library.look.badges_hover_short": "懸停時",
   "library.look.balanced": "均衡",
+  "library.look.bg_blur": "模糊",
+  "library.look.bg_blur_sharp": "清晰",
+  "library.look.bg_blur_soft": "柔和",
+  "library.look.bg_blur_standard": "標準",
   "library.look.bg_dim": "壓暗程度",
   "library.look.bg_strength": "強度",
   "library.look.button": "檢視",
@@ -711,6 +715,8 @@
   "library.media.file": "檔案",
   "library.media.folder": "資料夾",
   "library.media.library_music": "遊戲庫音樂",
+  "library.media.main_track": "主曲目",
+  "library.media.main_track_none": "無 (隨機播放)",
   "library.media.missing": "遺失",
   "library.media.missing_tip": "找不到檔案。請重新選擇或清除此欄位。",
   "library.media.music_volume": "音樂音量",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "款新開始的遊戲",
   "library.year.word.new_games_other": "款新開始的遊戲",
   "library.year.word.sessions_one": "次遊玩",
-  "library.year.word.sessions_other": "次遊玩",
-  "library.look.bg_blur": "模糊",
-  "library.look.bg_blur_soft": "柔和",
-  "library.look.bg_blur_standard": "標準",
-  "library.look.bg_blur_sharp": "清晰"
+  "library.year.word.sessions_other": "次遊玩"
 }

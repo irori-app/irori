@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Altijd",
   "library.look.badges_hover_short": "Bij aanwijzen",
   "library.look.balanced": "Gebalanceerd",
+  "library.look.bg_blur": "Vervaging",
+  "library.look.bg_blur_sharp": "Scherp",
+  "library.look.bg_blur_soft": "Zacht",
+  "library.look.bg_blur_standard": "Standaard",
   "library.look.bg_dim": "Verduistering",
   "library.look.bg_strength": "Intensiteit",
   "library.look.button": "Weergave",
@@ -711,6 +715,8 @@
   "library.media.file": "Bestand",
   "library.media.folder": "Map",
   "library.media.library_music": "Bibliotheekmuziek",
+  "library.media.main_track": "Hoofdnummer",
+  "library.media.main_track_none": "Geen (willekeurig)",
   "library.media.missing": "Ontbreekt",
   "library.media.missing_tip": "Bestand niet gevonden. Kies het opnieuw of maak dit vak leeg.",
   "library.media.music_volume": "Muziekvolume",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "nieuwe game begonnen",
   "library.year.word.new_games_other": "nieuwe games begonnen",
   "library.year.word.sessions_one": "sessie",
-  "library.year.word.sessions_other": "sessies",
-  "library.look.bg_blur": "Vervaging",
-  "library.look.bg_blur_soft": "Zacht",
-  "library.look.bg_blur_standard": "Standaard",
-  "library.look.bg_blur_sharp": "Scherp"
+  "library.year.word.sessions_other": "sessies"
 }

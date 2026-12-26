@@ -401,7 +401,15 @@ impl BigPictureView {
                 Some(Overlay::TransferSheet)
             }
             FilePickerTarget::PreviewVideo(id) | FilePickerTarget::ThemeMusic(id) => {
-                Some(Overlay::ManageGame { id, ix: 0 })
+                if self
+                    .page
+                    .as_ref()
+                    .is_some_and(|p| p.view == super::PageView::Options)
+                {
+                    None
+                } else {
+                    Some(Overlay::ManageGame { id, ix: 0 })
+                }
             }
             FilePickerTarget::CollectionMusic(_) | FilePickerTarget::LibraryMusic => {
                 if let Some(qa) = self.quick_access.as_ref() {

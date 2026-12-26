@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Завжди",
   "library.look.badges_hover_short": "При наведенні",
   "library.look.balanced": "Збалансований",
+  "library.look.bg_blur": "Розмиття",
+  "library.look.bg_blur_sharp": "Чітке",
+  "library.look.bg_blur_soft": "М'яке",
+  "library.look.bg_blur_standard": "Стандартне",
   "library.look.bg_dim": "Затемнення",
   "library.look.bg_strength": "Інтенсивність",
   "library.look.button": "Вигляд",
@@ -711,6 +715,8 @@
   "library.media.file": "Файл",
   "library.media.folder": "Тека",
   "library.media.library_music": "Музика бібліотеки",
+  "library.media.main_track": "Головна доріжка",
+  "library.media.main_track_none": "Немає (випадково)",
   "library.media.missing": "Відсутній",
   "library.media.missing_tip": "Файл не знайдено. Виберіть його знову або очистіть цей слот.",
   "library.media.music_volume": "Гучність музики",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "нова розпочата гра",
   "library.year.word.new_games_other": "нових розпочатих ігор",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансів",
-  "library.look.bg_blur": "Розмиття",
-  "library.look.bg_blur_soft": "М'яке",
-  "library.look.bg_blur_standard": "Стандартне",
-  "library.look.bg_blur_sharp": "Чітке"
+  "library.year.word.sessions_other": "сеансів"
 }

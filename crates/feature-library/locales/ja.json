@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "常に表示",
   "library.look.badges_hover_short": "ホバー時",
   "library.look.balanced": "バランス",
+  "library.look.bg_blur": "ぼかし",
+  "library.look.bg_blur_sharp": "シャープ",
+  "library.look.bg_blur_soft": "ソフト",
+  "library.look.bg_blur_standard": "標準",
   "library.look.bg_dim": "暗さ",
   "library.look.bg_strength": "強さ",
   "library.look.button": "表示",
@@ -711,6 +715,8 @@
   "library.media.file": "ファイル",
   "library.media.folder": "フォルダー",
   "library.media.library_music": "ライブラリBGM",
+  "library.media.main_track": "メイントラック",
+  "library.media.main_track_none": "なし (シャッフル)",
   "library.media.missing": "見つかりません",
   "library.media.missing_tip": "ファイルが見つかりません。選び直すか、この枠をクリアしてください。",
   "library.media.music_volume": "音楽の音量",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "新しく始めたゲーム",
   "library.year.word.new_games_other": "新しく始めたゲーム",
   "library.year.word.sessions_one": "セッション",
-  "library.year.word.sessions_other": "セッション",
-  "library.look.bg_blur": "ぼかし",
-  "library.look.bg_blur_soft": "ソフト",
-  "library.look.bg_blur_standard": "標準",
-  "library.look.bg_blur_sharp": "シャープ"
+  "library.year.word.sessions_other": "セッション"
 }

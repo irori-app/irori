@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Alltid",
   "library.look.badges_hover_short": "Vid hovring",
   "library.look.balanced": "Balanserad",
+  "library.look.bg_blur": "Oskärpa",
+  "library.look.bg_blur_sharp": "Skarp",
+  "library.look.bg_blur_soft": "Mjuk",
+  "library.look.bg_blur_standard": "Standard",
   "library.look.bg_dim": "Nedtoning",
   "library.look.bg_strength": "Styrka",
   "library.look.button": "Vy",
@@ -711,6 +715,8 @@
   "library.media.file": "Fil",
   "library.media.folder": "Mapp",
   "library.media.library_music": "Biblioteksmusik",
+  "library.media.main_track": "Huvudspår",
+  "library.media.main_track_none": "Inget (blanda)",
   "library.media.missing": "Saknas",
   "library.media.missing_tip": "Filen hittades inte. Välj den igen eller rensa denna plats.",
   "library.media.music_volume": "Musikvolym",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "nytt spel påbörjat",
   "library.year.word.new_games_other": "nya spel påbörjade",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessioner",
-  "library.look.bg_blur": "Oskärpa",
-  "library.look.bg_blur_soft": "Mjuk",
-  "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Skarp"
+  "library.year.word.sessions_other": "sessioner"
 }

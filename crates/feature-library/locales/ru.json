@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "Всегда",
   "library.look.badges_hover_short": "При наведении",
   "library.look.balanced": "Сбалансированный",
+  "library.look.bg_blur": "Размытие",
+  "library.look.bg_blur_sharp": "Чёткое",
+  "library.look.bg_blur_soft": "Мягкое",
+  "library.look.bg_blur_standard": "Обычное",
   "library.look.bg_dim": "Затемнение",
   "library.look.bg_strength": "Интенсивность",
   "library.look.button": "Вид",
@@ -711,6 +715,8 @@
   "library.media.file": "Файл",
   "library.media.folder": "Папка",
   "library.media.library_music": "Музыка библиотеки",
+  "library.media.main_track": "Главная дорожка",
+  "library.media.main_track_none": "Нет (перемешать)",
   "library.media.missing": "Отсутствует",
   "library.media.missing_tip": "Файл не найден. Выберите его снова или очистите этот слот.",
   "library.media.music_volume": "Громкость музыки",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "новая начатая игра",
   "library.year.word.new_games_other": "новых начатых игр",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансов",
-  "library.look.bg_blur": "Размытие",
-  "library.look.bg_blur_soft": "Мягкое",
-  "library.look.bg_blur_standard": "Обычное",
-  "library.look.bg_blur_sharp": "Чёткое"
+  "library.year.word.sessions_other": "сеансов"
 }

@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "항상",
   "library.look.badges_hover_short": "호버 시",
   "library.look.balanced": "균형",
+  "library.look.bg_blur": "흐림",
+  "library.look.bg_blur_sharp": "선명하게",
+  "library.look.bg_blur_soft": "부드럽게",
+  "library.look.bg_blur_standard": "표준",
   "library.look.bg_dim": "어둡게",
   "library.look.bg_strength": "강도",
   "library.look.button": "보기",
@@ -711,6 +715,8 @@
   "library.media.file": "파일",
   "library.media.folder": "폴더",
   "library.media.library_music": "라이브러리 음악",
+  "library.media.main_track": "메인 트랙",
+  "library.media.main_track_none": "없음 (셔플)",
   "library.media.missing": "없음",
   "library.media.missing_tip": "파일을 찾을 수 없습니다. 다시 선택하거나 이 슬롯을 비우세요.",
   "library.media.music_volume": "음악 볼륨",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "새로 시작한 게임",
   "library.year.word.new_games_other": "새로 시작한 게임",
   "library.year.word.sessions_one": "세션",
-  "library.year.word.sessions_other": "세션",
-  "library.look.bg_blur": "흐림",
-  "library.look.bg_blur_soft": "부드럽게",
-  "library.look.bg_blur_standard": "표준",
-  "library.look.bg_blur_sharp": "선명하게"
+  "library.year.word.sessions_other": "세션"
 }

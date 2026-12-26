@@ -138,6 +138,8 @@ pub(crate) struct PageExtras {
     pub(crate) ludusavi_installed: Option<bool>,
     pub(crate) ludusavi_backups: Option<GameBackups>,
     pub(crate) sc_controller: irori_services::sc_controller::ScControllerStatus,
+    pub(crate) theme_tracks_path: Option<String>,
+    pub(crate) theme_tracks: Vec<String>,
 }
 
 #[cfg(test)]

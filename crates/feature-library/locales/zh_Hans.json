@@ -524,6 +524,10 @@
   "library.look.badges_always_short": "始终显示",
   "library.look.badges_hover_short": "悬停时",
   "library.look.balanced": "均衡",
+  "library.look.bg_blur": "模糊",
+  "library.look.bg_blur_sharp": "清晰",
+  "library.look.bg_blur_soft": "柔和",
+  "library.look.bg_blur_standard": "标准",
   "library.look.bg_dim": "暗化",
   "library.look.bg_strength": "强度",
   "library.look.button": "视图",
@@ -711,6 +715,8 @@
   "library.media.file": "文件",
   "library.media.folder": "文件夹",
   "library.media.library_music": "游戏库音乐",
+  "library.media.main_track": "主曲目",
+  "library.media.main_track_none": "无 (随机播放)",
   "library.media.missing": "缺失",
   "library.media.missing_tip": "未找到文件。请重新选择或清空此槽位。",
   "library.media.music_volume": "音乐音量",
@@ -1631,9 +1637,5 @@
   "library.year.word.new_games_one": "款新开始的游戏",
   "library.year.word.new_games_other": "款新开始的游戏",
   "library.year.word.sessions_one": "次游玩",
-  "library.year.word.sessions_other": "次游玩",
-  "library.look.bg_blur": "模糊",
-  "library.look.bg_blur_soft": "柔和",
-  "library.look.bg_blur_standard": "标准",
-  "library.look.bg_blur_sharp": "清晰"
+  "library.year.word.sessions_other": "次游玩"
 }
