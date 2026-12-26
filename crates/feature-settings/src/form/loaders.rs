@@ -332,7 +332,7 @@ impl SettingsForm {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
                 b.displays(false),
                 irori_runtime::wrappers::gamescope_version(),
-                irori_core::host::find_program("gamemoderun"),
+                irori_core::host::find_preferred_program("gamemoderun"),
             );
             Ok((displays, gs_ver, gamemode_bin.is_some()))
         });

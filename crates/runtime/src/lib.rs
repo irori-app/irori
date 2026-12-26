@@ -492,6 +492,11 @@ pub async fn prepare_launch_with_report(
         &hud_ro_binds,
     )
     .await?;
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok((
         LaunchEnvironment {
@@ -604,6 +609,11 @@ pub async fn preview_launch(
     if sandboxed {
         facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),
