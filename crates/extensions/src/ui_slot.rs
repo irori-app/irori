@@ -17,12 +17,13 @@ pub const MAX_SHELF_ENTRIES: usize = 32;
 /// Maximum text length for any single declarative string field.
 pub const MAX_TEXT_CHARS: usize = 512;
 
-/// Declarative UI host surfaces exposed in Step B.
+/// Declarative UI host surfaces exposed to functional extensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiSlotKind {
     GameCardBadge,
     GamePageSection,
+    SidebarPage,
     BigpictureShelf,
 }
 
@@ -31,6 +32,7 @@ impl UiSlotKind {
         match self {
             Self::GameCardBadge => "game_card_badge",
             Self::GamePageSection => "game_page_section",
+            Self::SidebarPage => "sidebar_page",
             Self::BigpictureShelf => "bigpicture_shelf",
         }
     }
@@ -243,13 +245,14 @@ fn validate_node(
             }
             _ => bail!("bigpicture_shelf slot requires a root `shelf` node"),
         },
-        UiSlotKind::GamePageSection => {
-            validate_game_page_node(node, depth, node_count, badge_count)
+        UiSlotKind::GamePageSection | UiSlotKind::SidebarPage => {
+            validate_section_node(slot, node, depth, node_count, badge_count)
         }
     }
 }
 
-fn validate_game_page_node(
+fn validate_section_node(
+    slot: UiSlotKind,
     node: &UiSlotNode,
     depth: usize,
     node_count: &mut usize,
@@ -292,28 +295,16 @@ fn validate_game_page_node(
                 validate_text("card.title", t)?;
             }
             for child in children {
-                validate_node(
-                    UiSlotKind::GamePageSection,
-                    child,
-                    depth + 1,
-                    node_count,
-                    badge_count,
-                )?;
+                validate_node(slot, child, depth + 1, node_count, badge_count)?;
             }
         }
         UiSlotNode::Row { children } | UiSlotNode::Column { children } => {
             for child in children {
-                validate_node(
-                    UiSlotKind::GamePageSection,
-                    child,
-                    depth + 1,
-                    node_count,
-                    badge_count,
-                )?;
+                validate_node(slot, child, depth + 1, node_count, badge_count)?;
             }
         }
         UiSlotNode::Icon { .. } | UiSlotNode::Shelf { .. } => {
-            bail!("node type not permitted in game_page_section slot");
+            bail!("node type not permitted in {} slot", slot.as_str());
         }
     }
     Ok(())
@@ -460,5 +451,82 @@ mod tests {
             !dts.contains("key_value"),
             "irori.d.ts must not contain stale key_value variant"
         );
+    }
+
+    #[test]
+    fn validates_sidebar_page_slot_trees_and_enforces_limits() {
+        assert_eq!(UiSlotKind::SidebarPage.as_str(), "sidebar_page");
+        let serialized = serde_json::to_string(&UiSlotKind::SidebarPage).unwrap();
+        assert_eq!(serialized, "\"sidebar_page\"");
+        let parsed: UiSlotKind = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(parsed, UiSlotKind::SidebarPage);
+
+        let page = UiSlotNode::Column {
+            children: vec![
+                UiSlotNode::Heading {
+                    text: "Backlog Tracker".into(),
+                },
+                UiSlotNode::Card {
+                    title: Some("Summary".into()),
+                    children: vec![
+                        UiSlotNode::Row {
+                            children: vec![
+                                UiSlotNode::Badge {
+                                    label: "Active".into(),
+                                    tone: Some("success".into()),
+                                },
+                                UiSlotNode::Button {
+                                    label: "Refresh".into(),
+                                    action_id: "refresh".into(),
+                                },
+                            ],
+                        },
+                        UiSlotNode::Link {
+                            label: "Docs".into(),
+                            href: "https://example.org/sidebar".into(),
+                        },
+                    ],
+                },
+            ],
+        };
+        validate_slot_tree(UiSlotKind::SidebarPage, &page).unwrap();
+
+        let bad_icon = UiSlotNode::Icon {
+            name: "star".into(),
+        };
+        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_icon).is_err());
+
+        let bad_shelf = UiSlotNode::Shelf {
+            title: "Shelf".into(),
+            entries: vec![],
+        };
+        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_shelf).is_err());
+
+        let bad_link = UiSlotNode::Link {
+            label: "Bad".into(),
+            href: "javascript:void(0)".into(),
+        };
+        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_link).is_err());
+
+        let mut deep = UiSlotNode::Text {
+            text: "leaf".into(),
+            muted: false,
+        };
+        for _ in 0..MAX_SLOT_DEPTH {
+            deep = UiSlotNode::Column {
+                children: vec![deep],
+            };
+        }
+        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &deep).is_err());
+
+        let too_many = UiSlotNode::Column {
+            children: (0..MAX_SLOT_NODES)
+                .map(|i| UiSlotNode::Text {
+                    text: format!("row {i}"),
+                    muted: false,
+                })
+                .collect(),
+        };
+        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &too_many).is_err());
     }
 }

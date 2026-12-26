@@ -9,6 +9,7 @@ pub mod boot_sentinel;
 pub mod consent;
 pub mod dx;
 pub mod ext_host;
+pub mod hooks;
 pub mod host_api;
 pub mod inventory;
 pub mod packs;
@@ -33,6 +34,11 @@ pub use ext_host::{
     ExtHostSupervisor, ExtensionManifest, ExtensionPermissions, MAX_ACTIVE_WORKERS,
     MAX_CONCURRENT_SPAWNS, MAX_MEDIATED_BODY_BYTES, MediatedFetchError, ReverseRpcContext,
     ReverseRpcFuture, ReverseRpcHandler, UI_ONLY_IDLE_TTL, WorkerKey,
+};
+pub use hooks::{
+    ArtworkSearchRequest, CollectionFilterInput, ExtensionArtworkHit, ExtensionCollectionResult,
+    ExtensionMetadataResult, FeedItemRecord, LaunchBeforeDecision, LaunchBeforeRequest,
+    MetadataResolveRequest,
 };
 pub use host_api::{
     ConfinedFsCapability, ConfinedFsPolicy, ExtensionStorageLayout, FsDirEntry, FsReadResult,
@@ -66,5 +72,6 @@ pub use ui_slot::{
 pub use ui_slot_runner::{
     GAME_PAGE_SLOT_TIMEOUT_MS, GamePageSlotState, RenderedSlotSection, UI_ACTION_TIMEOUT_MS,
     current_os_name, discover_ui_slot_extensions, fetch_game_page_sections, game_page_slot_payload,
-    has_potential_ui_slot_extensions, invoke_game_page_action,
+    has_potential_ui_slot_extensions, invoke_game_page_action, invoke_slot_action,
+    load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots, load_slots_for_kind,
 };
