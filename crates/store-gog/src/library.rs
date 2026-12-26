@@ -4,15 +4,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::time::Instant;
 
 use irori_core::{
     CloudSaveLocation, DlcInfo, Event, GameInfo, InstallPlatform, InstalledInfo, Runner,
@@ -26,12 +24,13 @@ use crate::api::{
 
 /// App name of the Galaxy common redistributables pseudo game.
 pub const REDIST_APP: &str = "gog-redist";
+mod throttle;
+
+use throttle::Throttle;
+
 /// GamesDB answers are reused without a request for this long.
 const GAMESDB_FRESH_SECS: u64 = 6 * 3600;
 const GAMESDB_RETRIES: u32 = 5;
-/// First pause after a rate limited GamesDB request; doubles per attempt.
-const GAMESDB_BACKOFF: Duration = Duration::from_secs(5);
-const GAMESDB_MAX_PAUSE: Duration = Duration::from_secs(60);
 const CONCURRENCY: usize = 8;
 
 /// `{formatter}`/`{ext}` template of a GamesDB image.
@@ -353,59 +352,6 @@ enum Lookup {
     /// Every source failed and nothing was cached: the game is still owned,
     /// so the library keeps what it had for it.
     Failed,
-}
-
-/// GamesDB's rate limit and failure counts, shared by one refresh's lookups.
-#[derive(Debug, Default)]
-struct Throttle {
-    /// No request is sent before this.
-    pause_until: Mutex<Option<Instant>>,
-    /// A lookup stayed rate limited through all its retries: until a request
-    /// gets through again, the others try once and don't wait.
-    exhausted: AtomicBool,
-    failed: AtomicUsize,
-    rate_limited: AtomicUsize,
-    cached: AtomicUsize,
-    product: AtomicUsize,
-}
-
-impl Throttle {
-    /// Hold every lookup back after a 429 on a lookup's `attempt` (from 0).
-    fn pause(&self, attempt: u32, retry_after: Option<Duration>) {
-        let pause = retry_after
-            .unwrap_or_else(|| GAMESDB_BACKOFF * 2u32.saturating_pow(attempt))
-            .min(GAMESDB_MAX_PAUSE);
-        let until = Instant::now() + pause;
-        let mut current = self.pause_until.lock();
-        *current = (*current).max(Some(until));
-    }
-
-    async fn wait(&self) {
-        loop {
-            let until = *self.pause_until.lock();
-            match until {
-                Some(t) if t > Instant::now() && !self.exhausted.load(Ordering::Relaxed) => {
-                    tokio::time::sleep_until(t).await;
-                }
-                _ => return,
-            }
-        }
-    }
-
-    /// One line for everything that went wrong, instead of one per request.
-    fn report(&self, total: usize) {
-        let failed = self.failed.load(Ordering::Relaxed);
-        if failed == 0 {
-            return;
-        }
-        tracing::warn!(
-            "GamesDB: {failed} of {total} GOG lookups failed ({} rate limited); \
-             {} use the last answer, {} the product API",
-            self.rate_limited.load(Ordering::Relaxed),
-            self.cached.load(Ordering::Relaxed),
-            self.product.load(Ordering::Relaxed),
-        );
-    }
 }
 
 /// What every lookup of one refresh shares.
