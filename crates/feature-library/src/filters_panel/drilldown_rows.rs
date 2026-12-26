@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gpui_kit::{Entity, SharedString};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::{App, Entity, IntoElement as _, SharedString, Styled as _};
 use irori_services::LibrarySnapshot;
 use irori_services::search::tag_key;
 
@@ -154,4 +156,51 @@ pub(super) fn exo_collection_rows(
             }
         },
     )
+}
+
+pub(super) fn ext_collection_rows(
+    f: &ViewFilter,
+    snapshot: &LibrarySnapshot,
+    query_lower: &str,
+    model: &Entity<FilterModel>,
+    cx: &App,
+) -> Vec<DrillRow> {
+    let ext_cols = crate::ext_collections::current(cx);
+    let mut ext_entries: Vec<_> = ext_cols.iter().collect();
+    irori_core::util::sort_by(&mut ext_entries, |a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    let mut rows = Vec::new();
+    for col in ext_entries {
+        if !matches_query(&col.name, query_lower) {
+            continue;
+        }
+        let count = snapshot
+            .games
+            .iter()
+            .filter(|g| col.game_keys.contains(&g.id().key()))
+            .count();
+        let key_owned = col.key.clone();
+        rows.push(DrillRow {
+            id: SharedString::from(format!("drill-ext-col-{}", col.key)),
+            label: col.name.clone().into(),
+            count,
+            selected: f.ext_collections.contains(&col.key),
+            leading: Some(
+                Icon::new(IconName::Puzzle)
+                    .xsmall()
+                    .flex_shrink_0()
+                    .into_any_element(),
+            ),
+            on_click: toggle_in(model.clone(), move |f| {
+                if !f.ext_collections.remove(&key_owned) {
+                    f.ext_collections.insert(key_owned.clone());
+                }
+            }),
+        });
+    }
+    rows
 }

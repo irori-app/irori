@@ -317,7 +317,7 @@ impl LoginDialog {
                     return;
                 }
                 let capture = compile_capture(&capture);
-                if let Runner::Extension(ext_id) = &self.runner {
+                if let Some(ext_id) = extension_manifest_id(&self.runner) {
                     let valid_url = backend(cx)
                         .ext_host
                         .validate_extension_sign_in_url(ext_id, &url);
@@ -403,7 +403,7 @@ impl LoginDialog {
                     self.use_browser(window, cx);
                     return;
                 };
-                if let Runner::Extension(ext_id) = &self.runner {
+                if let Some(ext_id) = extension_manifest_id(&self.runner) {
                     let (allow_hosts, ext_capture_url) = match backend(cx)
                         .ext_host
                         .validate_extension_sign_in_url(ext_id, url)
@@ -527,7 +527,7 @@ impl LoginDialog {
         let FlowState::Ready { url, capture, .. } = &self.flow else {
             return;
         };
-        if let Runner::Extension(ext_id) = &self.runner
+        if let Some(ext_id) = extension_manifest_id(&self.runner)
             && let Err(err) = backend(cx)
                 .ext_host
                 .validate_extension_sign_in_url(ext_id, url)
@@ -706,6 +706,16 @@ impl LoginDialog {
     }
 }
 
+/// Manifest id passed to `ext_host.validate_extension_sign_in_url`: strips the
+/// `"ext."` runner prefix via [`Runner::extension_id`], falling back to the raw
+/// inner string so malformed `Runner::Extension` values still hit validation.
+fn extension_manifest_id(runner: &Runner) -> Option<&str> {
+    match runner {
+        Runner::Extension(raw) => Some(runner.extension_id().unwrap_or(raw.as_ref())),
+        _ => None,
+    }
+}
+
 /// Empty the Microsoft sign-in's session folder.
 async fn remove_profile(profile: &std::path::Path) {
     if let Err(e) = irori_core::fs_guard::remove_dir_all_async(profile).await
@@ -716,3 +726,21 @@ async fn remove_profile(profile: &std::path::Path) {
 }
 
 mod render;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_manifest_id_strips_ext_prefix_without_bypassing() {
+        assert_eq!(
+            extension_manifest_id(&Runner::Extension("ext.humble".into())),
+            Some("humble")
+        );
+        assert_eq!(
+            extension_manifest_id(&Runner::Extension("humble".into())),
+            Some("humble")
+        );
+        assert_eq!(extension_manifest_id(&Runner::Steam), None);
+    }
+}
