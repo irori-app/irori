@@ -212,7 +212,7 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
         danger.push(Uninstall);
     }
     // A store game leaves the library only while it is not installed.
-    let store_game = !state.sideload && !state.rom;
+    let store_game = !state.sideload && !state.rom && !state.recomp;
     if !state.viewer_mode && (state.romm || store_game && !state.installed) && !busy && !playing {
         danger.push(RemoveFromLibrary);
     }

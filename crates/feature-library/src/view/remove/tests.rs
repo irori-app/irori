@@ -75,6 +75,10 @@ fn store_games_leave_the_library_only_while_not_installed() {
     let only = plan_removal(&[not_installed(Runner::Steam, "owned")], |_| false);
     assert!(only.only_store() && !only.has_romm() && !only.has_added());
 
+    let recomp = plan_removal(&[not_installed(Runner::Recomp, "kept-port")], |_| false);
+    assert_eq!(recomp.remove.len(), 1);
+    assert!(!recomp.has_store() && !recomp.only_store());
+
     let mut dlc = (*not_installed(Runner::Steam, "dlc")).clone();
     dlc.is_dlc = true;
     let dlc = plan_removal(&[Arc::new(dlc)], |_| false);
