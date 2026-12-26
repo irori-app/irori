@@ -40,6 +40,10 @@ impl SteamProton {
         self.busy || self.pending.is_some() || self.retry_read()
     }
 
+    pub(super) fn pending_choice(&self) -> Option<Option<String>> {
+        self.pending.clone()
+    }
+
     pub(super) fn awaiting_confirmation(&self) -> bool {
         !self.busy && !self.failed && self.pending.is_some()
     }
@@ -60,6 +64,12 @@ fn verified(state: &CompatTools, selected: &Option<String>) -> bool {
 }
 
 impl GameSettingsView {
+    pub(super) fn clear_proton_pending(&mut self, cx: &mut Context<Self>) {
+        cx.default_global::<Drafts>().0.remove(&self.id);
+        self.proton.pending = None;
+        self.proton.confirm = false;
+    }
+
     pub(super) fn official_proton(&self, cx: &Context<Self>) -> bool {
         cfg!(target_os = "linux")
             && self.id.runner == Runner::Steam
@@ -275,9 +285,7 @@ impl GameSettingsView {
                         .rounded_full()
                         .label(t("settings.common.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            cx.default_global::<Drafts>().0.remove(&this.id);
-                            this.proton.pending = None;
-                            this.proton.confirm = false;
+                            this.clear_proton_pending(cx);
                             cx.notify();
                         })),
                 );

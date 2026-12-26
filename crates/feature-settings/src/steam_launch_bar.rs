@@ -8,6 +8,7 @@ use gpui_kit::{App, SharedString, Window};
 
 pub(crate) use irori_ui::perf::steam_launch_bar::{
     compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
+    save_to_steam_with_compat, steam_copy_button, steam_sync_status_label,
 };
 
 #[cfg(test)]
