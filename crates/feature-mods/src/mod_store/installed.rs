@@ -21,7 +21,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathPromptOptions, Styled as _, Window, div, rems,
+    ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_services_mods::InstallOutcome;
 use irori_services_mods::ModConfigFileSummary;
@@ -136,7 +136,7 @@ impl ModStoreSection {
         let archives: Vec<PathBuf> = paths
             .paths()
             .iter()
-            .filter(|p| p.is_file() && irori_services_mods::mod_batch::is_archive_path(p))
+            .filter(|p| p.is_file() && crate::recomp::is_supported_mod_file(p))
             .cloned()
             .collect();
         match archives.len() {
@@ -185,12 +185,12 @@ impl ModStoreSection {
         {
             return;
         }
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t("manage.mod_store.pick_archive")),
-        });
+        let formats = crate::recomp::supported_extensions_display();
+        let prompt = t_args(
+            "manage.mod_store.pick_archive",
+            &[("formats", formats.as_str())],
+        );
+        let rx = cx.prompt_for_paths(crate::recomp::mod_file_prompt_options(prompt));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
                 let _ = this.update_in(cx, |this, w, cx| match paths.len() {
@@ -504,6 +504,7 @@ impl ModStoreSection {
             .w_full()
             .gap_3()
             .children(self.render_game_hero(window, cx))
+            .children(self.render_recomp_portable_banner(cx))
             .children(tool_output_banner)
             .child(action_bar);
 

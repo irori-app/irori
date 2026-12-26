@@ -87,6 +87,8 @@ impl ModStoreSection {
             self.selected_game = None;
             self.catalog = CatalogLoad::Idle;
             self.mods_view = None;
+            self.recomp_hint = None;
+            self.recomp_hint_gen = self.recomp_hint_gen.wrapping_add(1);
             self.updates.clear();
             self.clear_config_state();
         }

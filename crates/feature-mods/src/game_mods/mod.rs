@@ -28,8 +28,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement, PathPromptOptions, Pixels, Render, SharedString, Size, Styled,
-    Subscription, Task, Window, div, px, size,
+    IntoElement, ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task,
+    Window, div, px, size,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_mods::DeployMethod;
@@ -38,6 +38,7 @@ use irori_services::Backend;
 use irori_services_mods::mod_batch::{ArchiveBatch, InstalledSelection};
 use irori_services_mods::{
     InstallOutcome, InstalledCollectionSummary, ModProgress, ModsServiceExt as _, ModsView,
+    RecompModHint,
 };
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
@@ -72,6 +73,7 @@ pub struct ModsPanel {
     /// LOOT is sorting the plugins.
     sorting: bool,
     community: Load<Option<Community>>,
+    recomp_hint: Option<RecompModHint>,
     tab: workshop::ModsTab,
     workshop: Option<Entity<workshop::WorkshopPanel>>,
     sizes: Rc<Vec<Size<Pixels>>>,
@@ -85,6 +87,7 @@ pub struct ModsPanel {
 
 impl ModsPanel {
     pub fn new(game: Arc<GameInfo>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::i18n::register();
         let id = game.id();
         let mut rx = backend(cx).subscribe();
         let watched = id.clone();
@@ -135,6 +138,7 @@ impl ModsPanel {
             archive_batch: None,
             sorting: false,
             community: Load::Idle,
+            recomp_hint: None,
             tab: workshop::ModsTab::Installed,
             workshop: None,
             sizes: Rc::new(Vec::new()),
@@ -170,6 +174,18 @@ impl ModsPanel {
             Err(e) => this.view = Load::Failed(format!("{e:#}").into()),
         });
         self.load_collections(window, cx);
+        self.load_recomp_hint(window, cx);
+    }
+
+    fn load_recomp_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.id.runner != irori_core::Runner::Recomp {
+            return;
+        }
+        let (b, id) = (backend(cx), self.id.clone());
+        let task = irori_ui::state::run_infallible(cx, async move { b.recomp_mod_hint(&id).await });
+        spawn_update(task, window, cx, |this, hint, _| {
+            this.recomp_hint = hint.flatten();
+        });
     }
 
     fn load_community(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -433,12 +449,9 @@ impl ModsPanel {
         if self.is_busy() || self.running(cx) {
             return;
         }
-        let pick = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t("game.mods.pick_archive")),
-        });
+        let formats = crate::recomp::supported_extensions_display();
+        let prompt = t_args("game.mods.pick_archive", &[("formats", formats.as_str())]);
+        let pick = cx.prompt_for_paths(crate::recomp::mod_file_prompt_options(prompt));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = pick.await
                 && !paths.is_empty()
@@ -512,6 +525,11 @@ impl ModsPanel {
 
     pub(super) fn view(&self) -> Option<&Arc<ModsView>> {
         self.view.ready()
+    }
+
+    #[cfg(test)]
+    pub(super) fn recomp_hint_for_test(&self) -> Option<&RecompModHint> {
+        self.recomp_hint.as_ref()
     }
 
     pub(super) fn community(&self) -> Option<&Community> {

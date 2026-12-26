@@ -14,6 +14,7 @@ impl ModStoreSection {
                                 this.waiting_nxm = None;
                                 this.nexus_download_progress = None;
                                 this.load_installed(w, cx);
+                                this.load_recomp_hint(w, cx);
                                 if matches!(
                                     this.sub_view,
                                     ModStoreSubView::Config | ModStoreSubView::Installed
@@ -40,6 +41,7 @@ impl ModStoreSection {
                                     this.tool_output = Some((tool_name, written_delta));
                                 }
                                 this.load_installed(w, cx);
+                                this.load_recomp_hint(w, cx);
                                 cx.notify();
                             }
                         }) {

@@ -42,7 +42,7 @@ use irori_services_mods::{
     ModConfigDocument, ModConfigFileSummary, ModStoreCard, StoreModProviderKind, StoreModSort,
     StoreModUpdateInfo, StoreNexusUser,
 };
-use irori_services_mods::{ModStoreSearchPage, ModsView};
+use irori_services_mods::{ModStoreSearchPage, ModsView, RecompModHint};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models, run};
@@ -115,6 +115,7 @@ pub(crate) struct ModStoreSection {
     nexus_download_progress: Option<nexus_window::NexusDownloadStatus>,
     nexus_user: Option<StoreNexusUser>,
     mods_view: Option<ModsView>,
+    recomp_hint: Option<RecompModHint>,
     updates: HashMap<String, StoreModUpdateInfo>,
     checking_updates: bool,
     sorting_loot: bool,
@@ -157,6 +158,7 @@ pub(crate) struct ModStoreSection {
     catalog_gen: u64,
     detail_gen: u64,
     installed_gen: u64,
+    recomp_hint_gen: u64,
     pub(super) configs_gen: u64,
     initial_selection_done: bool,
     focus_handle: FocusHandle,
@@ -302,6 +304,15 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::new_with_sub_view(initial_game, ModStoreSubView::Catalog, window, cx)
+    }
+
+    pub(super) fn new_with_sub_view(
+        initial_game: Option<GameId>,
+        sub_view: ModStoreSubView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let inputs = create_store_inputs(window, cx);
         let mut subs = build_store_subs(&inputs, window, cx);
@@ -357,7 +368,7 @@ impl ModStoreSection {
             game_filter: String::new(),
             game_filter_input,
             selected_game,
-            sub_view: ModStoreSubView::Catalog,
+            sub_view,
             view_mode: CatalogViewMode::Grid,
             provider: StoreModProviderKind::All,
             workshop_scope: WorkshopScope::Browse,
@@ -380,6 +391,7 @@ impl ModStoreSection {
             nexus_download_progress: None,
             nexus_user: None,
             mods_view: None,
+            recomp_hint: None,
             updates: HashMap::new(),
             checking_updates: false,
             sorting_loot: false,
@@ -421,6 +433,7 @@ impl ModStoreSection {
             catalog_gen: 0,
             detail_gen: 0,
             installed_gen: 0,
+            recomp_hint_gen: 0,
             configs_gen: 0,
             initial_selection_done,
             focus_handle: cx.focus_handle(),
@@ -433,33 +446,12 @@ impl ModStoreSection {
         this.sync_game_mod_counts(window, cx);
         if this.selected_game.is_some() {
             this.load_installed(window, cx);
-            this.load_catalog(1, false, window, cx);
+            this.load_recomp_hint(window, cx);
+            if this.sub_view == ModStoreSubView::Catalog {
+                this.load_catalog(1, false, window, cx);
+            }
         }
         this
-    }
-
-    pub(super) fn clear_catalog_images(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.images
-            .update(cx, |images, cx| images.clear(Some(window), cx));
-    }
-
-    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.clear_catalog_images(window, cx);
-        self.rail_images
-            .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.clear_config_state();
-    }
-
-    pub(super) fn set_nexus_user_and_reload(
-        &mut self,
-        user: Option<StoreNexusUser>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.nexus_user = user;
-        self.load_catalog(1, false, window, cx);
-        self.reload_detail_page(window, cx);
-        cx.notify();
     }
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
@@ -504,6 +496,7 @@ impl ModStoreSection {
         self.detail_page = None;
         self.selected_category = None;
         self.mods_view = None;
+        self.recomp_hint = None;
         self._search_debounce = None;
         self.workshop_next_cursor = None;
         if self.provider == StoreModProviderKind::SteamWorkshop && id.runner != Runner::Steam {
@@ -518,6 +511,7 @@ impl ModStoreSection {
         self.expanded_mod_files.clear();
         self.clear_config_state();
         self.load_installed(window, cx);
+        self.load_recomp_hint(window, cx);
         if matches!(
             self.sub_view,
             ModStoreSubView::Config | ModStoreSubView::Installed
