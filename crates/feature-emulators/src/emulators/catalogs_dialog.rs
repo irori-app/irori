@@ -34,6 +34,7 @@ use super::custom::capsule_text_input;
 use super::ui::{
     TitledDialog, dialog_scroll_height, neutral_pill, open_titled_dialog, scrollable_viewport,
 };
+use super::validation::FieldError;
 use crate::common::{PILL, muted_xs, notify_error, notify_success, plain_tooltip};
 
 /// Open the JSON catalogs manager dialog.
@@ -65,6 +66,7 @@ struct CatalogsDialog {
     subscriptions: Vec<CatalogSubscription>,
     official_count: usize,
     review: Option<review::CatalogReview>,
+    import_error: Option<FieldError>,
     name_input: Entity<InputState>,
     url_input: Entity<InputState>,
     syncing: bool,
@@ -97,6 +99,7 @@ impl CatalogsDialog {
             subscriptions: Vec::new(),
             official_count,
             review: None,
+            import_error: None,
             name_input,
             url_input,
             syncing: false,
@@ -238,6 +241,18 @@ impl CatalogsDialog {
         .detach();
     }
 
+    fn import_failed(&mut self, error: &anyhow::Error, window: &mut Window, cx: &mut App) {
+        self.import_error = FieldError::from_error(error);
+        if self.import_error.is_none() {
+            notify_error(
+                t("manage.emulators.catalogs.import_failed"),
+                error,
+                window,
+                cx,
+            );
+        }
+    }
+
     fn import_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.review.is_some() {
             return;
@@ -264,6 +279,7 @@ impl CatalogsDialog {
                 if dialog.busy || dialog.review.is_some() {
                     return None;
                 }
+                dialog.import_error = None;
                 dialog.busy = true;
                 cx.notify();
                 Some(irori_ui::run(cx, async move {
@@ -279,9 +295,7 @@ impl CatalogsDialog {
                     Ok((raw, entries)) => {
                         this.review = Some(review::CatalogReview::new(name, raw, entries));
                     }
-                    Err(e) => {
-                        notify_error(t("manage.emulators.catalogs.import_failed"), &e, window, cx)
-                    }
+                    Err(e) => this.import_failed(&e, window, cx),
                 }
                 cx.notify();
             }));
@@ -333,9 +347,7 @@ impl CatalogsDialog {
                         notify_success(msg, window, cx);
                         this.reload(window, cx);
                     }
-                    Err(e) => {
-                        notify_error(t("manage.emulators.catalogs.import_failed"), &e, window, cx)
-                    }
+                    Err(e) => this.import_failed(&e, window, cx),
                 }
                 cx.notify();
             }));
@@ -557,7 +569,15 @@ impl Render for CatalogsDialog {
                     ),
             );
 
-        let max_h = dialog_scroll_height(22., 16., window);
+        let max_h = dialog_scroll_height(
+            22.,
+            if self.import_error.is_some() {
+                20.
+            } else {
+                16.
+            },
+            window,
+        );
         let body = scrollable_viewport(
             "catalogs-dialog-viewport",
             max_h,
@@ -577,6 +597,7 @@ impl Render for CatalogsDialog {
             .w_full()
             .gap_3p5()
             .child(body)
+            .children(self.import_error.as_ref().map(|error| error.render(cx)))
             .child(
                 DialogFooter::new()
                     .child(

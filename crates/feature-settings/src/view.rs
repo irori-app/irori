@@ -278,17 +278,20 @@ impl SettingsView {
             _ => {}
         }
         if sync_nav {
-            let navigator = nav::navigator(cx);
-            let target = nav::Route::Settings(section.id().into());
-            let should_sync = {
-                let current = navigator.read(cx).current();
-                current.section() == "settings" && current != &target
-            };
-            if should_sync {
-                navigator.update(cx, |n, cx| n.replace(target, cx));
-            }
+            self.sync_settings_route(nav::Route::Settings(section.id().into()), cx);
         }
         cx.notify();
+    }
+
+    fn sync_settings_route(&self, target: nav::Route, cx: &mut Context<Self>) {
+        let navigator = nav::navigator(cx);
+        let should_sync = {
+            let current = navigator.read(cx).current();
+            current.section() == "settings" && current != &target
+        };
+        if should_sync {
+            navigator.update(cx, |n, cx| n.replace(target, cx));
+        }
     }
 
     pub(super) fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {

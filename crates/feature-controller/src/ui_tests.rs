@@ -491,3 +491,29 @@ fn replay_review_monitor_validates_cancels_and_saves_only_the_connector(cx: &mut
         });
     });
 }
+
+#[gpui_kit::test]
+fn quality_shortcut_focuses_only_a_visible_picker(cx: &mut TestAppContext) {
+    use irori_ui::{Route, nav};
+    let _guard = crate::lock_test_settings();
+    let (h, panel) = open_at(1280., 900., cx, |w, cx| ReplayPanel::new(None, w, cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    for enabled in [false, true] {
+        vcx.update(|_, cx| {
+            irori_ui::backend(cx)
+                .settings
+                .update_app(|a| a.game.replay.enabled = enabled);
+            nav::navigator(cx).update(cx, |n, cx| {
+                n.replace(Route::Settings("field:iroriReplay.quality".into()), cx)
+            });
+        });
+        draw_twice(&mut vcx);
+        assert_eq!(vcx.debug_bounds("replay-qual").is_some(), enabled);
+        vcx.update(|w, cx| {
+            assert_eq!(
+                panel.read(cx).quality_anchor.contains_focused(w, cx),
+                enabled
+            );
+        });
+    }
+}

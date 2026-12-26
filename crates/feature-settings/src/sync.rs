@@ -621,7 +621,7 @@ impl SyncPanel {
         .detach();
     }
 
-    pub(super) fn bring_back(
+    fn receive_copies(
         &mut self,
         device: SyncDevice,
         kind: CopyKind,

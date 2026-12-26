@@ -101,6 +101,7 @@ define_irori_icons!(
     Crown,
     DatabaseBackup,
     Dices,
+    Disc,
     DoorOpen,
     Download,
     Drama,

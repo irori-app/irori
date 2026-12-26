@@ -334,7 +334,12 @@ impl ReplayPanel {
                     ))
                     .when_some(note, |col, note| col.child(muted(note, cx).text_xs())),
             )
-            .child(div().debug_selector(move || id.into()).child(picker))
+            .child(
+                div()
+                    .debug_selector(move || id.into())
+                    .when(id == "replay-qual", |d| d.track_focus(&self.quality_anchor))
+                    .child(picker),
+            )
             .into_any_element()
     }
 

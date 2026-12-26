@@ -18,6 +18,7 @@ mod retro;
 mod setup;
 mod source_dialog;
 mod ui;
+mod validation;
 mod versions_dialog;
 
 use std::cell::Cell;

@@ -10,13 +10,13 @@ use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Anchor, Context, IntoElement, ParentElement as _, Styled as _, div};
 use irori_services_backups::SyncDevice;
-use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::backup_schedule::{backup_folder, local_time};
 use irori_services_backups::sync::copies::CopyKind;
 use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, group_panel, open_confirm_dialog};
 
 use super::{SyncPanel, kind_label, os_name, section_header};
 
@@ -53,6 +53,57 @@ impl SyncPanel {
             }
         }
         out
+    }
+
+    pub(super) fn bring_back(
+        &mut self,
+        device: SyncDevice,
+        kind: CopyKind,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.bringing.is_some() || !self.can_sync(cx) {
+            return;
+        }
+        let prefs = irori_ui::backend(cx).settings.app();
+        let folder = match kind {
+            CopyKind::Backups => backup_folder(&prefs.backups).display().to_string(),
+            CopyKind::Saves if prefs.ludusavi_backup_path.trim().is_empty() => {
+                t("settings.field.ludusavi_backup_path.placeholder").to_string()
+            }
+            CopyKind::Saves => prefs.ludusavi_backup_path.clone(),
+            CopyKind::Screenshots => format!("Irori/{}", irori_core::paths::sanitize(&device.name)),
+        };
+        let args: &[(&str, &str)] = &[("device", &device.name), ("folder", &folder)];
+        let description = match kind {
+            CopyKind::Backups => t_args("settings.sync.copies.review_backups", args),
+            CopyKind::Saves => t_args("settings.sync.copies.review_saves", args),
+            CopyKind::Screenshots => t_args("settings.sync.copies.review_images", args),
+        };
+        let weak = cx.weak_entity();
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "sync-recover",
+                icon: IconName::CloudDownload,
+                title: kind_label(kind),
+                description,
+                confirm_label: t("settings.sync.copies.recover"),
+                danger: false,
+            },
+            move |window, cx| {
+                let current = irori_ui::backend(cx).settings.app();
+                if let Some(panel) = weak.upgrade()
+                    && current.sync == prefs.sync
+                    && current.backups.folder == prefs.backups.folder
+                    && current.ludusavi_backup_path == prefs.ludusavi_backup_path
+                {
+                    let from = device.clone();
+                    panel.update(cx, |p, cx| p.receive_copies(from, kind, window, cx));
+                }
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn render_devices_section(&self, cx: &mut Context<Self>) -> impl IntoElement {

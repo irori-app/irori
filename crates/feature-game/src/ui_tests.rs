@@ -1715,12 +1715,21 @@ fn install_source_switches_only_the_current_install(cx: &mut TestAppContext) {
 
     vcx.update(|window, cx| crate::open_install_sheet(external, window, cx));
     vcx.run_until_parked();
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    // The client chooser slides down on wall time. Measure the GOG button in
+    // its resting position so a click cannot land on a different store.
+    std::thread::sleep(*gpui_kit::component::dialog::ANIMATION_DURATION);
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
     let gog = vcx
         .debug_bounds("install-client-gog:picker-gog")
         .expect("choice before opening Steam");
     vcx.simulate_click(gog.center(), gpui_kit::Modifiers::none());
     settle();
     vcx.run_until_parked();
+    assert!(vcx.debug_bounds("install-client-gog:picker-gog").is_none());
     assert!(vcx.debug_bounds("install-source-gog:picker-gog").is_some());
     assert_eq!(original, backend.library().entry_of(&from).map(|g| g.id()));
 }

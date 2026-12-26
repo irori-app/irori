@@ -227,15 +227,22 @@ fn downloads_show_items_of_every_store_in_queue_order(cx: &mut TestAppContext) {
         let _ = window.draw(cx);
     });
     vcx.run_until_parked();
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    // The slide-down moves the hitboxes between mouse-down and mouse-up.
+    // It uses wall time, so advancing GPUI's test executor cannot settle it.
+    std::thread::sleep(*gpui_kit::component::dialog::ANIMATION_DURATION);
     vcx.update(|window, cx| {
-        let _ = window.draw(cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
     });
     assert!(vcx.debug_bounds("download-delete-confirm").is_some());
     click(&mut vcx, "download-delete-back");
     vcx.update(|window, cx| {
-        let _ = window.draw(cx);
+        window.draw(cx).clear(cx);
     });
     assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(vcx.debug_bounds("download-delete-confirm").is_none());
+    assert!(vcx.debug_bounds("download-delete-back").is_none());
     assert_eq!(
         vcx.update(|_, cx| view
             .read(cx)

@@ -177,3 +177,92 @@ fn sync_panel_confirms_webdav_forget_login_and_retranslates_placeholders(cx: &mu
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn recover_copies_requires_confirmation_and_respects_cancel(cx: &mut TestAppContext) {
+    use irori_services_backups::sync::copies::CopyKind;
+    use std::{fs, thread, time::Duration};
+
+    cx.executor().allow_parking();
+    let backend = test_backend();
+    let temp = tempfile::tempdir().unwrap();
+    let cloud = temp.path().join("shared");
+    let remote = cloud.join("Irori sync/devices/deck-1/backups");
+    let local = temp.path().join("local");
+    fs::create_dir_all(&remote).unwrap();
+    fs::create_dir_all(&local).unwrap();
+    fs::write(remote.join("new.json"), b"new").unwrap();
+    fs::write(remote.join("existing.json"), b"theirs").unwrap();
+    fs::write(local.join("existing.json"), b"mine").unwrap();
+    backend.settings.update_app(|s| {
+        s.sync.mode = SyncMode::Folder;
+        s.sync.folder = cloud.display().to_string();
+        s.backups.folder = local.display().to_string();
+        s.ludusavi_backup_path = temp.path().join("saves").display().to_string();
+    });
+    let device = SyncDevice {
+        id: "deck-1".into(),
+        name: "Test device".into(),
+        os: "linux".into(),
+        updated: "2026-12-01T12:00:00Z".into(),
+        irori_version: "1.6.0".into(),
+    };
+    let (handle, panel) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let ludusavi = ludusavi_panel(true, window, cx);
+            cx.new(|cx| SyncPanel::new(ludusavi, window, cx))
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    let review = |vcx: &mut VisualTestContext, kind| {
+        vcx.update(|window, cx| {
+            panel.update(cx, |p, cx| p.bring_back(device.clone(), kind, window, cx));
+            assert!(window.has_active_dialog(cx), "review must precede any copy");
+            assert!(panel.read(cx).bringing.is_none());
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sync-recover-confirm").is_some());
+        assert!(vcx.debug_bounds("sync-recover-cancel").is_some());
+    };
+    let click = |vcx: &mut VisualTestContext, id: &'static str| {
+        thread::sleep(*gpui_kit::component::dialog::ANIMATION_DURATION);
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let center = vcx.debug_bounds(id).unwrap().center();
+        vcx.simulate_click(center, gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+    };
+    for kind in CopyKind::ALL {
+        review(&mut vcx, kind);
+        if kind == CopyKind::Backups {
+            click(&mut vcx, "sync-recover-cancel");
+        } else {
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+        }
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(vcx.read(|cx| panel.read(cx).bringing.is_none()));
+        assert!(!local.join("new.json").exists());
+        assert_eq!(fs::read(local.join("existing.json")).unwrap(), b"mine");
+    }
+    review(&mut vcx, CopyKind::Backups);
+    click(&mut vcx, "sync-recover-confirm");
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    for _ in 0..100 {
+        if vcx.read(|cx| panel.read(cx).bringing.is_none()) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+        vcx.run_until_parked();
+    }
+    assert!(vcx.read(|cx| panel.read(cx).bringing.is_none()));
+    assert_eq!(fs::read(local.join("new.json")).unwrap(), b"new");
+    assert_eq!(fs::read(local.join("existing.json")).unwrap(), b"mine");
+}

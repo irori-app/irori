@@ -40,6 +40,8 @@ pub(super) fn inset_bg(cx: &App) -> Hsla {
 }
 
 pub struct ReplayPanel {
+    pub(super) quality_anchor: gpui_kit::FocusHandle,
+    focus_quality: bool,
     /// The game whose settings are shown; `None` for global defaults.
     pub(super) game: Option<GameId>,
     /// `None` while probing; `Some(None)` if not installed; `Some(Some(_))` when ready.
@@ -126,7 +128,22 @@ impl ReplayPanel {
             },
         ));
 
+        let mut focus_quality = false;
+        if game.is_none() {
+            use irori_ui::nav;
+            let navigator = nav::navigator(cx);
+            let is_quality = |route: &nav::Route| matches!(route, nav::Route::Settings(key) if key.as_ref() == "field:iroriReplay.quality");
+            focus_quality = is_quality(navigator.read(cx).current());
+            subs.push(cx.observe(&navigator, move |this, nav, cx| {
+                this.focus_quality = is_quality(nav.read(cx).current());
+                if this.focus_quality {
+                    cx.notify();
+                }
+            }));
+        }
         let mut this = Self {
+            focus_quality,
+            quality_anchor: cx.focus_handle(),
             game,
             recorder: None,
             can_install_flatpak: None,
@@ -505,6 +522,15 @@ impl Render for ReplayPanel {
 
         let hero = self.render_hero(&settings, &defaults, recording.as_ref(), cx);
 
+        // The quality picker only exists with the replay buffer enabled.
+        if std::mem::take(&mut self.focus_quality) && settings.enabled {
+            let previous = window.focused(cx);
+            cx.defer_in(window, move |this, w, cx| {
+                if w.focused(cx) == previous {
+                    irori_ui::focus_zones::focus_first_in_container(&this.quality_anchor, w, cx);
+                }
+            });
+        }
         if !settings.enabled {
             let shortcuts_el = if self.game.is_none() {
                 self.render_shortcuts_card(cx)

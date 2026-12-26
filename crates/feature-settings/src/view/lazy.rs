@@ -115,7 +115,7 @@ impl SettingsView {
                     &app_form,
                     window,
                     |this, _, ev: &crate::form::JumpToField, window, cx| {
-                        this.open_field(ev.0.path, window, cx);
+                        this.jump_to_field(ev.0.path, window, cx);
                     },
                 ),
                 cx.observe(&settings_model, |this, _, cx| {
@@ -168,7 +168,7 @@ impl SettingsView {
             &form,
             window,
             |this, _, ev: &crate::form::JumpToField, window, cx| {
-                this.open_field(ev.0.path, window, cx);
+                this.jump_to_field(ev.0.path, window, cx);
             },
         ));
         self.defaults_form = Some(form.clone());
@@ -186,7 +186,7 @@ impl SettingsView {
         let weak = cx.entity().downgrade();
         let on_open_fps_cap = Rc::new(move |window: &mut Window, cx: &mut App| {
             drop(weak.update(cx, |this, cx| {
-                this.open_field("enableDXVKFpsLimit", window, cx);
+                this.jump_to_field("enableDXVKFpsLimit", window, cx);
             }));
         });
         let hud = hud_panel(

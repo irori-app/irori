@@ -80,6 +80,32 @@ impl super::SettingsForm {
         )
     }
 
+    // Focus the control only on entry. The highlight stays for several seconds
+    // and must not pull keyboard users back after they tab away.
+    pub(super) fn focus_search_control(
+        &self,
+        path: &'static str,
+        control: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.prefs_scroll.focus_requested.set(None);
+        let focus = cx.focus_handle();
+        let previous = window.focused(cx);
+        let anchor = focus.clone();
+        cx.defer_in(window, move |this, w, cx| {
+            if w.focused(cx) != previous || this.highlighted_field != Some(path) {
+                return;
+            }
+            let focused = irori_ui::focus_zones::focus_first_in_container(&anchor, w, cx);
+            if focused && path == "panel.web-debrid" {
+                // The panel starts with a help icon.
+                w.focus_next(cx);
+            }
+        });
+        control.track_focus(&focus)
+    }
+
     pub(super) fn inline_panel_row(
         &self,
         spec: &'static FieldSpec,
@@ -111,6 +137,11 @@ impl super::SettingsForm {
                 gpui_kit::div()
                     .min_w_0()
                     .flex_1()
+                    .when(
+                        path == "panel.web-debrid"
+                            && self.prefs_scroll.focus_requested.get() == Some(path),
+                        |d| self.focus_search_control(path, d, window, cx),
+                    )
                     .children(self.panels.get(path).cloned()),
             )
             .into_any_element()
@@ -426,6 +457,7 @@ mod tests;
 /// One-shot reveal after layout. A wheel gesture can move away immediately.
 #[derive(Default)]
 pub(super) struct ColumnScroll {
+    pub(super) focus_requested: std::cell::Cell<Option<&'static str>>,
     pub(crate) scroll: gpui_kit::ScrollHandle,
     pub(super) show_heading: bool,
     pub(super) reveal: std::rc::Rc<std::cell::Cell<Option<&'static str>>>,

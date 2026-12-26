@@ -545,6 +545,7 @@ impl SettingsForm {
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
         self.reset_selection.clear();
         self.inspector = Default::default();
+        self.prefs_scroll.focus_requested.set(None);
         self.prefs_scroll.reveal.set(None);
         self.prefs_scroll.scroll.set_offset(Default::default());
         self.filter = FormFilter::Sections(sections);
@@ -666,6 +667,7 @@ impl SettingsForm {
                 "iroriOverlay.toggleTrigger" => "panel.overlay",
                 path => path,
             };
+            self.prefs_scroll.focus_requested.set(Some(spec.path));
             self.prefs_scroll.reveal.set(Some(anchor));
         }
         self.highlighted_field = Some(spec.path);

@@ -152,7 +152,7 @@ impl SettingsView {
                 .and_then(|f| f.read(cx).first_visible_field())
         });
         if let Some(spec) = first_field {
-            self.open_field(spec.path, window, cx);
+            self.jump_to_field(spec.path, window, cx);
         }
     }
 

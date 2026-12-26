@@ -408,6 +408,22 @@ fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestA
                     "{id}"
                 );
             });
+        } else {
+            press_space(&mut vcx);
+            resize(&mut vcx, 1440.);
+            let settings = app(&vcx);
+            match path {
+                "iroriNotificationEmoji" => {
+                    assert_ne!(settings.notification_emoji, default.notification_emoji)
+                }
+                "iroriSunshine.enabled" => {
+                    assert_ne!(settings.sunshine.enabled, default.sunshine.enabled)
+                }
+                _ => unreachable!(),
+            }
+            assert!(settings.discord_rpc);
+            click(&mut vcx, id);
+            resize(&mut vcx, 1440.);
         }
     }
     assert_eq!(app(&vcx).notification_emoji, default.notification_emoji);
@@ -477,6 +493,10 @@ fn reset_connection_then_use_keyboard_without_losing_the_speed_limit(cx: &mut Te
 
 fn activate_next(vcx: &mut VisualTestContext) {
     vcx.update(|w, cx| w.focus_next(cx));
+    press_space(vcx);
+}
+
+fn press_space(vcx: &mut VisualTestContext) {
     let keystroke = gpui_kit::Keystroke::parse("space").unwrap();
     vcx.simulate_event(gpui_kit::KeyDownEvent {
         keystroke: keystroke.clone(),
@@ -505,4 +525,66 @@ fn direct_replay_quality_opens_recorder_even_when_disabled(cx: &mut TestAppConte
         );
         assert_eq!(view.defaults_tab, "replay");
     });
+}
+
+#[gpui_kit::test]
+fn local_jump_replaces_the_previous_palette_route(cx: &mut TestAppContext) {
+    use irori_ui::nav;
+    let quality = "field:iroriReplay.quality";
+    let (h, view) = open(cx, move |w, cx| SettingsView::new(quality.into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 1280.);
+    vcx.update(|_, cx| {
+        nav::navigator(cx).update(cx, |n, cx| {
+            n.replace(nav::Route::Settings(quality.into()), cx)
+        });
+        let target = crate::registry::find("panel.web-debrid").unwrap();
+        view.read(cx).app_form().clone().update(cx, |_, cx| {
+            cx.emit(crate::form::JumpToField(target));
+        });
+    });
+    vcx.run_until_parked();
+    vcx.read(|cx| {
+        assert_eq!(
+            nav::navigator(cx).read(cx).current(),
+            &nav::Route::Settings("field:panel.web-debrid".into())
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn palette_switches_and_provider_are_keyboard_ready(cx: &mut TestAppContext) {
+    let (h, v) = open(cx, |w, c| SettingsView::new("general".into(), w, c));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    let read = |v: &VisualTestContext| v.read(|cx| irori_ui::backend(cx).settings.app());
+    for path in [
+        "iroriUi.startMaximized",
+        "iroriNotificationEmoji",
+        "panel.web-debrid",
+    ] {
+        let before = read(&vcx);
+        vcx.update(|w, c| v.update(c, |v, c| v.set_section(&format!("field:{path}"), w, c)));
+        for _ in 0..3 {
+            resize(&mut vcx, 1280.);
+        }
+        if path == "panel.web-debrid" {
+            activate_next(&mut vcx);
+        } else {
+            press_space(&mut vcx);
+        }
+        resize(&mut vcx, 1280.);
+        let after = read(&vcx);
+        match path {
+            "iroriUi.startMaximized" => {
+                assert_ne!(after.ui.start_maximized, before.ui.start_maximized)
+            }
+            "iroriNotificationEmoji" => {
+                assert_ne!(after.notification_emoji, before.notification_emoji)
+            }
+            _ => assert_ne!(
+                after.web_downloads.debrid_provider,
+                before.web_downloads.debrid_provider
+            ),
+        }
+    }
 }

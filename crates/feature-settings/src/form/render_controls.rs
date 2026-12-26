@@ -222,14 +222,19 @@ impl SettingsForm {
                         .into_any_element(),
                     );
                 }
-                Switch::new(id("field"))
+                let toggle = Switch::new(id("field"))
                     .checked(checked)
                     .disabled(disabled)
                     .accessibility_label(label)
                     .on_change(cx.listener(move |this, on: &bool, window, cx| {
                         this.toggle_preference(path, *on ^ inverted, window, cx)
-                    }))
-                    .into_any_element()
+                    }));
+                if !disabled && self.prefs_scroll.focus_requested.get() == Some(path) {
+                    self.focus_search_control(path, div().child(toggle), window, cx)
+                        .into_any_element()
+                } else {
+                    toggle.into_any_element()
+                }
             }
             FieldKind::Text(kind) => {
                 if let TextKind::Number { min, max } = kind

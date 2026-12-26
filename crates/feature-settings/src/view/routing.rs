@@ -186,12 +186,20 @@ impl SettingsView {
         }
     }
 
-    pub(super) fn open_field(
+    // A local selection must replace the current deep link. Otherwise the
+    // command palette treats a later return to that link as a no-op.
+    pub(super) fn jump_to_field(
         &mut self,
         path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
+        if self.open_field(path, window, cx) {
+            self.sync_settings_route(nav::Route::Settings(format!("field:{path}").into()), cx);
+        }
+    }
+
+    fn open_field(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if path == crate::search_catalog::HIGHLIGHT_CHANGED_PATH {
             let b = backend(cx);
             if !b.settings.app().ui.highlight_changed_settings {
