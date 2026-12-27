@@ -255,6 +255,13 @@ use std::path::Path;
 pub trait LinuxGamepadExt {
     /// Returns the device node of gamepad.
     fn devpath(&self) -> &Path;
+
+    /// Irori patch: borrow the connected evdev file for EVIOCGRAB on the
+    /// reader's own queue. Do not read from it or change its file flags.
+    fn event_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>>;
+
+    /// Number of SYN_DROPPED boundaries seen on this connection.
+    fn dropped_reports(&self) -> u64;
 }
 
 #[cfg(target_os = "linux")]
@@ -262,6 +269,14 @@ impl LinuxGamepadExt for Gamepad {
     /// Returns the device node of gamepad.
     fn devpath(&self) -> &Path {
         Path::new(self.inner.devpath())
+    }
+
+    fn event_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        self.inner.event_fd()
+    }
+
+    fn dropped_reports(&self) -> u64 {
+        self.inner.dropped_reports()
     }
 }
 

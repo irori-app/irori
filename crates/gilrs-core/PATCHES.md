@@ -107,6 +107,11 @@ and SDL's own WGI backend compares them by address too.
   one-shot rumble or opt-in telemetry activation) can wake `next_event_blocking`
   immediately without idle polling.
 
+- Exposed the connected evdev descriptor as a lifetime-bound borrow through
+  `LinuxGamepadExt::event_fd` so Irori can take `EVIOCGRAB` without switching
+  readers. Count `SYN_DROPPED` reports and preserve pending resynchronization
+  across reads so the consumer can cancel a gesture on a lost report.
+
 ## Not fixed here
 
 Once Steam or an SDL program switches a DualSense, DualShock 4 (over Bluetooth) or

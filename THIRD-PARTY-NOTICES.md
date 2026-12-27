@@ -49,8 +49,8 @@ These crates live inside the repository with their upstream licenses preserved i
 | `crates/gpui-pre-windows` | Patched `gpui-pre-windows` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-windows/LICENSE-APACHE`](crates/gpui-pre-windows/LICENSE-APACHE) |
 | `crates/gpui-pre-linux` | Patched `gpui-pre-linux` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-linux/LICENSE-APACHE`](crates/gpui-pre-linux/LICENSE-APACHE) |
 | `crates/gpui-pre-wgpu` | Patched `gpui-pre-wgpu` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-wgpu/LICENSE-APACHE`](crates/gpui-pre-wgpu/LICENSE-APACHE) |
-| `crates/gilrs` | Patched `gilrs` 0.11.2 (with bundled `SDL_GameControllerDB`) | Apache-2.0 OR MIT (`gilrs`), Zlib (`SDL_GameControllerDB`) | [`crates/gilrs/Cargo.toml`](crates/gilrs/Cargo.toml), [`crates/gilrs/LICENSE-MIT`](crates/gilrs/LICENSE-MIT), [`crates/gilrs/SDL_GameControllerDB/LICENSE`](crates/gilrs/SDL_GameControllerDB/LICENSE) |
-| `crates/gilrs-core` | Patched `gilrs-core` 0.6.8 | Apache-2.0 OR MIT | [`crates/gilrs-core/Cargo.toml`](crates/gilrs-core/Cargo.toml), [`crates/gilrs-core/LICENSE-MIT`](crates/gilrs-core/LICENSE-MIT) |
+| `crates/gilrs` | [Patched `gilrs` 0.11.2](crates/gilrs/PATCHES.md) (with bundled `SDL_GameControllerDB`) | Apache-2.0 OR MIT (`gilrs`), Zlib (`SDL_GameControllerDB`) | [`crates/gilrs/Cargo.toml`](crates/gilrs/Cargo.toml), [`crates/gilrs/LICENSE-MIT`](crates/gilrs/LICENSE-MIT), [`crates/gilrs/SDL_GameControllerDB/LICENSE`](crates/gilrs/SDL_GameControllerDB/LICENSE) |
+| `crates/gilrs-core` | [Patched `gilrs-core` 0.6.8](crates/gilrs-core/PATCHES.md) | Apache-2.0 OR MIT | [`crates/gilrs-core/Cargo.toml`](crates/gilrs-core/Cargo.toml), [`crates/gilrs-core/LICENSE-MIT`](crates/gilrs-core/LICENSE-MIT) |
 
 ## Bundled Fonts, Themes, and Brand Assets
 

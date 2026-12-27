@@ -535,6 +535,9 @@ pub struct Gamepad {
     axes_values: VecMap<i32>,
     buttons_values: VecMap<bool>,
     events: Vec<input_event>,
+    // Irori patch: keep the loss boundary across non-blocking reads.
+    dropped_reports: u64,
+    resync_pending: bool,
     axes: Vec<EvCode>,
     buttons: Vec<EvCode>,
     is_connected: bool,
@@ -595,6 +598,8 @@ impl Gamepad {
             axes_values: VecMap::new(),
             buttons_values: VecMap::new(),
             events: Vec::new(),
+            dropped_reports: 0,
+            resync_pending: false,
             axes: Vec::new(),
             buttons: Vec::new(),
             is_connected: true,
@@ -769,15 +774,14 @@ impl Gamepad {
     }
 
     fn event(&mut self) -> Option<(EventType, SystemTime)> {
-        let mut skip = false;
         // Skip all unknown events and return Option on first know event or when there is no more
         // events to read. Returning None on unknown event breaks iterators.
         loop {
             let event = self.next_event()?;
 
-            if skip {
+            if self.resync_pending {
                 if event.type_ == EV_SYN && event.code == SYN_REPORT {
-                    skip = false;
+                    self.resync_pending = false;
                     self.compare_state();
                 }
                 continue;
@@ -785,7 +789,8 @@ impl Gamepad {
 
             let ev = match event.type_ {
                 EV_SYN if event.code == SYN_DROPPED => {
-                    skip = true;
+                    self.resync_pending = true;
+                    self.dropped_reports = self.dropped_reports.wrapping_add(1);
                     None
                 }
                 EV_KEY => {
@@ -993,6 +998,20 @@ impl Gamepad {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    // Irori patch: the lifetime prevents disconnect while using this fd.
+    pub fn event_fd(&self) -> Option<BorrowedFd<'_>> {
+        if self.fd < 0 {
+            return None;
+        }
+        // SAFETY: Gamepad owns this open fd until disconnect or drop, both
+        // requiring exclusive access to the gamepad.
+        Some(unsafe { BorrowedFd::borrow_raw(self.fd) })
+    }
+
+    pub fn dropped_reports(&self) -> u64 {
+        self.dropped_reports
     }
 
     pub fn devpath(&self) -> &str {
