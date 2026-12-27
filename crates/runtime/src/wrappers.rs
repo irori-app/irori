@@ -98,12 +98,39 @@ pub async fn gamescope_host_new_cli(bin: &std::path::Path) -> bool {
     new
 }
 
-/// Installed `gamescope` version string (empty string when `gamescope` is
-/// detected on `PATH` or the host, even if `--version` output is unrecognized),
-/// or `None` when not found.
-pub async fn gamescope_version() -> Option<String> {
-    let found = find_gamescope().await?;
-    let spec = match &found {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum GamescopeVersionKey {
+    Local(std::path::PathBuf, u64, Option<std::time::SystemTime>),
+    Host(std::path::PathBuf),
+}
+
+fn gamescope_version_key(found: &GamescopeBin) -> Option<GamescopeVersionKey> {
+    match found {
+        GamescopeBin::Local(bin) => {
+            let meta = std::fs::metadata(bin).ok()?;
+            Some(GamescopeVersionKey::Local(
+                bin.clone(),
+                meta.len(),
+                meta.modified().ok(),
+            ))
+        }
+        GamescopeBin::Host(bin) => Some(GamescopeVersionKey::Host(bin.clone())),
+    }
+}
+
+/// Probe and positively cache `gamescope --version` for a resolved
+/// [`GamescopeBin`]. Unrecognized or failed invocations are not cached.
+async fn gamescope_version_for(found: &GamescopeBin) -> Option<String> {
+    static CACHE: once_cell::sync::Lazy<
+        parking_lot::Mutex<std::collections::HashMap<GamescopeVersionKey, String>>,
+    > = once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+    let key = gamescope_version_key(found);
+    if let Some(k) = &key
+        && let Some(cached) = CACHE.lock().get(k)
+    {
+        return Some(cached.clone());
+    }
+    let spec = match found {
         GamescopeBin::Local(bin) => irori_core::process::CommandSpec::new(bin).arg("--version"),
         GamescopeBin::Host(bin) => {
             irori_core::host::command(irori_core::process::CommandSpec::new(bin).arg("--version"))
@@ -112,7 +139,18 @@ pub async fn gamescope_version() -> Option<String> {
     let version = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(3))
         .await
         .and_then(|out| parse_gamescope_output(&out.stdout, &out.stderr));
-    Some(version.unwrap_or_default())
+    if let (Some(k), Some(ver)) = (key, &version) {
+        CACHE.lock().insert(k, ver.clone());
+    }
+    version
+}
+
+/// Installed `gamescope` version string (empty string when `gamescope` is
+/// detected on `PATH` or the host, even if `--version` output is unrecognized),
+/// or `None` when not found.
+pub async fn gamescope_version() -> Option<String> {
+    let found = find_gamescope().await?;
+    Some(gamescope_version_for(&found).await.unwrap_or_default())
 }
 
 fn parse_gamescope_output(stdout: &str, stderr: &str) -> Option<String> {
@@ -161,14 +199,14 @@ impl GamescopeProbe {
     pub async fn detect() -> Self {
         let bin = find_gamescope().await;
         let (version, new_cli) = match bin.as_ref() {
-            Some(GamescopeBin::Local(path)) => {
+            Some(found @ GamescopeBin::Local(path)) => {
                 let (ver, new_cli) =
-                    tokio::join!(gamescope_version(), crate::gamescope_new_cli(path));
+                    tokio::join!(gamescope_version_for(found), crate::gamescope_new_cli(path));
                 (ver.filter(|v| !v.trim().is_empty()), new_cli)
             }
-            Some(GamescopeBin::Host(path)) => {
+            Some(found @ GamescopeBin::Host(path)) => {
                 let (ver, new_cli) =
-                    tokio::join!(gamescope_version(), gamescope_host_new_cli(path));
+                    tokio::join!(gamescope_version_for(found), gamescope_host_new_cli(path));
                 (ver.filter(|v| !v.trim().is_empty()), new_cli)
             }
             None => (None, true),

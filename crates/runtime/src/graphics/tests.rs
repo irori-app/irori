@@ -490,3 +490,22 @@ fn maps_host_graphics_into_status() {
     assert_eq!(s2.mako_update_available, None);
     assert_eq!(s2.afmf_update_available, None);
 }
+
+#[test]
+fn streaming_model_names_stops_early_after_finding_targets() {
+    let mut data = String::from(
+        "10de  NVIDIA Corporation\n\
+         \t2684  AD102 [GeForce RTX 4090]\n",
+    );
+    let stop_pos = data.len();
+    for i in 0..200u32 {
+        data.push_str(&format!("{:04x}  Extra Vendor {i}\n", 0x3000 + i));
+    }
+    let mut cursor = Cursor::new(data.as_bytes());
+    let names = model_names_from_reader(&mut cursor, &[(0x10de, 0x2684)]);
+    assert_eq!(
+        names.get(&(0x10de, 0x2684)).map(String::as_str),
+        Some("AD102 [GeForce RTX 4090]")
+    );
+    assert_eq!(cursor.position() as usize, stop_pos);
+}

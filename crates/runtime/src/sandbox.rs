@@ -548,9 +548,44 @@ pub(crate) fn probe_args(bwrap: &Path) -> CommandSpec {
     ])
 }
 
+/// Cached positive `bwrap` verification result: `(bwrap_path, parsed_version)`.
+/// Failures are never cached so installing or fixing `bwrap` takes effect
+/// without restarting Irori, and hits verify `bwrap_path.is_file()` before reuse.
+type VerifiedBwrap = (PathBuf, Option<(u32, u32)>);
+
+static VERIFIED_BWRAP: parking_lot::Mutex<Option<VerifiedBwrap>> = parking_lot::Mutex::new(None);
+
+async fn check_with_cache<F, Fut>(
+    cache: &parking_lot::Mutex<Option<VerifiedBwrap>>,
+    probe: F,
+) -> Result<VerifiedBwrap>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<VerifiedBwrap>>,
+{
+    let cached = cache.lock().clone();
+    if let Some((bwrap, version)) = cached {
+        if bwrap.is_file() {
+            return Ok((bwrap, version));
+        }
+        *cache.lock() = None;
+    }
+    let verified = probe().await?;
+    *cache.lock() = Some(verified.clone());
+    Ok(verified)
+}
+
 /// Find bubblewrap and check that it can make a sandbox here. Refuses with a
 /// typed [`SandboxUnavailable`] instead of letting the game run without it.
+///
+/// Positive verified results are cached in-process (validated via `is_file()`
+/// on reuse) to avoid spawning two `bwrap` subprocesses on every launch;
+/// failures are never cached.
 pub async fn check() -> Result<(PathBuf, Option<(u32, u32)>)> {
+    check_with_cache(&VERIFIED_BWRAP, check_uncached).await
+}
+
+async fn check_uncached() -> Result<VerifiedBwrap> {
     let unavailable = |problem| anyhow::Error::from(SandboxUnavailable { problem });
     if !cfg!(target_os = "linux") {
         return Err(unavailable(SandboxProblem::Unsupported));

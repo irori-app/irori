@@ -299,3 +299,69 @@ async fn probes_launcher_managed_umu_binaries() {
         }
     );
 }
+
+#[test]
+fn streaming_pci_ids_exits_early_once_all_gpus_resolved_and_overwrites_prior_names() {
+    use std::io::Cursor;
+
+    let mut tail = String::from(
+        "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\
+         \t744c  Navi 31 [Radeon RX 7900 XT/7900 XTX]\n\
+         \t\t1458 240e  Radeon RX 7900 XTX Gaming OC\n\
+         \t164e  Raphael\n",
+    );
+    let resolved_offset = tail.len();
+    // Append a large trailing block that must never be read once all targets resolve.
+    for i in 0..500u32 {
+        tail.push_str(&format!("{:04x}  Trailing Vendor {i}\n", 0x2000 + i));
+    }
+
+    let mut gpus = vec![
+        GpuInfo {
+            vendor_id: "1002".into(),
+            device_id: "744c".into(),
+            subvendor_id: Some("1458".into()),
+            subdevice_id: Some("240e".into()),
+            vendor_name: Some("stale".into()),
+            device_name: Some("stale".into()),
+            ..Default::default()
+        },
+        GpuInfo {
+            vendor_id: "1002".into(),
+            device_id: "164e".into(),
+            vendor_name: Some("stale".into()),
+            device_name: Some("stale".into()),
+            ..Default::default()
+        },
+    ];
+
+    let mut cursor = Cursor::new(tail.as_bytes());
+    pci::name_gpus_from_reader(&mut cursor, &mut gpus);
+
+    assert_eq!(
+        gpus[0].vendor_name.as_deref(),
+        Some("Advanced Micro Devices, Inc. [AMD/ATI]")
+    );
+    assert_eq!(
+        gpus[0].device_name.as_deref(),
+        Some("Radeon RX 7900 XTX Gaming OC")
+    );
+    assert_eq!(gpus[1].device_name.as_deref(), Some("Raphael"));
+    assert_eq!(
+        cursor.position() as usize,
+        resolved_offset,
+        "streaming scanner must stop immediately after resolving all GPUs"
+    );
+
+    // Unknown device under a known vendor clears stale device_name while filling vendor_name.
+    let mut unknown = vec![GpuInfo {
+        vendor_id: "1002".into(),
+        device_id: "ffff".into(),
+        vendor_name: Some("old".into()),
+        device_name: Some("old-dev".into()),
+        ..Default::default()
+    }];
+    name_gpus("1002  AMD\n\t744c  Navi 31\n", &mut unknown);
+    assert_eq!(unknown[0].vendor_name.as_deref(), Some("AMD"));
+    assert_eq!(unknown[0].device_name, None);
+}

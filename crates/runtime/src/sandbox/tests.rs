@@ -747,3 +747,55 @@ async fn umu_runs_sandboxed() {
     assert!(ok, "{out}");
     assert!(out.contains("hello from umu"), "{out}");
 }
+
+#[tokio::test]
+async fn bwrap_check_caches_positive_results_only_and_invalidates_if_binary_removed() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fake_bwrap = tmp.path().join("bwrap");
+    std::fs::write(&fake_bwrap, b"").unwrap();
+    let cache: parking_lot::Mutex<Option<VerifiedBwrap>> = parking_lot::Mutex::new(None);
+    let probes = AtomicUsize::new(0);
+
+    // Failure is never cached.
+    let err = check_with_cache(&cache, || async {
+        probes.fetch_add(1, Ordering::SeqCst);
+        Err(anyhow::anyhow!("bwrap unavailable"))
+    })
+    .await;
+    assert!(err.is_err());
+    assert_eq!(probes.load(Ordering::SeqCst), 1);
+    assert!(cache.lock().is_none());
+
+    // Success is cached and reused without re-probing while binary exists.
+    let b1 = fake_bwrap.clone();
+    let first = check_with_cache(&cache, || async {
+        probes.fetch_add(1, Ordering::SeqCst);
+        Ok((b1, Some((0, 11))))
+    })
+    .await
+    .unwrap();
+    assert_eq!(first, (fake_bwrap.clone(), Some((0, 11))));
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+
+    let second = check_with_cache(&cache, || async {
+        probes.fetch_add(1, Ordering::SeqCst);
+        Err(anyhow::anyhow!("should not run on cache hit"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(second, first);
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+
+    // Removing the binary invalidates the cache so the next check re-probes.
+    std::fs::remove_file(&fake_bwrap).unwrap();
+    let after_remove = check_with_cache(&cache, || async {
+        probes.fetch_add(1, Ordering::SeqCst);
+        Err(anyhow::anyhow!("missing after removal"))
+    })
+    .await;
+    assert!(after_remove.is_err());
+    assert_eq!(probes.load(Ordering::SeqCst), 3);
+    assert!(cache.lock().is_none());
+}
