@@ -4,8 +4,9 @@
 //!
 //! The tones are made here (a few milliseconds of samples, see [`samples`])
 //! and written once per style, cue and volume as WAV files in the cache.
-//! Irori links no audio library: the system plays them. Windows plays them
-//! itself (`PlaySoundW`, asynchronous, no process); macOS with `afplay`;
+//! Irori links no audio library: the system plays them. On Windows they go
+//! through one output that stays open while Big Picture is in use and mixes
+//! them (`irori_platform::audio`, no process); macOS plays with `afplay`;
 //! Linux with PipeWire's `pw-play`, else PulseAudio's `paplay`, else ALSA's
 //! `aplay`, whichever is on `PATH`. Without one there is no sound and the
 //! setting's help says what is needed.
@@ -21,6 +22,8 @@ use std::time::{Duration, Instant};
 use gpui_kit::{App, Global};
 use irori_core::big_picture_prefs::{BigPicturePrefs, NavSounds, StartupIntroMode};
 use irori_core::{Paths, json_store};
+#[cfg(windows)]
+use irori_services::audio::{CueGroup, begin_cue, stop_cues};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -202,6 +205,20 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
+/// Keep the sound output awake for the cues that may follow, unless they are
+/// off. Cheap enough for every input and mouse move.
+pub fn warm(cx: &App) {
+    if !cfg!(windows) {
+        return;
+    }
+    let on = cx
+        .try_global::<irori_ui::Models>()
+        .is_some_and(|m| m.settings.read(cx).app.big_picture.sounds != NavSounds::Off);
+    if on && !crate::is_test_mode() {
+        irori_ui::audio::warm_cues();
+    }
+}
+
 /// Play `cue` with the user's sound settings.
 pub fn play(cue: Cue, cx: &App) {
     let Some(prefs) = cx
@@ -218,7 +235,10 @@ pub fn play(cue: Cue, cx: &App) {
 pub fn stop_active_playback_immediate() {
     PLAYER.sounding.store(false, Ordering::Relaxed);
     #[cfg(windows)]
-    stop_windows_sound();
+    {
+        stop_cues(CueGroup::Navigation);
+        stop_cues(CueGroup::Intro);
+    }
 }
 
 fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
@@ -247,6 +267,8 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
     );
     let backend = irori_ui::backend(cx);
     let blocking = backend.clone();
+    #[cfg(windows)]
+    let request = begin_cue(CueGroup::Navigation);
     PLAYER.sounding.store(true, Ordering::Relaxed);
     backend.spawn(async move {
         let resolved = blocking
@@ -269,7 +291,17 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
             })
             .await;
         match resolved {
+            #[cfg(not(windows))]
             Ok(Ok(path)) => sound(&path).await,
+            #[cfg(windows)]
+            Ok(Ok(path)) => {
+                if let Err(e) = blocking
+                    .spawn_blocking(move || request.play_file(&path))
+                    .await
+                {
+                    tracing::debug!("navigation sound: {e}");
+                }
+            }
             Ok(Err(e)) => tracing::debug!("navigation sound: {e:#}"),
             Err(e) => tracing::debug!("navigation sound: {e}"),
         }
@@ -313,24 +345,25 @@ async fn sound(path: &Path) {
     }
 }
 
-#[cfg(windows)]
-async fn sound(path: &Path) {
-    irori_ui::audio::play_wav_async(path);
-}
-
 /// Handle to a playing startup boot jingle; dropping or calling [`Self::stop`]
 /// terminates playback immediately so skipping the splash cuts the audio.
 pub struct IntroAudioHandle {
+    #[cfg(windows)]
+    active: bool,
+    #[cfg(not(windows))]
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl IntroAudioHandle {
     pub fn stop(&mut self) {
+        #[cfg(not(windows))]
         if let Some(tx) = self.cancel.take() {
             let _ = tx.send(());
         }
         #[cfg(windows)]
-        stop_windows_sound();
+        if std::mem::take(&mut self.active) {
+            stop_cues(CueGroup::Intro);
+        }
     }
 }
 
@@ -476,11 +509,20 @@ pub fn play_prepared_intro(path: PathBuf, cx: &App) -> Option<IntroAudioHandle> 
         return None;
     }
     let backend = irori_ui::backend(cx);
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    backend.spawn(async move {
-        play_intro_cancellable(&path, rx).await;
-    });
-    Some(IntroAudioHandle { cancel: Some(tx) })
+    #[cfg(windows)]
+    {
+        let request = begin_cue(CueGroup::Intro);
+        backend.spawn_blocking(move || request.play_file(&path));
+        Some(IntroAudioHandle { active: true })
+    }
+    #[cfg(not(windows))]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        backend.spawn(async move {
+            play_intro_cancellable(&path, rx).await;
+        });
+        Some(IntroAudioHandle { cancel: Some(tx) })
+    }
 }
 
 #[cfg(not(windows))]
@@ -502,18 +544,6 @@ async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Recei
             let _ = child.wait().await;
         }
     }
-}
-
-#[cfg(windows)]
-async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Receiver<()>) {
-    sound(path).await;
-    let _ = cancel.await;
-    stop_windows_sound();
-}
-
-#[cfg(windows)]
-fn stop_windows_sound() {
-    irori_ui::audio::stop_wav();
 }
 
 #[cfg(test)]

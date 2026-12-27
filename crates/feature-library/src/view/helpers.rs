@@ -305,6 +305,14 @@ impl LibraryView {
     }
 }
 
+/// Wake the sound output while someone uses the library, unless the "Surprise
+/// me" sounds are off. Some hardware needs over a second to wake, longer than
+/// the whole reel spins, so waking it on the click is too late.
+pub(super) fn warm_surprise_me(cx: &App) {
+    let sounds = models(cx).settings.read(cx).app.ui.shuffle_sounds;
+    irori_services::audio::sfx::warm_shuffle_sfx(!sounds);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

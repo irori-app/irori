@@ -9,6 +9,8 @@
 )]
 
 use super::*;
+#[path = "windows/cue_output.rs"]
+pub(super) mod cue_output;
 #[path = "windows/wasapi_sink.rs"]
 pub(super) mod wasapi_sink;
 use anyhow::{Context as _, bail};
