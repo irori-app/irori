@@ -8,6 +8,7 @@
 pub mod discover;
 pub mod emulators;
 pub mod formats;
+mod locations;
 pub mod rexglue;
 
 use std::path::{Path, PathBuf};
