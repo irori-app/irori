@@ -260,24 +260,22 @@ impl ConsentStore {
         Ok(grant)
     }
 
-    /// Verify that `bundle_bytes` matches the recorded SHA-256 in `grants.json`
-    /// and that `manifest.permissions` does not exceed the granted permissions.
-    /// Must run before every `irori-ext-host` worker spawn.
-    pub fn verify_bundle_before_spawn(
-        &self,
+    /// Verify that `actual_sha` matches `grant.bundle_sha256` and that
+    /// `manifest.permissions` does not exceed `grant.granted_permissions`.
+    pub(crate) fn verify_bundle_with_grant(
         manifest: &ExtensionManifest,
-        bundle_bytes: &[u8],
-    ) -> Result<ExtensionGrant> {
-        let Some(grant) = self.read_grant(&manifest.id)? else {
+        actual_sha: &str,
+        grant: Option<&ExtensionGrant>,
+    ) -> Result<()> {
+        let Some(grant) = grant else {
             bail!(
                 "extension `{}` has no approved grant in grants.json",
                 manifest.id
             );
         };
-        let actual = sha256_hex(bundle_bytes);
-        if !actual.eq_ignore_ascii_case(&grant.bundle_sha256) {
+        if !actual_sha.eq_ignore_ascii_case(&grant.bundle_sha256) {
             bail!(
-                "extension `{}` bundle SHA-256 mismatch (expected {}, got {actual})",
+                "extension `{}` bundle SHA-256 mismatch (expected {}, got {actual_sha})",
                 manifest.id,
                 grant.bundle_sha256
             );
@@ -289,7 +287,26 @@ impl ConsentStore {
                 manifest.id
             );
         }
-        Ok(grant)
+        Ok(())
+    }
+
+    /// Verify that `bundle_bytes` matches the recorded SHA-256 in `grants.json`
+    /// and that `manifest.permissions` does not exceed the granted permissions.
+    /// Must run before every `irori-ext-host` worker spawn.
+    pub fn verify_bundle_before_spawn(
+        &self,
+        manifest: &ExtensionManifest,
+        bundle_bytes: &[u8],
+    ) -> Result<ExtensionGrant> {
+        let grant = self.read_grant(&manifest.id)?;
+        let actual = sha256_hex(bundle_bytes);
+        Self::verify_bundle_with_grant(manifest, &actual, grant.as_ref())?;
+        grant.with_context(|| {
+            format!(
+                "extension `{}` has no approved grant in grants.json",
+                manifest.id
+            )
+        })
     }
 
     /// Verify an installed extension directory on disk before spawning.
@@ -425,20 +442,32 @@ impl ConsentStore {
         Ok(grant)
     }
 
-    /// Inspect a pending upgrade if one is staged for `ext_id`.
-    pub fn pending_upgrade_report(&self, ext_id: &str) -> Result<Option<ExtensionConsentReport>> {
+    /// Inspect a pending upgrade if one is staged for `ext_id`, reusing an
+    /// already-loaded `existing` grant to avoid re-reading `grants.json`.
+    pub(crate) fn pending_upgrade_report_with_grant(
+        &self,
+        ext_id: &str,
+        existing: Option<&ExtensionGrant>,
+    ) -> Result<Option<ExtensionConsentReport>> {
         let pending_dir = self.layout.pending_upgrade_dir(ext_id);
         if !pending_dir.is_dir() {
             return Ok(None);
         }
         let (manifest, bundle) = load_extension_dir(&pending_dir)?;
         let sha = sha256_hex(bundle.as_bytes());
-        let existing = self.read_grant(ext_id)?;
         Ok(Some(ExtensionConsentReport::build(
-            &manifest,
-            sha,
-            existing.as_ref(),
+            &manifest, sha, existing,
         )))
+    }
+
+    /// Inspect a pending upgrade if one is staged for `ext_id`.
+    pub fn pending_upgrade_report(&self, ext_id: &str) -> Result<Option<ExtensionConsentReport>> {
+        let pending_dir = self.layout.pending_upgrade_dir(ext_id);
+        if !pending_dir.is_dir() {
+            return Ok(None);
+        }
+        let existing = self.read_grant(ext_id)?;
+        self.pending_upgrade_report_with_grant(ext_id, existing.as_ref())
     }
 }
 

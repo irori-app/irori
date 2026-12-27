@@ -16,8 +16,8 @@ use irori_packs::{
     VerifiedCatalog,
 };
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant as BtnVar, Pill, PillTone as Tone, muted_sm,
-    status_banner,
+    CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant as BtnVar, ModalShell, Pill,
+    PillTone as Tone, clamped_modal_width, modal_title_with_icon, muted_sm, status_banner,
 };
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{format_int, t, t_args};
@@ -28,10 +28,71 @@ use irori_ui::tooltip::plain as plain_tooltip;
 use super::CatalogBrowserView;
 use crate::consent_modal::{ConsentMode, open_consent_modal};
 use crate::state::catalog_state::{
-    CatalogBadgeKind, CatalogSort, CatalogStatus, CatalogTargetFilter, TrialBarMode, TrialBarState,
-    compact_count, entry_target_badges,
+    CatalogBadgeKind, CatalogSort, CatalogState, CatalogStatus, CatalogTargetFilter, TrialBarMode,
+    TrialBarState, compact_count, entry_target_badges,
 };
-use crate::trial_bar::{trigger_quick_peek, trigger_start_trial};
+use crate::trial_bar::{
+    cached_verified_catalog, current_trial_state, trigger_quick_peek, trigger_start_trial,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CatalogDataKey {
+    ptr: usize,
+    len: usize,
+    rev: u64,
+    seq: Option<u64>,
+    verified_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CatalogVisibleKey {
+    data: CatalogDataKey,
+    target: CatalogTargetFilter,
+    sort: CatalogSort,
+    query: String,
+    locale: String,
+}
+
+#[derive(Default)]
+pub(super) struct CatalogDerivedCache {
+    counts_key: Option<CatalogDataKey>,
+    pub(super) counts: [usize; CatalogTargetFilter::ALL.len()],
+    visible_key: Option<CatalogVisibleKey>,
+    pub(super) visible: Vec<usize>,
+}
+
+impl CatalogDerivedCache {
+    pub(super) fn sync(&mut self, state: &CatalogState, locale: &str) {
+        let data = CatalogDataKey {
+            ptr: state.entries.as_ptr() as usize,
+            len: state.entries.len(),
+            rev: state.data_revision,
+            seq: state.catalog_seq,
+            verified_at: state.last_verified_at,
+        };
+        if self.counts_key != Some(data) {
+            self.counts = state.count_all_filters();
+            self.counts_key = Some(data);
+        }
+        let stale = self.visible_key.as_ref().is_none_or(|k| {
+            k.data != data
+                || k.target != state.target
+                || k.sort != state.sort
+                || k.query != state.query
+                || k.locale != locale
+        });
+        if stale {
+            self.visible = state.visible_indices_for_locale(locale);
+            self.visible_key = Some(CatalogVisibleKey {
+                data,
+                target: state.target,
+                sort: state.sort,
+                query: state.query.clone(),
+                locale: locale.to_owned(),
+            });
+        }
+    }
+}
 
 pub(super) struct ActionCtx {
     pub(super) is_critical: bool,
@@ -466,4 +527,64 @@ pub(super) fn sort_label(s: CatalogSort) -> SharedString {
         S::Upvotes => t("manage.addons.catalog.sort_upvotes"),
         S::Name => t("manage.addons.catalog.sort_name"),
     }
+}
+
+/// Open preview/consent UI for `irori://addon/<id>` from the cached verified
+/// catalog without silently installing.
+pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
+    let width = clamped_modal_width(34.0, window);
+    let catalog = cached_verified_catalog(cx);
+    let pack_apply = irori_ui::hooks::pack_apply_callbacks(cx);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let entry = catalog
+            .as_ref()
+            .and_then(|c| c.payload.find_pack(&addon_id))
+            .cloned();
+        let crit = catalog.as_ref().zip(entry.as_ref()).and_then(|(c, e)| {
+            irori_packs::find_critical_revocation(&e.id, &e.version, &c.payload.revoked).cloned()
+        });
+        let title = entry
+            .as_ref()
+            .map(|e| SharedString::from(e.name.clone()))
+            .unwrap_or_else(|| t("manage.addons.catalog.preview_title"));
+        let is_ext = entry
+            .as_ref()
+            .is_some_and(|e| e.kind == AddonKind::Extension);
+        let icon = if is_ext { I::Puzzle } else { I::Palette };
+        let tone = if crit.is_some() {
+            Tone::Danger
+        } else {
+            Tone::Primary
+        };
+        let clbl = t("manage.addons.catalog.preview_close");
+        let close = CapsuleBtn::ghost("addon-preview-close", clbl)
+            .on_press(|_, w, cx| w.close_dialog(cx))
+            .into_any_element();
+        let (body, footer) = match entry {
+            Some(e) => {
+                let ctx = ActionCtx {
+                    is_critical: crit.is_some(),
+                    trial: current_trial_state(cx),
+                    catalog: catalog.clone(),
+                    trust_root: None,
+                    pack_apply: pack_apply.clone(),
+                    view: None,
+                    in_dialog: true,
+                };
+                let mut actions = vec![close];
+                actions.extend(build_entry_actions(&e, ctx));
+                (render_preview_body(&e, crit.as_ref(), cx), actions)
+            }
+            None => {
+                let msg = t_args(
+                    "manage.addons.catalog.preview_not_loaded",
+                    &[("id", &addon_id)],
+                );
+                (muted_sm(msg, cx).into_any_element(), vec![close])
+            }
+        };
+        let hdr = modal_title_with_icon(icon, tone, title, cx);
+        let shell = ModalShell::new(body).footer_actions(footer);
+        dialog.title(hdr).w(width).child(shell)
+    });
 }

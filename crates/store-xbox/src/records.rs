@@ -6,9 +6,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use irori_core::store_helpers;
-use irori_core::{InstallPlatform, InstalledInfo};
+use anyhow::{Context as _, Result};
+use irori_core::{InstallPlatform, InstalledInfo, json_store, store_helpers};
 use serde::{Deserialize, Serialize};
 
 use crate::library::Entry;
@@ -109,5 +108,6 @@ pub fn load_library(layout: &Layout) -> LibraryCache {
 }
 
 pub fn save_library(layout: &Layout, library: &LibraryCache) -> Result<()> {
-    store_helpers::save_json(&layout.library_file(), library, "Xbox library cache")
+    json_store::write_compact(&layout.library_file(), library)
+        .context("Could not save Xbox library cache")
 }

@@ -111,6 +111,8 @@ fn clear_steam_and_anticheat() {
 fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
     #[cfg(feature = "feature-discover")]
     irori_discover::clear_deals_cache(cx);
+    #[cfg(feature = "feature-extensions")]
+    irori_extensions_ui::trial_bar::clear_idle_catalog_cache(cx);
     #[cfg(feature = "store-recomp")]
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
@@ -160,6 +162,13 @@ impl Pages {
         let view = (entry.render_page)(window, cx);
         self.addon_page = Some((entry.ext_id.clone(), view.clone()));
         view
+    }
+
+    pub fn current_addon_view(&self, ext_id: &str) -> Option<AnyView> {
+        self.addon_page
+            .as_ref()
+            .filter(|(id, _)| id == ext_id)
+            .map(|(_, view)| view.clone())
     }
 
     pub fn clear_addon_view(&mut self) {
@@ -266,6 +275,8 @@ impl Pages {
         }
         #[cfg(feature = "feature-discover")]
         irori_discover::clear_deals_cache(cx);
+        #[cfg(feature = "feature-extensions")]
+        irori_extensions_ui::clear_volatile_caches(cx);
         #[cfg(feature = "store-steam")]
         if let Some(steam) = crate::stores::STEAM.get() {
             steam.clear_details_cache();
@@ -288,6 +299,7 @@ impl Pages {
         window: &mut Window,
         cx: &mut Context<V>,
     ) {
+        self.addon_page = None;
         let prev_bucket = page_bucket(prev);
         let next_bucket = page_bucket(next);
         if prev_bucket != next_bucket {
@@ -675,6 +687,44 @@ mod tests {
                     assert!(
                         h.pages.settings.is_none(),
                         "idle SettingsView should evict on background/game-launch trigger"
+                    );
+                }
+
+                // 7. Addon sidebar page evicts on route leave and background eviction
+                //    clears SlotCache while keeping sidebar_page loading status intact.
+                #[cfg(feature = "feature-extensions")]
+                {
+                    let entry = irori_ui::hooks::AddonSidebarEntry {
+                        ext_id: "community.planner".into(),
+                        title: "Planner".into(),
+                        render_page: std::rc::Rc::new(|_, cx| cx.new(|_| gpui_kit::Empty).into()),
+                    };
+                    let _ = h.pages.addon_view(&entry, window, cx);
+                    assert!(h.pages.current_addon_view("community.planner").is_some());
+                    let _ = h.pages.view(&Route::Stores, window, cx);
+                    assert!(
+                        h.pages.current_addon_view("community.planner").is_none(),
+                        "route leave must drop off-route addon_page"
+                    );
+
+                    // Background eviction clears SlotCache; while a potential sidebar_page
+                    // extension is enabled, is_sidebar_page_loading stays true so shell
+                    // preserves ActiveAddonPage until reload finishes.
+                    let model = irori_extensions_ui::slot_host::install_slot_host(cx);
+                    let rev = models(cx).library.read(cx).snapshot.revision;
+                    model.read(cx).cache.insert(
+                        irori_extensions_ui::slot_host::SlotCacheKey::new(
+                            irori_extensions::UiSlotKind::SidebarPage,
+                            "",
+                            rev,
+                        ),
+                        Vec::new(),
+                    );
+                    assert!(!model.read(cx).cache.is_empty());
+                    h.pages.evict_for_background(window, cx, "window_hidden");
+                    assert!(
+                        model.read(cx).cache.is_empty(),
+                        "evict_for_background must clear SlotCache"
                     );
                 }
             });

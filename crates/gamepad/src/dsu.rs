@@ -286,9 +286,11 @@ mod linux_loop {
         let mut subs = SubscriptionTracker::default();
         let mut open_imus: Vec<OpenImuDevice> = Vec::new();
         let mut udp_buf = [0u8; 512];
+        let mut fds: Vec<libc::pollfd> = Vec::with_capacity(3 + super::MAX_SLOTS);
+        let mut gone: Vec<usize> = Vec::new();
 
         while !stop_flag.load(Ordering::Acquire) {
-            let mut fds: Vec<libc::pollfd> = Vec::with_capacity(3 + open_imus.len());
+            fds.clear();
             fds.push(libc::pollfd {
                 fd: stop_read.as_raw_fd(),
                 events: libc::POLLIN,
@@ -392,7 +394,7 @@ mod linux_loop {
                 continue;
             }
             let elapsed_us = started.elapsed().as_micros() as u64;
-            let mut gone = Vec::new();
+            gone.clear();
             for (ix, entry) in fds.iter().enumerate().skip(3) {
                 if entry.revents == 0 {
                     continue;
@@ -418,7 +420,7 @@ mod linux_loop {
                 }
             }
             if !gone.is_empty() {
-                for ix in gone.into_iter().rev() {
+                for ix in gone.drain(..).rev() {
                     let removed = open_imus.remove(ix);
                     cached_descs.retain(|d| d.path != removed.desc.path);
                 }

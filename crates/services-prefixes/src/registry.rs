@@ -85,6 +85,7 @@ struct RegistryState {
     by_canon_path: HashMap<PathBuf, usize>,
     game_default_prefix_map: HashMap<GameId, PathBuf>,
     hidden_tools: HashSet<GameId>,
+    defaults_sync_key: (u64, u64, u64),
 }
 
 impl RegistryState {
@@ -92,6 +93,7 @@ impl RegistryState {
         self.by_id.clear();
         self.by_canon_path.clear();
         self.hidden_tools.clear();
+        self.defaults_sync_key = (0, 0, 0);
         for (ix, rec) in self.records.iter().enumerate() {
             if !rec.id.is_empty() {
                 self.by_id.insert(rec.id.clone(), ix);
@@ -109,7 +111,7 @@ impl RegistryState {
     }
 }
 
-type IndexCacheKey = (u64, usize, u64, u64);
+type IndexCacheKey = (u64, u64, u64, u64);
 
 /// Thread-safe, zero-disk-I/O-on-read in-memory registry of managed prefixes.
 pub struct PrefixRegistry {
@@ -233,24 +235,70 @@ impl PrefixRegistry {
     /// Refresh the cached `GameId -> default_prefix` map from the current
     /// library snapshot so 3-layer settings resolution never touches the disk.
     pub fn sync_game_defaults(&self, app: &AppSettings, library: &LibrarySnapshot) {
+        self.sync_game_defaults_if_needed(app, 0, library);
+    }
+
+    pub(crate) fn sync_game_defaults_if_needed(
+        &self,
+        app: &AppSettings,
+        app_rev: u64,
+        library: &LibrarySnapshot,
+    ) {
+        let reg_rev = self.revision();
+        let sync_key = (library.revision, app_rev, reg_rev);
+        let managed_paths: HashSet<PathBuf> = {
+            let guard = self.state.read();
+            if guard.records.is_empty() || (app_rev != 0 && guard.defaults_sync_key == sync_key) {
+                return;
+            }
+            guard.by_canon_path.keys().cloned().collect()
+        };
+        let shared_canon = irori_runtime::shared_default_prefix(app)
+            .as_deref()
+            .map(normalize_prefix_key);
+        if let Some(ref canon) = shared_canon
+            && !managed_paths.contains(canon)
+        {
+            let mut guard = self.state.write();
+            guard.game_default_prefix_map.clear();
+            if app_rev != 0 {
+                guard.defaults_sync_key = sync_key;
+            }
+            return;
+        }
+        let mut canon_cache: HashMap<PathBuf, PathBuf> = HashMap::new();
         let mut map = HashMap::new();
         for game in library.all_games() {
             if game.is_dlc || game.browser_url.is_some() {
                 continue;
             }
-            let runner = game.runner();
-            if runner == Runner::Steam || runner == Runner::Emulation {
+            let runner = game.runner_ref();
+            if *runner == Runner::Steam || *runner == Runner::Emulation {
                 continue;
             }
             let platform = game
                 .installed_platform()
                 .unwrap_or(InstallPlatform::Windows);
             if platform == InstallPlatform::Windows {
-                let def = irori_runtime::effective_default_prefix(app, game);
-                map.insert(game.id(), normalize_prefix_key(&def));
+                let canon = if let Some(ref sc) = shared_canon {
+                    sc.clone()
+                } else {
+                    let def = irori_runtime::default_prefix(app, game);
+                    canon_cache
+                        .entry(def)
+                        .or_insert_with_key(|p| normalize_prefix_key(p))
+                        .clone()
+                };
+                if managed_paths.contains(&canon) {
+                    map.insert(game.id(), canon);
+                }
             }
         }
-        self.state.write().game_default_prefix_map = map;
+        let mut guard = self.state.write();
+        guard.game_default_prefix_map = map;
+        if app_rev != 0 {
+            guard.defaults_sync_key = sync_key;
+        }
     }
 
     /// Resolve the prefix-layer [`GameSettingsOverrides`] for `id` given `app`
@@ -280,6 +328,9 @@ impl PrefixRegistry {
         overrides: &GameSettingsOverrides,
     ) -> Option<PrefixRecord> {
         let guard = self.state.read();
+        if guard.records.is_empty() {
+            return None;
+        }
         let target_path = resolve_effective_prefix_key(app, id, overrides, &guard)?;
         let ix = *guard.by_canon_path.get(&target_path)?;
         guard.records.get(ix).cloned()

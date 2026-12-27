@@ -27,7 +27,8 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
             } else {
                 bytes
             };
-            Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
+            let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+            Ok(Some(serde_json::from_slice(body).with_context(|| {
                 format!("invalid JSON in {}", path.display())
             })?))
         }
@@ -254,5 +255,14 @@ mod tests {
         assert!(unrelated_tmp.exists());
         #[cfg(unix)]
         assert!(link.symlink_metadata().is_ok());
+    }
+
+    #[test]
+    fn read_strips_leading_utf8_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("bom.json");
+        std::fs::write(&p, "\u{FEFF}{\"ok\":true}").unwrap();
+        let parsed: Option<serde_json::Value> = read(&p).unwrap();
+        assert_eq!(parsed, Some(serde_json::json!({"ok": true})));
     }
 }

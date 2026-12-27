@@ -21,7 +21,7 @@ static SUNSET: std::sync::LazyLock<std::sync::Arc<gpui_kit::Image>> =
     std::sync::LazyLock::new(|| {
         std::sync::Arc::new(gpui_kit::Image::from_bytes(
             gpui_kit::ImageFormat::Svg,
-            include_bytes!("../../../../../assets/brand/settings-sunset.svg").to_vec(),
+            irori_ui::components::settings_sunset_svg(),
         ))
     });
 

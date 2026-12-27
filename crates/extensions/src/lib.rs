@@ -26,8 +26,8 @@ pub use consent::{
 };
 pub use dx::{
     EXTENSION_SCHEMA_URL, ExtCliOutput, ExtDiagnostic, ExtDiagnosticSeverity, ExtValidationReport,
-    ExtensionKind, IRORI_D_TS, handle_ext_build, handle_ext_build_to, handle_ext_check,
-    handle_ext_new, validate_extension_dir, validate_extension_zip,
+    ExtensionKind, handle_ext_build, handle_ext_build_to, handle_ext_check, handle_ext_new,
+    irori_d_ts, validate_extension_dir, validate_extension_zip,
 };
 pub use ext_host::{
     CallCancelledError, DEFAULT_IDLE_TTL, DEFAULT_SLOT_ID, ExtHostConfig, ExtHostManager,

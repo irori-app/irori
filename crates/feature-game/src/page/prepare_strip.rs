@@ -1,6 +1,8 @@
 //! Game page install-state loading and hero status strip (including first-launch
 //! bundled redistributable offers).
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
@@ -9,7 +11,8 @@ use gpui_kit::{
     ParentElement, SharedString, StatefulInteractiveElement as _, Styled, WeakEntity, Window, div,
     rems,
 };
-use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
+use irori_core::{ExtraInfo, GameId, GameInfo, InstallPlatform, Runner, StatusKind};
+use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -20,7 +23,120 @@ use super::overlay::{self, EosOverlayPanel};
 use super::ui::sm;
 use crate::ops;
 
+/// Cached per-game install/prefix display state resolved off the GPUI UI thread
+/// so [`GamePage::render`] performs zero synchronous `settings.game()` reads or
+/// `prefix_display_name()` canonicalizations per frame.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct InstallDisplayCache {
+    pub(crate) wine_name: Option<SharedString>,
+    pub(crate) prefix_path: Option<PathBuf>,
+    pub(crate) prefix_display_name: Option<SharedString>,
+    pub(crate) auto_sync_saves: bool,
+    pub(crate) has_target_exe: bool,
+    pub(crate) hidden_detail_rows: Vec<String>,
+}
+
+fn compute_install_display(
+    b: &irori_services::Backend,
+    id: &GameId,
+    game: &GameInfo,
+) -> InstallDisplayCache {
+    let settings = b.settings.game(id);
+    let app = b.settings.app();
+    let wine_name = settings
+        .wine_version
+        .is_set()
+        .then(|| SharedString::from(settings.wine_version.name.clone()));
+    let auto_sync_saves = settings.auto_sync_saves;
+    let has_target_exe = !settings.target_exe.trim().is_empty();
+    let proton = cfg!(target_os = "linux") && id.runner == Runner::Steam;
+    let managed_wine = id.runner.manages_installs()
+        && game
+            .install
+            .as_ref()
+            .is_some_and(|i| game.is_installed && i.platform.needs_wine());
+    let offers_wine = super::menu::offers_wine_submenu(
+        id.runner.clone(),
+        game.installed_platform(),
+        irori_core::HostPlatform::current(),
+    );
+    let prefix_path = if offers_wine || managed_wine {
+        Some(irori_runtime::prefix_path(&app, &settings, game))
+    } else if proton {
+        game.install_path()
+            .and_then(|p| irori_runtime::protontricks::prefix_of(&p, &id.app_name))
+    } else {
+        None
+    };
+    let prefix_display_name = (!proton)
+        .then(|| {
+            prefix_path
+                .as_deref()
+                .and_then(|p| b.prefix_display_name(p).map(SharedString::from))
+        })
+        .flatten();
+    let hidden_detail_rows = b
+        .settings
+        .overrides(id)
+        .hidden_detail_rows()
+        .unwrap_or_else(|| app.ui.hidden_detail_rows.clone());
+    InstallDisplayCache {
+        wine_name,
+        prefix_path,
+        prefix_display_name,
+        auto_sync_saves,
+        has_target_exe,
+        hidden_detail_rows,
+    }
+}
+
 impl GamePage {
+    /// Resolve `InstallDisplayCache` off the UI thread, seeding
+    /// `hidden_detail_rows` synchronously from in-memory cached settings so
+    /// row visibility toggles update immediately without disk I/O.
+    pub(super) fn load_install_display_cache(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.install_display.hidden_detail_rows =
+            crate::detail_rows::effective_hidden(&self.id, cx);
+        let Some(game) = self.game.clone() else {
+            self.install_display.wine_name = None;
+            self.install_display.prefix_path = None;
+            self.install_display.prefix_display_name = None;
+            self.install_display.auto_sync_saves = false;
+            self.install_display.has_target_exe = false;
+            return;
+        };
+        self.install_display_gen = self.install_display_gen.wrapping_add(1);
+        let generation = self.install_display_gen;
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move {
+            let b2 = b.clone();
+            b.spawn_blocking(move || compute_install_display(&b2, &id, &game))
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        self.spawn_task(
+            task,
+            move |this, res, _, _| {
+                if this.install_display_gen == generation
+                    && let Ok(next) = res
+                {
+                    this.install_display = next;
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_display_for_test(&self) -> &InstallDisplayCache {
+        &self.install_display
+    }
     /// Refresh install-derived state (disk size, availability, shortcuts,
     /// redistributables, launch options) when `is_installed` flips or when an
     /// installed game's install path or executable changes.
@@ -193,12 +309,7 @@ impl GamePage {
                 .install
                 .as_ref()
                 .is_some_and(|i| i.executable_ambiguous && !i.executable_user_chosen)
-            && backend(cx)
-                .settings
-                .game(&self.id)
-                .target_exe
-                .trim()
-                .is_empty()
+            && !self.install_display.has_target_exe
         {
             let id = self.id.clone();
             return Some(

@@ -496,13 +496,36 @@ impl PacksService {
             if file.take(limit).read_to_end(&mut bytes).is_err() {
                 continue;
             }
-            let discovered = DiscoveredAssets::discover_dir(&dir).ok();
-            match PackManifest::parse_bytes_with_profile(
-                &bytes,
-                ValidationProfile::HubStrict,
-                Some(dir_name),
-                discovered.as_ref(),
-            ) {
+            let parse_res = (|| -> Result<PackManifest> {
+                if bytes.len() > MAX_MANIFEST_BYTES {
+                    bail!(
+                        "manifest.json is {} bytes, exceeding the {} byte limit",
+                        bytes.len(),
+                        MAX_MANIFEST_BYTES
+                    );
+                }
+                let mut manifest: PackManifest =
+                    serde_json::from_slice(&bytes).context("parse pack manifest.json")?;
+                // Avoid recursively walking pack asset folders when targets are
+                // already explicit or fully determined from manifest blocks.
+                let needs_discovery = manifest.targets.is_empty()
+                    && manifest.manifest_version == PACK_MANIFEST_VERSION_V2
+                    && manifest.seed.is_none()
+                    && !(manifest.desktop.is_some() && manifest.bigpicture.is_some());
+                let discovered = if needs_discovery {
+                    DiscoveredAssets::discover_dir(&dir).ok()
+                } else {
+                    None
+                };
+                manifest.apply_profile_defaults(
+                    ValidationProfile::HubStrict,
+                    Some(dir_name),
+                    discovered.as_ref(),
+                );
+                manifest.validate_for_profile(ValidationProfile::HubStrict)?;
+                Ok(manifest)
+            })();
+            match parse_res {
                 Ok(manifest) if manifest.id == dir_name => {
                     packs.push(InstalledPack { manifest, dir });
                 }
@@ -603,5 +626,30 @@ mod tests {
         let listed = svc.list_installed();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.id, "community.good");
+    }
+
+    #[test]
+    fn list_installed_still_discovers_targets_for_folder_only_packs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let packs_root = tmp.path().join("packs");
+        let sound_pack = packs_root.join("community.deck-sounds");
+        std::fs::create_dir_all(sound_pack.join("sounds")).unwrap();
+        std::fs::write(
+            sound_pack.join("manifest.json"),
+            r#"{
+                "manifest_version": 2,
+                "id": "community.deck-sounds",
+                "name": "Deck Sounds",
+                "version": "1.0.0"
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(sound_pack.join("sounds/move.wav"), b"stub").unwrap();
+
+        let svc = PacksService::new(packs_root);
+        let listed = svc.list_installed();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].manifest.id, "community.deck-sounds");
+        assert_eq!(listed[0].manifest.targets, vec![PackTarget::Bigpicture]);
     }
 }

@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use chrono::{FixedOffset, NaiveDate};
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-use irori_core::{GameInfo, GameMode, Runner};
+use irori_core::{GameId, GameInfo, GameMode, Runner};
 use irori_services::copies;
 use irori_services::search::{Query, SearchIndex};
 use irori_services::smart_categories::{
     CategoryIndex, IndexKey, Inputs, Match, Rule, SmartCategory,
 };
-use irori_services::{LibrarySnapshot, UserData};
+use irori_services::{LibraryFilter, LibrarySnapshot, LibrarySort, UserData};
 
 const ADJECTIVES: [&str; 10] = [
     "Shadow",
@@ -219,10 +219,120 @@ fn bench_category_index_build(c: &mut Criterion) {
     });
 }
 
+fn bench_copies_and_filter_1000(c: &mut Criterion) {
+    let mut user = synthetic_user();
+    let mut manual_cat = BTreeSet::new();
+    let mut games = synthetic_games(1_000);
+    // Introduce 100 multi-store duplicates and realistic dates/scores.
+    for (ix, g) in games.iter_mut().enumerate() {
+        let mut m = (**g).clone();
+        m.release_date = Some(format!("{:04}-{:02}-15", 2010 + (ix % 16), (ix % 12) + 1));
+        m.date_added = Some(format!(
+            "{:04}-{:02}-10T12:00:00Z",
+            2020 + (ix % 6),
+            (ix % 12) + 1
+        ));
+        m.rating = Some((60 + (ix % 40)) as u8);
+        if ix < 100 {
+            m.title = format!("Duplicate Benchmark Title {ix:03}");
+        } else if ix < 200 {
+            m.title = format!("Duplicate Benchmark Title {:03}", ix - 100);
+            m.runner = Some(Runner::Gog);
+        }
+        if ix % 5 == 0 {
+            manual_cat.insert(m.key_str().as_str().to_owned());
+        }
+        *g = Arc::new(m.finalize());
+    }
+    user.categories.insert("Story Games".into(), manual_cat);
+
+    let mut group = c.benchmark_group("copies_and_filter_1000");
+    group.bench_function("copies_group", |b| {
+        b.iter(|| copies::group(black_box(games.clone()), black_box(&user), true, &[]));
+    });
+
+    let snapshot = LibrarySnapshot::new(1, copies::group(games, &user, true, &[]), HashMap::new());
+    let no_updates = std::collections::HashSet::new();
+    let tag_cat_filter = LibraryFilter {
+        query: "tag:rpg category:story-games".into(),
+        ..Default::default()
+    };
+    group.bench_function("filter_tag_category", |b| {
+        b.iter(|| tag_cat_filter.apply(black_box(&snapshot), black_box(&user), &no_updates));
+    });
+    let release_sort = LibraryFilter {
+        sort: LibrarySort::ReleaseDate,
+        ..Default::default()
+    };
+    group.bench_function("sort_release_date", |b| {
+        b.iter(|| release_sort.apply(black_box(&snapshot), black_box(&user), &no_updates));
+    });
+    let recent_sort = LibraryFilter {
+        sort: LibrarySort::RecentActivity,
+        ..Default::default()
+    };
+    group.bench_function("sort_recent_activity", |b| {
+        b.iter(|| recent_sort.apply(black_box(&snapshot), black_box(&user), &no_updates));
+    });
+    group.finish();
+}
+
+fn bench_prefix_index_and_settings_1000(c: &mut Criterion) {
+    let mut user = synthetic_user();
+    user.smart_categories.insert(
+        "prefix-rpg".into(),
+        SmartCategory::new(
+            "RPG Prefix",
+            Match::All,
+            vec![Rule::Prefix {
+                prefix: "rpg-hub".into(),
+            }],
+            vec![],
+        ),
+    );
+    let games = synthetic_games(1_000);
+    let mut game_prefixes: HashMap<GameId, Vec<String>> = HashMap::with_capacity(games.len());
+    for (ix, g) in games.iter().enumerate() {
+        let pfx = if ix % 4 == 0 {
+            vec!["rpg-hub".into(), "/prefixes/rpg-hub".into()]
+        } else {
+            vec![format!("/prefixes/game-{ix}")]
+        };
+        game_prefixes.insert(g.id(), pfx);
+    }
+    let snapshot = LibrarySnapshot::new(1, copies::group(games, &user, true, &[]), HashMap::new());
+    let inputs = Inputs {
+        game_prefixes: Arc::new(game_prefixes),
+        ..Default::default()
+    };
+    let key = IndexKey {
+        revision: snapshot.revision,
+        today: Some(NaiveDate::from_ymd_opt(2026, 12, 1).expect("valid date")),
+        ..Default::default()
+    };
+    let tz = FixedOffset::east_opt(0).expect("UTC offset");
+
+    let mut group = c.benchmark_group("prefix_index_and_settings_1000");
+    group.bench_function("category_rule_prefix", |b| {
+        b.iter(|| {
+            CategoryIndex::build(
+                black_box(key),
+                black_box(&snapshot),
+                black_box(&user),
+                black_box(&inputs),
+                &tz,
+            )
+        });
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_search_index_build,
     bench_search_index_score,
-    bench_category_index_build
+    bench_category_index_build,
+    bench_copies_and_filter_1000,
+    bench_prefix_index_and_settings_1000
 );
 criterion_main!(benches);

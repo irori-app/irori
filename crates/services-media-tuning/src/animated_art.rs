@@ -6,7 +6,7 @@
 //! `irori_services::art_cache::paths::forget_files` and `art_cache::trim`)
 //! without flattening them to static JPEG/PNG thumbnails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,7 +15,8 @@ use irori_core::Paths;
 use irori_packs::animated_backdrop::{
     AnimatedArtPool, BackdropConfig, BackdropFormat, BackdropPauseReason, probe_backdrop,
 };
-use irori_services::art_cache::paths::{bucket, download_url};
+use irori_services::art_cache::paths::{bucket, digest, download_url};
+use irori_services::art_cache::pipeline;
 
 /// Maximum animated artwork file size (16 MiB).
 pub const MAX_ANIMATED_ART_BYTES: u64 = 16 * 1024 * 1024;
@@ -26,6 +27,8 @@ pub const MAX_ANIMATED_ART_PIXELS: u64 =
     (MAX_ANIMATED_ART_DIM as u64) * (MAX_ANIMATED_ART_DIM as u64);
 /// Maximum single-frame RGBA byte budget for animated artwork (16 MiB).
 pub const MAX_ANIMATED_ART_FRAME_BYTES: usize = 16 * 1024 * 1024;
+/// Upper bound on cached URL probe results in [`AnimatedArtEngine`].
+const DEFAULT_MAX_PROBE_ENTRIES: usize = 2048;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -129,7 +132,11 @@ async fn download_original_bounded(url: &str, dest: &Path) -> Result<()> {
     {
         bail!("animated art {url} exceeds {MAX_ANIMATED_ART_BYTES} B limit ({len} B)");
     }
-    let mut bytes = Vec::new();
+    let prealloc = resp
+        .content_length()
+        .and_then(|n| usize::try_from(n.min(256 * 1024)).ok())
+        .unwrap_or(0);
+    let mut bytes = Vec::with_capacity(prealloc);
     while let Some(chunk) = resp
         .chunk()
         .await
@@ -152,6 +159,11 @@ async fn download_original_bounded(url: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+fn is_regular_non_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file() && m.len() > 0)
+}
+
 /// Probe `url` off the UI thread and return [`AnimatedArtProbe::Animated`]
 /// when it resolves to a valid multi-frame GIF or WebP within safety caps.
 ///
@@ -159,6 +171,10 @@ async fn download_original_bounded(url: &str, dest: &Path) -> Result<()> {
 /// symlinked artwork/ROM directories work on Linux; cached remote originals
 /// under `<cache>/images/orig/<digest>` enforce strict non-symlink checks.
 pub async fn probe_animated_art(url: &str) -> Result<AnimatedArtProbe> {
+    probe_animated_art_inner(url, irori_core::net::working_offline()).await
+}
+
+async fn probe_animated_art_inner(url: &str, offline: bool) -> Result<AnimatedArtProbe> {
     if !url_could_be_animated(url) {
         return Ok(AnimatedArtProbe::Static);
     }
@@ -172,14 +188,23 @@ pub async fn probe_animated_art(url: &str) -> Result<AnimatedArtProbe> {
     }
     let orig = Paths::get().art_original(url);
     let check_path = orig.clone();
-    let has_orig = irori_core::task::spawn_blocking(move || {
-        std::fs::symlink_metadata(&check_path)
-            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file() && m.len() > 0)
-    })
-    .await
-    .context("checking cached art original")?;
+    let has_orig = irori_core::task::spawn_blocking(move || is_regular_non_symlink(&check_path))
+        .await
+        .context("checking cached art original")?;
     if !has_orig {
-        download_original_bounded(url, &orig).await?;
+        let key = digest(url);
+        let url_lock = pipeline::inflight_lock(&key);
+        let _url_guard = url_lock.lock().await;
+        let recheck = orig.clone();
+        let present = irori_core::task::spawn_blocking(move || is_regular_non_symlink(&recheck))
+            .await
+            .context("rechecking cached art original")?;
+        if !present {
+            if offline {
+                return Err(irori_core::net::WorkingOffline.into());
+            }
+            download_original_bounded(url, &orig).await?;
+        }
     }
     irori_core::task::spawn_blocking(move || probe_local_file(orig, false))
         .await
@@ -210,22 +235,68 @@ pub enum SlotRequest {
     },
 }
 
-/// Pure backend-layer coordinator pairing [`AnimatedArtPool`] with URL probe
-/// caching, physical-bucket slot keying, and missed-tick eviction state so
-/// `irori-ui` only owns GPUI `RenderImage` textures and timers.
-#[derive(Default)]
+/// Pure backend-layer coordinator pairing [`AnimatedArtPool`] with bounded URL
+/// probe caching, physical-bucket slot keying, and missed-tick eviction state
+/// so `irori-ui` only owns GPUI `RenderImage` textures and timers.
 pub struct AnimatedArtEngine {
     pub pool: AnimatedArtPool,
     probes: HashMap<String, ProbeEntry>,
+    probe_order: VecDeque<String>,
+    max_probes: usize,
     missed_ticks: HashMap<String, u8>,
+}
+
+impl Default for AnimatedArtEngine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AnimatedArtEngine {
     pub fn new() -> Self {
+        Self::with_probe_cap(DEFAULT_MAX_PROBE_ENTRIES)
+    }
+
+    fn with_probe_cap(max_probes: usize) -> Self {
         Self {
             pool: AnimatedArtPool::with_defaults(),
             probes: HashMap::new(),
+            probe_order: VecDeque::new(),
+            max_probes: max_probes.max(1),
             missed_ticks: HashMap::new(),
+        }
+    }
+
+    fn insert_probe(&mut self, url: String, entry: ProbeEntry) {
+        let is_new = !self.probes.contains_key(&url);
+        if is_new && self.probes.len() >= self.max_probes {
+            self.evict_probes_to_fit();
+        }
+        self.probes.insert(url.clone(), entry);
+        if is_new {
+            self.probe_order.push_back(url);
+        }
+    }
+
+    fn evict_probes_to_fit(&mut self) {
+        let active_keys = self.pool.active_keys();
+        let mut checked = 0usize;
+        let max_checks = self.probe_order.len();
+        while self.probes.len() >= self.max_probes && checked < max_checks {
+            checked += 1;
+            let Some(candidate) = self.probe_order.pop_front() else {
+                break;
+            };
+            let is_pending = matches!(self.probes.get(&candidate), Some(ProbeEntry::Pending));
+            let is_active = active_keys.iter().any(|k| {
+                k.strip_prefix(candidate.as_str())
+                    .is_some_and(|r| r.starts_with('@'))
+            });
+            if is_pending || is_active {
+                self.probe_order.push_back(candidate);
+                continue;
+            }
+            self.probes.remove(&candidate);
         }
     }
 
@@ -247,7 +318,7 @@ impl AnimatedArtEngine {
             }) => (path.clone(), *width, *height, *allow_symlinks),
             Some(ProbeEntry::Pending | ProbeEntry::Static) => return SlotRequest::None,
             None => {
-                self.probes.insert(url.to_owned(), ProbeEntry::Pending);
+                self.insert_probe(url.to_owned(), ProbeEntry::Pending);
                 return SlotRequest::StartProbe;
             }
         };
@@ -290,7 +361,7 @@ impl AnimatedArtEngine {
             _ => ProbeEntry::Static,
         };
         let animated = matches!(entry, ProbeEntry::Animated { .. });
-        self.probes.insert(url, entry);
+        self.insert_probe(url, entry);
         animated
     }
 
@@ -342,12 +413,16 @@ impl AnimatedArtEngine {
     pub fn clear_cache(&mut self) {
         self.evict_all();
         self.probes.clear();
+        self.probes.shrink_to_fit();
+        self.probe_order.clear();
+        self.probe_order.shrink_to_fit();
     }
 
     pub fn forget_urls(&mut self, urls: &[String]) -> Vec<String> {
         let mut dropped = Vec::new();
         for url in urls {
             self.probes.remove(url);
+            self.probe_order.retain(|u| u != url);
             let prefix = format!("{url}@");
             let keys: Vec<String> = self
                 .pool
@@ -518,5 +593,122 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].path, "/grid/anim.gif");
         drop(File::open(&expected_orig).expect("orig readable"));
+    }
+
+    #[tokio::test]
+    async fn probe_animated_art_deduplicates_inflight_and_respects_offline() {
+        let _ = init_test_paths();
+        let gif_bytes = make_gif_bytes(3);
+        let server_bytes = gif_bytes.clone();
+        let server = TestServer::start(move |req| match req.path.as_str() {
+            "/grid/dedup.gif" => {
+                std::thread::sleep(Duration::from_millis(40));
+                Resp {
+                    status: 200,
+                    body: server_bytes.clone(),
+                    headers: vec![("Content-Type".into(), "image/gif".into())],
+                    ..Default::default()
+                }
+            }
+            "/grid/offline.gif" => Resp {
+                status: 200,
+                body: server_bytes.clone(),
+                headers: vec![("Content-Type".into(), "image/gif".into())],
+                ..Default::default()
+            },
+            _ => Resp::status(404),
+        });
+
+        // Two concurrent probes for the same uncached URL share one inflight download.
+        let dedup_url = server.url("/grid/dedup.gif");
+        let (a, b) = tokio::join!(
+            probe_animated_art_inner(&dedup_url, false),
+            probe_animated_art_inner(&dedup_url, false)
+        );
+        assert!(matches!(
+            a.expect("probe a"),
+            AnimatedArtProbe::Animated { .. }
+        ));
+        assert!(matches!(
+            b.expect("probe b"),
+            AnimatedArtProbe::Animated { .. }
+        ));
+        assert_eq!(
+            server.requests().len(),
+            1,
+            "concurrent probes must deduplicate via pipeline::inflight_lock"
+        );
+
+        // Already-cached orig still probes cleanly when offline.
+        assert!(matches!(
+            probe_animated_art_inner(&dedup_url, true)
+                .await
+                .expect("cached orig offline"),
+            AnimatedArtProbe::Animated { .. }
+        ));
+
+        // Uncached remote URL fails with WorkingOffline without making any HTTP request.
+        let offline_url = server.url("/grid/offline.gif");
+        let err = probe_animated_art_inner(&offline_url, true)
+            .await
+            .expect_err("offline probe of uncached remote URL must fail");
+        assert!(
+            irori_core::net::WorkingOffline::of(&err),
+            "expected WorkingOffline error, got {err:#}"
+        );
+        assert_eq!(server.requests().len(), 1);
+    }
+
+    #[test]
+    fn animated_art_engine_bounds_probes_without_evicting_pending_or_active() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let anim = tmp.path().join("bounded.gif");
+        std::fs::write(&anim, make_gif_bytes(3)).expect("write gif");
+
+        let mut engine = AnimatedArtEngine::with_probe_cap(4);
+        // 1. Pending probe URL.
+        assert_eq!(
+            engine.request_slot("https://cdn.example/pending.gif", (240, 360), true),
+            SlotRequest::StartProbe
+        );
+        // 2. Active animated slot URL.
+        let active_url = "https://cdn.example/active.gif".to_string();
+        assert!(engine.finish_probe(
+            active_url.clone(),
+            Some(AnimatedArtProbe::Animated {
+                path: anim,
+                width: 16,
+                height: 16,
+                format: BackdropFormat::Gif,
+                allow_symlinks: true,
+            }),
+        ));
+        assert!(matches!(
+            engine.request_slot(&active_url, (240, 360), true),
+            SlotRequest::Active { .. }
+        ));
+        // 3. Flood with 12 static probes beyond cap=4.
+        for i in 0..12 {
+            engine.finish_probe(format!("https://cdn.example/static-{i}.webp"), None);
+        }
+        assert!(
+            engine.probes.len() <= 4,
+            "probe cache must stay bounded at cap 4, got {}",
+            engine.probes.len()
+        );
+        assert!(
+            matches!(
+                engine.probes.get("https://cdn.example/pending.gif"),
+                Some(ProbeEntry::Pending)
+            ),
+            "in-flight pending probe must never be evicted"
+        );
+        assert!(
+            matches!(
+                engine.probes.get(&active_url),
+                Some(ProbeEntry::Animated { .. })
+            ),
+            "active pool slot probe must never be evicted"
+        );
     }
 }

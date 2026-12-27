@@ -207,3 +207,212 @@ fn ambient_sharp_preserves_high_res_detail_without_blur() {
     assert_eq!(std_dims.0, super::ambient::AMBIENT_WIDTH);
     assert_ne!(sharp.backdrop, std.backdrop);
 }
+
+#[tokio::test]
+async fn resolve_ambient_reuses_cached_thumb_for_blurred_presets_without_downloading_orig() {
+    crate::tests::isolate_paths();
+    let url = "https://example.invalid/ambient-reuse-cached-thumb.jpg";
+    forget_files(&[url.to_string()]);
+
+    // Seed only a cached 720 px RGB8 JPEG thumbnail (no `orig/` file on disk).
+    let cached_720 = thumb_path(url, 720, false);
+    std::fs::create_dir_all(cached_720.parent().expect("thumbs dir")).expect("mkdir");
+    image::RgbImage::from_pixel(720, 405, image::Rgb([195, 75, 45]))
+        .save_with_format(&cached_720, image::ImageFormat::Jpeg)
+        .expect("write cached 720 thumb");
+
+    let std_amb = resolve_ambient(url, AmbientBlur::Standard, no_download_expected)
+        .await
+        .expect("Standard ambient must reuse cached 720 thumb without downloading orig");
+    assert!(std_amb.backdrop.is_file());
+    assert_eq!(
+        image::image_dimensions(&std_amb.backdrop)
+            .expect("std dims")
+            .0,
+        super::ambient::AMBIENT_WIDTH
+    );
+
+    let soft_amb = resolve_ambient(url, AmbientBlur::Soft, no_download_expected)
+        .await
+        .expect("Soft ambient must reuse cached 720 thumb without downloading orig");
+    assert!(soft_amb.backdrop.is_file());
+
+    // Sharp (1280 px unblurred) must still fall back to original (fails offline here).
+    assert!(
+        resolve_ambient(url, AmbientBlur::Sharp, no_download_expected)
+            .await
+            .is_err()
+    );
+    forget_files(&[url.to_string()]);
+}
+
+#[tokio::test]
+async fn fetch_art_bytes_rejects_oversized_response() {
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let (r, mut w) = stream.split();
+            let mut reader = BufReader::new(r);
+            let mut req_line = String::new();
+            let _ = reader.read_line(&mut req_line).await;
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).await.unwrap_or(0) == 0 || h == "\r\n" || h == "\n" {
+                    break;
+                }
+            }
+            let body = vec![0xABu8; 64];
+            if req_line.contains("/chunked") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n",
+                    body.len()
+                );
+                let _ = w.write_all(resp.as_bytes()).await;
+                let _ = w.write_all(&body).await;
+                let _ = w.write_all(b"\r\n0\r\n\r\n").await;
+            } else {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = w.write_all(resp.as_bytes()).await;
+                let _ = w.write_all(&body).await;
+            }
+            let _ = w.flush().await;
+        }
+    });
+
+    let err_cl = super::pipeline::fetch_art_bytes(&format!("http://{addr}/cl"), 16)
+        .await
+        .expect_err("Content-Length > cap must be rejected");
+    assert!(format!("{err_cl:#}").contains("exceeds 16 B"));
+
+    let err_chunked = super::pipeline::fetch_art_bytes(&format!("http://{addr}/chunked"), 16)
+        .await
+        .expect_err("streamed body > cap must be rejected");
+    assert!(format!("{err_chunked:#}").contains("exceeds 16 B"));
+    server.await.expect("server join");
+}
+
+#[test]
+fn jpeg_quality_preserves_original_constants_and_skips_redundant_ambient_resize() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let textured = image::RgbImage::from_fn(640, 480, |x, y| {
+        let r = ((x.wrapping_mul(7) ^ y.wrapping_mul(13)) & 0xFF) as u8;
+        let g = ((x.wrapping_mul(3).wrapping_add(y.wrapping_mul(5))) & 0xFF) as u8;
+        let b = ((x.wrapping_mul(11).wrapping_add(y.wrapping_mul(17))) & 0xFF) as u8;
+        image::Rgb([r, g, b])
+    });
+    let src = dir.path().join("textured.png");
+    textured.save(&src).expect("save textured png");
+
+    // Thumbnail at 320px matches quality 90 encoding of the resized buffer.
+    let thumb_out = dir.path().join("thumb-320.jpg");
+    resize(&src, 320, false, &thumb_out).expect("resize thumb");
+    let expected_resized = image::DynamicImage::ImageRgb8(textured)
+        .resize(320, 640, image::imageops::FilterType::Triangle)
+        .into_rgb8();
+    let mut expected_q90 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_q90, 90)
+        .encode_image(&expected_resized)
+        .expect("encode q90");
+    let thumb_bytes = std::fs::read(&thumb_out).expect("read thumb");
+    assert_eq!(
+        thumb_bytes, expected_q90,
+        "resized thumb must preserve Q=90 JPEG encoding"
+    );
+
+    // Pre-sized 480x270 input hits the zero-resize path in `write_ambient` with Q=80/Q=88.
+    let fit_src = dir.path().join("fit-480.png");
+    let fit_img = image::RgbImage::from_fn(480, 270, |x, y| {
+        let r = ((x.wrapping_mul(5) ^ y.wrapping_mul(11)) & 0xFF) as u8;
+        let g = ((x.wrapping_mul(9).wrapping_add(y.wrapping_mul(3))) & 0xFF) as u8;
+        let b = ((x.wrapping_mul(13).wrapping_add(y.wrapping_mul(7))) & 0xFF) as u8;
+        image::Rgb([r, g, b])
+    });
+    fit_img.save(&fit_src).expect("save fit png");
+
+    let std_img = dir.path().join("amb-std.jpg");
+    let std_rgb = dir.path().join("amb-std.rgb");
+    let soft_img = dir.path().join("amb-soft.jpg");
+    let soft_rgb = dir.path().join("amb-soft.rgb");
+    let sharp_img = dir.path().join("amb-sharp.jpg");
+    let sharp_rgb = dir.path().join("amb-sharp.rgb");
+
+    let amb_std = write_ambient(&fit_src, AmbientBlur::Standard, &std_img, &std_rgb).expect("std");
+    let amb_soft = write_ambient(&fit_src, AmbientBlur::Soft, &soft_img, &soft_rgb).expect("soft");
+    let amb_sharp =
+        write_ambient(&fit_src, AmbientBlur::Sharp, &sharp_img, &sharp_rgb).expect("sharp");
+    assert_eq!(image::image_dimensions(&std_img).expect("dims"), (480, 270));
+    assert_eq!(
+        image::image_dimensions(&soft_img).expect("dims"),
+        (480, 270)
+    );
+    assert_eq!(
+        image::image_dimensions(&sharp_img).expect("dims"),
+        (480, 270)
+    );
+    assert_eq!(read_ambient(&std_img, &std_rgb), Some(amb_std));
+    assert_eq!(read_ambient(&soft_img, &soft_rgb), Some(amb_soft));
+    assert_eq!(read_ambient(&sharp_img, &sharp_rgb), Some(amb_sharp));
+
+    // Blurred presets preserve Q=80; Sharp preserves Q=88.
+    let blurred_std = image::imageops::fast_blur(&fit_img, AmbientBlur::Standard.sigma());
+    let mut expected_amb_q80 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_amb_q80, 80)
+        .encode_image(&blurred_std)
+        .expect("encode ambient q80");
+    assert_eq!(
+        std::fs::read(&std_img).expect("read std"),
+        expected_amb_q80,
+        "Standard ambient must preserve Q=80 JPEG encoding"
+    );
+    let mut expected_sharp_q88 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_sharp_q88, 88)
+        .encode_image(&fit_img)
+        .expect("encode sharp q88");
+    assert_eq!(
+        std::fs::read(&sharp_img).expect("read sharp"),
+        expected_sharp_q88,
+        "Sharp ambient must preserve Q=88 JPEG encoding"
+    );
+    assert_eq!(AmbientBlur::Standard.jpeg_quality(), 80);
+    assert_eq!(AmbientBlur::Soft.jpeg_quality(), 80);
+    assert_eq!(AmbientBlur::Sharp.jpeg_quality(), 88);
+}
+
+#[tokio::test]
+async fn resolve_thumb_passthroughs_smaller_bigger_thumb_without_reencode() {
+    crate::tests::isolate_paths();
+    let url = "https://example.invalid/passthrough-bigger-thumb.jpg";
+    forget_files(&[url.to_string()]);
+
+    // Seed a 300x200 JPEG at the 480px bucket (as if previously passthrough-linked from orig).
+    let bigger = thumb_path(url, 480, false);
+    std::fs::create_dir_all(bigger.parent().expect("thumbs dir")).expect("mkdir");
+    let img = image::RgbImage::from_fn(300, 200, |x, y| {
+        image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8])
+    });
+    img.save_with_format(&bigger, image::ImageFormat::Jpeg)
+        .expect("write bigger thumb");
+    let orig_bytes = std::fs::read(&bigger).expect("read bigger bytes");
+
+    let resolved = resolve_thumb(url, 320, false, no_download_expected)
+        .await
+        .expect("resolve 320 from 300px 480.jpg");
+    assert!(!resolved.from_disk);
+    assert_eq!(resolved.path, thumb_path(url, 320, false));
+    assert_eq!(
+        std::fs::read(&resolved.path).expect("read resolved"),
+        orig_bytes,
+        "300px source in 480.jpg must passthrough to 320.jpg without re-encoding"
+    );
+    forget_files(&[url.to_string()]);
+}

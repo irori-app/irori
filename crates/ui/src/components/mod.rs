@@ -38,8 +38,9 @@ pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
 };
 pub use brand::{
-    BrandMark, BrandWordmark, GOOGLE_SVG, GoogleMark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG,
-    clear_wordmark_cache, google_sign_in_button, protondb_icon,
+    BrandMark, BrandWordmark, GOOGLE_SVG, GoogleMark, PROTONDB_SVG, clear_wordmark_cache,
+    google_sign_in_button, mark_svg, protondb_icon, settings_sunset_svg, symbolic_icon_svg,
+    wine_layers_svg, wordmark_svg,
 };
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,

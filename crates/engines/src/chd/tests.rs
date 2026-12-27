@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::Write as _;
 
 use super::builder::{build_cd_chd, build_dvd_chd};
 use super::codecs::decompress_raw_lzma;
@@ -39,11 +39,18 @@ fn reads_compressed_cd_and_dvd_chd_v5_images() {
 fn decompresses_raw_lzma_hunk_payloads() {
     let mut raw = vec![0u8; 4 * SECTOR];
     raw[..16].copy_from_slice(b"SEGADISCSYSTEM  ");
-    let mut full_lzma = Vec::new();
-    lzma_rs::lzma_compress(&mut Cursor::new(&raw), &mut full_lzma).unwrap();
+    let mut opts = xz2::stream::LzmaOptions::new_preset(1).unwrap();
+    opts.dict_size(4096);
+    let stream = xz2::stream::Stream::new_lzma_encoder(&opts).unwrap();
+    let mut encoder = xz2::write::XzEncoder::new_stream(Vec::new(), stream);
+    encoder.write_all(&raw).unwrap();
+    let full_lzma = encoder.finish().unwrap();
     let raw_stream = &full_lzma[13..];
     let decoded = decompress_raw_lzma(raw_stream, raw.len()).unwrap();
     assert_eq!(decoded, raw);
+    assert!(decompress_raw_lzma(raw_stream, raw.len() - 1).is_err());
+    assert!(decompress_raw_lzma(raw_stream, raw.len() + 1).is_err());
+    assert!(decompress_raw_lzma(&raw_stream[..raw_stream.len() / 2], raw.len()).is_err());
 }
 
 #[test]

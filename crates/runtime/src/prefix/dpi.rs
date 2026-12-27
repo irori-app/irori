@@ -5,12 +5,82 @@
 //! `0` leaves the prefix untouched so legacy games and manual `winecfg`
 //! setups see zero changes and zero extra Wine subprocesses.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead as _, BufReader};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use irori_core::{AppSettings, GameSettings, OpContext, WineKind};
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
 
 use crate::prefix::WineContext;
+
+const MAX_DPI_CACHE_ENTRIES: usize = 64;
+const DPI_CACHE_MIN_AGE: Duration = Duration::from_secs(2);
+const REG_READ_BUF_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RegFileStamp {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+    size: u64,
+    mtime: Option<SystemTime>,
+}
+
+impl RegFileStamp {
+    fn from_path(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            Some(Self {
+                dev: meta.dev(),
+                ino: meta.ino(),
+                ctime: meta.ctime(),
+                ctime_nsec: meta.ctime_nsec(),
+                size: meta.len(),
+                mtime: meta.modified().ok(),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            Some(Self {
+                size: meta.len(),
+                mtime: meta.modified().ok(),
+            })
+        }
+    }
+
+    fn is_cacheable(self, now: SystemTime) -> bool {
+        let Some(cutoff) = now.checked_sub(DPI_CACHE_MIN_AGE) else {
+            return false;
+        };
+        self.mtime.is_some_and(|mtime| mtime < cutoff)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CachedPrefixDpi {
+    user: RegFileStamp,
+    system: RegFileStamp,
+    dpi: u32,
+}
+
+static DPI_CACHE: Lazy<Mutex<HashMap<PathBuf, CachedPrefixDpi>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn invalidate_dpi_cache(pfx: &Path) {
+    DPI_CACHE.lock().remove(pfx);
+}
 
 /// Windows' standard 100% DPI baseline (`LogPixels = 96`).
 pub const BASELINE_WINE_DPI: u32 = 96;
@@ -105,6 +175,36 @@ fn is_system_fonts_section(head: &str) -> bool {
         && suffix_slice.eq_ignore_ascii_case(SUFFIX)
 }
 
+fn parse_log_pixels_line(line: &str) -> Option<u32> {
+    let (key, value) = line.split_once('=')?;
+    if !key.trim().eq_ignore_ascii_case("\"LogPixels\"") {
+        return None;
+    }
+    let (kind, hex) = value.trim().split_once(':')?;
+    if !kind.eq_ignore_ascii_case("dword") {
+        return None;
+    }
+    u32::from_str_radix(hex.trim(), 16).ok()
+}
+
+fn trim_ascii_bytes(mut bytes: &[u8]) -> &[u8] {
+    while let Some((&first, rest)) = bytes.split_first() {
+        if first.is_ascii_whitespace() {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    while let Some((&last, rest)) = bytes.split_last() {
+        if last.is_ascii_whitespace() {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    bytes
+}
+
 fn section_log_pixels(reg_text: &str, matches_section: impl Fn(&str) -> bool) -> Option<u32> {
     let mut in_section = false;
     let mut found = None;
@@ -117,12 +217,37 @@ fn section_log_pixels(reg_text: &str, matches_section: impl Fn(&str) -> bool) ->
         if !in_section {
             continue;
         }
-        if let Some((key, value)) = line.split_once('=')
-            && key.trim().eq_ignore_ascii_case("\"LogPixels\"")
-            && let Some((kind, hex)) = value.trim().split_once(':')
-            && kind.eq_ignore_ascii_case("dword")
-            && let Ok(parsed) = u32::from_str_radix(hex.trim(), 16)
-        {
+        if let Some(parsed) = parse_log_pixels_line(line) {
+            found = Some(parsed);
+        }
+    }
+    found
+}
+
+fn stream_section_log_pixels(path: &Path, matches_section: impl Fn(&str) -> bool) -> Option<u32> {
+    let file = File::open(path).ok()?;
+    let mut reader = BufReader::with_capacity(REG_READ_BUF_BYTES, file);
+    let mut buf = Vec::with_capacity(256);
+    let mut in_section = false;
+    let mut found = None;
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        let trimmed = trim_ascii_bytes(&buf);
+        if trimmed.first() == Some(&b'[') {
+            let line = String::from_utf8_lossy(trimmed);
+            in_section = line.split(']').next().is_some_and(&matches_section);
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let line = String::from_utf8_lossy(trimmed);
+        if let Some(parsed) = parse_log_pixels_line(&line) {
             found = Some(parsed);
         }
     }
@@ -143,9 +268,57 @@ pub fn system_log_pixels_in(system_reg: &str) -> Option<u32> {
     section_log_pixels(system_reg, is_system_fonts_section)
 }
 
-async fn read_reg_lossy(path: &Path) -> Option<String> {
-    let bytes = tokio::fs::read(path).await.ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+fn prefix_matches_dpi_at(pfx: &Path, target: u32, now: SystemTime) -> bool {
+    let user_path = pfx.join("user.reg");
+    let system_path = pfx.join("system.reg");
+    let user_stamp = RegFileStamp::from_path(&user_path);
+    let system_stamp = RegFileStamp::from_path(&system_path);
+
+    if let (Some(u_stamp), Some(s_stamp)) = (user_stamp, system_stamp)
+        && u_stamp.is_cacheable(now)
+        && s_stamp.is_cacheable(now)
+    {
+        let cache = DPI_CACHE.lock();
+        if let Some(entry) = cache.get(pfx)
+            && entry.dpi == target
+            && entry.user == u_stamp
+            && entry.system == s_stamp
+        {
+            return true;
+        }
+    }
+
+    // Check tiny user.reg first and short-circuit before opening 3-8 MiB system.reg.
+    let user_current = stream_section_log_pixels(&user_path, |head| {
+        head.eq_ignore_ascii_case(USER_DESKTOP_SECTION)
+    });
+    if user_current != Some(target) {
+        return false;
+    }
+
+    let system_current = stream_section_log_pixels(&system_path, is_system_fonts_section);
+    if system_current != Some(target) {
+        return false;
+    }
+
+    if let (Some(u_stamp), Some(s_stamp)) = (user_stamp, system_stamp)
+        && u_stamp.is_cacheable(now)
+        && s_stamp.is_cacheable(now)
+    {
+        let mut cache = DPI_CACHE.lock();
+        if cache.len() >= MAX_DPI_CACHE_ENTRIES && !cache.contains_key(pfx) {
+            cache.clear();
+        }
+        cache.insert(
+            pfx.to_path_buf(),
+            CachedPrefixDpi {
+                user: u_stamp,
+                system: s_stamp,
+                dpi: target,
+            },
+        );
+    }
+    true
 }
 
 /// Build a `REGEDIT4` document setting `LogPixels` in both `HKCU` and `HKLM`
@@ -181,17 +354,20 @@ pub async fn apply_wine_dpi(
         return Ok(());
     }
     let pfx = wc.wine_prefix_dir();
-    let user_current = read_reg_lossy(&pfx.join("user.reg"))
-        .await
-        .and_then(|text| user_log_pixels_in(&text));
-    let system_current = read_reg_lossy(&pfx.join("system.reg"))
-        .await
-        .and_then(|text| system_log_pixels_in(&text));
-    if user_current == Some(target) && system_current == Some(target) {
+    let pfx_check = pfx.clone();
+    let matches = irori_core::task::spawn_blocking(move || {
+        prefix_matches_dpi_at(&pfx_check, target, SystemTime::now())
+    })
+    .await
+    .unwrap_or(false);
+    if matches {
         return Ok(());
     }
+    invalidate_dpi_cache(&pfx);
     let doc = dpi_reg_document(target);
-    Box::pin(crate::tools::import_reg(app, settings, wc, &doc, ctx)).await?;
+    let res = Box::pin(crate::tools::import_reg(app, settings, wc, &doc, ctx)).await;
+    invalidate_dpi_cache(&pfx);
+    res?;
     tracing::info!("Applied Wine DPI {} in {}", target, pfx.display());
     Ok(())
 }

@@ -60,16 +60,13 @@ fn verify_and_decrypt_envelope<'a>(
             .and_then(|key| nonces.get(key))
             .ok_or(super::RSTError::MissingNonce)?;
         let nonce = BASE64_STANDARD.decode(nonce)?;
-        let key = signature.signing_key(&nonce)?;
-        let mut kmgr = bergshamra::KeysManager::new();
-        kmgr.add_key(bergshamra::Key::new(key, bergshamra::KeyUsage::Verify));
-        let ctx = bergshamra::DsigContext::new(kmgr).with_strict_verification(false);
-        let result = bergshamra::verify(&ctx, &xml_text)?;
-        match result {
-            bergshamra::VerifyResult::Invalid { reason } => {
+        let key = signature.signing_key(&nonce);
+        match crate::api::live::xmldsig::verify(&xml_text, &key) {
+            Ok(()) => tracing::debug!("Verification successful"),
+            Err(crate::api::live::xmldsig::XmlDsigError::InvalidSignature(reason)) => {
                 return Err(super::RSTError::InvalidResponseSignature(reason));
             }
-            bergshamra::VerifyResult::Valid { .. } => tracing::debug!("Verification successful"),
+            Err(err) => return Err(super::RSTError::XmlDsig(err)),
         }
     }
 

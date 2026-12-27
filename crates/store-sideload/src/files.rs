@@ -2,9 +2,43 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::SideloadPlatform;
+use anyhow::Result;
+
+use crate::app::{LibraryFile, SideloadPlatform};
 
 pub(crate) use irori_core::fs_guard::check_deletable;
+
+/// Stream-deserialize `library.json` directly from disk, tolerating an
+/// optional UTF-8 BOM and returning `Ok(None)` when the file does not exist.
+/// On macOS, delegates to `irori_core::json_store::read` so `home_rename`
+/// path remapping continues to run after account renames.
+#[cfg(target_os = "macos")]
+pub(crate) fn read_library_streaming(path: &Path) -> Result<Option<LibraryFile>> {
+    irori_core::json_store::read(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn read_library_streaming(path: &Path) -> Result<Option<LibraryFile>> {
+    use std::io::BufRead as _;
+
+    use anyhow::Context as _;
+
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let mut reader = std::io::BufReader::new(file);
+    let head = reader
+        .fill_buf()
+        .with_context(|| format!("reading {}", path.display()))?;
+    if head.starts_with(b"\xEF\xBB\xBF") {
+        reader.consume(3);
+    }
+    serde_json::from_reader(reader)
+        .with_context(|| format!("parsing {}", path.display()))
+        .map(Some)
+}
 
 /// Whether `path` holds an initialized Wine or Proton prefix.
 pub(crate) fn has_wine_prefix(path: &Path) -> bool {

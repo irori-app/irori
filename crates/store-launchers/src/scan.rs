@@ -1,6 +1,6 @@
 //! Scanning installed launchers/games, file watching, and building library entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,10 +31,14 @@ impl LaunchersStore {
 
     pub(crate) async fn rescan_inner(&self, always_emit: bool) {
         let setups = self.state.read().setups.clone();
-        let report = irori_core::task::spawn_blocking(move || Scan::run(&setups))
-            .await
-            .unwrap_or_default();
-        let (changed, missing_sizes) = {
+        let report = if !cfg!(windows) && setups.is_empty() {
+            Scan::default()
+        } else {
+            irori_core::task::spawn_blocking(move || Scan::run(&setups))
+                .await
+                .unwrap_or_default()
+        };
+        let (changed, has_games, missing_sizes) = {
             let mut s = self.state.write();
             let changed = s.found != report.games
                 || s.owned != report.owned
@@ -48,19 +52,20 @@ impl LaunchersStore {
             s.warnings = report.warnings;
             s.xbox = report.xbox;
             s.xbox_app = report.xbox_app;
-            if changed || always_emit {
+            if changed || (always_emit && (!s.account.is_empty() || !s.games.is_empty())) {
                 s.games = library(&s);
             }
+            let has_games = !s.games.is_empty();
             let missing_sizes = s
                 .xbox
                 .iter()
                 .map(|g| (g.install_dir.clone(), g.version.clone()))
                 .filter(|key| !s.sizes.contains_key(key))
                 .collect::<Vec<_>>();
-            (changed, missing_sizes)
+            (changed, has_games, missing_sizes)
         };
         self.watch_launchers();
-        if changed || always_emit {
+        if changed || (always_emit && has_games) {
             self.bus.emit(Event::LibraryChanged(Runner::Launchers));
         }
         if !missing_sizes.is_empty() {
@@ -236,11 +241,27 @@ impl LaunchersStore {
 /// Every game the library shows, from what the last scan found and the
 /// Xbox account's titles.
 pub(crate) fn library(s: &State) -> Vec<Arc<GameInfo>> {
-    let title = |pfn: &str| s.account.iter().find(|t| t.pfn.eq_ignore_ascii_case(pfn));
-    let owned_for = |app_name: &str| s.owned.iter().find(|o| o.app_name() == app_name);
+    let mut owned_by_app: HashMap<String, &OwnedGame> = HashMap::with_capacity(s.owned.len());
+    for o in &s.owned {
+        owned_by_app.entry(o.app_name()).or_insert(o);
+    }
+    let found_apps: HashSet<String> = s.found.iter().map(InstalledGame::app_name).collect();
+    let mut account_by_pfn: HashMap<String, &xbox_account::AccountTitle> =
+        HashMap::with_capacity(s.account.len());
+    for t in &s.account {
+        account_by_pfn
+            .entry(t.pfn.to_ascii_lowercase())
+            .or_insert(t);
+    }
+    let xbox_pfns: HashSet<String> = s
+        .xbox
+        .iter()
+        .map(|g| g.family_name.to_ascii_lowercase())
+        .collect();
+
     let launchers = s.found.iter().map(|g| {
         let info = game_info(g);
-        match owned_for(&info.app_name) {
+        match owned_by_app.get(&info.app_name) {
             Some(o) => with_owned_art(info, o),
             None => info,
         }
@@ -248,7 +269,7 @@ pub(crate) fn library(s: &State) -> Vec<Arc<GameInfo>> {
     let owned_uninstalled = s
         .owned
         .iter()
-        .filter(|o| !s.found.iter().any(|g| g.app_name() == o.app_name()))
+        .filter(|o| !found_apps.contains(&o.app_name()))
         .map(owned_game_info);
     let xbox = s.xbox.iter().map(|g| {
         let size = s
@@ -256,7 +277,7 @@ pub(crate) fn library(s: &State) -> Vec<Arc<GameInfo>> {
             .get(&(g.install_dir.clone(), g.version.clone()))
             .copied();
         let info = xbox_game_info(g, size);
-        match title(&g.family_name) {
+        match account_by_pfn.get(&g.family_name.to_ascii_lowercase()) {
             Some(t) => with_account_title(info, t),
             None => info,
         }
@@ -264,11 +285,7 @@ pub(crate) fn library(s: &State) -> Vec<Arc<GameInfo>> {
     let played = s
         .account
         .iter()
-        .filter(|t| {
-            !s.xbox
-                .iter()
-                .any(|g| g.family_name.eq_ignore_ascii_case(&t.pfn))
-        })
+        .filter(|t| !xbox_pfns.contains(&t.pfn.to_ascii_lowercase()))
         .map(account_game_info);
     unique(
         launchers

@@ -624,3 +624,46 @@ fn preview_selects_installed_cli_and_resolves_shared_hud_limits() {
     assert_eq!(inactive, modern);
     assert!(!gamescope_enabled(&game.gamescope));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn gamescope_version_for_caches_positive_results_and_invalidates_on_change() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let count_file = tmp.path().join("invocations");
+    let script = tmp.path().join("fake-gamescope");
+    let body = format!(
+        "#!/bin/sh\nprintf x >> '{}'\necho 'gamescope version 3.17.1'\n",
+        count_file.display()
+    );
+    std::fs::write(&script, &body).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let bin = GamescopeBin::Local(script.clone());
+    assert_eq!(gamescope_version_for(&bin).await.as_deref(), Some("3.17.1"));
+    assert_eq!(gamescope_version_for(&bin).await.as_deref(), Some("3.17.1"));
+    assert_eq!(
+        std::fs::read_to_string(&count_file).unwrap().len(),
+        1,
+        "second probe with identical binary metadata must hit cache"
+    );
+
+    // Replacing the binary with different size invalidates the cache immediately.
+    let updated_body = format!(
+        "#!/bin/sh\nprintf x >> '{}'\necho 'gamescope version 3.18.0 (updated)'\n",
+        count_file.display()
+    );
+    std::fs::write(&script, &updated_body).unwrap();
+    assert_eq!(gamescope_version_for(&bin).await.as_deref(), Some("3.18.0"));
+    assert_eq!(std::fs::read_to_string(&count_file).unwrap().len(), 2);
+
+    // Unrecognized/failing version output is not cached.
+    let broken = tmp.path().join("broken-gamescope");
+    std::fs::write(&broken, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        gamescope_version_for(&GamescopeBin::Local(broken)).await,
+        None
+    );
+}

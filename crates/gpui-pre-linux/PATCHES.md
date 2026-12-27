@@ -86,6 +86,11 @@ Now:
 - `x11/window.rs`: destroy the XSync counter (`sync::destroy_counter`) and free
   custom 32-bit colormaps (`xcb.free_colormap`) on both `X11Window::drop` and
   `X11WindowState::new` error paths.
+- `x11/client.rs`: lazily initialize `Clipboard::new(display)` on the first
+  clipboard/primary read or write instead of unconditionally during
+  `X11Connection::new`, avoiding two extra X11 connections, atom interning
+  round-trips, a permanent `Clipboard` OS thread, and a shutdown
+  `Clipboard handover` thread in sessions that never touch the clipboard.
 
 ### Pass `set_app_identity` identifier as notification icon and `desktop-entry` hint (`src/linux/platform.rs`, `src/linux/system_notifications.rs`)
 
@@ -191,6 +196,10 @@ Now:
 - Showing, closing, and waiting with `show_async`, `close_async`, and
   `wait_for_action_async` run on GPUI's `BackgroundExecutor` over `zbus`
   (`async-io`), holding zero OS threads while notifications sit in history.
+  Capability probing (`notify_rust::get_capabilities`) and portal icon reads
+  run on short-lived one-shot threads (`spawn_oneshot_io`) instead of
+  `smol::unblock`, avoiding `blocking` 1.7.0's persistent 500 ms idle-wakeup
+  thread pool.
 - Bodies are plain text. When the server reads markup (`body-markup` in
   `GetCapabilities`, asked once off the UI thread and cached on success),
   `&`, `<` and `>` are escaped (borrowing without allocation when absent) so a

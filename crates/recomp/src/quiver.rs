@@ -165,7 +165,7 @@ fn is_safe_slug(slug: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-async fn get_bounded_json(client: &reqwest::Client, url: &str) -> Result<serde_json::Value> {
+async fn get_bounded_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     let mut resp = client
         .get(url)
         .timeout(QUIVER_TIMEOUT)
@@ -185,7 +185,11 @@ async fn get_bounded_json(client: &reqwest::Client, url: &str) -> Result<serde_j
     {
         bail!("Quiver API response exceeds safety limit");
     }
-    let mut raw = Vec::new();
+    let initial_cap = resp
+        .content_length()
+        .and_then(|len| usize::try_from(len).ok())
+        .map_or(0, |len| len.min(MAX_PAGE_BYTES));
+    let mut raw = Vec::with_capacity(initial_cap);
     while let Some(chunk) = resp
         .chunk()
         .await
@@ -197,7 +201,7 @@ async fn get_bounded_json(client: &reqwest::Client, url: &str) -> Result<serde_j
         }
         raw.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&raw).context("could not parse Quiver API JSON")
+    Ok(raw)
 }
 
 async fn fetch_pages<T: DeserializeOwned>(
@@ -209,8 +213,8 @@ async fn fetch_pages<T: DeserializeOwned>(
     let mut cursor = String::new();
     for _ in 0..MAX_QUIVER_PAGES {
         let url = format!("{base}{path}?limit=100{cursor}");
-        let body = get_bounded_json(client, &url).await?;
-        let page: Page = serde_json::from_value(body).context("invalid Quiver page payload")?;
+        let raw = get_bounded_bytes(client, &url).await?;
+        let page: Page = serde_json::from_slice(&raw).context("invalid Quiver page payload")?;
         for item in page.items {
             if let Ok(parsed) = serde_json::from_value::<T>(item) {
                 out.push(parsed);
@@ -405,8 +409,8 @@ pub async fn fetch_quiver_release(
         bail!("invalid Quiver app slug");
     }
     let url = format!("{base}/apps/{slug}/releases?limit=1");
-    let body = get_bounded_json(client, &url).await?;
-    let page: Page = serde_json::from_value(body).context("invalid Quiver release payload")?;
+    let raw = get_bounded_bytes(client, &url).await?;
+    let page: Page = serde_json::from_slice(&raw).context("invalid Quiver release payload")?;
     let Some(first) = page.items.into_iter().next() else {
         return Ok(None);
     };

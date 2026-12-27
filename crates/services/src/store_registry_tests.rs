@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -439,7 +439,7 @@ fn copies_respects_non_auto_group_and_breaks_extension_ties_by_runner_id() {
         true,
         &[],
         &non_auto_group,
-        &HashMap::new(),
+        &[],
     );
     // ext_a and ext_b auto-group together with ext_a leading (alphabetical runner.id()),
     // while ext_no_group remains separate.

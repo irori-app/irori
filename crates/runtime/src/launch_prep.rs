@@ -14,10 +14,10 @@ use crate::runtimes::{self, RuntimeName};
 use crate::tools::{self, DxTool};
 use crate::wrappers::{self, WrapperParts};
 use crate::{
-    ACTIVE, LaunchFacts, MangoUse, Target, cnc_ddraw, dxmt, find_on_path, fingerprint, frame_limit,
-    gamescope_new_cli, graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env,
-    mangohud, metalfx, note, prefix_path, proxy_dlls, resolve_wine, sikarugir, umu, with_wine,
-    without_wine,
+    LaunchFacts, MangoUse, Target, cnc_ddraw, dxmt, find_on_path, frame_limit, gamescope_new_cli,
+    graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env, mangohud, metalfx, note,
+    perf_probes, prefix_path, proxy_dlls, record_active_prefix, resolve_wine, sikarugir, umu,
+    with_wine, without_wine,
 };
 
 /// The launch's frame limit and limiter ([`frame_limit`]), the settings
@@ -40,7 +40,7 @@ pub(crate) fn frame_limits(
         deck_game_mode,
         gamescope_session,
         hud_plan,
-        || find_on_path("mangohud").is_some() || find_on_path("mangoapp").is_some(),
+        || perf_probes::has_mangohud_bin() || find_on_path("mangoapp").is_some(),
     )
 }
 
@@ -149,6 +149,7 @@ pub(crate) async fn wrapper_parts(
     settings: &GameSettings,
     hud_plan: &hud::launch_env::HudLaunchPlan,
     limit_only: bool,
+    host: &HostEnv,
     ctx: Option<&OpContext>,
 ) -> Result<WrapperParts> {
     if !cfg!(target_os = "linux") {
@@ -183,7 +184,7 @@ pub(crate) async fn wrapper_parts(
         }
     }
     if settings.lsfg.active_layer() == Some(irori_core::FrameGenLayer::Mako) {
-        let bin = graphics::find_mako(&HostEnv::current(), &locations::home()).ok_or_else(|| {
+        let bin = graphics::find_mako(host, &locations::home()).ok_or_else(|| {
             anyhow!(
                 "MAKO frame generation is enabled, but neither `mako-launch` nor `mako-run` could be found on $PATH or in ~/.local/bin. Install MAKO Renderer, or choose lsfg-vk."
             )
@@ -308,7 +309,7 @@ pub(crate) async fn gather_facts(
         Gather::Launch(ctx) => Some(ctx),
         Gather::Preview => None,
     };
-    let mut parts = wrapper_parts(&adjusted, &hud_plan, mango.limit_only, ctx).await?;
+    let mut parts = wrapper_parts(&adjusted, &hud_plan, mango.limit_only, &host, ctx).await?;
     let vkbasalt_config = (cfg!(target_os = "linux") && adjusted.vkbasalt.is_active()).then(|| {
         irori_core::Paths::get()
             .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
@@ -456,9 +457,7 @@ async fn set_up_prefix(
 ) -> Result<(dxmt::Applied, metalfx::Applied, Vec<PrepareStep>)> {
     let mut steps = Vec::new();
     let effective = with_wine(settings, &wc.wine);
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    record_active_prefix(settings, wc.wine.clone(), wc.prefix.clone());
 
     if let Err(e) = sikarugir::ensure_for_wine(&wc.wine, ctx).await {
         if is_cancelled(&e) {

@@ -208,10 +208,10 @@ fn now_unix() -> i64 {
 }
 
 /// An Xbox network client for one Microsoft (Azure) app. Holds no tokens;
-/// cheap to clone.
+/// cheap to clone. The underlying `reqwest::Client` is initialized lazily on
+/// first network use.
 #[derive(Debug, Clone)]
 pub struct Client {
-    pub(crate) http: reqwest::Client,
     client_id: String,
     pub(crate) endpoints: Endpoints,
 }
@@ -223,17 +223,31 @@ impl Client {
 
     /// A client for other servers (a test server).
     pub fn with_endpoints(client_id: &str, endpoints: Endpoints) -> Result<Self> {
-        let http = reqwest::Client::builder()
+        Ok(Self {
+            client_id: client_id.trim().to_string(),
+            endpoints,
+        })
+    }
+
+    pub(crate) fn http(&self) -> Result<&'static reqwest::Client> {
+        static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if let Some(client) = HTTP.get() {
+            return Ok(client);
+        }
+        let _guard = INIT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(client) = HTTP.get() {
+            return Ok(client);
+        }
+        let client = reqwest::Client::builder()
             .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .build()
             .context("Could not set up the connection to the Xbox network")?;
-        Ok(Self {
-            http,
-            client_id: client_id.trim().to_string(),
-            endpoints,
-        })
+        Ok(HTTP.get_or_init(|| client))
     }
 
     /// The Microsoft sign-in page for `pkce`; it ends on [`REDIRECT_URL`]
@@ -260,7 +274,7 @@ impl Client {
         form.push(("client_id", self.client_id.as_str()));
         form.push(("scope", SCOPES));
         let resp = self
-            .http
+            .http()?
             .post(format!("{}/oauth20_token.srf", self.endpoints.login))
             .form(&form)
             .send()
@@ -317,7 +331,7 @@ impl Client {
 
     async fn x_token(&self, url: String, body: serde_json::Value) -> Result<XToken> {
         let resp = self
-            .http
+            .http()?
             .post(url)
             .header("x-xbl-contract-version", "1")
             .header("Accept", "application/json")
@@ -466,7 +480,7 @@ impl Client {
         );
         let hub: TitleHub = self
             .data(
-                self.http.get(url).query(&[("maxItems", "1000")]),
+                self.http()?.get(url).query(&[("maxItems", "1000")]),
                 session,
                 language,
                 "the title history",
@@ -485,7 +499,7 @@ impl Client {
         });
         let answer: serde_json::Value = self
             .data(
-                self.http
+                self.http()?
                     .post(format!("{}/batch", self.endpoints.userstats))
                     .json(&body),
                 session,
@@ -523,7 +537,7 @@ impl Client {
             }
             let page: AchievementPage = self
                 .data(
-                    self.http.get(&url).query(&query),
+                    self.http()?.get(&url).query(&query),
                     session,
                     language,
                     "achievements",

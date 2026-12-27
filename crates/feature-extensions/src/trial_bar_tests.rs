@@ -94,3 +94,57 @@ fn seed_peek_hides_compare_and_keep_buttons(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("trial-bar-compare").is_none());
     assert!(vcx.debug_bounds("trial-bar-keep").is_none());
 }
+
+#[gpui_kit::test]
+fn clear_idle_catalog_cache_drops_when_idle_and_keeps_during_active_trial(cx: &mut TestAppContext) {
+    use std::sync::OnceLock;
+
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let _dir = ROOT.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+        tmp
+    });
+
+    let catalog = Arc::new(irori_packs::VerifiedCatalog {
+        envelope: irori_packs::CatalogEnvelope {
+            key_id: "test-key".into(),
+            signature: String::new(),
+            payload: String::new(),
+        },
+        payload: irori_packs::CatalogPayload {
+            seq: 42,
+            issued_at: 0,
+            expires_at: i64::MAX,
+            key_id: "test-key".into(),
+            packs: Vec::new(),
+            revoked: Vec::new(),
+        },
+        verified_at: 100,
+    });
+
+    cx.update(|cx| {
+        set_cached_verified_catalog(Arc::clone(&catalog), None, cx);
+        assert!(cached_verified_catalog(cx).is_some());
+
+        // Active SeedPeek must keep verified_catalog intact across eviction.
+        ensure_runtime(cx).state.enter_seed_peek(
+            "community.ember-dusk".into(),
+            "Ember Dusk".into(),
+            "1.0.0".into(),
+        );
+        clear_idle_catalog_cache(cx);
+        assert!(
+            cached_verified_catalog(cx).is_some(),
+            "active Quick Peek must not lose verified_catalog"
+        );
+
+        // Once back to idle, clear_idle_catalog_cache drops verified_catalog.
+        ensure_runtime(cx).state = TrialBarState::default();
+        clear_idle_catalog_cache(cx);
+        assert!(
+            cached_verified_catalog(cx).is_none(),
+            "idle tray/route eviction must release cached verified_catalog"
+        );
+    });
+}

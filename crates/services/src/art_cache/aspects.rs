@@ -19,11 +19,17 @@ fn aspects_path_in(images_dir: &Path) -> PathBuf {
     images_dir.join("aspects.json")
 }
 
+fn is_hex_digest(s: &str) -> bool {
+    s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_valid_aspect_key(k: &str) -> bool {
+    is_hex_digest(k) || k.strip_prefix("logo:").is_some_and(is_hex_digest)
+}
+
 fn sanitize(raw: HashMap<String, f32>) -> HashMap<String, f32> {
     raw.into_iter()
-        .filter(|(k, v)| {
-            k.len() == 24 && k.bytes().all(|b| b.is_ascii_hexdigit()) && v.is_finite() && *v > 0.0
-        })
+        .filter(|(k, v)| is_valid_aspect_key(k) && v.is_finite() && *v > 0.0)
         .take(MAX_ASPECT_ENTRIES)
         .collect()
 }
@@ -43,7 +49,12 @@ pub fn load_aspects() -> HashMap<String, f32> {
 
 /// Atomically persist `aspects` under `images_dir/aspects.json`.
 fn save_aspects_to(images_dir: &Path, aspects: &HashMap<String, f32>) -> Result<()> {
-    let clean = sanitize(aspects.clone());
+    let clean: HashMap<&str, f32> = aspects
+        .iter()
+        .filter(|(k, v)| is_valid_aspect_key(k) && v.is_finite() && **v > 0.0)
+        .take(MAX_ASPECT_ENTRIES)
+        .map(|(k, &v)| (k.as_str(), v))
+        .collect();
     let path = aspects_path_in(images_dir);
     irori_core::json_store::write_compact(&path, &clean)
 }

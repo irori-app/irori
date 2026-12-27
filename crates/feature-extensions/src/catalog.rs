@@ -5,28 +5,33 @@
 mod render_helpers;
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
+};
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, canvas, div, px, rems, size,
 };
-use irori_packs::{AddonKind, CatalogEntryWithMetrics, RevocationSeverity, VerifiedCatalog};
+use irori_packs::{CatalogEntryWithMetrics, RevocationSeverity, VerifiedCatalog};
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, ModalShell, Pill, PillTone as Tone,
-    card, card_grid_capped, card_grid_columns, clamped_modal_width, filter_toolbar_bar,
-    icon_capsule, inline_empty_state, modal_title_with_icon, muted_sm, muted_xs, row_between,
-    segmented_pill, segmented_track, status_banner, title_sm, with_grid_arrows,
+    CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, Pill, PillTone as Tone, card,
+    card_grid_columns, filter_toolbar_bar, icon_capsule, inline_empty_state, muted_xs, row_between,
+    segmented_pill, segmented_track, status_banner, title_sm,
 };
-use irori_ui::focus_zones::{grid_card_focus, sync_focus_handles};
+use irori_ui::focus_zones::{
+    Direction, focus_first_in_container, grid_card_focus, grid_step, sync_focus_handles,
+};
 use irori_ui::hooks::{CacheableTabHandle, PackApplyCallbacks};
-use irori_ui::i18n::{LanguageStamp, format_int, language, t, t_args};
+use irori_ui::i18n::{LanguageStamp, format_int, language, t};
 use irori_ui::surface::hairline;
 
 use crate::state::catalog_state::{
@@ -37,9 +42,10 @@ use crate::trial_bar::{
     CatalogRefreshOutcome, cached_verified_catalog, current_trial_state, ensure_runtime,
     fetch_and_verify_catalog, set_cached_verified_catalog,
 };
+pub use render_helpers::open_addon_preview;
 use render_helpers::{
-    ActionCtx, author_copy, build_entry_actions, filter_meta, render_badges_row,
-    render_entry_header_strip, render_metrics_cluster, render_preview_body, revocation_copy,
+    ActionCtx, CatalogDerivedCache, author_copy, build_entry_actions, filter_meta,
+    render_badges_row, render_entry_header_strip, render_metrics_cluster, revocation_copy,
     sort_label, status_banner_spec,
 };
 
@@ -136,11 +142,12 @@ impl Render for ManageAddonsHubView {
                     div()
                         .id("addons-catalog-scroll")
                         .flex_1()
+                        .w_full()
+                        .h_full()
                         .min_w_0()
                         .min_h_0()
-                        .overflow_y_scrollbar()
                         .px_5()
-                        .pb_10()
+                        .pb_4()
                         .child(c)
                         .into_any_element()
                 })
@@ -177,8 +184,15 @@ pub fn extensions_manage_tab_handle(
     }
 }
 
+const CARD_MIN_REM: f32 = 18.5;
+const CARD_MAX_COLS: u16 = 5;
+const CARD_GAP_REM: f32 = 0.75;
+/// Fixed virtualized row height (card height plus vertical gap) sized with
+/// headroom for wrapped DE/FR/RU badges and footer actions across narrow,
+/// 16:10, and ultrawide viewports.
+const CARD_ROW_HEIGHT_REM: f32 = 17.0;
+
 /// GPUI view browsing signed community themes, packs, and extensions.
-#[derive(Default)]
 pub struct CatalogBrowserView {
     pub state: CatalogState,
     pack_apply: PackApplyCallbacks,
@@ -187,9 +201,40 @@ pub struct CatalogBrowserView {
     search_input: Option<Entity<InputState>>,
     search_open: bool,
     grid_width: Rc<Cell<Pixels>>,
+    scroll: VirtualListScrollHandle,
     card_focus_handles: Vec<FocusHandle>,
+    derived: CatalogDerivedCache,
+    cached_row_sizes: Rc<Vec<Size<Pixels>>>,
+    cached_cols: usize,
+    cached_rem: Pixels,
+    cached_locale: String,
+    cached_trial: TrialBarState,
     lang_stamp: LanguageStamp,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Default for CatalogBrowserView {
+    fn default() -> Self {
+        Self {
+            state: CatalogState::default(),
+            pack_apply: PackApplyCallbacks::default(),
+            source: CatalogSourceConfig::default(),
+            verified_catalog: None,
+            search_input: None,
+            search_open: false,
+            grid_width: Rc::new(Cell::new(px(0.))),
+            scroll: VirtualListScrollHandle::new(),
+            card_focus_handles: Vec::new(),
+            derived: CatalogDerivedCache::default(),
+            cached_row_sizes: Rc::default(),
+            cached_cols: 1,
+            cached_rem: px(0.),
+            cached_locale: String::new(),
+            cached_trial: TrialBarState::default(),
+            lang_stamp: LanguageStamp::default(),
+            _subscriptions: Vec::new(),
+        }
+    }
 }
 
 impl CatalogBrowserView {
@@ -238,6 +283,7 @@ impl CatalogBrowserView {
                 if this.state.query.is_empty() {
                     this.search_open = false;
                 }
+                this.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 cx.notify();
             }
         });
@@ -288,13 +334,15 @@ impl CatalogBrowserView {
     fn render_toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ent = cx.entity().clone();
         let has_any = !self.state.entries.is_empty();
-        let tab_items = CatalogTargetFilter::ALL.into_iter().map(|f| {
-            let n = self.state.count_for_filter(f);
-            let b = (n > 0 && has_any).then(|| format_int(n as u64).into());
-            let (lbl, icon) = filter_meta(f);
-            let tab = CapsuleTab::new(lbl).icon(icon).opt_badge(b);
-            tab.debug_selector(f.selector())
-        });
+        let tab_items = CatalogTargetFilter::ALL
+            .into_iter()
+            .zip(self.derived.counts)
+            .map(|(f, n)| {
+                let b = (n > 0 && has_any).then(|| format_int(n as u64).into());
+                let (lbl, icon) = filter_meta(f);
+                let tab = CapsuleTab::new(lbl).icon(icon).opt_badge(b);
+                tab.debug_selector(f.selector())
+            });
         let tabs = CapsuleTabs::new("addons-catalog-targets")
             .selected_index(self.state.target.index())
             .children(tab_items)
@@ -303,6 +351,7 @@ impl CatalogBrowserView {
                 ent.update(cx, |s, cx| {
                     if s.state.target != next {
                         s.state.target = next;
+                        s.scroll.scroll_to_item(0, ScrollStrategy::Top);
                         cx.notify();
                     }
                 });
@@ -365,6 +414,7 @@ impl CatalogBrowserView {
                     ent.update(cx, |s, cx| {
                         if s.state.sort != sort {
                             s.state.sort = sort;
+                            s.scroll.scroll_to_item(0, ScrollStrategy::Top);
                             cx.notify();
                         }
                     });
@@ -503,12 +553,100 @@ impl CatalogBrowserView {
             .id(id)
             .debug_selector(move || format!("catalog-card-{cid}"));
         let body = el
+            .h_full()
             .p_3p5()
             .gap_2p5()
             .justify_between()
             .child(top)
             .child(foot);
         grid_card_focus(body, focus).into_any_element()
+    }
+
+    fn render_virtual_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let cols = self.cached_cols.max(1);
+        let col_u16 = u16::try_from(cols).unwrap_or(CARD_MAX_COLS);
+        range
+            .filter_map(|row_ix| {
+                let start = row_ix.checked_mul(cols)?;
+                if start >= self.derived.visible.len() {
+                    return None;
+                }
+                let end = (start + cols).min(self.derived.visible.len());
+                let mut cards = Vec::with_capacity(cols);
+                for visible_ix in start..end {
+                    let entry_ix = *self.derived.visible.get(visible_ix)?;
+                    let item = self.state.entries.get(entry_ix)?;
+                    let focus = self.card_focus_handles.get(visible_ix)?;
+                    cards.push(self.render_card(
+                        item,
+                        focus,
+                        &self.cached_trial,
+                        &self.cached_locale,
+                        cx,
+                    ));
+                }
+                Some(
+                    div()
+                        .w_full()
+                        .h(rems(CARD_ROW_HEIGHT_REM))
+                        .pb(rems(CARD_GAP_REM))
+                        .child(
+                            div()
+                                .w_full()
+                                .h_full()
+                                .grid()
+                                .grid_cols(col_u16)
+                                .gap(rems(CARD_GAP_REM))
+                                .children(cards),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    fn handle_virtual_grid_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let dir = match event.keystroke.key.as_str() {
+            "up" => Direction::Up,
+            "down" => Direction::Down,
+            "left" => Direction::Left,
+            "right" => Direction::Right,
+            _ => return,
+        };
+        let Some(current) = self
+            .card_focus_handles
+            .iter()
+            .position(|h| h.contains_focused(window, cx))
+        else {
+            return;
+        };
+        let cols = self.cached_cols.max(1);
+        let Some(next_ix) = grid_step(current, self.card_focus_handles.len(), cols, dir) else {
+            return;
+        };
+        let Some(target) = self.card_focus_handles.get(next_ix).cloned() else {
+            return;
+        };
+        self.scroll
+            .scroll_to_item(next_ix / cols, ScrollStrategy::Nearest);
+        if !focus_first_in_container(&target, window, cx) {
+            target.focus(window, cx);
+            let defer_target = target.clone();
+            window.defer(cx, move |w, cx| {
+                if defer_target.is_focused(w) && !focus_first_in_container(&defer_target, w, cx) {
+                    defer_target.focus(w, cx);
+                }
+            });
+        }
+        cx.stop_propagation();
     }
 }
 
@@ -526,18 +664,21 @@ impl Render for CatalogBrowserView {
             self.state.sync_trial_bar(live_trial.clone());
         }
         let locale = language();
-        let visible: Vec<_> = self
-            .state
-            .visible_entries_for_locale(&locale)
-            .into_iter()
-            .cloned()
-            .collect();
-        sync_focus_handles(&mut self.card_focus_handles, visible.len(), false, cx);
+        self.derived.sync(&self.state, &locale);
+        self.cached_locale = locale;
+        self.cached_trial = live_trial;
+        sync_focus_handles(
+            &mut self.card_focus_handles,
+            self.derived.visible.len(),
+            false,
+            cx,
+        );
         let (toolbar, banners) = (self.render_toolbar(window, cx), self.render_banners(cx));
-        let body: AnyElement = if self.state.status.is_loading() && visible.is_empty() {
+        let body: AnyElement = if self.state.status.is_loading() && self.derived.visible.is_empty()
+        {
             let msg = t("manage.addons.catalog.loading");
             inline_empty_state(I::RefreshCw, msg, None, cx).into_any_element()
-        } else if visible.is_empty() {
+        } else if self.derived.visible.is_empty() {
             let msg = if self.state.entries.is_empty() {
                 t("manage.addons.catalog.empty_catalog")
             } else {
@@ -545,86 +686,63 @@ impl Render for CatalogBrowserView {
             };
             inline_empty_state(I::Package, msg, None, cx).into_any_element()
         } else {
-            let handles = self.card_focus_handles.clone();
-            let cards: Vec<_> = visible
-                .iter()
-                .zip(handles.iter())
-                .map(|(it, f)| self.render_card(it, f, &live_trial, &locale, cx))
-                .collect();
-            let cols = card_grid_columns(&self.grid_width, 18.5, 5, window);
-            let grid = card_grid_capped(&self.grid_width, 18.5, 5, cards, window);
-            with_grid_arrows(grid, handles, cols, true).into_any_element()
+            let cols = card_grid_columns(&self.grid_width, CARD_MIN_REM, CARD_MAX_COLS, window);
+            let row_count = self.derived.visible.len().div_ceil(cols);
+            let rem = window.rem_size();
+            if self.cached_row_sizes.len() != row_count || (self.cached_rem - rem).abs() > px(0.01)
+            {
+                let row_size = size(px(0.), rem * CARD_ROW_HEIGHT_REM);
+                self.cached_row_sizes = Rc::new(vec![row_size; row_count]);
+                self.cached_rem = rem;
+            }
+            self.cached_cols = cols;
+            let width_cell = self.grid_width.clone();
+            let measure = canvas(
+                move |bounds, window, _| {
+                    if (width_cell.get() - bounds.size.width).abs() > px(0.5) {
+                        width_cell.set(bounds.size.width);
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full();
+            let list = v_virtual_list(
+                cx.entity(),
+                "addons-catalog-virtual-grid",
+                self.cached_row_sizes.clone(),
+                |this, range, _, cx| this.render_virtual_rows(range, cx),
+            )
+            .track_scroll(&self.scroll)
+            .size_full();
+            div()
+                .relative()
+                .flex_1()
+                .w_full()
+                .h_full()
+                .min_w_0()
+                .min_h_0()
+                .on_key_down(cx.listener(Self::handle_virtual_grid_key))
+                .child(measure)
+                .child(list)
+                .vertical_scrollbar(&self.scroll)
+                .into_any_element()
         };
         v_flex()
             .id("addons-catalog-browser")
             .debug_selector(|| "addons-catalog-browser".into())
+            .flex_1()
             .w_full()
+            .h_full()
             .min_w_0()
+            .min_h_0()
             .gap_3()
-            .child(toolbar)
-            .children(banners)
+            .child(div().flex_shrink_0().child(toolbar))
+            .children(banners.into_iter().map(|b| div().flex_shrink_0().child(b)))
             .child(body)
     }
-}
-
-/// Open preview/consent UI for `irori://addon/<id>` from the cached verified
-/// catalog without silently installing.
-pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
-    let width = clamped_modal_width(34.0, window);
-    let catalog = cached_verified_catalog(cx);
-    let pack_apply = irori_ui::hooks::pack_apply_callbacks(cx);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let entry = catalog
-            .as_ref()
-            .and_then(|c| c.payload.find_pack(&addon_id))
-            .cloned();
-        let crit = catalog.as_ref().zip(entry.as_ref()).and_then(|(c, e)| {
-            irori_packs::find_critical_revocation(&e.id, &e.version, &c.payload.revoked).cloned()
-        });
-        let title = entry
-            .as_ref()
-            .map(|e| SharedString::from(e.name.clone()))
-            .unwrap_or_else(|| t("manage.addons.catalog.preview_title"));
-        let is_ext = entry
-            .as_ref()
-            .is_some_and(|e| e.kind == AddonKind::Extension);
-        let icon = if is_ext { I::Puzzle } else { I::Palette };
-        let tone = if crit.is_some() {
-            Tone::Danger
-        } else {
-            Tone::Primary
-        };
-        let clbl = t("manage.addons.catalog.preview_close");
-        let close = CapsuleBtn::ghost("addon-preview-close", clbl)
-            .on_press(|_, w, cx| w.close_dialog(cx))
-            .into_any_element();
-        let (body, footer) = match entry {
-            Some(e) => {
-                let ctx = ActionCtx {
-                    is_critical: crit.is_some(),
-                    trial: current_trial_state(cx),
-                    catalog: catalog.clone(),
-                    trust_root: None,
-                    pack_apply: pack_apply.clone(),
-                    view: None,
-                    in_dialog: true,
-                };
-                let mut actions = vec![close];
-                actions.extend(build_entry_actions(&e, ctx));
-                (render_preview_body(&e, crit.as_ref(), cx), actions)
-            }
-            None => {
-                let msg = t_args(
-                    "manage.addons.catalog.preview_not_loaded",
-                    &[("id", &addon_id)],
-                );
-                (muted_sm(msg, cx).into_any_element(), vec![close])
-            }
-        };
-        let hdr = modal_title_with_icon(icon, tone, title, cx);
-        let shell = ModalShell::new(body).footer_actions(footer);
-        dialog.title(hdr).w(width).child(shell)
-    });
 }
 
 #[cfg(test)]

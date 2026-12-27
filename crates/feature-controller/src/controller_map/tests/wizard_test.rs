@@ -253,3 +253,83 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
         assert_eq!(panel.read(cx).calibrate.tested_count(), 0);
     });
 }
+
+#[gpui_kit::test]
+fn calibration_wizard_stops_repeating_animations_under_reduce_motion_and_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_host(cx);
+    let pad = gamepad::ControllerInfo::new(
+        "Test Xbox Pad",
+        ControllerKind::Xbox,
+        Some(0x045e),
+        Some(0x0b12),
+    );
+    let identity = pad.identity();
+
+    // Under reduce_motion, neither the pulse ring nor live dot schedules repeating frames.
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let wizard = cx
+        .update_window(handle, |_, window, cx| {
+            let view = wizard::open_calibration_wizard(pad.clone(), window, cx);
+            window.refresh();
+            let _ = window.draw(cx);
+            view
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+        assert_eq!(
+            window.simulate_next_frame(cx),
+            0,
+            "reduce_motion must disable repeating pulse animations in CalibrationWizard"
+        );
+    })
+    .unwrap();
+
+    // With motion enabled, let one-shot wall-clock entrance animations (240ms)
+    // complete; repeating pulse animations must still request frames.
+    cx.update(|cx| cx.set_reduce_motion(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(280));
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.simulate_next_frame(cx);
+        window.refresh();
+        let _ = window.draw(cx);
+        assert!(
+            window.simulate_next_frame(cx) > 0,
+            "active capture step should keep animating pulse when reduce_motion is off"
+        );
+    })
+    .unwrap();
+
+    // Feed physical DPadUp without advancing ADVANCE_DELAY so `confirmed` is active.
+    cx.update(|cx| {
+        assert!(gamepad::dispatch_raw_button_for(
+            PadButton::DPadUp,
+            ControllerKind::Xbox,
+            identity,
+            cx,
+        ));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        // Flush any frame callbacks queued before `confirmed`, then redraw in confirmed state.
+        let _ = window.simulate_next_frame(cx);
+        window.refresh();
+        let _ = window.draw(cx);
+        assert_eq!(
+            window.simulate_next_frame(cx),
+            0,
+            "confirmed step must stop repeating pulse animation"
+        );
+        wizard.update(cx, |w, cx| w.cancel(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+}

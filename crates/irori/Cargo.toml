@@ -153,7 +153,6 @@ uuid = { workspace = true, features = ["v5"] }
 libc = "0.2"
 image.workspace = true
 resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
-zstd.workspace = true
 
 [dev-dependencies]
 irori-helper-ipc.workspace = true
@@ -190,9 +189,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
 ] }
-
-[build-dependencies]
-zstd.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true

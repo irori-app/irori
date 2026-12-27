@@ -770,3 +770,54 @@ fn excerpt_is_bounded_and_does_not_substitute_unrelated_links() {
         241
     );
 }
+
+#[test]
+fn detect_cache_reuses_same_key_and_invalidates_on_env_change() {
+    use std::ffi::OsString;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cache = parking_lot::Mutex::new(None);
+    let calls = AtomicUsize::new(0);
+    let base_key = super::DetectCacheKey {
+        exe: Some(PathBuf::from("/opt/irori/irori")),
+        flatpak_id: None,
+        explanation: None,
+        appimage: None,
+        appdir: None,
+        portable: false,
+    };
+
+    let (k1, _) = super::detect_cached_with(&cache, base_key.clone(), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        (InstallKind::Manual, None)
+    });
+    assert_eq!(k1, InstallKind::Manual);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Same key hits cache without re-probing.
+    let (k2, _) = super::detect_cached_with(&cache, base_key.clone(), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        (InstallKind::Flatpak, None)
+    });
+    assert_eq!(k2, InstallKind::Manual);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Changing FLATPAK_ID, IRORI_UPDATE_EXPLANATION, or APPIMAGE invalidates immediately.
+    let mut flatpak_key = base_key.clone();
+    flatpak_key.flatpak_id = Some(OsString::from("app.irori.Irori"));
+    let (k3, _) = super::detect_cached_with(&cache, flatpak_key, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        (InstallKind::Flatpak, None)
+    });
+    assert_eq!(k3, InstallKind::Flatpak);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    let mut explain_key = base_key;
+    explain_key.explanation = Some(OsString::from("Managed by distro"));
+    let (k4, _) = super::detect_cached_with(&cache, explain_key, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        (InstallKind::Packaged("Managed by distro".into()), None)
+    });
+    assert_eq!(k4, InstallKind::Packaged("Managed by distro".into()));
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}

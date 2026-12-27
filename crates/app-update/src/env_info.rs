@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app_update::{InstallKind, SystemPackageManager};
-use crate::self_update::{self, SelfUpdateChannel};
+use crate::self_update::SelfUpdateChannel;
 
 /// Immutable startup facts cached in a lock-free [`OnceLock`].
 #[derive(Debug, Clone)]
@@ -306,11 +306,8 @@ fn materialize(base: &BaseEnv) -> DiagnosticEnv {
 }
 
 fn probe_current() -> BaseEnv {
-    let install_kind = InstallKind::detect();
-    let self_update_channel = (install_kind == InstallKind::Manual)
-        .then(self_update::detect)
-        .flatten()
-        .map(|layout| layout.channel());
+    let (install_kind, layout) = crate::app_update::detect_install_and_layout();
+    let self_update_channel = layout.map(|l| l.channel());
     let portable = irori_core::paths::is_portable();
     let (os, kernel, desktop) = probe_os_and_desktop();
     BaseEnv {

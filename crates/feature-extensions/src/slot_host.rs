@@ -127,17 +127,35 @@ pub fn build_slot_action_params(
 
 type ExtStateSnapshot = (bool, Vec<String>, Vec<String>);
 
+const ALL_SLOT_BITS: u8 = 0x0F;
+
+fn slot_bit(slot: UiSlotKind) -> u8 {
+    match slot {
+        UiSlotKind::GameCardBadge => 1 << 0,
+        UiSlotKind::SidebarPage => 1 << 1,
+        UiSlotKind::BigpictureShelf => 1 << 2,
+        UiSlotKind::GamePageSection => 1 << 3,
+    }
+}
+
 /// Observable GPUI model notifying views on slot fetch completion or invalidation.
 pub struct SlotHostModel {
     pub cache: Arc<SlotCache>,
     pub generation: u64,
     last_ext_state: ExtStateSnapshot,
+    /// Cached bitmask of [`UiSlotKind`] values that have at least one enabled,
+    /// non-auto-disabled extension (failing open for unregistered extensions).
+    potential_mask: u8,
 }
 
 impl SlotHostModel {
     fn bump(&mut self, cx: &mut Context<Self>) {
         self.generation = self.generation.wrapping_add(1);
         cx.notify();
+    }
+
+    fn has_potential_slot(&self, slot: UiSlotKind) -> bool {
+        (self.potential_mask & slot_bit(slot)) != 0
     }
 }
 
@@ -181,19 +199,57 @@ fn current_library_revision(cx: &App) -> u64 {
     }
 }
 
-fn cached_slot_sections(
-    slot: UiSlotKind,
-    scope_key: &str,
-    cx: &App,
-) -> Option<Vec<RenderedSlotSection>> {
-    let global = cx.try_global::<SlotHostGlobal>()?;
-    let key = SlotCacheKey::new(slot, scope_key, current_library_revision(cx));
-    global.model.read(cx).cache.get_entry(&key)
-}
-
 fn game_title(id: &GameId, cx: &App) -> Option<String> {
     cx.try_global::<AppState>()
         .and_then(|_| backend(cx).game(id).map(|g| g.title.clone()))
+}
+
+fn compute_potential_slot_mask(cx: &App) -> u8 {
+    if cx.try_global::<AppState>().is_none() {
+        return 0;
+    }
+    let b = backend(cx);
+    if b.ext_host.is_suppressed() {
+        return 0;
+    }
+    let app = b.settings.app();
+    let enabled = &app.enabled_extensions;
+    if !has_potential_ui_slot_extensions(&b.ext_host, enabled) {
+        return 0;
+    }
+    let candidates = b.ext_host.enabled_extensions_with(enabled);
+    let mut mask = 0u8;
+    for id in &candidates {
+        if b.ext_host.is_auto_disabled(id) {
+            continue;
+        }
+        match b.ext_host.registered_manifest(&WorkerKey::default_slot(id)) {
+            Some(manifest) => {
+                for slot in [
+                    UiSlotKind::GameCardBadge,
+                    UiSlotKind::SidebarPage,
+                    UiSlotKind::BigpictureShelf,
+                    UiSlotKind::GamePageSection,
+                ] {
+                    if manifest
+                        .permissions
+                        .ui_slots
+                        .iter()
+                        .any(|s| s == slot.as_str())
+                    {
+                        mask |= slot_bit(slot);
+                    }
+                }
+            }
+            // Not yet registered in the pool: fail open for all slots pending
+            // lazy ConsentStore verification off-thread.
+            None => return ALL_SLOT_BITS,
+        }
+        if mask == ALL_SLOT_BITS {
+            break;
+        }
+    }
+    mask
 }
 
 /// Lock-light, zero-I/O check indicating whether `slot` has any potentially
@@ -201,27 +257,28 @@ fn game_title(id: &GameId, cx: &App) -> Option<String> {
 /// extensions are enabled, or when every enabled extension is already
 /// registered without declaring `slot` (or auto-disabled).
 pub fn has_potential_slot_extension(slot: UiSlotKind, cx: &App) -> bool {
-    if cx.try_global::<AppState>().is_none() {
-        return false;
-    }
-    let b = backend(cx);
-    let enabled = enabled_extension_ids(cx);
-    if !has_potential_ui_slot_extensions(&b.ext_host, &enabled) {
-        return false;
-    }
-    let candidates = b.ext_host.enabled_extensions_with(&enabled);
-    let slot_name = slot.as_str();
-    candidates.iter().any(|id| {
-        if b.ext_host.is_auto_disabled(id) {
-            return false;
+    (compute_potential_slot_mask(cx) & slot_bit(slot)) != 0
+}
+
+/// Recompute the cached O(1) potential-slot bitmask (call after out-of-band
+/// extension registration, auto-disable changes, dev-session grants, or
+/// `TrialRuntime` state transitions).
+pub fn refresh_potential_slots(cx: &mut App) {
+    let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) else {
+        return;
+    };
+    let next_ext = current_ext_state(cx);
+    let mask = compute_potential_slot_mask(cx);
+    model.update(cx, |m, cx| {
+        let ext_changed = m.last_ext_state != next_ext;
+        m.potential_mask = mask;
+        if ext_changed {
+            m.last_ext_state = next_ext;
+            m.cache.invalidate_on_extension_toggle();
+            m.bump(cx);
+            cx.refresh_windows();
         }
-        match b.ext_host.registered_manifest(&WorkerKey::default_slot(id)) {
-            Some(manifest) => manifest.permissions.ui_slots.iter().any(|s| s == slot_name),
-            // Not yet registered in the pool: may be an installed extension
-            // pending lazy ConsentStore verification off-thread.
-            None => true,
-        }
-    })
+    });
 }
 
 /// Ensure the per-app [`SlotCache`] and reactive invalidation observers
@@ -234,10 +291,12 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
     let cache = Arc::new(SlotCache::new());
     cache.invalidate(current_library_revision(cx));
     let last_ext_state = current_ext_state(cx);
+    let potential_mask = compute_potential_slot_mask(cx);
     let model = cx.new(|_| SlotHostModel {
         cache: Arc::clone(&cache),
         generation: 0,
         last_ext_state,
+        potential_mask,
     });
 
     let mut subs = Vec::new();
@@ -245,7 +304,9 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
         let (lib_e, m_lib) = (models(cx).library.clone(), model.clone());
         subs.push(cx.observe(&lib_e, move |lib, cx| {
             let rev = lib.read(cx).snapshot.revision;
+            let mask = compute_potential_slot_mask(cx);
             m_lib.update(cx, |m, cx| {
+                m.potential_mask = mask;
                 if m.cache.revision() != rev {
                     m.cache.invalidate(rev);
                     m.bump(cx);
@@ -256,7 +317,9 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
         let (set_e, m_set) = (models(cx).settings.clone(), model.clone());
         subs.push(cx.observe(&set_e, move |_, cx| {
             let ext = current_ext_state(cx);
+            let mask = compute_potential_slot_mask(cx);
             m_set.update(cx, |m, cx| {
+                m.potential_mask = mask;
                 if m.last_ext_state != ext {
                     m.last_ext_state = ext;
                     m.cache.invalidate_on_extension_toggle();
@@ -277,12 +340,47 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
 pub fn invalidate_slots(cx: &mut App) {
     let model = install_slot_host(cx);
     let next_ext = current_ext_state(cx);
+    let mask = compute_potential_slot_mask(cx);
     model.update(cx, |m, cx| {
         m.last_ext_state = next_ext;
+        m.potential_mask = mask;
         m.cache.invalidate_on_extension_toggle();
         m.bump(cx);
         cx.refresh_windows();
     });
+}
+
+/// Drop cached declarative UI slot outputs without notifying or tearing down
+/// observers (used during tray hide and background memory reclamation).
+pub fn clear_slot_cache(cx: &mut App) {
+    if let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) {
+        model.update(cx, |m, _| {
+            m.cache.invalidate_on_extension_toggle();
+        });
+    }
+}
+
+/// True when `sidebar_page` slots are still being fetched asynchronously for
+/// the current library revision (e.g. immediately after tray reopen or
+/// background cache eviction), so the shell should keep `ActiveAddonPage`
+/// selected until the fetch finishes.
+pub fn is_sidebar_page_loading(cx: &App) -> bool {
+    if is_ext_suppressed(cx) {
+        return false;
+    }
+    if let Some(global) = cx.try_global::<SlotHostGlobal>() {
+        let model = global.model.read(cx);
+        let rev = current_library_revision(cx);
+        if model
+            .cache
+            .get_arc(UiSlotKind::SidebarPage, "", rev)
+            .is_some()
+        {
+            return false;
+        }
+        return model.has_potential_slot(UiSlotKind::SidebarPage);
+    }
+    has_potential_slot_extension(UiSlotKind::SidebarPage, cx)
 }
 
 fn spawn_slot_fetch(
@@ -331,12 +429,21 @@ fn spawn_slot_fetch(
                 tracing::warn!(error = %err, "background ui.slot fetch task failed");
                 Vec::new()
             });
-            if cache.finish_fetch(key, epoch, fetched) {
+            let inserted = cache.finish_fetch(key, epoch, fetched);
+            cx.update(|cx| {
+                // Recompute potential-slot mask after fetch completion so lazy
+                // manifest registration or kill-switch auto-disables take effect.
+                let mask = compute_potential_slot_mask(cx);
+                let next_ext = current_ext_state(cx);
                 model.update(cx, |m, cx| {
-                    m.bump(cx);
-                    cx.refresh_windows();
+                    m.potential_mask = mask;
+                    m.last_ext_state = next_ext;
+                    if inserted {
+                        m.bump(cx);
+                        cx.refresh_windows();
+                    }
                 });
-            }
+            });
         })
         .detach();
     true
@@ -349,7 +456,11 @@ pub fn request_slot_fetch(
     library_revision: u64,
     cx: &mut App,
 ) -> bool {
-    if !has_potential_slot_extension(req.slot, cx) {
+    let mask = compute_potential_slot_mask(cx);
+    if let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) {
+        model.update(cx, |m, _| m.potential_mask = mask);
+    }
+    if (mask & slot_bit(req.slot)) == 0 {
         return false;
     }
     let model = install_slot_host(cx);
@@ -404,15 +515,33 @@ fn cached_or_fetch(
     game: Option<&GameId>,
     scope_key: &str,
     cx: &App,
-) -> Vec<RenderedSlotSection> {
+) -> Option<Arc<[RenderedSlotSection]>> {
     if is_ext_suppressed(cx) {
-        return Vec::new();
+        return None;
     }
-    if let Some(sections) = cached_slot_sections(slot, scope_key, cx) {
-        return sections;
+    if let Some(global) = cx.try_global::<SlotHostGlobal>() {
+        let model = global.model.read(cx);
+        let cache_empty = model.cache.is_empty_fast();
+        if !cache_empty {
+            let rev = current_library_revision(cx);
+            if let Some(sections) = model.cache.get_arc(slot, scope_key, rev) {
+                return Some(sections);
+            }
+        }
+        if !model.has_potential_slot(slot) {
+            return None;
+        }
+        let req = SlotFetchRequest {
+            slot,
+            game: game.cloned(),
+            title: game.map(|g| game_title(g, cx).unwrap_or_else(|| g.app_name.to_string())),
+        };
+        let rev = current_library_revision(cx);
+        spawn_slot_fetch(global.model.clone(), req, scope_key.to_owned(), rev, cx);
+        return None;
     }
     if !has_potential_slot_extension(slot, cx) {
-        return Vec::new();
+        return None;
     }
     let req = SlotFetchRequest {
         slot,
@@ -420,25 +549,36 @@ fn cached_or_fetch(
         title: game.map(|g| game_title(g, cx).unwrap_or_else(|| g.app_name.to_string())),
     };
     let scope = scope_key.to_owned();
-    if let Some(global) = cx.try_global::<SlotHostGlobal>() {
-        let rev = current_library_revision(cx);
-        spawn_slot_fetch(global.model.clone(), req, scope, rev, cx);
-    } else {
-        cx.to_async()
-            .spawn(async move |cx| {
-                cx.update(|cx| {
-                    let rev = current_library_revision(cx);
-                    request_slot_fetch(req, scope, rev, cx);
-                });
-            })
-            .detach();
-    }
-    Vec::new()
+    cx.to_async()
+        .spawn(async move |cx| {
+            cx.update(|cx| {
+                let rev = current_library_revision(cx);
+                request_slot_fetch(req, scope, rev, cx);
+            });
+        })
+        .detach();
+    None
 }
 
 /// Render cached `game_card_badge` declarative elements for `id` (zero IPC on the UI thread).
 pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
-    cached_or_fetch(UiSlotKind::GameCardBadge, Some(id), &id.key(), cx)
+    if is_ext_suppressed(cx) {
+        return Vec::new();
+    }
+    // O(1) zero-allocation fast path: skip `id.key()` String allocation when no
+    // badge entries are cached and no extension can supply `game_card_badge`.
+    if let Some(global) = cx.try_global::<SlotHostGlobal>() {
+        let m = global.model.read(cx);
+        if m.cache.is_empty_fast() && !m.has_potential_slot(UiSlotKind::GameCardBadge) {
+            return Vec::new();
+        }
+    }
+    let scope_key = id.key();
+    let Some(sections) = cached_or_fetch(UiSlotKind::GameCardBadge, Some(id), &scope_key, cx)
+    else {
+        return Vec::new();
+    };
+    sections
         .iter()
         .filter_map(|sec| {
             let widget = ui_slot_node_to_widget(&sec.node)?;
@@ -548,11 +688,13 @@ impl SidebarSlotPageView {
 impl Render for SidebarSlotPageView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rev = current_library_revision(cx);
-        let key = SlotCacheKey::new(UiSlotKind::SidebarPage, "", rev);
         let cached = if is_ext_suppressed(cx) {
             None
         } else {
-            install_slot_host(cx).read(cx).cache.get_entry(&key)
+            install_slot_host(cx)
+                .read(cx)
+                .cache
+                .get_arc(UiSlotKind::SidebarPage, "", rev)
         };
         let loading = cached.is_none() && has_potential_slot_extension(UiSlotKind::SidebarPage, cx);
         if loading {
@@ -598,17 +740,20 @@ impl Render for SidebarSlotPageView {
 
 /// Return declarative `sidebar_page` entries from the non-blocking [`SlotCache`].
 pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
-    cached_or_fetch(UiSlotKind::SidebarPage, None, "", cx)
-        .into_iter()
+    let Some(sections) = cached_or_fetch(UiSlotKind::SidebarPage, None, "", cx) else {
+        return Vec::new();
+    };
+    sections
+        .iter()
         .map(|sec| {
             let title: SharedString = if sec.ext_name.trim().is_empty() {
                 sec.ext_id.clone().into()
             } else {
-                sec.ext_name.into()
+                sec.ext_name.clone().into()
             };
             let (id, label) = (sec.ext_id.clone(), title.clone());
             AddonSidebarEntry {
-                ext_id: sec.ext_id,
+                ext_id: sec.ext_id.clone(),
                 title,
                 render_page: Rc::new(move |_, cx| {
                     let (ext_id, title) = (id.clone(), label.clone());
@@ -631,10 +776,10 @@ pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
 
 /// Return cached `bigpicture_shelf` data contributed by enabled extensions.
 pub fn bp_extension_shelves(cx: &App) -> Vec<AddonBpShelf> {
-    cached_or_fetch(UiSlotKind::BigpictureShelf, None, "", cx)
-        .iter()
-        .filter_map(extract_bp_shelf)
-        .collect()
+    let Some(sections) = cached_or_fetch(UiSlotKind::BigpictureShelf, None, "", cx) else {
+        return Vec::new();
+    };
+    sections.iter().filter_map(extract_bp_shelf).collect()
 }
 
 #[cfg(test)]

@@ -508,6 +508,7 @@ pub struct CatalogState {
     pub last_verified_at: Option<i64>,
     pub active_trial_bar: Option<TrialBarSnapshot>,
     pub trial_bar: TrialBarState,
+    pub(crate) data_revision: u64,
 }
 
 impl CatalogState {
@@ -526,6 +527,7 @@ impl CatalogState {
         self.last_verified_at = Some(verified.verified_at);
         self.offline = false;
         self.status = CatalogStatus::Ready;
+        self.data_revision = self.data_revision.wrapping_add(1);
     }
 
     /// Update anonymous download and upvote counts from an unsigned
@@ -536,6 +538,7 @@ impl CatalogState {
                 item.metrics = counts;
             }
         }
+        self.data_revision = self.data_revision.wrapping_add(1);
     }
 
     /// Mark the catalog offline while preserving already-installed packs.
@@ -571,63 +574,82 @@ impl CatalogState {
         self.visible_entries_for_locale("en")
     }
 
-    /// Like [`Self::visible_entries`], also matching localized `l10n` names and
-    /// descriptions for `locale`.
-    pub fn visible_entries_for_locale(&self, locale: &str) -> Vec<&CatalogEntryWithMetrics> {
+    /// Return entry indices matching the active target filter and search query
+    /// for `locale`, sorted according to `self.sort`.
+    pub fn visible_indices_for_locale(&self, locale: &str) -> Vec<usize> {
         let query = self.query.trim().to_ascii_lowercase();
-        let mut filtered: Vec<(usize, &CatalogEntryWithMetrics)> = self
+        let need_lower = !matches!(self.sort, CatalogSort::Featured);
+        let mut filtered: Vec<(usize, &CatalogEntryWithMetrics, String)> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, item)| self.target.matches_entry(&item.entry))
             .filter(|(_, item)| matches_query(&item.entry, &query, locale))
+            .map(|(i, item)| {
+                let lower = if need_lower {
+                    item.entry.name.to_ascii_lowercase()
+                } else {
+                    String::new()
+                };
+                (i, item, lower)
+            })
             .collect();
 
         match self.sort {
             CatalogSort::Featured => {}
             CatalogSort::Downloads => {
-                filtered.sort_by(|(ia, a), (ib, b)| {
+                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
                     b.metrics
                         .downloads
                         .cmp(&a.metrics.downloads)
                         .then_with(|| b.metrics.upvotes.cmp(&a.metrics.upvotes))
-                        .then_with(|| {
-                            a.entry
-                                .name
-                                .to_ascii_lowercase()
-                                .cmp(&b.entry.name.to_ascii_lowercase())
-                        })
+                        .then_with(|| la.cmp(lb))
                         .then_with(|| ia.cmp(ib))
                 });
             }
             CatalogSort::Upvotes => {
-                filtered.sort_by(|(ia, a), (ib, b)| {
+                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
                     b.metrics
                         .upvotes
                         .cmp(&a.metrics.upvotes)
                         .then_with(|| b.metrics.downloads.cmp(&a.metrics.downloads))
-                        .then_with(|| {
-                            a.entry
-                                .name
-                                .to_ascii_lowercase()
-                                .cmp(&b.entry.name.to_ascii_lowercase())
-                        })
+                        .then_with(|| la.cmp(lb))
                         .then_with(|| ia.cmp(ib))
                 });
             }
             CatalogSort::Name => {
-                filtered.sort_by(|(ia, a), (ib, b)| {
-                    a.entry
-                        .name
-                        .to_ascii_lowercase()
-                        .cmp(&b.entry.name.to_ascii_lowercase())
+                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
+                    la.cmp(lb)
                         .then_with(|| a.entry.id.cmp(&b.entry.id))
                         .then_with(|| ia.cmp(ib))
                 });
             }
         }
 
-        filtered.into_iter().map(|(_, item)| item).collect()
+        filtered.into_iter().map(|(i, _, _)| i).collect()
+    }
+
+    /// Like [`Self::visible_entries`], also matching localized `l10n` names and
+    /// descriptions for `locale`.
+    pub fn visible_entries_for_locale(&self, locale: &str) -> Vec<&CatalogEntryWithMetrics> {
+        self.visible_indices_for_locale(locale)
+            .into_iter()
+            .filter_map(|i| self.entries.get(i))
+            .collect()
+    }
+
+    /// Count catalog entries for every [`CatalogTargetFilter`] in a single pass
+    /// (ignoring the search query).
+    pub fn count_all_filters(&self) -> [usize; CatalogTargetFilter::ALL.len()] {
+        let mut counts = [0usize; CatalogTargetFilter::ALL.len()];
+        for item in &self.entries {
+            for (slot, filter) in counts.iter_mut().zip(CatalogTargetFilter::ALL) {
+                if filter.matches_entry(&item.entry) {
+                    *slot += 1;
+                }
+            }
+        }
+        counts
     }
 
     /// Count catalog entries matching `filter` (ignoring the search query).
@@ -685,31 +707,42 @@ impl CatalogState {
     }
 }
 
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn matches_query(entry: &CatalogPackEntry, query_lower: &str, locale: &str) -> bool {
     if query_lower.is_empty() {
         return true;
     }
-    if entry.id.to_ascii_lowercase().contains(query_lower)
-        || entry.name.to_ascii_lowercase().contains(query_lower)
-        || entry.description.to_ascii_lowercase().contains(query_lower)
-        || entry.author.to_ascii_lowercase().contains(query_lower)
+    if contains_ascii_ci(&entry.id, query_lower)
+        || contains_ascii_ci(&entry.name, query_lower)
+        || contains_ascii_ci(&entry.description, query_lower)
+        || contains_ascii_ci(&entry.author, query_lower)
         || entry
             .tags
             .iter()
-            .any(|tag| tag.to_ascii_lowercase().contains(query_lower))
+            .any(|tag| contains_ascii_ci(tag, query_lower))
     {
         return true;
     }
     let localized_name =
         irori_packs::resolve_localized(&entry.name, &entry.l10n, locale, |e| e.name.as_deref());
-    if localized_name.to_ascii_lowercase().contains(query_lower) {
+    if contains_ascii_ci(localized_name, query_lower) {
         return true;
     }
     let localized_desc =
         irori_packs::resolve_localized(&entry.description, &entry.l10n, locale, |e| {
             e.description.as_deref()
         });
-    localized_desc.to_ascii_lowercase().contains(query_lower)
+    contains_ascii_ci(localized_desc, query_lower)
 }
 
 /// Responsive catalog grid column count across narrow, `16:10`, `16:9`, `21:9`,

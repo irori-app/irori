@@ -326,14 +326,23 @@ fn run_worker(
             dev.apply_lizard_disable(ImuFlags::OFF);
         }
     }
-    update_status(&status, &devices, policy.mode(), &profile.id, true);
+    update_status(
+        &status,
+        &devices,
+        policy.mode(),
+        &profile.id,
+        true,
+        StatusRefresh::FullSysfs,
+    );
 
     let started = Instant::now();
     let mut last_tick = started;
     let mut read_buf = [0u8; FEATURE_REPORT_LEN];
+    let mut fds: Vec<libc::pollfd> = Vec::with_capacity(2 + devices.len());
+    let mut disconnected: Vec<usize> = Vec::new();
 
     while !stop_flag.load(Ordering::Acquire) {
-        let mut fds: Vec<libc::pollfd> = Vec::with_capacity(2 + devices.len());
+        fds.clear();
         fds.push(libc::pollfd {
             fd: stop_read.as_raw_fd(),
             events: libc::POLLIN,
@@ -376,7 +385,12 @@ fn run_worker(
         if fds[1].revents != 0 {
             drain_pipe(&cmd_read);
             let pending: Vec<DaemonCommand> = std::mem::take(&mut *cmd_queue.lock());
+            let mut needs_sysfs = false;
+            let prev_len = devices.len();
             for cmd in pending {
+                if matches!(cmd, DaemonCommand::Reprobe) {
+                    needs_sysfs = true;
+                }
                 handle_command(
                     cmd,
                     &mut config,
@@ -387,14 +401,19 @@ fn run_worker(
                     &mut outputs,
                 );
             }
-            update_status(&status, &devices, policy.mode(), &profile.id, true);
+            let refresh = if needs_sysfs || devices.is_empty() || devices.len() != prev_len {
+                StatusRefresh::FullSysfs
+            } else {
+                StatusRefresh::Fast
+            };
+            update_status(&status, &devices, policy.mode(), &profile.id, true, refresh);
             continue;
         }
 
         let dsu_sub = has_active_subscribers();
         let want_imu =
             policy.mode() == ControllerMode::InGame && (profile.gyro.needs_imu_stream() || dsu_sub);
-        let mut disconnected = Vec::new();
+        disconnected.clear();
         let mut chord_triggered = false;
 
         for (ix, entry) in fds.iter().enumerate().skip(2) {
@@ -444,15 +463,27 @@ fn run_worker(
             for dev in &devices {
                 dev.send_haptic(HapticPulse::confirm(HapticPad::Right));
             }
-            update_status(&status, &devices, policy.mode(), &profile.id, true);
+            let refresh = if devices.is_empty() {
+                StatusRefresh::FullSysfs
+            } else {
+                StatusRefresh::Fast
+            };
+            update_status(&status, &devices, policy.mode(), &profile.id, true, refresh);
         }
 
         if !disconnected.is_empty() {
-            for ix in disconnected.into_iter().rev() {
+            for ix in disconnected.drain(..).rev() {
                 devices.remove(ix);
             }
             outputs.neutralize();
-            update_status(&status, &devices, policy.mode(), &profile.id, true);
+            update_status(
+                &status,
+                &devices,
+                policy.mode(),
+                &profile.id,
+                true,
+                StatusRefresh::FullSysfs,
+            );
         }
     }
 
@@ -468,6 +499,7 @@ fn run_worker(
         ControllerMode::HardwareLizard,
         &profile.id,
         false,
+        StatusRefresh::FullSysfs,
     );
 }
 
@@ -695,15 +727,36 @@ fn forward_overlay_buttons(dev: &mut OpenSteamDevice, overlay: &OverlayDivertSta
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusRefresh {
+    /// Reuse existing diagnostic without re-scanning `/sys/class/hidraw` or
+    /// re-opening `/dev/hidraw*` when the worker already owns active devices.
+    Fast,
+    /// Re-scan `/sys/class/hidraw` (startup, disconnect, explicit `Reprobe`,
+    /// empty device set, or shutdown) so newly plugged or EACCES devices are
+    /// never hidden.
+    FullSysfs,
+}
+
 fn update_status(
     status: &RwLock<SteamHidStatus>,
     devices: &[OpenSteamDevice],
     mode: ControllerMode,
     profile_id: &str,
     running: bool,
+    refresh: StatusRefresh,
 ) {
-    let probed = probe_host_hidraw();
-    let diagnostic = classify_devices(&probed);
+    let diagnostic = match refresh {
+        StatusRefresh::FullSysfs => {
+            let probed = probe_host_hidraw();
+            Some(classify_devices(&probed))
+        }
+        StatusRefresh::Fast if devices.is_empty() => {
+            let probed = probe_host_hidraw();
+            Some(classify_devices(&probed))
+        }
+        StatusRefresh::Fast => None,
+    };
     let owned_hidraw_paths: Vec<PathBuf> =
         devices.iter().map(|d| d.info.dev_path.clone()).collect();
     let first = devices.first();
@@ -714,6 +767,10 @@ fn update_status(
     st.battery_percent = first.and_then(|d| d.state.battery_percent);
     st.mode = mode;
     st.active_profile_id = profile_id.to_owned();
-    st.diagnostic = diagnostic;
+    if let Some(diag) = diagnostic {
+        st.diagnostic = diag;
+    } else if !devices.is_empty() {
+        st.diagnostic = super::sysfs::SteamHidDiagnostic::Ready;
+    }
     st.owned_hidraw_paths = owned_hidraw_paths;
 }

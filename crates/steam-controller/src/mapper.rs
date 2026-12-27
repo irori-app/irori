@@ -66,12 +66,55 @@ pub struct VirtualPadState {
     pub right_trigger: u8,
 }
 
+/// Stack-allocated batch of up to two trackpad haptic pulses (left + right pad),
+/// avoiding heap allocations in the 125-500 Hz input mapping loop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HapticBatch {
+    pulses: [Option<HapticPulse>; 2],
+    len: u8,
+}
+
+impl HapticBatch {
+    pub fn push(&mut self, pulse: HapticPulse) {
+        let idx = usize::from(self.len);
+        if let Some(slot) = self.pulses.get_mut(idx) {
+            *slot = Some(pulse);
+            self.len += 1;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn len(&self) -> usize {
+        usize::from(self.len)
+    }
+
+    pub fn iter(&self) -> std::iter::Flatten<std::slice::Iter<'_, Option<HapticPulse>>> {
+        self.pulses
+            .get(..self.len())
+            .unwrap_or(&[])
+            .iter()
+            .flatten()
+    }
+}
+
+impl<'a> IntoIterator for &'a HapticBatch {
+    type Item = &'a HapticPulse;
+    type IntoIter = std::iter::Flatten<std::slice::Iter<'a, Option<HapticPulse>>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 /// Output produced by one tick of [`SteamControllerMapper`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MappedOutput {
     pub pad: VirtualPadState,
     pub mouse: MouseDelta,
-    pub haptics: Vec<HapticPulse>,
+    pub haptics: HapticBatch,
     pub dsu_imu: Option<ImuReading>,
     /// True on the rising edge of `Steam + RightPadClick` chord to toggle
     /// desktop / lizard mode while a game is running.

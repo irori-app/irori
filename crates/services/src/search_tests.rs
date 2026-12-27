@@ -324,3 +324,98 @@ fn folded_field_matches_accents_words_typos_and_substrings() {
     assert_eq!(hud.matches(&Query::new("hud").unwrap()), None);
     assert!(hud.contains_all_words(&Query::new("hud").unwrap()));
 }
+
+#[test]
+fn handles_non_ascii_smart_case_and_two_typo_queries() {
+    let games = vec![
+        game("Pokémon: Légendes — Arceus"),
+        game("ファイナルファンタジーVII"),
+        game("ゼルダの伝説"),
+        game("The Witcher 3: Wild Hunt"),
+        game("Supergiant Chronicles"),
+    ];
+
+    // Non-ASCII accented Latin and CJK titles & queries (must bypass ASCII-only
+    // pre-filter and fall through cleanly to SkimMatcherV2 / Unicode folding).
+    assert_eq!(rank(&games, "légendes"), ["Pokémon: Légendes — Arceus"]);
+    assert_eq!(rank(&games, "pokemon"), ["Pokémon: Légendes — Arceus"]);
+    assert_eq!(rank(&games, "ファイナル"), ["ファイナルファンタジーVII"]);
+    assert_eq!(rank(&games, "ゼルダ"), ["ゼルダの伝説"]);
+    // Non-ASCII subsequence via SkimMatcherV2 fallthrough.
+    assert_eq!(rank(&games, "ゼの伝"), ["ゼルダの伝説"]);
+
+    // Smart-case uppercase queries must match identically to lowercase.
+    assert_eq!(rank(&games, "WITCHER"), ["The Witcher 3: Wild Hunt"]);
+    assert_eq!(rank(&games, "WTCH"), ["The Witcher 3: Wild Hunt"]);
+    assert_eq!(rank(&games, "Pokémon"), ["Pokémon: Légendes — Arceus"]);
+
+    // 1-typo (4-7 chars) and 2-typo (8+ chars) queries must not be rejected
+    // by the ASCII bitmask pre-filter.
+    assert_eq!(rank(&games, "witcehr"), ["The Witcher 3: Wild Hunt"]);
+    assert_eq!(rank(&games, "chornicels"), ["Supergiant Chronicles"]);
+    assert_eq!(rank(&games, "supregiant"), ["Supergiant Chronicles"]);
+}
+
+#[test]
+fn deduplicates_identical_developer_and_publisher_without_changing_score() {
+    let g = Arc::new(
+        GameInfo {
+            app_name: "hades".into(),
+            title: "Hades".into(),
+            developer: Some("Supergiant Games".into()),
+            publisher: Some("Supergiant Games".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let idx = SearchIndex::build(std::slice::from_ref(&g));
+    let q = Query::new("supergiant").unwrap();
+    assert_eq!(idx.score(0, &q, &g), Some(3000));
+}
+
+#[test]
+fn steam_folded_title_matches_agrees_with_fold_words() {
+    for raw in [
+        "Final Fantasy VII",
+        "Assassin's Creed IV: Black Flag",
+        "Ratchet & Clank",
+        "Grand Theft Auto V",
+        "XIII",
+        "V Rising",
+        "  ...  ",
+        "Pokémon™",
+    ] {
+        let expected = irori_extras::title_match::fold_words(raw).join(" ");
+        assert!(steam_folded_title_matches(raw, &expected), "{raw}");
+        assert!(!steam_folded_title_matches(raw, "unrelated title"), "{raw}");
+    }
+    // Malformed whitespace in `expected` must never match normalized output.
+    assert!(!steam_folded_title_matches("A B", "a  b"));
+    assert!(!steam_folded_title_matches("   ", " "));
+    assert!(!steam_folded_title_matches("A", " a"));
+    assert!(!steam_folded_title_matches("A", "a "));
+}
+
+#[test]
+fn compact_search_index_sizes_and_sequel_codes() {
+    assert_eq!(std::mem::size_of::<WordSpan>(), 8);
+    assert!(std::mem::size_of::<FoldedField>() <= 80);
+    assert!(std::mem::size_of::<Entry>() <= 112);
+
+    let g = Arc::new(
+        GameInfo {
+            app_name: "ff7".into(),
+            title: "Final Fantasy VII".into(),
+            developer: Some("Square Enix".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let idx = SearchIndex::build(std::slice::from_ref(&g));
+    assert!(
+        idx.score(0, &Query::new("final fantasy 7").unwrap(), &g)
+            .is_some()
+    );
+    assert!(idx.score(0, &Query::new("ff7").unwrap(), &g).is_some());
+    assert!(idx.score(0, &Query::new("square").unwrap(), &g).is_some());
+}

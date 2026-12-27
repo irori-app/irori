@@ -111,5 +111,12 @@ pub fn handle_cli_addons(
     }
 }
 
+/// Drop discardable 1.7.0 extension caches (idle community catalog snapshot and
+/// declarative UI slot cache) without interrupting active Quick Peek or Trial sessions.
+pub fn clear_volatile_caches(cx: &mut App) {
+    trial_bar::clear_idle_catalog_cache(cx);
+    slot_host::clear_slot_cache(cx);
+}
+
 #[cfg(test)]
 mod tests;

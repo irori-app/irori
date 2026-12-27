@@ -30,7 +30,9 @@ fn read_paths_do_not_insert_empty_overrides_into_cache() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
@@ -55,7 +57,9 @@ fn settings_changes_emit_firewall_cleanup_actions() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
@@ -147,7 +151,9 @@ fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
@@ -220,4 +226,43 @@ fn legacy_steam_china_migration_promotes_flag_and_stays_off_after_disable() {
     super::apply_legacy_migrations(&explicit_false, &mut kept);
     assert!(!kept.steam_china);
     assert_eq!(kept.steam_client_args, "-steamchina");
+}
+
+#[test]
+fn steam_link_choices_skips_missing_files_without_polluting_cache() {
+    crate::tests::isolate_paths();
+    let svc = super::SettingsService {
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_core::settings::AppSettings::default(),
+        )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        extensions: std::sync::Arc::default(),
+        bus: irori_core::EventBus::new(),
+    };
+    let missing_a = irori_core::GameId::new(irori_core::Runner::Sideload, "no-override-a");
+    let missing_b = irori_core::GameId::new(irori_core::Runner::Gog, "no-override-b");
+    let linked = irori_core::GameId::new(irori_core::Runner::Gog, "has/slash/override");
+
+    // Persist an override only for `linked` (with a sanitized filename) and clear cache.
+    svc.set_game_value(
+        &linked,
+        crate::steam_link::LINK_KEY,
+        Some(serde_json::json!("620")),
+    );
+    svc.overrides.write().clear();
+    svc.missing_overrides.write().clear();
+
+    let choices = svc.steam_link_choices(&[missing_a.clone(), missing_b.clone(), linked.clone()]);
+    assert_eq!(choices, vec![(linked.key(), "620".to_owned())]);
+    assert!(
+        svc.missing_overrides.read().is_empty(),
+        "batch steam_link_choices must not probe or cache missing per-game files"
+    );
 }

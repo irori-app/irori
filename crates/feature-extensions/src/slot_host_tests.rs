@@ -586,3 +586,111 @@ fn slot_host_invalidates_on_library_revision_and_settings_change(cx: &mut TestAp
         .settings
         .update_app(|s| s.enabled_extensions.clear());
 }
+
+#[test]
+fn slot_cache_get_arc_shares_allocation_and_tracks_empty_fast_hint() {
+    let cache = SlotCache::new();
+    assert!(cache.is_empty_fast());
+    cache.invalidate(3);
+    assert!(cache.is_empty_fast());
+
+    let key = SlotCacheKey::new(UiSlotKind::GameCardBadge, "steam:620", 3);
+    cache.insert(
+        key,
+        vec![sample_section(
+            "community.hltb",
+            "HLTB",
+            UiSlotNode::Badge {
+                label: "9h".into(),
+                tone: None,
+            },
+        )],
+    );
+    assert!(!cache.is_empty_fast());
+
+    let first = cache
+        .get_arc(UiSlotKind::GameCardBadge, "steam:620", 3)
+        .expect("cached arc");
+    let second = cache
+        .get_arc(UiSlotKind::GameCardBadge, "steam:620", 3)
+        .expect("second cached arc");
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "repeated slot cache reads must share Arc without deep-cloning slot trees"
+    );
+
+    // Wrong library revision misses without mutating entry count.
+    assert!(
+        cache
+            .get_arc(UiSlotKind::GameCardBadge, "steam:620", 4)
+            .is_none()
+    );
+    assert!(!cache.is_empty_fast());
+
+    cache.invalidate_slot(UiSlotKind::GameCardBadge, "steam:620");
+    assert!(cache.is_empty_fast());
+}
+
+#[gpui_kit::test]
+fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
+    cx: &mut TestAppContext,
+) {
+    ensure_slot_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    backend
+        .settings
+        .update_app(|s| s.enabled_extensions = vec!["community.lazy".into()]);
+
+    let model = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        install_slot_host(cx)
+    });
+
+    // Enabled extension not yet registered in ext_host -> fails open for all slots.
+    cx.read(|cx| {
+        let m = model.read(cx);
+        assert!(m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(m.has_potential_slot(UiSlotKind::BigpictureShelf));
+    });
+
+    // After lazy manifest registration declaring only sidebar_page + refresh, mask narrows.
+    backend.ext_host.register_extension(
+        DEFAULT_SLOT_ID,
+        manifest_with_slots("community.lazy", &["sidebar_page"]),
+        "// lazy".into(),
+    );
+    cx.update(|cx| {
+        refresh_potential_slots(cx);
+        let m = model.read(cx);
+        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
+        // Uncached sidebar_page with a matching extension reports loading -> shell preserves ActiveAddonPage.
+        assert!(is_sidebar_page_loading(cx));
+        let rev = current_library_revision(cx);
+        m.cache
+            .insert(SlotCacheKey::new(UiSlotKind::SidebarPage, "", rev), vec![]);
+        assert!(!is_sidebar_page_loading(cx));
+        // Clearing slot cache on tray hide restores loading state until reload completes.
+        clear_slot_cache(cx);
+        assert!(is_sidebar_page_loading(cx));
+    });
+
+    // Clearing enabled extensions + refresh clears all bits.
+    backend
+        .settings
+        .update_app(|s| s.enabled_extensions.clear());
+    backend
+        .ext_host
+        .set_enabled_extensions(Vec::<String>::new());
+    cx.update(|cx| {
+        refresh_potential_slots(cx);
+        let m = model.read(cx);
+        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(!m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
+    });
+}

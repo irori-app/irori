@@ -26,6 +26,7 @@ mod flatpak;
 mod heroic;
 mod launch;
 mod ms_store;
+mod presence;
 pub mod scan;
 mod unlinked;
 mod watch;
@@ -92,21 +93,45 @@ struct State {
     /// reconstructed on demand from `games` + `extras` instead of keeping two
     /// copies of every title, description, genre list, and artwork path.
     games: Vec<Arc<GameInfo>>,
-    extras: HashMap<String, AppExtras>,
+    /// O(1) lookup index from `app_name` into `games`.
+    by_app: HashMap<String, usize>,
+    /// Compact 1-bit-per-game bitset recording apps whose `install_folder` was
+    /// explicitly set equal to `install.install_path` (128 B for 1,000 games
+    /// instead of inserting 1,000 `AppExtras` map entries).
+    explicit_install_folders: Vec<u64>,
+    /// Optional non-default extras keyed by game index into `games`.
+    extras: HashMap<usize, Box<AppExtras>>,
     /// Apps whose program was not found.
     missing: HashSet<String>,
 }
 
 impl State {
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        let &idx = self.by_app.get(app_name)?;
+        self.games.get(idx).cloned()
+    }
+
     fn stored(&self, app_name: &str) -> Option<StoredApp> {
-        let game = self.games.iter().find(|g| g.app_name == app_name)?;
-        Some(StoredApp::from_game_info(game, self.extras.get(app_name)))
+        let &idx = self.by_app.get(app_name)?;
+        let game = self.games.get(idx)?;
+        Some(StoredApp::from_game_info(
+            game,
+            presence::bitset_contains(&self.explicit_install_folders, idx),
+            self.extras.get(&idx).map(Box::as_ref),
+        ))
     }
 
     fn all_stored(&self) -> Vec<StoredApp> {
         self.games
             .iter()
-            .map(|g| StoredApp::from_game_info(g, self.extras.get(&g.app_name)))
+            .enumerate()
+            .map(|(idx, g)| {
+                StoredApp::from_game_info(
+                    g,
+                    presence::bitset_contains(&self.explicit_install_folders, idx),
+                    self.extras.get(&idx).map(Box::as_ref),
+                )
+            })
             .collect()
     }
 
@@ -115,7 +140,8 @@ impl State {
     fn presence_entries(&self) -> Vec<(String, Option<PathBuf>)> {
         self.games
             .iter()
-            .filter_map(|g| {
+            .enumerate()
+            .filter_map(|(idx, g)| {
                 let install = g.install.as_ref();
                 let platform = install
                     .map(|i| i.platform)
@@ -126,18 +152,15 @@ impl State {
                 {
                     return None;
                 }
-                let extras = self.extras.get(&g.app_name);
-                let install_folder = extras.and_then(|e| {
-                    if let Some(dir) = &e.install_folder {
-                        Some(dir.clone())
-                    } else if e.explicit_install_folder {
+                let extras = self.extras.get(&idx).map(Box::as_ref);
+                let explicit = presence::bitset_contains(&self.explicit_install_folders, idx);
+                let install_folder = extras.and_then(|e| e.install_folder.clone()).or_else(|| {
+                    explicit.then(|| {
                         install
                             .map(|i| i.install_path.as_str())
                             .filter(|s| !s.is_empty())
                             .map(PathBuf::from)
-                    } else {
-                        None
-                    }
+                    })?
                 });
                 let exe = install
                     .map(|i| i.executable.as_str())
@@ -187,6 +210,8 @@ pub struct SideloadStore {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// Folders holding the programs, and their watcher.
     watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
+    /// Backoff tracker for timed-out mount directories during presence checks.
+    timed_out_dirs: presence::TimedOutDirs,
 }
 
 impl SideloadStore {
@@ -210,6 +235,7 @@ impl SideloadStore {
             me: me.clone(),
             runtime: Mutex::new(None),
             watcher: Mutex::new(None),
+            timed_out_dirs: presence::TimedOutDirs::default(),
         })
     }
 
@@ -450,24 +476,33 @@ impl SideloadStore {
 
     /// Show `apps`, each installed while its program exists.
     async fn publish(&self, apps: Vec<StoredApp>) {
-        let missing = missing_programs(&apps).await;
+        let missing = presence::missing_programs(&apps, &self.timed_out_dirs).await;
         self.show(apps, missing);
-        self.watch();
+        self.watch().await;
     }
 
     fn show(&self, apps: Vec<StoredApp>, missing: HashSet<String>) {
         let mut games = Vec::with_capacity(apps.len());
+        let mut by_app = HashMap::with_capacity(apps.len());
+        let mut explicit_install_folders = vec![0u64; apps.len().div_ceil(64)];
         let mut extras = HashMap::new();
         for stored in apps {
             let present = !missing.contains(&stored.app_name);
-            let (game, extra) = stored.into_game_info_and_extras(present);
-            if let Some(extra) = extra {
-                extras.insert(game.app_name.clone(), extra);
+            let (game, explicit, extra) = stored.into_game_info_and_extras(present);
+            let idx = games.len();
+            if explicit {
+                presence::bitset_set(&mut explicit_install_folders, idx);
             }
+            if let Some(extra) = extra {
+                extras.insert(idx, extra);
+            }
+            by_app.insert(game.app_name.clone(), idx);
             games.push(Arc::new(game));
         }
         *self.state.write() = State {
             games,
+            by_app,
+            explicit_install_folders,
             extras,
             missing,
         };
@@ -480,7 +515,7 @@ impl SideloadStore {
             let state = self.state.read();
             (state.presence_entries(), state.flatpak_entries())
         };
-        let mut missing = missing_paths(entries).await;
+        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
         missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         if missing == self.state.read().missing {
             return;
@@ -491,7 +526,7 @@ impl SideloadStore {
             let state = self.state.read();
             (state.presence_entries(), state.flatpak_entries())
         };
-        let mut missing = missing_paths(entries).await;
+        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
         missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         {
             let mut state = self.state.write();
@@ -516,30 +551,51 @@ impl SideloadStore {
             state.games = updated;
             state.missing = missing;
         }
-        self.watch();
+        self.watch().await;
         self.bus.emit(Event::LibraryChanged(Runner::Sideload));
     }
 
     /// Watch the folders holding the programs (or, for a folder that is
     /// gone, the nearest one still there) and recheck after changes
     /// settle. Re-armed when the folders change.
-    fn watch(&self) {
-        use irori_core::fs_watch::{self, RecursiveMode};
-        let mut folders: BTreeSet<PathBuf> = self
-            .state
-            .read()
-            .presence_entries()
-            .into_iter()
-            .filter_map(|(_, p)| p?.parent().map(nearest_existing))
-            .flatten()
-            .collect();
-        if !irori_core::host::is_flatpak() && !self.state.read().flatpak_entries().is_empty() {
-            for root in irori_core::flatpak::flatpak_app_roots() {
-                if let Some(existing) = nearest_existing(&root) {
-                    folders.insert(existing);
+    async fn watch(&self) {
+        let (parents, has_flatpaks) = {
+            let state = self.state.read();
+            (
+                presence::presence_parent_dirs(
+                    &state.games,
+                    &state.explicit_install_folders,
+                    &state.extras,
+                ),
+                !irori_core::host::is_flatpak()
+                    && state.games.iter().any(|g| g.flatpak_app_id.is_some()),
+            )
+        };
+        let folders: BTreeSet<PathBuf> = if parents.is_empty() && !has_flatpaks {
+            BTreeSet::new()
+        } else {
+            irori_core::task::spawn_blocking(move || {
+                let mut folders: BTreeSet<PathBuf> = parents
+                    .into_iter()
+                    .filter_map(|p| presence::nearest_existing(&p))
+                    .collect();
+                if has_flatpaks {
+                    for root in irori_core::flatpak::flatpak_app_roots() {
+                        if let Some(existing) = presence::nearest_existing(&root) {
+                            folders.insert(existing);
+                        }
+                    }
                 }
-            }
-        }
+                folders
+            })
+            .await
+            .unwrap_or_default()
+        };
+        self.install_watcher(folders);
+    }
+
+    fn install_watcher(&self, folders: BTreeSet<PathBuf>) {
+        use irori_core::fs_watch::{self, RecursiveMode};
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -585,12 +641,13 @@ impl SideloadStore {
         *slot = Some((folders, watcher));
     }
 
-    /// Load `library.json`. A corrupt file is moved aside (`library.json.corrupt`)
-    /// and reported instead of being silently replaced.
+    /// Load `library.json` via streaming `BufReader` so large libraries avoid
+    /// holding a full raw-JSON byte buffer alongside deserialized entries.
+    /// A corrupt file is moved aside (`library.json.corrupt`) and reported.
     async fn load(&self) -> Result<()> {
         let path = self.library_file.clone();
-        let loaded = irori_core::task::spawn_blocking(move || {
-            match json_store::read::<LibraryFile>(&path) {
+        let loaded =
+            irori_core::task::spawn_blocking(move || match files::read_library_streaming(&path) {
                 Ok(file) => Ok(file.unwrap_or_default()),
                 Err(e) => {
                     let backup = path.with_extension("json.corrupt");
@@ -601,9 +658,8 @@ impl SideloadStore {
                         backup.display()
                     )))
                 }
-            }
-        })
-        .await?;
+            })
+            .await?;
         match loaded {
             Ok(file) => {
                 self.publish(file.apps).await;
@@ -642,63 +698,6 @@ impl SideloadStore {
             watch: None,
         })
     }
-}
-
-/// Apps (other than web apps) whose program is not there, or did not answer
-/// in time. Checked side by side, so one hung drive costs one timeout.
-async fn missing_programs(apps: &[StoredApp]) -> HashSet<String> {
-    let mut entries: Vec<(String, Option<PathBuf>)> = Vec::new();
-    let mut flatpaks: Vec<(String, String)> = Vec::new();
-    for s in apps {
-        if s.app.platform == SideloadPlatform::Browser {
-            continue;
-        }
-        if let Some(flatpak_id) = &s.app.flatpak_id {
-            flatpaks.push((s.app_name.clone(), flatpak_id.clone()));
-            continue;
-        }
-        if s.app.ms_store_aumid.is_some() {
-            continue;
-        }
-        let path = s.app.presence_path().map(Path::to_path_buf);
-        if s.app.command.is_some() && path.is_none() {
-            continue;
-        }
-        entries.push((s.app_name.clone(), path));
-    }
-    let mut missing = missing_paths(entries).await;
-    missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
-    missing
-}
-
-async fn missing_paths(entries: Vec<(String, Option<PathBuf>)>) -> HashSet<String> {
-    let mut checks = tokio::task::JoinSet::new();
-    for (name, exe) in entries {
-        checks.spawn(async move {
-            let present = match exe {
-                Some(exe) => matches!(
-                    tokio::time::timeout(AVAILABILITY_TIMEOUT, tokio::fs::try_exists(&exe)).await,
-                    Ok(Ok(true))
-                ),
-                None => false,
-            };
-            (name, present)
-        });
-    }
-    let mut missing = HashSet::new();
-    while let Some(result) = checks.join_next().await {
-        if let Ok((name, false)) = result {
-            missing.insert(name);
-        }
-    }
-    missing
-}
-
-/// `dir`, or its nearest ancestor that exists (a drive's mount point).
-fn nearest_existing(dir: &Path) -> Option<PathBuf> {
-    dir.ancestors()
-        .find(|p| !p.as_os_str().is_empty() && p.is_dir())
-        .map(Path::to_path_buf)
 }
 
 /// Fail unless `path` is an existing regular file.
@@ -773,8 +772,12 @@ impl Store for SideloadStore {
     /// Re-read `library.json` (picks up external edits and Heroic imports).
     async fn refresh(&self, _full: bool) -> Result<()> {
         let _write = self.write_lock.lock().await;
+        let had_games = !self.state.read().games.is_empty();
+        self.timed_out_dirs.clear();
         self.load().await?;
-        self.bus.emit(Event::LibraryChanged(Runner::Sideload));
+        if had_games || !self.state.read().games.is_empty() {
+            self.bus.emit(Event::LibraryChanged(Runner::Sideload));
+        }
         Ok(())
     }
 
@@ -783,12 +786,7 @@ impl Store for SideloadStore {
     }
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
-        self.state
-            .read()
-            .games
-            .iter()
-            .find(|g| g.app_name == app_name)
-            .cloned()
+        self.state.read().game(app_name)
     }
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {

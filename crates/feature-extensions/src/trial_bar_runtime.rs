@@ -110,6 +110,19 @@ pub(crate) fn set_cached_verified_catalog(
     }
 }
 
+/// Drop cached community catalog metadata when no Quick Peek or TrialSession
+/// is active or in flight (safe to call on route leave and tray hide).
+pub(crate) fn clear_idle_catalog_cache(cx: &mut App) {
+    if !cx.has_global::<TrialRuntime>() {
+        return;
+    }
+    let rt = cx.global_mut::<TrialRuntime>();
+    if rt.state.mode == crate::state::catalog_state::TrialBarMode::None && !rt.state.is_busy() {
+        rt.verified_catalog = None;
+        rt.trust_root = None;
+    }
+}
+
 pub(crate) fn now_unix_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -300,6 +313,7 @@ pub(crate) fn open_trust_store(
 }
 
 pub(super) fn sync_runtime_and_notify(cx: &mut App) {
+    crate::slot_host::refresh_potential_slots(cx);
     let (state, weak) = {
         let rt = ensure_runtime(cx);
         (rt.state.clone(), rt.active_view.clone())

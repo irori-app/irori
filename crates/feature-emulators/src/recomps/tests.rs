@@ -367,6 +367,26 @@ fn stores_recomp_detects_local_copy_showcase_and_favorites_filter(cx: &mut TestA
     assert!(vcx.debug_bounds("recomp-card-openra").is_some());
     assert!(vcx.debug_bounds("recomp-card-twilight-gc").is_none());
 
+    // Evicting the tab must release derived cache, external/warning lists,
+    // detected copies, and list row count.
+    vcx.update(|window, cx| {
+        _view.update(cx, |this, cx| {
+            this.catalog_warnings
+                .push(irori_ui::store_ports::recomp::CatalogWarning {
+                    source: irori_ui::store_ports::recomp::CatalogSource::Quiver,
+                    message: "timeout".into(),
+                });
+            this.clear_image_cache(window, cx);
+            assert!(this.ready_cache.is_none());
+            assert!(this.catalog_warnings.is_empty());
+            assert!(this.external_recomps.is_empty());
+            assert!(this.discovered_rom_folders.is_empty());
+            assert!(this.detected_copies.is_empty());
+            assert!(this.last_pc_fingerprint.is_empty());
+            assert_eq!(this.list_count, 0);
+        });
+    });
+
     // Restore shared test settings.
     vcx.update(|_, cx| {
         backend(cx).settings.update_app(|s| {

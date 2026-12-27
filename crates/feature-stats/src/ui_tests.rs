@@ -938,3 +938,52 @@ fn year_in_review_new_stories_motion_themes_viewports_and_card_layouts(cx: &mut 
         irori_ui::theme::apply(&prefs, None, cx);
     });
 }
+
+#[gpui_kit::test]
+fn overview_caches_heatmap_across_renders_and_updates_on_toggle_and_period(
+    cx: &mut TestAppContext,
+) {
+    let backend = start(cx);
+    seed_rich_activity(&backend);
+
+    let (window, view) = open_sized(1280., 800., cx, |window, cx| {
+        cx.new(|cx| StatsView::new(window, cx))
+    });
+    let _ = wait_for_selector(window, cx, "stats-rhythm-heatmap");
+
+    // Bars mode starts without a cached heatmap allocation.
+    assert_eq!(cx.read(|cx| view.read(cx).cached_heatmap_year()), None);
+
+    // Toggling to Heatmap computes and caches YearHeatmap once; repeated draws reuse the same Arc.
+    click_selector(window, cx, "stats-rhythm-heatmap");
+    let ptr1 = cx
+        .read(|cx| view.read(cx).cached_heatmap_ptr())
+        .expect("heatmap cached after toggle");
+    let year1 = cx
+        .read(|cx| view.read(cx).cached_heatmap_year())
+        .expect("heatmap year");
+    settle(window, cx, 3);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).cached_heatmap_ptr()),
+        Some(ptr1),
+        "repeated renders must reuse cached YearHeatmap instead of recomputing"
+    );
+
+    // Stepping period updates the cached YearHeatmap cleanly.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| v.set_span(Span::Year, cx));
+    });
+    settle(window, cx, 2);
+    cx.update(|cx| {
+        view.update(cx, |v, cx| v.step(-1, cx));
+    });
+    settle(window, cx, 2);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).cached_heatmap_year()),
+        Some(year1 - 1)
+    );
+
+    // Switching back to Bars drops the cached YearHeatmap allocation.
+    click_selector(window, cx, "stats-rhythm-bars");
+    assert_eq!(cx.read(|cx| view.read(cx).cached_heatmap_year()), None);
+}

@@ -5,6 +5,34 @@ use crate::search::Query;
 use crate::userdata::UserData;
 use irori_core::InstallPlatform;
 
+#[test]
+fn art_media_override_replaces_or_clears_candidates() {
+    let mut game = GameInfo {
+        art_media: vec![
+            "https://images.launchbox-app.com/cart1.png".into(),
+            "https://images.launchbox-app.com/cart2.png".into(),
+        ],
+        ..Default::default()
+    };
+    apply_display_overrides(
+        &mut game,
+        &irori_core::GameOverrides {
+            art_media: Some("https://example.org/custom.png".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(game.art_media, ["https://example.org/custom.png"]);
+
+    apply_display_overrides(
+        &mut game,
+        &irori_core::GameOverrides {
+            art_media: Some("   ".into()),
+            ..Default::default()
+        },
+    );
+    assert!(game.art_media.is_empty());
+}
+
 fn game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {
     Arc::new(
         GameInfo {

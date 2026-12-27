@@ -372,3 +372,182 @@ fn hub_does_not_respawn_task_for_finished_non_looping_gif(cx: &mut TestAppContex
         assert!(!h.engine.pool.has_live_worker());
     });
 }
+
+#[gpui_kit::test]
+fn evict_active_slots_drops_gpu_atlas_entries_both_inline_and_deferred(cx: &mut TestAppContext) {
+    use gpui_kit::{IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    struct FrameHolder(Option<Arc<Img>>);
+    impl Render for FrameHolder {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full();
+            if let Some(frame) = &self.0 {
+                root = root.child(img(Arc::clone(frame)).size_full());
+            }
+            root
+        }
+    }
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::install(cx);
+        sync_settings(false, AnimatedArtworkMode::Always, cx);
+    });
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("atlas.gif");
+    write_test_gif(&path, 3, 50);
+    let url = path.to_string_lossy().into_owned();
+
+    let (view, vcx) = cx.add_window_view(|_, _| FrameHolder(None));
+
+    // Seed probe and decode frame 0.
+    vcx.update(|_, cx| {
+        let h = super::hub(cx).expect("hub installed");
+        h.update(cx, |h, _| {
+            assert!(h.engine.finish_probe(
+                url.clone(),
+                Some(
+                    irori_services_media_tuning::animated_art::AnimatedArtProbe::Animated {
+                        path: path.clone(),
+                        width: 16,
+                        height: 16,
+                        format: irori_packs::animated_backdrop::BackdropFormat::Gif,
+                        allow_symlinks: true,
+                    }
+                ),
+            ));
+        });
+        drop(animated_art_frame(&url, (160, 240), true, cx));
+    });
+    vcx.run_until_parked();
+
+    // Paint frame 0 into the window so it enters the GPU sprite atlas.
+    let frame0 = vcx.update(|window, cx| {
+        let f = animated_art_frame(&url, (160, 240), true, cx).expect("frame 0");
+        view.update(cx, |v, cx| {
+            v.0 = Some(Arc::clone(&f));
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+        f
+    });
+    vcx.run_until_parked();
+
+    // 1. Direct window-scoped eviction (`evict_active_slots_in`) must remove the
+    //    sprite from the currently borrowed window immediately.
+    vcx.update(|window, cx| {
+        assert!(
+            window.has_image_atlas_entry(&frame0),
+            "painted frame must be in window GPU sprite atlas"
+        );
+        evict_active_slots_in(window, cx);
+        assert!(
+            !window.has_image_atlas_entry(&frame0),
+            "evict_active_slots_in must drop sprite from the active window atlas"
+        );
+        view.update(cx, |v, _| v.0 = None);
+    });
+
+    // 2. Evicting without `&mut Window` (`evict_active_slots`) while the window is
+    //    borrowed must defer `drop_image` until after the window returns to `App::windows`
+    //    so the sprite atlas entry is still freed (no VRAM leak).
+    vcx.update(|_, cx| {
+        drop(animated_art_frame(&url, (160, 240), true, cx));
+    });
+    vcx.run_until_parked();
+    let frame1 = vcx.update(|window, cx| {
+        let f = animated_art_frame(&url, (160, 240), true, cx).expect("frame 1");
+        view.update(cx, |v, cx| {
+            v.0 = Some(Arc::clone(&f));
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+        assert!(window.has_image_atlas_entry(&f));
+        // Call the window-less eviction while `window` is borrowed!
+        evict_active_slots(cx);
+        view.update(cx, |v, _| v.0 = None);
+        f
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, _| {
+        assert!(
+            !window.has_image_atlas_entry(&frame1),
+            "deferred drop_retired_image must evict sprite after borrowed window returns"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn hub_skips_spurious_art_store_notify_when_idle_and_coalesces_bursts(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let notify_count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&notify_count);
+    let _sub = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::art::install(cx);
+        super::install(cx);
+        let store = crate::art::art_store(cx);
+        cx.observe(&store, move |_, _| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+
+    // Pausing or evicting when zero animated slots are active must trigger 0 ArtStore redraws.
+    cx.update(|cx| {
+        set_paused(BackdropPauseReason::WindowBlurred, true, cx);
+        evict_active_slots(cx);
+        set_paused(BackdropPauseReason::WindowBlurred, false, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        notify_count.load(Ordering::SeqCst),
+        0,
+        "idle pause/evict must not trigger spurious ArtStore redraws"
+    );
+
+    // Bursting multiple schedule_notify_views calls within one frame coalesces to 1 notify.
+    cx.update(|cx| {
+        let h = super::hub(cx).expect("hub");
+        h.update(cx, |h, cx| {
+            h.schedule_notify_views(cx);
+            h.schedule_notify_views(cx);
+            h.schedule_notify_views(cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        notify_count.load(Ordering::SeqCst),
+        1,
+        "multiple ticks within one turn must coalesce into a single ArtStore notification"
+    );
+
+    // Another tick immediately within the 16 ms window defers to a single trailing notify.
+    cx.update(|cx| {
+        let h = super::hub(cx).expect("hub");
+        h.update(cx, |h, cx| {
+            h.schedule_notify_views(cx);
+            h.schedule_notify_views(cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        notify_count.load(Ordering::SeqCst),
+        1,
+        "second burst within 16 ms must wait for coalesce timer"
+    );
+    cx.background_executor
+        .advance_clock(NOTIFY_COALESCE_INTERVAL + Duration::from_millis(2));
+    cx.run_until_parked();
+    assert_eq!(
+        notify_count.load(Ordering::SeqCst),
+        2,
+        "coalesce timer flushes exactly one trailing ArtStore notification"
+    );
+}

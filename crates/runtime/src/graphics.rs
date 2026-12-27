@@ -8,8 +8,10 @@
 //! nothing. Probing reads a few small sysfs and manifest files plus `pci.ids`,
 //! so it runs on a blocking thread, never the UI thread or a runtime worker.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use irori_core::{AppSettings, FrameGenLayer, GameSettings};
 
@@ -246,16 +248,9 @@ impl HostGraphics {
         }
         let mut found = Self::default();
         if gpus {
-            let ids =
-                crate::sysinfo::pci::pci_ids_file().and_then(|p| std::fs::read_to_string(p).ok());
-            let amd = crate::sysinfo::pci::amdgpu_ids_file()
-                .and_then(|p| std::fs::read_to_string(p).ok());
-            found.adapters =
-                adapters_in_with_ids(Path::new("/sys/class/drm"), ids.as_deref(), amd.as_deref());
-            found.nvidia_driver = std::fs::read_to_string("/sys/module/nvidia/version")
-                .ok()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty());
+            let (adapters, nvidia_driver) = cached_host_gpus();
+            found.adapters = adapters.clone();
+            found.nvidia_driver = nvidia_driver.clone();
             let dirs = implicit_layer_dirs(host, &crate::locations::home());
             found.smooth_motion_layer = has_layer(&dirs, SMOOTH_MOTION_LAYER);
         }
@@ -381,6 +376,31 @@ pub enum LsfgBlocker {
     NoLosslessScaling,
 }
 
+/// Hardware PCI adapters and the loaded kernel NVIDIA driver version are
+/// immutable for the lifetime of the process; probe them once via streaming
+/// `BufReader` scans instead of re-reading ~1.5 MiB `pci.ids` on every call.
+fn cached_host_gpus() -> &'static (Vec<GpuAdapter>, Option<String>) {
+    static CACHED: OnceLock<(Vec<GpuAdapter>, Option<String>)> = OnceLock::new();
+    CACHED.get_or_init(|| {
+        let mut pci_reader = crate::sysinfo::pci::pci_ids_file()
+            .and_then(|p| std::fs::File::open(p).ok())
+            .map(BufReader::new);
+        let mut amd_reader = crate::sysinfo::pci::amdgpu_ids_file()
+            .and_then(|p| std::fs::File::open(p).ok())
+            .map(BufReader::new);
+        let adapters = adapters_in_from_readers(
+            Path::new("/sys/class/drm"),
+            pci_reader.as_mut().map(|r| r as &mut dyn BufRead),
+            amd_reader.as_mut().map(|r| r as &mut dyn BufRead),
+        );
+        let nvidia_driver = std::fs::read_to_string("/sys/module/nvidia/version")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        (adapters, nvidia_driver)
+    })
+}
+
 pub fn adapters_in(drm: &Path, pci_ids: Option<&str>) -> Vec<GpuAdapter> {
     adapters_in_with_ids(drm, pci_ids, None)
 }
@@ -390,6 +410,20 @@ pub fn adapters_in_with_ids(
     drm: &Path,
     pci_ids: Option<&str>,
     amdgpu_ids: Option<&str>,
+) -> Vec<GpuAdapter> {
+    let mut pci_cursor = pci_ids.map(|s| Cursor::new(s.as_bytes()));
+    let mut amd_cursor = amdgpu_ids.map(|s| Cursor::new(s.as_bytes()));
+    adapters_in_from_readers(
+        drm,
+        pci_cursor.as_mut().map(|r| r as &mut dyn BufRead),
+        amd_cursor.as_mut().map(|r| r as &mut dyn BufRead),
+    )
+}
+
+fn adapters_in_from_readers(
+    drm: &Path,
+    pci_ids: Option<&mut dyn BufRead>,
+    amdgpu_ids: Option<&mut dyn BufRead>,
 ) -> Vec<GpuAdapter> {
     let Ok(entries) = std::fs::read_dir(drm) else {
         return Vec::new();
@@ -421,19 +455,19 @@ pub fn adapters_in_with_ids(
             adapters.push((a, rev));
         }
     }
-    if let Some(text) = pci_ids {
+    if let Some(reader) = pci_ids {
         let wanted: Vec<_> = adapters.iter().map(|(a, _)| (a.vendor, a.device)).collect();
-        let names = model_names(text, &wanted);
+        let names = model_names_from_reader(reader, &wanted);
         adapters
             .iter_mut()
             .for_each(|(a, _)| a.model = names.get(&(a.vendor, a.device)).cloned());
     }
-    if let Some(text) = amdgpu_ids {
+    if let Some(reader) = amdgpu_ids {
         let wanted: Vec<_> = adapters
             .iter()
             .filter_map(|(a, r)| (a.vendor == AMD).then_some(*r)?.map(|r| (a.device, r)))
             .collect();
-        let names = crate::sysinfo::pci::amd_gpu_names(text, &wanted);
+        let names = crate::sysinfo::pci::amd_gpu_names_from_reader(reader, &wanted);
         for (a, rev) in &mut adapters {
             if a.vendor == AMD
                 && let Some(n) = rev.and_then(|r| names.get(&(a.device, r)))
@@ -469,12 +503,28 @@ fn parse_uevent(text: &str) -> Option<GpuAdapter> {
     })
 }
 
-/// Device names from a `pci.ids` file for the `(vendor, device)` pairs
-/// wanted. Vendors start a line; their devices follow, indented by one tab
-/// (two tabs are subsystems).
-pub fn model_names(text: &str, wanted: &[(u16, u16)]) -> HashMap<(u16, u16), String> {
-    let (mut names, mut vendor) = (HashMap::new(), None);
-    for line in text.lines() {
+/// Stream-scan a `pci.ids` reader for the `(vendor, device)` pairs in
+/// `wanted`, stopping as soon as all unique targets are found or the class
+/// section (`C `) begins.
+pub(crate) fn model_names_from_reader<R: BufRead>(
+    mut reader: R,
+    wanted: &[(u16, u16)],
+) -> HashMap<(u16, u16), String> {
+    let mut names = HashMap::new();
+    if wanted.is_empty() {
+        return names;
+    }
+    let unique_wanted: HashSet<(u16, u16)> = wanted.iter().copied().collect();
+    let target_count = unique_wanted.len();
+    let mut vendor: Option<u16> = None;
+    let mut buf = String::with_capacity(256);
+    loop {
+        buf.clear();
+        match reader.read_line(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let line = buf.trim_end_matches(['\r', '\n']);
         if line.starts_with('#') || line.trim().is_empty() {
             continue;
         }
@@ -484,9 +534,12 @@ pub fn model_names(text: &str, wanted: &[(u16, u16)]) -> HashMap<(u16, u16), Str
                 vendor,
                 rest.split_once(char::is_whitespace),
             ) && let Ok(device) = u16::from_str_radix(id, 16)
-                && wanted.contains(&(v, device))
+                && unique_wanted.contains(&(v, device))
             {
                 names.insert((v, device), name.trim().to_string());
+                if names.len() == target_count {
+                    break;
+                }
             }
             continue;
         }
@@ -496,9 +549,16 @@ pub fn model_names(text: &str, wanted: &[(u16, u16)]) -> HashMap<(u16, u16), Str
         vendor = line
             .split_once(char::is_whitespace)
             .and_then(|(id, _)| u16::from_str_radix(id, 16).ok())
-            .filter(|v| wanted.iter().any(|(w, _)| w == v));
+            .filter(|v| unique_wanted.iter().any(|(w, _)| w == v));
     }
     names
+}
+
+/// Device names from a `pci.ids` file for the `(vendor, device)` pairs
+/// wanted. Vendors start a line; their devices follow, indented by one tab
+/// (two tabs are subsystems).
+pub fn model_names(text: &str, wanted: &[(u16, u16)]) -> HashMap<(u16, u16), String> {
+    model_names_from_reader(Cursor::new(text.as_bytes()), wanted)
 }
 
 /// Folders the Vulkan loader reads implicit layers from, in its order.

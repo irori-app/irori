@@ -65,8 +65,13 @@ impl Svc {
 
     pub(crate) fn sync_registry_defaults(&self) {
         let app = self.settings.app();
+        let app_rev = self
+            .settings
+            .app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire);
         let lib = self.library();
-        self.registry().sync_game_defaults(&app, &lib);
+        self.registry()
+            .sync_game_defaults_if_needed(&app, app_rev, &lib);
     }
 }
 
@@ -413,6 +418,12 @@ pub fn register(backend: &Backend) {
         }),
         export_store: Arc::new(move || r_exp_store.export_store_json()),
         import_store: Arc::new(move |val| r_imp_store.import_store_json(val)),
-        game_prefixes: Arc::new(|b| Svc(b.clone()).library_prefix_index().game_prefix_keys),
+        game_prefixes: Arc::new(|b| {
+            Arc::clone(
+                &Svc(b.clone())
+                    .cached_library_prefix_index()
+                    .game_prefix_keys,
+            )
+        }),
     }));
 }

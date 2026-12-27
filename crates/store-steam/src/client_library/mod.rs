@@ -220,7 +220,7 @@ impl ClientFiles {
     }
 
     pub fn write_cache(&self, cache: &ClientCache) -> Result<()> {
-        json_store::write(&self.cache, cache)
+        json_store::write_compact(&self.cache, cache)
     }
 }
 

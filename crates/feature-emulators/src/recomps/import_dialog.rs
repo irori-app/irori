@@ -1,6 +1,6 @@
 //! Import modal for recompilations discovered from RecompLauncher or Quiver Launcher.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -118,29 +118,27 @@ impl ExternalImportDialog {
         let b = backend(cx);
         let on_imported = self.on_imported.clone();
         let task = irori_ui::run(cx, async move {
-            let mut count = 0usize;
+            let mut imported_items = Vec::with_capacity(keys.len());
             let mut last_err: Option<anyhow::Error> = None;
             for key in keys {
                 match store.import_external_recomp(&key).await {
-                    Ok(imported) => {
-                        let b_meta = b.clone();
-                        let imp_clone = imported.clone();
-                        if let Err(e) = tokio::task::spawn_blocking(move || {
-                            apply_imported_recomp_metadata(&b_meta, &imp_clone);
-                        })
-                        .await
-                        {
-                            tracing::warn!("applying imported recomp metadata for {key}: {e:#}");
-                        }
-                        count += 1;
-                    }
+                    Ok(imported) => imported_items.push(imported),
                     Err(e) => {
                         tracing::warn!("importing external recomp {key}: {e:#}");
                         last_err = Some(e);
                     }
                 }
             }
-            if count > 0 {
+            let count = imported_items.len();
+            if !imported_items.is_empty() {
+                let b_meta = b.clone();
+                if let Err(e) = tokio::task::spawn_blocking(move || {
+                    apply_imported_recomp_metadata_batch(&b_meta, &imported_items);
+                })
+                .await
+                {
+                    tracing::warn!("applying imported recomp metadata batch: {e:#}");
+                }
                 b.refresh_all(false).await;
             }
             Ok((count, last_err))
@@ -307,87 +305,109 @@ impl Render for ExternalImportDialog {
     }
 }
 
+fn merge_imported_sessions(
+    all: &mut Vec<irori_services::sessions::Session>,
+    incoming: Vec<irori_services::sessions::Session>,
+) -> bool {
+    if incoming.is_empty() {
+        return false;
+    }
+    let mut existing: HashSet<(String, String, u64)> = all
+        .iter()
+        .map(|s| (s.game.clone(), s.started.clone(), s.seconds))
+        .collect();
+    let mut added = false;
+    for sess in incoming {
+        let dedup_key = (sess.game.clone(), sess.started.clone(), sess.seconds);
+        if existing.insert(dedup_key) {
+            all.push(sess);
+            added = true;
+        }
+    }
+    if added {
+        all.sort_by(|a, b| a.started.cmp(&b.started));
+    }
+    added
+}
+
 /// Apply imported playtime, play sessions, and Wine/Proton prefix settings from
-/// an external RecompLauncher or Quiver installation into Irori's backend.
-fn apply_imported_recomp_metadata(
+/// one or more external RecompLauncher or Quiver installations in a single
+/// batched persistence pass.
+fn apply_imported_recomp_metadata_batch(
     backend: &irori_services::Backend,
-    imported: &ImportedExternalRecomp,
+    imported_items: &[ImportedExternalRecomp],
 ) {
-    let id = GameId::new(Runner::Recomp, imported.app_name.as_str());
-    let key = id.key();
+    if imported_items.is_empty() {
+        return;
+    }
+    let mut incoming_sessions = Vec::new();
+    let mut playtime_updates: Vec<(String, u64, Option<String>, Option<String>)> = Vec::new();
 
-    let mut first_iso: Option<String> = None;
-    let mut new_sessions = Vec::new();
-    for &(start_secs, duration_secs) in &imported.sessions {
-        if let Some(ts) = format_unix_rfc3339(start_secs) {
-            if first_iso.as_ref().is_none_or(|cur| ts < *cur) {
-                first_iso = Some(ts.clone());
+    for imported in imported_items {
+        let id = GameId::new(Runner::Recomp, imported.app_name.as_str());
+        let key = id.key();
+        let mut first_iso: Option<String> = None;
+        for &(start_secs, duration_secs) in &imported.sessions {
+            if let Some(ts) = format_unix_rfc3339(start_secs) {
+                if first_iso.as_ref().is_none_or(|cur| ts < *cur) {
+                    first_iso = Some(ts.clone());
+                }
+                incoming_sessions.push(irori_services::sessions::Session {
+                    game: key.clone(),
+                    started: ts,
+                    seconds: duration_secs,
+                    ..Default::default()
+                });
             }
-            new_sessions.push(irori_services::sessions::Session {
-                game: key.clone(),
-                started: ts,
-                seconds: duration_secs,
-                ..Default::default()
-            });
+        }
+        let minutes = imported.played_secs / 60;
+        let last_iso = (imported.last_played > 0)
+            .then(|| format_unix_rfc3339(imported.last_played))
+            .flatten();
+        if minutes > 0 || last_iso.is_some() || first_iso.is_some() {
+            playtime_updates.push((key, minutes, first_iso, last_iso));
+        }
+
+        #[cfg(not(windows))]
+        if imported.platform == InstallPlatform::Windows
+            && let Some(prefix) = imported.prefix.as_deref()
+            && prefix.is_dir()
+        {
+            let prefix_str = prefix.to_string_lossy().into_owned();
+            backend.settings.set_game_value(
+                &id,
+                "winePrefix",
+                Some(serde_json::Value::String(prefix_str)),
+            );
         }
     }
-    if !new_sessions.is_empty() {
+
+    if !incoming_sessions.is_empty() {
         let mut all = irori_services::sessions::read_all();
-        let mut added = false;
-        for sess in new_sessions {
-            let exists = all.iter().any(|existing| {
-                existing.game == sess.game
-                    && existing.started == sess.started
-                    && existing.seconds == sess.seconds
-            });
-            if !exists {
-                all.push(sess);
-                added = true;
-            }
-        }
-        if added {
-            all.sort_by(|a, b| a.started.cmp(&b.started));
-            if let Err(e) = irori_services::sessions::replace_all(&all) {
-                tracing::warn!(
-                    "saving imported recomp sessions for {}: {e:#}",
-                    imported.title
-                );
-            }
+        if merge_imported_sessions(&mut all, incoming_sessions)
+            && let Err(e) = irori_services::sessions::replace_all(&all)
+        {
+            tracing::warn!("saving imported recomp sessions batch: {e:#}");
         }
     }
 
-    let minutes = imported.played_secs / 60;
-    let last_iso = (imported.last_played > 0)
-        .then(|| format_unix_rfc3339(imported.last_played))
-        .flatten();
-    if minutes > 0 || last_iso.is_some() || first_iso.is_some() {
+    if !playtime_updates.is_empty() {
         backend.userdata.update(None, |u| {
-            let rec = u.playtime.entry(key.clone()).or_default();
-            rec.total_minutes = rec.total_minutes.max(minutes);
-            if let Some(last) = &last_iso
-                && rec.last_played.as_ref().is_none_or(|cur| last > cur)
-            {
-                rec.last_played = Some(last.clone());
-            }
-            if let Some(first) = &first_iso
-                && rec.first_played.as_ref().is_none_or(|cur| first < cur)
-            {
-                rec.first_played = Some(first.clone());
+            for (key, minutes, first_iso, last_iso) in &playtime_updates {
+                let rec = u.playtime.entry(key.clone()).or_default();
+                rec.total_minutes = rec.total_minutes.max(*minutes);
+                if let Some(last) = last_iso
+                    && rec.last_played.as_ref().is_none_or(|cur| last > cur)
+                {
+                    rec.last_played = Some(last.clone());
+                }
+                if let Some(first) = first_iso
+                    && rec.first_played.as_ref().is_none_or(|cur| first < cur)
+                {
+                    rec.first_played = Some(first.clone());
+                }
             }
         });
-    }
-
-    #[cfg(not(windows))]
-    if imported.platform == InstallPlatform::Windows
-        && let Some(prefix) = imported.prefix.as_deref()
-        && prefix.is_dir()
-    {
-        let prefix_str = prefix.to_string_lossy().into_owned();
-        backend.settings.set_game_value(
-            &id,
-            "winePrefix",
-            Some(serde_json::Value::String(prefix_str)),
-        );
     }
 }
 
@@ -419,7 +439,55 @@ fn format_unix_rfc3339(secs: i64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_playtime_short, format_unix_rfc3339};
+    use super::{format_playtime_short, format_unix_rfc3339, merge_imported_sessions};
+
+    #[test]
+    fn merge_imported_sessions_deduplicates_and_sorts_in_batch() {
+        use irori_services::sessions::Session;
+        let mut existing = vec![Session {
+            game: "recomp:oot".into(),
+            started: "2026-02-01T10:00:00Z".into(),
+            seconds: 1200,
+            ..Default::default()
+        }];
+        let incoming = vec![
+            // Duplicate of existing session
+            Session {
+                game: "recomp:oot".into(),
+                started: "2026-02-01T10:00:00Z".into(),
+                seconds: 1200,
+                ..Default::default()
+            },
+            // Earlier session from second game
+            Session {
+                game: "recomp:jak".into(),
+                started: "2026-01-15T08:00:00Z".into(),
+                seconds: 600,
+                ..Default::default()
+            },
+            // Duplicate within the same incoming batch
+            Session {
+                game: "recomp:jak".into(),
+                started: "2026-01-15T08:00:00Z".into(),
+                seconds: 600,
+                ..Default::default()
+            },
+        ];
+        assert!(merge_imported_sessions(&mut existing, incoming));
+        assert_eq!(existing.len(), 2);
+        assert_eq!(existing[0].game, "recomp:jak");
+        assert_eq!(existing[1].game, "recomp:oot");
+        // Re-merging identical sessions returns false (no redundant write).
+        assert!(!merge_imported_sessions(
+            &mut existing,
+            vec![Session {
+                game: "recomp:jak".into(),
+                started: "2026-01-15T08:00:00Z".into(),
+                seconds: 600,
+                ..Default::default()
+            }]
+        ));
+    }
 
     #[test]
     fn format_unix_rfc3339_handles_epoch_leap_year_and_invalid() {

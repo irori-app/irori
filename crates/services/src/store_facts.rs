@@ -305,7 +305,7 @@ impl StoreFactsService {
             }
             known.clone()
         };
-        if let Err(e) = json_store::write(&file(), &snapshot) {
+        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
             tracing::warn!("saving facts learned from store pages: {e:#}");
         }
         true
@@ -414,7 +414,7 @@ impl StoreFactsService {
             }
             known.clone()
         };
-        if let Err(e) = json_store::write(&file(), &snapshot) {
+        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
             tracing::warn!("saving review scores to store facts: {e:#}");
         }
         changed

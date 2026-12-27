@@ -88,7 +88,7 @@ impl BackupScheduler {
     }
 
     fn save(&self, state: &ScheduleState) {
-        if let Err(e) = json_store::write(&state_file(), state) {
+        if let Err(e) = json_store::write_compact(&state_file(), state) {
             tracing::warn!("saving the backup state: {e:#}");
         }
     }
@@ -490,7 +490,7 @@ impl Svc {
             prefs.art,
             parts.any(),
             &CancellationToken::new(),
-            || self.write_backup(&path, parts),
+            || self.write_backup_compact(&path, parts),
         )?;
         prune(&folder, prefs.keep.clamp(1, MAX_LISTED as u32) as usize)?;
         Ok(path)
@@ -716,6 +716,39 @@ mod review_tests {
         assert!(
             !Backend::read_backup(&path).unwrap().parts().any(),
             "Selecting only downloaded images must never include all app and game settings"
+        );
+    }
+
+    #[test]
+    fn scheduled_backup_writes_compact_json_and_round_trips() {
+        crate::tests::isolate_paths();
+        let tmp = tempfile::tempdir().unwrap();
+        let app = Svc(Backend::start_for_tests(|_, _| Vec::new()).unwrap());
+        let id = irori_core::GameId::new(irori_core::Runner::Gog, "compact-roundtrip");
+        app.settings
+            .set_game_value(&id, "iroriSteamAppId", Some(serde_json::json!("620")));
+        app.settings.update_app(|a| {
+            a.backups = BackupPrefs {
+                folder: tmp.path().display().to_string(),
+                art: false,
+                ..Default::default()
+            };
+        });
+        let path = app.write_scheduled_backup(&BackupKind::Scheduled).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !raw.contains('\n'),
+            "scheduled backups should be compact single-line JSON"
+        );
+        let restored = Backend::read_backup(&path).unwrap();
+        assert!(restored.parts().settings);
+        assert_eq!(
+            restored
+                .game_settings
+                .get(&id.key())
+                .and_then(|v| v.get("iroriSteamAppId"))
+                .and_then(|v| v.as_str()),
+            Some("620")
         );
     }
 }

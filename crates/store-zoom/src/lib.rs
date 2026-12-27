@@ -368,15 +368,18 @@ impl Store for ZoomStore {
         })
         .await
         .context("loading ZOOM Platform data")?;
-        {
+        let has_games = {
             let mut st = self.state.write();
             st.auth = auth;
             st.installed = installed;
             st.pending = pending;
             st.library = Arc::new(cache.games);
             Self::rebuild_all(&mut st);
+            !st.games.is_empty()
+        };
+        if has_games {
+            self.bus.emit(Event::LibraryChanged(Runner::Zoom));
         }
-        self.bus.emit(Event::LibraryChanged(Runner::Zoom));
         Ok(())
     }
 
@@ -478,7 +481,7 @@ impl Store for ZoomStore {
             games,
         };
         let path = self.layout().library_cache();
-        if let Err(e) = irori_core::json_store::write(&path, &cache) {
+        if let Err(e) = irori_core::json_store::write_compact(&path, &cache) {
             tracing::warn!("caching ZOOM library: {e:#}");
         }
         {

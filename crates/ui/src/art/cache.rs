@@ -9,7 +9,7 @@
 //! without waiting for a future paint pass, while protecting the active frame's
 //! visible working set from eviction thrashing.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -143,7 +143,10 @@ struct CacheEntry {
     bytes: usize,
     epoch: u64,
     last_frame: u64,
-    asset_group: Option<String>,
+    asset_group: Option<u64>,
+    /// Intrusive doubly-linked LRU pointers (oldest at `lru_head`, newest at `lru_tail`).
+    prev: Option<u64>,
+    next: Option<u64>,
 }
 
 fn decoded_bytes(image: &RenderImage) -> usize {
@@ -155,7 +158,7 @@ fn decoded_bytes(image: &RenderImage) -> usize {
 /// Identify thumbnails of the same art asset across `ArtStore` width buckets
 /// (`<dir>/<hex-digest>-<bucket>.<ext>`) so decoding a newer width bucket
 /// immediately evicts a stale older width from a previous frame.
-fn thumb_asset_group(resource: &Resource) -> Option<String> {
+pub(super) fn thumb_asset_group(resource: &Resource) -> Option<u64> {
     let Resource::Path(path) = resource else {
         return None;
     };
@@ -169,11 +172,7 @@ fn thumb_asset_group(resource: &Resource) -> Option<String> {
     {
         return None;
     }
-    let parent = path
-        .parent()
-        .map(|p| p.to_string_lossy())
-        .unwrap_or_default();
-    Some(format!("{parent}\0{prefix}\0{ext}"))
+    Some(hash(&(path.parent(), prefix, ext)))
 }
 
 /// Image cache that keeps at most `capacity` decoded images and enforces a
@@ -182,7 +181,9 @@ fn thumb_asset_group(resource: &Resource) -> Option<String> {
 pub struct LruImageCache {
     self_handle: WeakEntity<Self>,
     items: HashMap<u64, CacheEntry>,
-    order: VecDeque<u64>,
+    lru_head: Option<u64>,
+    lru_tail: Option<u64>,
+    loading_count: usize,
     capacity: usize,
     max_bytes: usize,
     total_bytes: usize,
@@ -203,7 +204,9 @@ impl LruImageCache {
         let entity = cx.new(|cx| Self {
             self_handle: cx.weak_entity(),
             items: HashMap::new(),
-            order: VecDeque::new(),
+            lru_head: None,
+            lru_tail: None,
+            loading_count: 0,
             capacity: capacity.max(2),
             max_bytes: max_bytes.max(1),
             total_bytes: 0,
@@ -214,17 +217,8 @@ impl LruImageCache {
             notify_scheduled: false,
             last_notify: None,
         });
-        cx.observe_release(&entity, |cache, cx| {
-            cache.generation = cache.generation.wrapping_add(1);
-            cache.order.clear();
-            cache.total_bytes = 0;
-            for (_, entry) in cache.items.drain() {
-                if let Some(image) = entry.slot.ready_image() {
-                    cx.drop_image(image, None);
-                }
-            }
-        })
-        .detach();
+        cx.observe_release(&entity, |cache, cx| cache.clear(None, cx))
+            .detach();
         entity
     }
 
@@ -274,7 +268,9 @@ impl LruImageCache {
     /// the generation so any pre-clear decode is discarded.
     pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
         self.generation = self.generation.wrapping_add(1);
-        self.order.clear();
+        self.lru_head = None;
+        self.lru_tail = None;
+        self.loading_count = 0;
         self.pending_notify.clear();
         self.total_bytes = 0;
         for (_, entry) in self.items.drain() {
@@ -282,6 +278,8 @@ impl LruImageCache {
                 cx.drop_image(image, window.as_deref_mut());
             }
         }
+        self.items.shrink_to_fit();
+        self.pending_notify.shrink_to_fit();
     }
 
     /// Start decoding `resource` on the background pool if not already cached
@@ -300,7 +298,41 @@ impl LruImageCache {
             self.evict_key(key, None, cx);
         }
         self.start_decode(key, &resource, self.frame_id, cx);
-        self.touch(key);
+    }
+
+    fn link_back(&mut self, key: u64) {
+        let old_tail = self.lru_tail;
+        if let Some(tail) = old_tail
+            && let Some(tail_entry) = self.items.get_mut(&tail)
+        {
+            tail_entry.next = Some(key);
+        } else {
+            self.lru_head = Some(key);
+        }
+        if let Some(entry) = self.items.get_mut(&key) {
+            entry.prev = old_tail;
+            entry.next = None;
+        }
+        self.lru_tail = Some(key);
+    }
+
+    fn unlink_neighbors(&mut self, prev: Option<u64>, next: Option<u64>) {
+        match prev {
+            Some(p) => {
+                if let Some(entry) = self.items.get_mut(&p) {
+                    entry.next = next;
+                }
+            }
+            None => self.lru_head = next,
+        }
+        match next {
+            Some(n) => {
+                if let Some(entry) = self.items.get_mut(&n) {
+                    entry.prev = prev;
+                }
+            }
+            None => self.lru_tail = prev,
+        }
     }
 
     fn start_decode(&mut self, key: u64, resource: &Resource, last_frame: u64, cx: &mut App) {
@@ -326,6 +358,7 @@ impl LruImageCache {
             });
         });
 
+        self.loading_count += 1;
         self.items.insert(
             key,
             CacheEntry {
@@ -335,15 +368,19 @@ impl LruImageCache {
                 epoch: generation,
                 last_frame,
                 asset_group: thumb_asset_group(resource),
+                prev: None,
+                next: None,
             },
         );
+        self.link_back(key);
     }
 
     fn evict_key(&mut self, key: u64, window: Option<&mut Window>, cx: &mut App) {
-        if let Some(pos) = self.order.iter().position(|k| *k == key) {
-            self.order.remove(pos);
-        }
         if let Some(entry) = self.items.remove(&key) {
+            self.unlink_neighbors(entry.prev, entry.next);
+            if matches!(entry.slot, CacheSlot::Loading(_)) {
+                self.loading_count = self.loading_count.saturating_sub(1);
+            }
             self.total_bytes = self.total_bytes.saturating_sub(entry.bytes);
             if let Some(image) = entry.slot.ready_image() {
                 cx.drop_image(image, window);
@@ -351,19 +388,23 @@ impl LruImageCache {
         }
     }
 
-    fn evict_superseded(&mut self, keep_key: u64, group: &str, cx: &mut App) {
-        let stale: Vec<u64> = self
-            .items
-            .iter()
-            .filter_map(|(&k, entry)| {
-                (k != keep_key
-                    && entry.last_frame < self.frame_id
-                    && entry.asset_group.as_deref() == Some(group))
-                .then_some(k)
-            })
-            .collect();
-        for old in stale {
-            self.evict_key(old, None, cx);
+    fn evict_superseded(&mut self, keep_key: u64, group: u64, cx: &mut App) {
+        let mut cursor = self.lru_head;
+        while let Some(key) = cursor {
+            let Some((next, matches_stale)) = self.items.get(&key).map(|entry| {
+                (
+                    entry.next,
+                    key != keep_key
+                        && entry.last_frame < self.frame_id
+                        && entry.asset_group == Some(group),
+                )
+            }) else {
+                break;
+            };
+            cursor = next;
+            if matches_stale {
+                self.evict_key(key, None, cx);
+            }
         }
     }
 
@@ -372,16 +413,26 @@ impl LruImageCache {
     /// focuses on currently visible tiles while already-decoded `Ready` entries
     /// stay warm in the LRU up to budget.
     fn cancel_off_frame_loading(&mut self, cx: &mut App) {
-        let stale: Vec<u64> = self
-            .items
-            .iter()
-            .filter_map(|(&k, entry)| {
-                (entry.last_frame < self.frame_id && matches!(entry.slot, CacheSlot::Loading(_)))
-                    .then_some(k)
-            })
-            .collect();
-        for key in stale {
-            self.evict_key(key, None, cx);
+        if self.loading_count == 0 {
+            return;
+        }
+        let mut cursor = self.lru_head;
+        while let Some(key) = cursor {
+            let Some((next, stale_loading)) = self.items.get(&key).map(|entry| {
+                (
+                    entry.next,
+                    entry.last_frame < self.frame_id && matches!(entry.slot, CacheSlot::Loading(_)),
+                )
+            }) else {
+                break;
+            };
+            cursor = next;
+            if stale_loading {
+                self.evict_key(key, None, cx);
+                if self.loading_count == 0 {
+                    break;
+                }
+            }
         }
     }
 
@@ -392,47 +443,38 @@ impl LruImageCache {
         cx: &mut App,
     ) {
         // Enforce item capacity and decoded-BGRA budget strictly against
-        // off-frame / stale LRU entries so a frame whose active images exceed
-        // `capacity` or `max_bytes` (e.g. Deals/Recomp pages, fullscreen
-        // lightbox filmstrips, or large viewports) never cancels active
-        // decodes or enters an eviction/re-decode thrashing loop.
-        while self.items.len() > self.capacity {
-            let victim = self.order.iter().copied().find(|k| {
-                Some(*k) != protected
-                    && self
-                        .items
-                        .get(k)
-                        .is_some_and(|e| e.last_frame < self.frame_id)
-            });
-            let Some(old) = victim else {
+        // off-frame / stale LRU entries in a single O(k) forward pass from the
+        // LRU head so active frames never cancel active decodes or thrash.
+        let mut cursor = self.lru_head;
+        while let Some(key) = cursor {
+            let over_cap = self.items.len() > self.capacity;
+            let over_bytes = self.total_bytes > self.max_bytes && self.items.len() > 1;
+            if !over_cap && !over_bytes {
+                break;
+            }
+            let Some((next, off_frame)) = self
+                .items
+                .get(&key)
+                .map(|entry| (entry.next, entry.last_frame < self.frame_id))
+            else {
                 break;
             };
-            self.evict_key(old, window.as_deref_mut(), cx);
-        }
-
-        while self.total_bytes > self.max_bytes && self.items.len() > 1 {
-            let victim = self.order.iter().copied().find(|k| {
-                Some(*k) != protected
-                    && self
-                        .items
-                        .get(k)
-                        .is_some_and(|e| e.last_frame < self.frame_id)
-            });
-            let Some(old) = victim else {
-                break;
-            };
-            self.evict_key(old, window.as_deref_mut(), cx);
+            cursor = next;
+            if Some(key) != protected && off_frame {
+                self.evict_key(key, window.as_deref_mut(), cx);
+            }
         }
     }
 
     fn touch(&mut self, key: u64) {
-        if let Some(pos) = self.order.iter().rposition(|k| *k == key) {
-            if pos + 1 == self.order.len() {
-                return;
-            }
-            self.order.remove(pos);
+        if self.lru_tail == Some(key) {
+            return;
         }
-        self.order.push_back(key);
+        let Some((prev, next)) = self.items.get(&key).map(|entry| (entry.prev, entry.next)) else {
+            return;
+        };
+        self.unlink_neighbors(prev, next);
+        self.link_back(key);
     }
 
     fn on_decode_complete(
@@ -460,6 +502,7 @@ impl LruImageCache {
             }
             let prev_slot = std::mem::replace(&mut entry.slot, CacheSlot::Ready(result));
             if let CacheSlot::Loading(w) = prev_slot {
+                self.loading_count = self.loading_count.saturating_sub(1);
                 waiters = w;
             }
             self.total_bytes = self
@@ -468,10 +511,10 @@ impl LruImageCache {
                 .saturating_add(bytes);
             entry.bytes = bytes;
             if bytes > 0 {
-                group = entry.asset_group.clone();
+                group = entry.asset_group;
             }
         }
-        if let Some(group) = group.as_deref() {
+        if let Some(group) = group {
             self.evict_superseded(key, group, cx);
         }
         self.evict_excess(Some(key), None, cx);
@@ -490,10 +533,7 @@ impl LruImageCache {
             return Vec::new();
         }
         self.pending_notify.extend(waiters);
-        let any_loading = self
-            .items
-            .values()
-            .any(|entry| matches!(entry.slot, CacheSlot::Loading(_)));
+        let any_loading = self.loading_count > 0;
         let now = Instant::now();
         let due_now = !any_loading
             || self
@@ -501,7 +541,9 @@ impl LruImageCache {
                 .is_none_or(|last| now.duration_since(last) >= DECODE_NOTIFY_BATCH_WINDOW);
         if due_now {
             self.last_notify = Some(now);
-            return self.pending_notify.drain().collect();
+            let out = self.pending_notify.drain().collect();
+            shrink_if_empty!(self.pending_notify);
+            return out;
         }
         if !self.notify_scheduled {
             self.notify_scheduled = true;

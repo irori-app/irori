@@ -8,7 +8,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window,
-    canvas, div, list,
+    canvas, div, list, px,
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
@@ -293,8 +293,9 @@ impl RecompsSection {
                     .child(
                         canvas(
                             move |bounds, window, _| {
-                                if width_tracker.replace(bounds.size.width) != bounds.size.width {
-                                    window.refresh();
+                                if (width_tracker.get() - bounds.size.width).abs() > px(0.5) {
+                                    width_tracker.set(bounds.size.width);
+                                    window.request_animation_frame();
                                 }
                             },
                             |_, _, _, _| {},

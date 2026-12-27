@@ -69,3 +69,4 @@ Dependencies:
 - The notification socket uses its own ring-backed rustls config with the webpki roots,
   so it cannot hit rustls's panic when no single provider can be picked.
 - sqlx without its default features, and without SQLite extension loading.
+- Replaced `async_zip` with the workspace `zip` (`deflate-flate2-zlib-rs`) crate in `api/gog/components.rs`, removed unused `serde_ini`, unified `toml` to `1.2` and `rand` to `0.9`, and trimmed unused `tokio-util` features (`compat`/`rt`) to eliminate duplicate parsers and archive crates from the `irori` binary.

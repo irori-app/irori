@@ -5,8 +5,9 @@
 //! roots (`Emulation/roms`, `retrodeck/roms`, `Games/ROMs`, `ROMs`), ignoring
 //! empty scaffold folders containing only frontend notes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use irori_core::{AppSettings, paths};
 
@@ -193,7 +194,7 @@ struct IndexedEntry {
     path: PathBuf,
     tokens: Vec<String>,
     ext: String,
-    dir_lower: String,
+    dir_lower: Arc<str>,
     is_dump_dir: bool,
 }
 
@@ -202,6 +203,9 @@ struct IndexedEntry {
 #[derive(Debug, Default)]
 pub struct RomIndex {
     entries: Vec<IndexedEntry>,
+    /// Inverted token -> sorted entry indices map so `find_match` inspects only
+    /// entries sharing at least one token with the query.
+    by_token: HashMap<String, Vec<usize>>,
 }
 
 impl RomIndex {
@@ -220,7 +224,16 @@ impl RomIndex {
             let mut visited = 0usize;
             walk_index(&root, 0, &mut visited, &mut entries);
         }
-        Self { entries }
+        let mut by_token: HashMap<String, Vec<usize>> = HashMap::new();
+        for (idx, item) in entries.iter().enumerate() {
+            for tok in &item.tokens {
+                let list = by_token.entry(tok.clone()).or_default();
+                if list.last().copied() != Some(idx) {
+                    list.push(idx);
+                }
+            }
+        }
+        Self { entries, by_token }
     }
 
     /// True if at least one indexed ROM, ISO, or dump directory matches `(origin, title)`.
@@ -237,11 +250,26 @@ impl RomIndex {
         if target.is_empty() {
             return None;
         }
+        let mut cand_indices: Vec<usize> = Vec::new();
+        for tok in &target {
+            if let Some(postings) = self.by_token.get(tok) {
+                cand_indices.extend_from_slice(postings);
+            }
+        }
+        if cand_indices.is_empty() {
+            return None;
+        }
+        cand_indices.sort_unstable();
+        cand_indices.dedup();
+
         let hints = origin.map(origin_hints).unwrap_or(&[]);
         let exts = origin.map(origin_extensions).unwrap_or(&[]);
 
         let mut best: Option<(bool, &IndexedEntry)> = None;
-        for item in &self.entries {
+        for idx in cand_indices {
+            let Some(item) = self.entries.get(idx) else {
+                continue;
+            };
             let in_console_dir =
                 hints.is_empty() || hints.iter().any(|h| item.dir_lower.contains(h));
             let overlap = target.iter().filter(|t| item.tokens.contains(t)).count();
@@ -288,7 +316,7 @@ fn walk_index(dir: &Path, depth: usize, visited: &mut usize, out: &mut Vec<Index
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };
-    let dir_lower = dir.to_string_lossy().to_ascii_lowercase();
+    let dir_lower: Arc<str> = Arc::from(dir.to_string_lossy().to_ascii_lowercase());
 
     for entry in read.flatten() {
         if *visited >= MAX_INDEX_FILES_PER_ROOT {
@@ -322,7 +350,7 @@ fn walk_index(dir: &Path, depth: usize, visited: &mut usize, out: &mut Vec<Index
                     path,
                     tokens,
                     ext,
-                    dir_lower: dir_lower.clone(),
+                    dir_lower: Arc::clone(&dir_lower),
                     is_dump_dir: false,
                 });
             }
@@ -334,7 +362,7 @@ fn walk_index(dir: &Path, depth: usize, visited: &mut usize, out: &mut Vec<Index
                         path: path.clone(),
                         tokens,
                         ext: String::new(),
-                        dir_lower: dir_lower.clone(),
+                        dir_lower: Arc::clone(&dir_lower),
                         is_dump_dir: true,
                     });
                 }
@@ -405,5 +433,21 @@ mod tests {
         assert!(index.has_match(Some("dc"), "Crazy Taxi Recompiled"));
         assert!(index.has_match(Some("ps2"), "Jak II"));
         assert!(!index.has_match(Some("switch"), "Breath of the Wild"));
+    }
+
+    #[test]
+    fn inverted_index_prefers_exact_console_dir_over_partial_match() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("roms");
+        touch(&root.join("misc/Ocarina of Time (USA).z64"));
+        touch(&root.join("n64/Ocarina of Time (USA).z64"));
+
+        let app = AppSettings {
+            rom_folders: vec![root.display().to_string()],
+            ..AppSettings::default()
+        };
+        let index = RomIndex::scan(&app, &[]);
+        let found = index.find_match(Some("n64"), "Ocarina of Time").unwrap();
+        assert_eq!(found.path, root.join("n64/Ocarina of Time (USA).z64"));
     }
 }

@@ -27,7 +27,9 @@ impl Store for EpicStore {
     async fn init(&self) -> Result<()> {
         self.migrate_legendary_dir().await;
         self.load().await?;
-        self.bus.emit(Event::LibraryChanged(Runner::Legendary));
+        if !self.state.read().games.is_empty() {
+            self.bus.emit(Event::LibraryChanged(Runner::Legendary));
+        }
         Ok(())
     }
 

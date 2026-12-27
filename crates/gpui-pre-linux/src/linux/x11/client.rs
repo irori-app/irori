@@ -268,9 +268,33 @@ pub struct X11ClientState {
     pub(crate) supports_xinput_gestures: bool,
 
     pub(crate) common: Rc<RefCell<LinuxCommon>>,
-    pub(crate) clipboard: Clipboard,
+    pub(crate) clipboard_display: String,
+    pub(crate) clipboard: Option<Clipboard>,
     pub(crate) clipboard_item: Option<ClipboardItem>,
     pub(crate) xdnd_state: Xdnd,
+}
+
+fn ensure_clipboard_with<T, E: std::fmt::Display>(
+    slot: &mut Option<T>,
+    init: impl FnOnce() -> Result<T, E>,
+) -> Option<&T> {
+    if slot.is_none() {
+        match init() {
+            Ok(cb) => *slot = Some(cb),
+            Err(error) => {
+                log::debug!("X11: Failed to initialize clipboard: {error}");
+                return None;
+            }
+        }
+    }
+    slot.as_ref()
+}
+
+impl X11ClientState {
+    fn clipboard(&mut self) -> Option<&Clipboard> {
+        let display = &self.clipboard_display;
+        ensure_clipboard_with(&mut self.clipboard, || Clipboard::new(display))
+    }
 }
 
 #[derive(Clone)]
@@ -532,8 +556,6 @@ impl X11Connection {
             .reply()
             .context("Failed to initialize cursor theme handler")?;
 
-        let clipboard = Clipboard::new(display).context("Failed to initialize clipboard")?;
-
         let screen = &xcb_connection.setup().roots[x_root_index];
         let compositor_gpu = detect_compositor_gpu(&xcb_connection, screen);
 
@@ -600,7 +622,8 @@ impl X11Connection {
 
                 supports_xinput_gestures,
 
-                clipboard,
+                clipboard_display: display.to_owned(),
+                clipboard: None,
                 clipboard_item: None,
                 xdnd_state: Xdnd::default(),
             })
@@ -1887,9 +1910,11 @@ impl X11Client {
     }
 
     pub(crate) fn write_to_primary(&self, item: gpui::ClipboardItem) {
-        let state = self.0.borrow_mut();
-        state
-            .clipboard
+        let mut state = self.0.borrow_mut();
+        let Some(clipboard) = state.clipboard() else {
+            return;
+        };
+        clipboard
             .set_text(
                 std::borrow::Cow::Owned(item.text().unwrap_or_default()),
                 clipboard::ClipboardKind::Primary,
@@ -1901,39 +1926,41 @@ impl X11Client {
 
     pub(crate) fn write_to_clipboard(&self, item: gpui::ClipboardItem) {
         let mut state = self.0.borrow_mut();
-        state
-            .clipboard
-            .set_text(
-                std::borrow::Cow::Owned(item.text().unwrap_or_default()),
-                clipboard::ClipboardKind::Clipboard,
-                clipboard::WaitConfig::None,
-            )
-            .context("X11: Failed to write to clipboard (clipboard)")
-            .log_with_level(log::Level::Debug);
+        if let Some(clipboard) = state.clipboard() {
+            clipboard
+                .set_text(
+                    std::borrow::Cow::Owned(item.text().unwrap_or_default()),
+                    clipboard::ClipboardKind::Clipboard,
+                    clipboard::WaitConfig::None,
+                )
+                .context("X11: Failed to write to clipboard (clipboard)")
+                .log_with_level(log::Level::Debug);
+        }
         state.clipboard_item.replace(item);
     }
 
     pub(crate) fn read_from_primary(&self) -> Option<gpui::ClipboardItem> {
-        let state = self.0.borrow_mut();
+        let mut state = self.0.borrow_mut();
         state
-            .clipboard
+            .clipboard()?
             .get_any(clipboard::ClipboardKind::Primary)
             .context("X11: Failed to read from clipboard (primary)")
             .log_with_level(log::Level::Debug)
     }
 
     pub(crate) fn read_from_clipboard(&self) -> Option<gpui::ClipboardItem> {
-        let state = self.0.borrow_mut();
+        let mut state = self.0.borrow_mut();
         // if the last copy was from this app, return our cached item
         // which has metadata attached.
         if state
             .clipboard
-            .is_owner(clipboard::ClipboardKind::Clipboard)
+            .as_ref()
+            .is_some_and(|cb| cb.is_owner(clipboard::ClipboardKind::Clipboard))
         {
             return state.clipboard_item.clone();
         }
         state
-            .clipboard
+            .clipboard()?
             .get_any(clipboard::ClipboardKind::Clipboard)
             .context("X11: Failed to read from clipboard (clipboard)")
             .log_with_level(log::Level::Debug)
@@ -3412,5 +3439,42 @@ mod tests {
             next_tick_instant(t0, rate, t0 + Duration::from_millis(35)),
             t0 + rate * 3,
         );
+    }
+
+    #[test]
+    fn lazy_clipboard_initializes_once_and_retries_after_failure() {
+        let mut slot: Option<u32> = None;
+        let mut calls = 0usize;
+
+        // Failed init leaves slot empty so a later access can retry.
+        assert_eq!(
+            ensure_clipboard_with(&mut slot, || {
+                calls += 1;
+                Err::<u32, _>("display unavailable")
+            }),
+            None
+        );
+        assert_eq!(calls, 1);
+        assert!(slot.is_none());
+
+        // First successful init caches the handle.
+        assert_eq!(
+            ensure_clipboard_with(&mut slot, || {
+                calls += 1;
+                Ok::<u32, &str>(42)
+            }),
+            Some(&42)
+        );
+        assert_eq!(calls, 2);
+
+        // Subsequent accesses reuse the cached handle without re-initializing.
+        assert_eq!(
+            ensure_clipboard_with(&mut slot, || {
+                calls += 1;
+                Ok::<u32, &str>(99)
+            }),
+            Some(&42)
+        );
+        assert_eq!(calls, 2);
     }
 }

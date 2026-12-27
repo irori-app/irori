@@ -658,13 +658,19 @@ impl fmt::Debug for Client {
 
 impl Client {
     pub fn new(endpoints: Endpoints) -> Result<Self> {
+        static HTTP: once_cell::sync::OnceCell<reqwest::Client> = once_cell::sync::OnceCell::new();
+        let http = HTTP
+            .get_or_try_init(|| {
+                reqwest::Client::builder()
+                    .user_agent(crate::USER_AGENT)
+                    .connect_timeout(Duration::from_secs(15))
+                    .timeout(Duration::from_secs(60))
+                    .pool_max_idle_per_host(16)
+                    .build()
+            })?
+            .clone();
         Ok(Self {
-            http: reqwest::Client::builder()
-                .user_agent(crate::USER_AGENT)
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(60))
-                .pool_max_idle_per_host(16)
-                .build()?,
+            http,
             endpoints,
             token: None,
         })

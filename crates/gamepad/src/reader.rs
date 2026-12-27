@@ -35,10 +35,9 @@ use super::{Battery, ControllerInfo};
 use crate::CAPTURE_NONE;
 use parking_lot::Mutex;
 
-/// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
-const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16);
-/// Maximum wake interval while the Calibrate & test tab is open (for prompt rumble).
-const TELEMETRY_WAKE: Duration = Duration::from_millis(32);
+#[cfg(test)]
+use super::telemetry::TELEMETRY_WAKE;
+use super::telemetry::{TELEMETRY_INTERVAL, telemetry_deadline};
 
 /// How often battery levels are re-read while a controller is connected.
 const BATTERY_REFRESH: Duration = Duration::from_secs(30);
@@ -422,13 +421,13 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
         let battery_due =
             (!reader.controllers.is_empty()).then(|| reader.last_battery + BATTERY_REFRESH);
-        let telemetry_due = telemetry_on.then(|| {
-            if reader.live_dirty {
-                reader.last_telemetry_sent + TELEMETRY_INTERVAL
-            } else {
-                now + TELEMETRY_WAKE
-            }
-        });
+        let telemetry_due = telemetry_deadline(
+            telemetry_on,
+            reader.live_dirty,
+            reader.last_telemetry_sent,
+            now,
+            cfg!(target_os = "linux"),
+        );
         let rumble_due = reader.active_rumble.as_ref().map(|(_, stop_at)| *stop_at);
         let deadline = [
             #[cfg(target_os = "linux")]
@@ -457,7 +456,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                     reader.record_telemetry_event(&more, &gilrs);
                     reader.handle(more, &gilrs);
                 }
-                reader.finish_telemetry_batch();
+                reader.finish_telemetry_batch(&gilrs);
             }
             None if deadline.is_none() && started.elapsed() < Duration::from_millis(1) => {
                 // The backend failed without blocking (epoll error); back off

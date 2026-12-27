@@ -76,11 +76,8 @@ use crate::{
     RunPrimaryAction, ToggleFavourite, ToggleTrailer, TroubleshootLaunch, ops,
 };
 
-/// Fallback page width (in rem) before the first layout measures the viewport.
 pub(super) const PAGE_DEFAULT_WIDTH_REM: f32 = 88.;
-/// Page width (in rem) where the ultrawide layout activates (e.g. 2560x1080).
 pub(super) const ULTRAWIDE_REM: f32 = 112.;
-/// Page width (in rem) where the extra-wide layout activates (e.g. 3440x1440).
 pub(super) const SUPERWIDE_REM: f32 = 155.;
 
 /// Horizontal page padding (in rem) scaled smoothly across window widths.
@@ -264,10 +261,10 @@ pub struct GamePage {
     was_preparing: bool,
     /// Pre-computed off the UI thread: whether first-launch preparation is pending.
     needs_prepare: bool,
-    /// Pre-computed bundled redistributables inside the game's install folder.
     bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
-    /// User dismissed the inline bundled-redistributables strip this session.
     bundled_dismissed: bool,
+    install_display: prepare_strip::InstallDisplayCache,
+    install_display_gen: u64,
     scroll: ScrollHandle,
     /// Where the primary action ends in the scrolled content; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
@@ -411,6 +408,7 @@ impl GamePage {
                 this.sandbox = sandbox::configured(&this.id, cx);
                 this.possible_copies = backend(cx).possible_copies(&this.id);
                 this.load_install_state(window, cx);
+                this.load_install_display_cache(window, cx);
                 this.load_ra_game_id(true, window, cx);
                 this.sync_ext_slots(window, cx);
                 cx.notify()
@@ -452,6 +450,10 @@ impl GamePage {
         if panel == Some(GamePanel::Drawer) {
             prefetch_hero_art(game.as_ref(), drawer::HERO_WIDTH, &image_cache, cx);
         }
+        let install_display = prepare_strip::InstallDisplayCache {
+            hidden_detail_rows: crate::detail_rows::effective_hidden(&id, cx),
+            ..Default::default()
+        };
         let mut this = Self {
             id,
             panel,
@@ -505,6 +507,8 @@ impl GamePage {
             needs_prepare: false,
             bundled_redists: Vec::new(),
             bundled_dismissed: false,
+            install_display,
+            install_display_gen: 0,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
@@ -578,6 +582,7 @@ impl GamePage {
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);
+        self.load_install_display_cache(window, cx);
         self.load_ra_game_id(false, window, cx);
         self.load_timeline(window, cx);
     }
@@ -709,6 +714,7 @@ impl GamePage {
             }
         }
         self.sync_install_state(previous.as_deref(), first, window, cx);
+        self.load_install_display_cache(window, cx);
         self.sync_local_media(window, cx);
         cx.notify();
     }
@@ -866,13 +872,7 @@ impl GamePage {
         cx.notify();
     }
 
-    /// Fetch what `tab` shows that the page doesn't load up front.
-    pub(super) fn load_tab_data(
-        &mut self,
-        tab: InfoTab,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn load_tab_data(&mut self, tab: InfoTab, window: &mut Window, cx: &mut Context<Self>) {
         if tab == InfoTab::Extras {
             self.load_extras(window, cx);
         } else if tab == InfoTab::News {

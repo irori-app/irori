@@ -366,3 +366,63 @@ async fn apply_wine_dpi_imports_reg_once_and_becomes_idempotent() {
     let calls_after_second = std::fs::read_to_string(&count_file).unwrap();
     assert_eq!(calls_after_second.lines().count(), 1);
 }
+
+#[test]
+fn dpi_cache_requires_aged_mtime_and_detects_same_length_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+    std::fs::create_dir_all(&prefix).unwrap();
+
+    let write_dpi = |hex: &str| {
+        std::fs::write(
+            prefix.join("user.reg"),
+            format!("[Control Panel\\\\Desktop] 1\n\"LogPixels\"=dword:{hex}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            prefix.join("system.reg"),
+            format!(
+                "[System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1\n\"LogPixels\"=dword:{hex}\n"
+            ),
+        )
+        .unwrap();
+    };
+
+    // Fresh files (mtime within 2s of `now`) must NOT populate the cache.
+    write_dpi("00000060"); // 96 DPI
+    let now = SystemTime::now();
+    assert!(prefix_matches_dpi_at(&prefix, 96, now));
+    assert!(!DPI_CACHE.lock().contains_key(&prefix));
+
+    // Same-length overwrite (96 -> 120, both 8 hex digits) within 2s is detected immediately.
+    write_dpi("00000078"); // 120 DPI
+    assert!(!prefix_matches_dpi_at(&prefix, 96, now));
+    assert!(prefix_matches_dpi_at(&prefix, 120, now));
+
+    // Once mtime is strictly older than 2s (`now + 10s`), the match populates the cache.
+    let future = now + Duration::from_secs(10);
+    assert!(prefix_matches_dpi_at(&prefix, 120, future));
+    assert!(DPI_CACHE.lock().contains_key(&prefix));
+
+    // Explicit invalidation clears the cached entry.
+    invalidate_dpi_cache(&prefix);
+    assert!(!DPI_CACHE.lock().contains_key(&prefix));
+}
+
+#[test]
+fn dpi_check_short_circuits_on_user_reg_mismatch_without_system_reg() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+    std::fs::create_dir_all(&prefix).unwrap();
+
+    std::fs::write(
+        prefix.join("user.reg"),
+        "[Control Panel\\\\Desktop] 1\n\"LogPixels\"=dword:00000060\n",
+    )
+    .unwrap();
+    // Place a directory where system.reg would be; if user.reg matches it would fail to open,
+    // while on user.reg mismatch it must short-circuit cleanly and return false.
+    std::fs::create_dir_all(prefix.join("system.reg")).unwrap();
+
+    assert!(!prefix_matches_dpi_at(&prefix, 144, SystemTime::now()));
+}

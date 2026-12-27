@@ -97,7 +97,8 @@ fn renders_color_and_monochrome_tray_pixmaps() {
 
 #[test]
 fn symbolic_tray_svg_renders_crisp_flat_silhouette() {
-    let tree = resvg::usvg::Tree::from_data(SYMBOLIC_ICON_SVG, &Default::default())
+    let svg = irori_ui::components::symbolic_icon_svg();
+    let tree = resvg::usvg::Tree::from_data(&svg, &Default::default())
         .expect("symbolic tray SVG parses cleanly");
     assert_eq!(tree.size().width(), tree.size().height());
 

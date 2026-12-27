@@ -138,8 +138,18 @@ pub fn list_installed_extensions(
             continue;
         }
         let bundle_sha256 = sha256_hex(bundle.as_bytes());
-        let grant = consent.read_grant(&manifest.id).ok().flatten();
-        let pending_upgrade = consent.pending_upgrade_report(&manifest.id).ok().flatten();
+        let (grant, grant_err) = match consent.read_grant(&manifest.id) {
+            Ok(g) => (g, None),
+            Err(e) => (None, Some(e)),
+        };
+        let pending_upgrade = if grant_err.is_none() {
+            consent
+                .pending_upgrade_report_with_grant(&manifest.id, grant.as_ref())
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
         let enabled = enabled_set.contains(manifest.id.as_str());
         let auto_disabled = auto_set.contains(manifest.id.as_str());
 
@@ -149,7 +159,11 @@ pub fn list_installed_extensions(
             ExtensionStatus::AutoDisabled
         } else if pending_upgrade.is_some() {
             ExtensionStatus::PendingUpgrade
-        } else if let Err(e) = consent.verify_bundle_before_spawn(&manifest, bundle.as_bytes()) {
+        } else if let Some(e) = grant_err {
+            ExtensionStatus::GrantError(format!("{e:#}"))
+        } else if let Err(e) =
+            ConsentStore::verify_bundle_with_grant(&manifest, &bundle_sha256, grant.as_ref())
+        {
             ExtensionStatus::GrantError(format!("{e:#}"))
         } else if enabled {
             ExtensionStatus::Active
@@ -309,4 +323,90 @@ pub fn extract_extension_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
             .with_context(|| format!("write staged file {}", out_path.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ext_host::ExtensionPermissions;
+    use crate::host_api::ExtensionStorageLayout;
+
+    fn write_ext(dir: &Path, id: &str, bundle: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        let manifest = ExtensionManifest {
+            manifest_version: 1,
+            id: id.into(),
+            name: format!("Ext {id}"),
+            version: "1.0.0".into(),
+            api_version: "1".into(),
+            entry: "index.js".into(),
+            permissions: ExtensionPermissions::default(),
+        };
+        std::fs::write(
+            dir.join("extension.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("index.js"), bundle).unwrap();
+    }
+
+    #[test]
+    fn list_installed_extensions_preserves_active_tampered_and_corrupt_grant_statuses() {
+        let tmp = tempfile::tempdir().unwrap();
+        let consent = ConsentStore::new(ExtensionStorageLayout::under(tmp.path()));
+
+        let src_ok = tmp.path().join("src-ok");
+        write_ext(&src_ok, "community.ok", "console.log('ok');");
+        consent.install_with_consent(&src_ok).unwrap();
+
+        let src_tampered = tmp.path().join("src-tampered");
+        write_ext(&src_tampered, "community.tampered", "console.log('v1');");
+        consent.install_with_consent(&src_tampered).unwrap();
+        std::fs::write(
+            consent
+                .layout()
+                .bundle_dir("community.tampered")
+                .join("index.js"),
+            "console.log('tampered');",
+        )
+        .unwrap();
+
+        let src_corrupt = tmp.path().join("src-corrupt");
+        write_ext(&src_corrupt, "community.corrupt", "console.log('c');");
+        consent.install_with_consent(&src_corrupt).unwrap();
+        std::fs::write(
+            consent.layout().grants_path("community.corrupt"),
+            b"{not-json",
+        )
+        .unwrap();
+
+        let listed = list_installed_extensions(
+            &consent,
+            &[
+                "community.ok".into(),
+                "community.tampered".into(),
+                "community.corrupt".into(),
+            ],
+            &[],
+            false,
+        );
+        assert_eq!(listed.len(), 3);
+        let status_of = |id: &str| {
+            listed
+                .iter()
+                .find(|e| e.manifest.id == id)
+                .unwrap()
+                .status
+                .clone()
+        };
+        assert_eq!(status_of("community.ok"), ExtensionStatus::Active);
+        assert!(matches!(
+            status_of("community.tampered"),
+            ExtensionStatus::GrantError(msg) if msg.contains("SHA-256 mismatch")
+        ));
+        assert!(matches!(
+            status_of("community.corrupt"),
+            ExtensionStatus::GrantError(_)
+        ));
+    }
 }

@@ -231,10 +231,10 @@ async fn fetch_or_cached_rl(layout: &Layout, url: &str, force: bool) -> Result<C
     let cached_path = layout.catalog_file();
     let cached = load_cached_rl(layout);
     if !force
-        && let Some(cat) = cached.as_ref()
         && file_age_secs(&cached_path).is_some_and(|age| age < CATALOG_FRESH_SECS)
+        && let Some(cat) = cached
     {
-        return Ok(cat.clone());
+        return Ok(cat);
     }
 
     if net::working_offline() {
@@ -270,7 +270,7 @@ async fn fetch_or_cached_rl(layout: &Layout, url: &str, force: bool) -> Result<C
             if let Err(e) = json_store::write_bytes(&cached_path, &raw_bytes) {
                 tracing::warn!("saving Recomp catalog cache: {e:#}");
             }
-            if let Err(e) = json_store::write(
+            if let Err(e) = json_store::write_compact(
                 &layout.catalog_tag_file(),
                 &HttpValidators {
                     etag,
@@ -301,17 +301,17 @@ async fn fetch_or_cached_quiver(
     let cached_path = layout.quiver_catalog_file();
     let cached = load_cached_quiver(layout);
     if !force
-        && let Some(entries) = cached.as_ref()
         && file_age_secs(&cached_path).is_some_and(|age| age < QUIVER_FRESH_SECS)
+        && let Some(entries) = cached
     {
-        return Ok(entries.clone());
+        return Ok(entries);
     }
     if net::working_offline() {
         return cached.context("Working offline and no cached Quiver catalog is available");
     }
     match irori_recomp_api::fetch_quiver_catalog(&irori_core::http::client(), base_url).await {
         Ok(entries) if !entries.is_empty() => {
-            if let Err(e) = json_store::write(&cached_path, &entries) {
+            if let Err(e) = json_store::write_compact(&cached_path, &entries) {
                 tracing::warn!("saving Quiver catalog cache: {e:#}");
             }
             Ok(entries)
@@ -411,10 +411,10 @@ pub async fn fetch_quiver_release_cached(
         CheckKind::Automatic => RELEASE_FRESH_SECS,
         CheckKind::Manual => MANUAL_REUSE_SECS,
     };
-    if let Some(rel) = cached.as_ref()
-        && file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+    if file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+        && let Some(rel) = cached
     {
-        return Ok(Some(rel.clone()));
+        return Ok(Some(rel));
     }
     if net::working_offline() {
         return Ok(cached);
@@ -422,7 +422,8 @@ pub async fn fetch_quiver_release_cached(
     match irori_recomp_api::fetch_quiver_release(&irori_core::http::client(), base_url, slug).await
     {
         Ok(Some(rel)) => {
-            if let Err(e) = json_store::write(&cache_path, &CachedQuiverRelease::from(&rel)) {
+            if let Err(e) = json_store::write_compact(&cache_path, &CachedQuiverRelease::from(&rel))
+            {
                 tracing::warn!("saving Quiver release cache for {slug}: {e:#}");
             }
             Ok(Some(rel))
@@ -459,10 +460,10 @@ pub async fn fetch_latest_release(
         CheckKind::Automatic => RELEASE_FRESH_SECS,
         CheckKind::Manual => MANUAL_REUSE_SECS,
     };
-    if let Some(rel) = cached.as_ref()
-        && file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+    if file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+        && let Some(rel) = cached
     {
-        return Ok(rel.clone());
+        return Ok(rel);
     }
 
     if net::working_offline() {
@@ -521,7 +522,9 @@ pub async fn fetch_latest_release(
                 .with_context(|| format!("invalid GitHub releases JSON for {owner}/{repo}"))?;
             let parsed = parse_github_releases(&json)
                 .with_context(|| format!("{owner}/{repo} has no installable releases yet"))?;
-            let _ = json_store::write(&cache_path, &parsed);
+            if let Err(e) = json_store::write_compact(&cache_path, &parsed) {
+                tracing::warn!("saving Recomp release cache for {owner}/{repo}: {e:#}");
+            }
             Ok(parsed)
         }
         Err(e) => {

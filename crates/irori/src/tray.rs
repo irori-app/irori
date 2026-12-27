@@ -11,8 +11,6 @@ use crate::ShellCommand;
 use crate::tray_icons::TrayMenuIcons;
 use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 
-const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
-const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/app.irori.Irori-symbolic.svg");
 const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
 const BASE_TRAY_ICON_SIZE: u32 = 64;
 
@@ -116,22 +114,16 @@ fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
 }
 
 fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
-    let decoded;
-    let svg: &[u8] = if monochrome {
-        SYMBOLIC_ICON_SVG
+    let svg = if monochrome {
+        irori_ui::components::symbolic_icon_svg()
     } else {
-        match zstd::stream::decode_all(ICON_SVG_ZST) {
-            Ok(bytes) => {
-                decoded = bytes;
-                &decoded
-            }
-            Err(e) => {
-                tracing::warn!("could not decompress tray icon SVG: {e}");
-                return Vec::new();
-            }
-        }
+        irori_ui::components::mark_svg()
     };
-    let tree = match resvg::usvg::Tree::from_data(svg, &Default::default()) {
+    if svg.is_empty() {
+        tracing::warn!("could not decompress tray icon SVG");
+        return Vec::new();
+    }
+    let tree = match resvg::usvg::Tree::from_data(&svg, &Default::default()) {
         Ok(tree) => tree,
         Err(e) => {
             tracing::warn!("could not parse tray icon SVG: {e}");

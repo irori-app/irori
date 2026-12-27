@@ -241,7 +241,7 @@ impl AppShell {
             cx.observe_in(&m.statuses, window, |this, _, window, cx| {
                 this.show_log_on_launch(window, cx);
                 let was_playing = this.playing_ticker.is_some();
-                this.sync_playing_ticker(cx);
+                this.sync_playing_ticker(window, cx);
                 if !was_playing && this.playing_ticker.is_some() {
                     this.pages.evict_for_background(window, cx, "game_launch");
                 }
@@ -272,9 +272,10 @@ impl AppShell {
             // Catch up on external client installs (such as Steam) when returning
             // to Irori after an Install, Uninstall, or Verify handoff.
             cx.observe_window_activation(window, |_, window, cx| {
-                anim_art::set_paused(
+                anim_art::set_paused_in(
                     BackdropPauseReason::WindowBlurred,
                     !window.is_window_active(),
+                    window,
                     cx,
                 );
                 if window.is_window_active() {
@@ -290,7 +291,7 @@ impl AppShell {
             }),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
-                anim_art::set_paused(BackdropPauseReason::HiddenToTray, hidden, cx);
+                anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, hidden, window, cx);
                 if hidden {
                     this.pages.evict_for_background(window, cx, "window_hidden");
                 }
@@ -335,8 +336,8 @@ impl AppShell {
         .detach();
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
-        anim_art::sync_settings(reduce, initial_ui.animated_artwork, cx);
-        anim_art::set_paused(BackdropPauseReason::HiddenToTray, false, cx);
+        anim_art::sync_settings_in(reduce, initial_ui.animated_artwork, window, cx);
+        anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, false, window, cx);
         Self {
             focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
@@ -391,7 +392,7 @@ impl AppShell {
         // GPUI holds every animation still while this is set.
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
-        anim_art::sync_settings(reduce, prefs.animated_artwork, cx);
+        anim_art::sync_settings_in(reduce, prefs.animated_artwork, window, cx);
         // Settings notify for every change; re-theme only when the
         // appearance preferences did.
         if self.applied_ui.as_ref() != Some(&prefs) {
@@ -421,7 +422,7 @@ impl AppShell {
     ) {
         sidebar::clear_active_addon_page(cx);
         self.sync_glass(window, cx);
-        anim_art::evict_active_slots(cx);
+        anim_art::evict_active_slots_in(window, cx);
         if !in_big_picture && !self.sidebar_focus.contains_focused(window, cx) {
             self.content_focus.focus(window, cx);
         }
@@ -440,7 +441,7 @@ impl AppShell {
         if let Some(route) = route_once_loaded(nav.read(cx).current(), wants_onboarding(cx)) {
             nav.update(cx, |nav, cx| nav.replace(route, cx));
         }
-        cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "startup_settled"));
+        cx.defer(crate::tray_hide::schedule_startup_reclaim);
     }
 
     fn show_last_crash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -571,9 +572,9 @@ impl AppShell {
 
     /// Run the title bar's play-time ticker exactly while a game is playing,
     /// so an idle launcher keeps using no CPU.
-    fn sync_playing_ticker(&mut self, cx: &mut Context<Self>) {
+    fn sync_playing_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let playing = models(cx).statuses.read(cx).playing().next().is_some();
-        anim_art::set_paused(BackdropPauseReason::GameRunning, playing, cx);
+        anim_art::set_paused_in(BackdropPauseReason::GameRunning, playing, window, cx);
         if !playing {
             self.playing_ticker = None;
         } else if self.playing_ticker.is_none() {

@@ -5,7 +5,8 @@
 
 use std::fmt;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
+use irori_core::json_store;
 use irori_core::store_helpers::{self, StoreLayout};
 use irori_psn_api::Title;
 use serde::{Deserialize, Serialize};
@@ -64,5 +65,6 @@ pub fn load_library(layout: &Layout) -> LibraryCache {
 }
 
 pub fn save_library(layout: &Layout, cache: &LibraryCache) -> Result<()> {
-    store_helpers::save_json(&layout.library_file(), cache, "PlayStation library cache")
+    json_store::write_compact(&layout.library_file(), cache)
+        .context("Could not save PlayStation library cache")
 }

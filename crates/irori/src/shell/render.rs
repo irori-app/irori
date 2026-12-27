@@ -5,10 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, AnyView, App, Context, Decorations, Hsla, InteractiveElement,
-    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
-    SharedString, SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, point, px, rems,
+    AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Decorations, Hsla,
+    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
+    PathBuilder, Rems, Render, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, point, px, rems,
 };
 use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::glass;
@@ -169,7 +169,12 @@ impl AppShell {
             .into_any_element()
     }
 
-    fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(
+        &self,
+        addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let active_addon = sidebar::active_addon_page(cx);
         let section = navigator(cx).read(cx).current().section();
         let no_addon = active_addon.is_none();
@@ -259,10 +264,6 @@ impl AppShell {
                 None,
             ),
         ];
-        let addon_pages: Vec<_> = irori_ui::hooks::addons::sidebar_pages(cx)
-            .into_iter()
-            .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
-            .collect();
         let addon_rows: Vec<AnyElement> = addon_pages
             .iter()
             .map(|entry| {
@@ -343,16 +344,22 @@ impl AppShell {
     fn resolve_content(
         &mut self,
         route: &Route,
+        addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (SharedString, AnyView) {
         if let Some(ext_id) = sidebar::active_addon_page(cx) {
-            if let Some(entry) = irori_ui::hooks::addons::sidebar_pages(cx)
-                .into_iter()
-                .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
-                .find(|e| e.ext_id == ext_id)
-            {
-                let view = self.pages.addon_view(&entry, window, cx);
+            if let Some(entry) = addon_pages.iter().find(|e| e.ext_id == ext_id) {
+                let view = self.pages.addon_view(entry, window, cx);
+                return (format!("page:addon:{ext_id}").into(), view);
+            }
+            #[cfg(feature = "feature-extensions")]
+            if irori_extensions_ui::slot_host::is_sidebar_page_loading(cx) {
+                irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
+                let view = self
+                    .pages
+                    .current_addon_view(&ext_id)
+                    .unwrap_or_else(|| cx.new(|_| gpui_kit::Empty).into());
                 return (format!("page:addon:{ext_id}").into(), view);
             }
             sidebar::clear_active_addon_page(cx);
@@ -396,7 +403,15 @@ impl Render for AppShell {
         let trial_bar = (!fullscreen_mode && !onboarding)
             .then(|| self.trial_bar.clone())
             .flatten();
-        let (transition_key, content) = self.resolve_content(&route, window, cx);
+        let addon_pages: Vec<_> = if show_sidebar || sidebar::active_addon_page(cx).is_some() {
+            irori_ui::hooks::addons::sidebar_pages(cx)
+                .into_iter()
+                .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         // Each new page settles in from just below; its id changes with the route.
         let content = irori_ui::motion::rise_in(
             transition_key,
@@ -490,7 +505,7 @@ impl Render for AppShell {
                     .min_h_0()
                     .items_stretch()
                     .when(show_sidebar, |this| {
-                        this.child(self.render_sidebar(window, cx))
+                        this.child(self.render_sidebar(&addon_pages, window, cx))
                     })
                     .child(
                         div()

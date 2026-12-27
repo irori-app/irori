@@ -82,7 +82,7 @@ impl<'a> RSTSignature<'a> {
         }
     }
 
-    pub fn signing_key(&self, nonce: &[u8]) -> Result<bergshamra::KeyData, bergshamra::Error> {
+    pub(crate) fn signing_key(&self, nonce: &[u8]) -> crate::api::live::xmldsig::SigningKey {
         match self {
             RSTSignature::Hmac {
                 clep_secret,
@@ -96,16 +96,10 @@ impl<'a> RSTSignature<'a> {
                     utils::generate_shared_key(32, tpm_secret, soap::HMAC_KEY_USAGE, &clep)
                 };
 
-                bergshamra::KeyData::from_symmetric_bytes(kryptering::KeyAlgorithm::Hmac, &hmac)
+                crate::api::live::xmldsig::SigningKey::Hmac(hmac)
             }
             RSTSignature::Rsa(private_key) => {
-                use rsa::pkcs8::EncodePrivateKey;
-
-                let der = private_key
-                    .to_pkcs8_der()
-                    .map_err(|e| bergshamra::Error::Key(e.to_string()))?;
-
-                bergshamra::KeyData::from_pkcs8_der(kryptering::KeyAlgorithm::Rsa, der.as_bytes())
+                crate::api::live::xmldsig::SigningKey::Rsa(private_key.clone())
             }
         }
     }

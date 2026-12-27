@@ -85,14 +85,20 @@ class PgoTrainTests(unittest.TestCase):
         encoded1 = pgo_build.encode_rustflags(stage1)
         self.assertIn("profile-generate=/tmp/dir with spaces/profraw", encoded1.split("\x1f"))
         self.assertIn("llvm-args=-pgo-temporal-instrumentation", encoded1.split("\x1f"))
+        self.assertFalse(any(t.startswith("link-arg=-Wl,-T,") for t in encoded1.split("\x1f")))
 
-        stage3_no_relr = pgo_build.build_stage3_flags(profdata, lld_args, use_dt_relr=False)
+        eh_script = Path("/tmp/dir with spaces/discard-eh-frame.ld")
+        stage3_no_relr = pgo_build.build_stage3_flags(
+            profdata, lld_args, use_dt_relr=False, eh_frame_script=eh_script
+        )
         tokens_no_relr = pgo_build.encode_rustflags(stage3_no_relr).split("\x1f")
         self.assertIn(f"profile-use={profdata}", tokens_no_relr)
+        self.assertIn(f"link-arg=-Wl,-T,{eh_script}", tokens_no_relr)
         self.assertIn(f"link-arg=-Wl,--irpgo-profile={profdata}", tokens_no_relr)
         self.assertIn("link-arg=-Wl,--bp-startup-sort=function", tokens_no_relr)
         self.assertIn("link-arg=-Wl,--call-graph-profile-sort=cdsort", tokens_no_relr)
         self.assertNotIn("link-arg=-Wl,-z,pack-relative-relocs", tokens_no_relr)
+        self.assertTrue(pgo_build.EH_FRAME_LINKER_SCRIPT.is_file())
 
         stage3_relr = pgo_build.build_stage3_flags(profdata, lld_args, use_dt_relr=True)
         self.assertIn(

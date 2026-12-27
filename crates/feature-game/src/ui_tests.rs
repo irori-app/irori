@@ -1963,6 +1963,16 @@ fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext)
 
     b.settings
         .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Online);
+    for _ in 0..40 {
+        if b.is_online() {
+            break;
+        }
+        settle();
+    }
+    assert!(
+        b.is_online(),
+        "Online network mode should mark backend online before redraw"
+    );
     vcx.update(|w, cx| {
         w.refresh();
         let _ = w.draw(cx);

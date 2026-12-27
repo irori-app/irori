@@ -426,3 +426,51 @@ fn supports_replaced_ids_os_specific_tags_scan_verification_and_streaming_reader
     assert!(!soh.files["macos"].is_verified());
     assert!(soh.files["macos"].is_blocked_unverified());
 }
+
+#[test]
+fn matches_project_key_matches_project_key_across_hosts() {
+    let entries = [
+        CatalogEntry {
+            id: "gh".into(),
+            repo: Some("HarbourMasters/Shipwright".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "gl".into(),
+            gitlab: Some("/OpenMW/openmw/".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "custom".into(),
+            server: Some("https://codeberg.org/".into()),
+            repo: Some("/Team/Port/".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "empty".into(),
+            ..Default::default()
+        },
+    ];
+    for entry in &entries {
+        if let Some(key) = entry.project_key() {
+            assert!(
+                entry.matches_project_key(&key),
+                "expected {} to match {}",
+                entry.id,
+                key
+            );
+            assert!(!entry.matches_project_key("github.com/other/repo"));
+        } else {
+            assert!(!entry.matches_project_key("github.com/other/repo"));
+        }
+    }
+    let cat = Catalog {
+        apps: entries.into_iter().map(Arc::new).collect(),
+        ..Default::default()
+    };
+    assert_eq!(
+        cat.find_by_repo("harbourmasters/shipwright")
+            .map(|e| e.id.as_str()),
+        Some("gh")
+    );
+}

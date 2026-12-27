@@ -120,7 +120,7 @@ impl UserDataService {
             *guard = Arc::new(next);
             guard.clone()
         };
-        if let Err(e) = json_store::write(&file(), &*snapshot) {
+        if let Err(e) = json_store::write_compact(&file(), &*snapshot) {
             tracing::error!("saving library data: {e:#}");
         }
         match game {

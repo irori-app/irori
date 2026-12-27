@@ -317,12 +317,15 @@ impl EpicStore {
     async fn load(&self) -> Result<()> {
         let layout = self.layout.clone();
         let (session, session_on_disk, records, installed) = Self::blocking(move || {
-            (
-                state::read_session(&layout),
-                layout.session_json().is_file(),
-                state::read_library(&layout),
-                state::read_installed(&layout),
-            )
+            let session = state::read_session(&layout);
+            let session_on_disk = layout.session_json().is_file();
+            let records = if session.is_some() || session_on_disk {
+                state::read_library(&layout)
+            } else {
+                Vec::new()
+            };
+            let installed = state::read_installed(&layout);
+            (session, session_on_disk, records, installed)
         })
         .await
         .context("loading the Epic library")?;

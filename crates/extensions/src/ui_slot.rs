@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn irori_d_ts_matches_ui_slot_schema() {
-        let dts = crate::dx::IRORI_D_TS;
+        let dts = crate::dx::irori_d_ts();
         for expected in [
             "type: \"badge\"; label: string; tone?: UiSlotTone",
             "type: \"icon\"; name: string",

@@ -516,9 +516,15 @@ async fn missing_gamemode_is_skipped() {
         use_game_mode: true,
         ..Default::default()
     };
-    let parts = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false, None)
-        .await
-        .expect("missing gamemoderun must not block launch");
+    let parts = wrapper_parts(
+        &gs,
+        &hud::launch_env::HudLaunchPlan::default(),
+        false,
+        &HostEnv::default(),
+        None,
+    )
+    .await
+    .expect("missing gamemoderun must not block launch");
     assert_eq!(parts.gamemode, None);
 }
 
@@ -535,9 +541,15 @@ async fn missing_gamescope_fails() {
         },
         ..Default::default()
     };
-    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false, None)
-        .await
-        .unwrap_err();
+    let err = wrapper_parts(
+        &gs,
+        &hud::launch_env::HudLaunchPlan::default(),
+        false,
+        &HostEnv::default(),
+        None,
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("gamescope"));
 }
 
