@@ -1,7 +1,7 @@
 //! Wabbajack modlists: the public gallery, Wabbajack's command line program
 //! that installs a list without its window, and what it prints.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -10,6 +10,13 @@ use serde::Deserialize;
 /// The index of the gallery's repositories (`name` → `modlists.json` URL).
 pub const REPOSITORIES_URL: &str =
     "https://raw.githubusercontent.com/wabbajack-tools/mod-lists/master/repositories.json";
+
+/// The lists the Wabbajack team features, as `repository/machineURL`.
+pub const FEATURED_URL: &str =
+    "https://raw.githubusercontent.com/wabbajack-tools/mod-lists/master/featured_lists.json";
+
+/// The repository whose lists are all official.
+const OFFICIAL_REPOSITORY: &str = "wj-featured";
 
 /// Wabbajack's command line program, the pinned Linux x86_64 release.
 pub mod engine {
@@ -71,6 +78,9 @@ pub struct Modlist {
     pub discord: Option<String>,
     pub download_bytes: u64,
     pub installed_bytes: u64,
+    /// Featured by the Wabbajack team; see [`mark_official`].
+    pub official: bool,
+    pub nsfw: bool,
 }
 
 #[derive(Deserialize)]
@@ -123,14 +133,32 @@ pub fn parse_repositories(body: &[u8]) -> anyhow::Result<BTreeMap<String, String
     Ok(serde_json::from_slice(body)?)
 }
 
-/// The lists of one repository. Lists that are down, tools and adult lists
-/// are left out, as is any entry that cannot be read.
+/// The featured lists of `featured_lists.json`, in lower case.
+pub fn parse_featured(body: &[u8]) -> anyhow::Result<HashSet<String>> {
+    let ids: Vec<String> = serde_json::from_slice(body)?;
+    Ok(ids.into_iter().map(|id| id.to_lowercase()).collect())
+}
+
+/// Mark the lists Wabbajack counts as official: those of its own featured
+/// repository and those named in [`parse_featured`].
+pub fn mark_official(lists: &mut [Modlist], featured: &HashSet<String>) {
+    for list in lists {
+        list.official = list
+            .id
+            .split_once('/')
+            .is_some_and(|(repository, _)| repository == OFFICIAL_REPOSITORY)
+            || featured.contains(&list.id.to_lowercase());
+    }
+}
+
+/// The lists of one repository. Lists that are down and tools are left out,
+/// as is any entry that cannot be read.
 pub fn parse_lists(repository: &str, body: &[u8]) -> anyhow::Result<Vec<Modlist>> {
     let entries: Vec<serde_json::Value> = serde_json::from_slice(body)?;
     Ok(entries
         .into_iter()
         .filter_map(|v| serde_json::from_value::<Entry>(v).ok())
-        .filter(|e| !(e.nsfw || e.utility_list || e.force_down))
+        .filter(|e| !(e.utility_list || e.force_down))
         .map(|e| {
             let sizes = e.download_metadata;
             Modlist {
@@ -147,6 +175,8 @@ pub fn parse_lists(repository: &str, body: &[u8]) -> anyhow::Result<Vec<Modlist>
                 discord: e.links.discord.filter(|r| r.starts_with("https://")),
                 download_bytes: sizes.as_ref().map_or(0, |s| s.archives),
                 installed_bytes: sizes.as_ref().map_or(0, |s| s.installed),
+                official: false,
+                nsfw: e.nsfw,
             }
         })
         .collect())
@@ -296,6 +326,22 @@ mod tests {
             list.map(|l| (l.download_bytes, l.installed_bytes)),
             Some((5, 7))
         );
+    }
+
+    #[test]
+    fn tells_official_and_adult_lists_apart() {
+        let body = br#"[
+          {"title":"A","game":"g","links":{"machineURL":"Featured"}},
+          {"title":"B","game":"g","nsfw":true,"links":{"machineURL":"other"}}
+        ]"#;
+        let featured = parse_featured(br#"["Repo/featured"]"#).unwrap_or_default();
+        let mut lists = parse_lists("repo", body).unwrap_or_default();
+        mark_official(&mut lists, &featured);
+        let flags: Vec<_> = lists.iter().map(|l| (l.official, l.nsfw)).collect();
+        assert_eq!(flags, [(true, false), (false, true)]);
+        let mut own = parse_lists("wj-featured", body).unwrap_or_default();
+        mark_official(&mut own, &HashSet::new());
+        assert!(own.iter().all(|l| l.official));
     }
 
     #[test]

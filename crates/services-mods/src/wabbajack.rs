@@ -201,6 +201,7 @@ impl Svc<'_> {
     pub async fn wabbajack_lists(&self, id: &GameId) -> Result<Vec<Modlist>> {
         let domain = self.mod_nexus_domain(id).await?;
         let index = wabbajack::parse_repositories(&fetch(wabbajack::REPOSITORIES_URL).await?)?;
+        let featured = wabbajack::parse_featured(&fetch(wabbajack::FEATURED_URL).await?)?;
         // One broken repository must not hide the others.
         let repositories = index.into_iter().map(|(name, url)| async move {
             match fetch(&url)
@@ -221,6 +222,7 @@ impl Svc<'_> {
             .filter(|l| wabbajack::is_for_game(&l.game, &domain))
             .collect();
         lists.sort_by_cached_key(|l| l.title.to_lowercase());
+        wabbajack::mark_official(&mut lists, &featured);
         Ok(lists)
     }
 

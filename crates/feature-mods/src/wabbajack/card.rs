@@ -89,6 +89,14 @@ pub(super) fn list_card(tile: ListCard<'_>, cx: &mut App) -> Stateful<Div> {
                     tile.installed
                         .then(|| Pill::tonal(t("game.mods.wj_installed"), PillTone::Success)),
                 )
+                .children(
+                    (!list.official)
+                        .then(|| Pill::tonal(t("game.mods.wj_unofficial"), PillTone::Info)),
+                )
+                .children(
+                    list.nsfw
+                        .then(|| Pill::tonal("NSFW".into(), PillTone::Warning)),
+                )
                 .child(div().flex_1())
                 .children(tile.actions),
         )

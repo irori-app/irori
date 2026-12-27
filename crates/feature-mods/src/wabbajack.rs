@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,6 +31,8 @@ use irori_services_mods::wabbajack::{InstalledList, WabbajackRun, current_run, d
 use irori_ui::backend;
 use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::manage_common::backend_op;
+use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 
@@ -78,7 +81,7 @@ pub(crate) struct WabbajackView {
     tab: PackTab,
     /// The game's installed lists, to mark their tiles.
     installed: Vec<InstalledList>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
     _ticker: Task<()>,
 }
 
@@ -97,6 +100,8 @@ impl WabbajackView {
         });
         let art = irori_ui::art::art_store(cx);
         let repaint = cx.observe(&art, |_, _, cx| cx.notify());
+        let settings = models(cx).settings.clone();
+        let filters = cx.observe(&settings, |_, _, cx| cx.notify());
         let b = backend(cx);
         let id = game.clone();
         let task = irori_ui::run(cx, async move { b.wabbajack_lists(&id).await });
@@ -112,7 +117,7 @@ impl WabbajackView {
             run: current_run(),
             page: None,
             tab: PackTab::default(),
-            _subscriptions: [subscription, repaint],
+            _subscriptions: [subscription, repaint, filters],
             _ticker: spawn_progress_ticker(window, cx),
         };
         this.load_installed(window, cx);
@@ -346,16 +351,22 @@ impl WabbajackView {
                 .into_any_element(),
             Load::Ready(lists) => {
                 let query = self.query.read(cx).value().to_lowercase();
-                let found: Vec<Modlist> = lists
-                    .iter()
-                    .filter(|l| {
-                        l.title.to_lowercase().contains(&query)
-                            || l.author.to_lowercase().contains(&query)
-                    })
-                    .cloned()
-                    .collect();
+                let app = &models(cx).settings.read(cx).app;
+                let (unofficial, nsfw) = (app.wabbajack_unofficial, app.wabbajack_nsfw);
+                let matching = lists.iter().filter(|l| {
+                    l.title.to_lowercase().contains(&query)
+                        || l.author.to_lowercase().contains(&query)
+                });
+                let (found, hidden): (Vec<_>, Vec<_>) =
+                    matching.partition(|l| (unofficial || l.official) && (nsfw || !l.nsfw));
+                let found: Vec<Modlist> = found.into_iter().cloned().collect();
                 if found.is_empty() {
-                    muted_sm(t("game.mods.wj_none"), cx).into_any_element()
+                    let none = if hidden.is_empty() {
+                        "game.mods.wj_none"
+                    } else {
+                        "game.mods.wj_none_hidden"
+                    };
+                    muted_sm(t(none), cx).into_any_element()
                 } else {
                     self.render_grid(Arc::new(found), window, cx)
                 }
@@ -366,6 +377,7 @@ impl WabbajackView {
             .gap_3()
             .child(muted_xs(t("game.mods.wj_note"), cx))
             .child(Input::new(&self.query))
+            .child(render_filters(cx))
             .child(body)
             .child(
                 h_flex().child(
@@ -539,6 +551,35 @@ impl Render for WabbajackView {
                 .into_any_element(),
         }
     }
+}
+
+/// The switches for the lists left out by default, remembered in the settings.
+fn render_filters(cx: &App) -> AnyElement {
+    let app = &models(cx).settings.read(cx).app;
+    h_flex()
+        .flex_wrap()
+        .gap_4()
+        .child(
+            Checkbox::new("wj-show-unofficial")
+                .label(t("game.mods.wj_show_unofficial"))
+                .checked(app.wabbajack_unofficial)
+                .on_click(|&on, _, cx| {
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.wabbajack_unofficial = on);
+                    });
+                }),
+        )
+        .child(
+            Checkbox::new("wj-show-nsfw")
+                .label(t("game.mods.wj_show_nsfw"))
+                .checked(app.wabbajack_nsfw)
+                .on_click(|&on, _, cx| {
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.wabbajack_nsfw = on);
+                    });
+                }),
+        )
+        .into_any_element()
 }
 
 fn pick_folder(

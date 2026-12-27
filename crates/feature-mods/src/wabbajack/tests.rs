@@ -7,7 +7,8 @@ use irori_services_mods::wabbajack::{current_run, dismiss_run};
 
 use super::WabbajackView;
 use crate::game_mods::helpers::Load;
-use crate::ui_tests::setup;
+use crate::ui_tests::{setup, write_settings_lock};
+use irori_ui::models;
 
 /// The folder picker hands over on the UI thread, which has no Tokio runtime;
 /// and a finished run must not hide a list's page opened after it.
@@ -37,6 +38,8 @@ fn a_finished_run_does_not_hide_a_lists_page(cx: &mut TestAppContext) {
         readme: None,
         download_bytes: 0,
         installed_bytes: 0,
+        official: true,
+        nsfw: false,
     };
     let folder = Paths::get().data.join("wabbajack-lists");
     cx.update_window(handle, |_, window, cx| {
@@ -81,6 +84,76 @@ fn the_tiles_in_the_store_are_laid_out_in_rows(cx: &mut TestAppContext) {
     check_rows(cx, true);
 }
 
+#[gpui::test]
+fn unofficial_and_nsfw_lists_show_only_when_asked_for(cx: &mut TestAppContext) {
+    setup(cx);
+    // After `setup`, which takes the same lock to read.
+    let _settings = write_settings_lock();
+    cx.update(crate::init);
+    let game = GameId::new(Runner::Gog, "wabbajack-filters");
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| WabbajackView::new(game, false, window, cx))
+        })
+        .expect("open window")
+    });
+    let list = |id: &str, official, nsfw| Modlist {
+        image: None,
+        summary: String::new(),
+        tags: Vec::new(),
+        website: None,
+        discord: None,
+        id: id.into(),
+        title: id.into(),
+        author: String::new(),
+        version: String::new(),
+        game: "skyrimspecialedition".into(),
+        readme: None,
+        download_bytes: 0,
+        installed_bytes: 0,
+        official,
+        nsfw,
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.update(|cx| view.read(cx).lists.ready().is_none() && !view.read(cx).failed()) {
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+        assert!(Instant::now() < deadline, "the gallery never answered");
+    }
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.lists = Load::Ready(vec![
+                list("official", true, false),
+                list("unofficial", false, false),
+                list("adult", true, true),
+            ]);
+            v.run = None;
+            cx.notify();
+        });
+    });
+    let mut cx = VisualTestContext::from_window(handle, cx);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        ["wj-tile-0", "wj-tile-1", "wj-tile-2"]
+            .into_iter()
+            .filter(|tile| cx.debug_bounds(tile).is_some())
+            .count()
+    };
+    assert_eq!(shown(&mut cx), 1);
+    for (unofficial, nsfw, count) in [(true, false, 2), (false, true, 2), (true, true, 3)] {
+        cx.update(|_, cx| {
+            models(cx).settings.clone().update(cx, |s, cx| {
+                let app = std::sync::Arc::make_mut(&mut s.app);
+                app.wabbajack_unofficial = unofficial;
+                app.wabbajack_nsfw = nsfw;
+                cx.notify();
+            });
+        });
+        assert_eq!(shown(&mut cx), count, "{unofficial} {nsfw}");
+    }
+}
+
 fn check_rows(cx: &mut TestAppContext, embedded: bool) {
     setup(cx);
     cx.update(crate::init);
@@ -99,6 +172,8 @@ fn check_rows(cx: &mut TestAppContext, embedded: bool) {
         readme: None,
         download_bytes: 1,
         installed_bytes: 2,
+        official: true,
+        nsfw: false,
     };
     let (handle, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {

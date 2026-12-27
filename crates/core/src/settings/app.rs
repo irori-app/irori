@@ -345,6 +345,14 @@ serde_flat::define_app_settings! {
     /// Show the unified PC Mod Store tab on the Stores page. Irori-only.
     #[serde(rename = "iroriModStore")]
     pub mod_store: bool,
+    /// Also list Wabbajack modlists the Wabbajack team does not feature
+    /// (off until turned on). Irori-only.
+    #[serde(rename = "iroriWabbajackUnofficial", default)]
+    pub wabbajack_unofficial: bool,
+    /// Also list Wabbajack modlists marked NSFW (off until turned on).
+    /// Irori-only.
+    #[serde(rename = "iroriWabbajackNsfw", default)]
+    pub wabbajack_nsfw: bool,
     /// Whether Irori probes the connection, takes it as working, or works
     /// offline and never reaches the internet. Irori-only.
     #[serde(rename = "iroriNetworkMode")]
@@ -547,6 +555,8 @@ impl Default for AppSettings {
             recomp_sources: Vec::new(),
             recomps_catalog_url: String::new(),
             mod_store: true,
+            wabbajack_unofficial: false,
+            wabbajack_nsfw: false,
             network_mode: crate::net::NetworkMode::Auto,
             network_timeout: 0,
             save_snapshots: DEFAULT_SAVE_SNAPSHOTS,
