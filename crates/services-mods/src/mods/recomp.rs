@@ -286,7 +286,7 @@ mod tests {
     #[async_trait]
     impl Store for StubStore {
         fn runner(&self) -> Runner {
-            self.runner
+            self.runner.clone()
         }
         async fn init(&self) -> anyhow::Result<()> {
             Ok(())

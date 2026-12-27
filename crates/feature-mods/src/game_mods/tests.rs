@@ -27,7 +27,7 @@ struct MultiGameStore {
 #[async_trait]
 impl Store for MultiGameStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> anyhow::Result<()> {
         Ok(())

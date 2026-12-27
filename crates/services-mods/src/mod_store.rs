@@ -290,7 +290,7 @@ impl Svc<'_> {
             }
             let gb_id = match list.gamebanana_game_id {
                 Some(gid) => Some(gid),
-                None => recomp::resolve_gb_id(id.runner, &game).await,
+                None => recomp::resolve_gb_id(id.runner.clone(), &game).await,
             };
             let Some(gid) = gb_id else {
                 return (None, None, None);

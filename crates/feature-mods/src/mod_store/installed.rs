@@ -20,8 +20,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_services_mods::InstallOutcome;
 use irori_services_mods::ModConfigFileSummary;
