@@ -29,6 +29,10 @@ url.workspace = true
 uuid.workspace = true
 which.workspace = true
 zip.workspace = true
+zstd.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

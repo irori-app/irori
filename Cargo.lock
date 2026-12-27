@@ -4620,7 +4620,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "winresource",
  "zbus",
- "zstd",
 ]
 
 [[package]]
@@ -5163,6 +5162,7 @@ dependencies = [
  "uuid 1.29.3",
  "which 8.0.7",
  "zip",
+ "zstd",
 ]
 
 [[package]]

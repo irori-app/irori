@@ -16,7 +16,7 @@ use anyhow::Result as AnyResult;
 use gpui_kit::{AssetSource, Global, Result, SharedString};
 use irori_packs::{DiscoveredAssets, validate_svg_bytes};
 use irori_ui::components::{
-    GOOGLE_SVG, MARK_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, WORDMARK_SVG,
+    GOOGLE_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, mark_svg, wordmark_svg,
 };
 use parking_lot::RwLock;
 
@@ -438,8 +438,8 @@ impl IroriAssets {
             return Ok(SystemLogo::raw_svg(stem).map(Cow::Owned));
         }
         match path {
-            "icons/brand/mark.svg" => return Ok(Some(Cow::Borrowed(MARK_SVG.as_bytes()))),
-            "icons/brand/wordmark.svg" => return Ok(Some(Cow::Borrowed(WORDMARK_SVG.as_bytes()))),
+            "icons/brand/mark.svg" => return Ok(Some(Cow::Owned(mark_svg()))),
+            "icons/brand/wordmark.svg" => return Ok(Some(Cow::Owned(wordmark_svg()))),
             "icons/brand/protondb.svg" => return Ok(Some(Cow::Borrowed(PROTONDB_SVG))),
             "icons/brand/google.svg" => return Ok(Some(Cow::Borrowed(GOOGLE_SVG))),
             _ => {}

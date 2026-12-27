@@ -16,10 +16,8 @@ use crate::surface::hairline_strong;
 pub const PROTONDB_SVG: &[u8] = include_bytes!("../../../../assets/brand/protondb.svg");
 /// Bundled 4-color Google `G` brand mark SVG (`icons/brand/google.svg`).
 pub const GOOGLE_SVG: &[u8] = include_bytes!("../../../../assets/brand/google.svg");
-/// Bundled Irori app mark SVG (`icons/brand/mark.svg`).
-pub const MARK_SVG: &str = include_str!("../../../../assets/brand/irori-mark.svg");
-/// Bundled Irori wordmark SVG (`icons/brand/wordmark.svg`).
-pub const WORDMARK_SVG: &str = include_str!("../../../../assets/brand/irori-wordmark.svg");
+
+const EMPTY_SVG_FALLBACK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#;
 
 /// Monochrome ProtonDB atom [`Icon`] inheriting `currentColor`.
 pub fn protondb_icon() -> Icon {
@@ -28,13 +26,16 @@ pub fn protondb_icon() -> Icon {
 
 const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 
-fn mark_svg() -> String {
-    MARK_SVG.replacen("<svg ", r#"<svg width="128" height="128" "#, 1)
+fn inject_mark_size(svg: &str) -> String {
+    if svg.contains("width=") {
+        svg.to_owned()
+    } else {
+        svg.replacen("<svg ", r#"<svg width="128" height="128" "#, 1)
+    }
 }
 
-fn wordmark_svg(hex: &str) -> String {
-    WORDMARK_SVG
-        .replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
+fn tint_wordmark_svg(svg: &str, hex: &str) -> String {
+    svg.replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
         .replace("currentColor", hex)
 }
 
@@ -80,12 +81,10 @@ fn mark_image(cx: &App) -> Arc<Image> {
         .ok()
         .flatten()
         .map(|raw| match std::str::from_utf8(raw.as_ref()) {
-            Ok(svg) if !svg.contains("width=") => svg
-                .replacen("<svg ", r#"<svg width="128" height="128" "#, 1)
-                .into_bytes(),
-            _ => raw.into_owned(),
+            Ok(svg) => inject_mark_size(svg).into_bytes(),
+            Err(_) => raw.into_owned(),
         })
-        .unwrap_or_else(|| mark_svg().into_bytes());
+        .unwrap_or_else(|| inject_mark_size(EMPTY_SVG_FALLBACK).into_bytes());
     let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
     *cache = Some(image.clone());
     image
@@ -110,13 +109,10 @@ fn wordmark_image(color: Hsla, window: &mut Window, cx: &mut App) -> Arc<Image> 
             .ok()
             .flatten()
             .map(|raw| match std::str::from_utf8(raw.as_ref()) {
-                Ok(svg) => svg
-                    .replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
-                    .replace("currentColor", &hex)
-                    .into_bytes(),
+                Ok(svg) => tint_wordmark_svg(svg, &hex).into_bytes(),
                 Err(_) => raw.into_owned(),
             })
-            .unwrap_or_else(|| wordmark_svg(&hex).into_bytes());
+            .unwrap_or_else(|| tint_wordmark_svg(EMPTY_SVG_FALLBACK, &hex).into_bytes());
         let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
         let replaced = cache.replace((key, image.clone())).map(|(_, old)| old);
         (image, replaced)

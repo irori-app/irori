@@ -92,19 +92,11 @@ package = "gpui-pre-util"
 version = "0.25.1"
 features = [
     "bmp",
-    "dds",
-    "exr",
-    "ff",
     "gif",
-    "hdr",
     "ico",
     "jpeg",
     "png",
-    "pnm",
     "qoi",
-    "rayon",
-    "tga",
-    "tiff",
     "webp",
 ]
 optional = true
@@ -150,11 +142,9 @@ version = "29.0"
 features = [
     "std",
     "parking_lot",
-    "metal",
     "gles",
     "vulkan",
     "wgsl",
-    "webgpu",
 ]
 default-features = false
 

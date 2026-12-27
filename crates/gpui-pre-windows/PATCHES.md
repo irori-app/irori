@@ -187,3 +187,10 @@ Now:
   synchronous post-tap draw) and dismissed on `TextInputStateChange::FocusLost`
   only when opened by touch, so physical mouse and keyboard focus never summon
   the on-screen keyboard.
+
+### Trim unused Windows `image` crate formats (`Cargo.toml`)
+
+`src/clipboard.rs` only converts `Png`, `Jpeg`, `WebP`, `Gif`, `Bmp`, and
+`Tiff`, and `src/window.rs` / `src/directx_renderer.rs` use only
+`image::RgbaImage`. Removed unused `dds`, `exr`, `ff`, `hdr`, `pnm`, `qoi`,
+`rayon`, and `tga` features from the Windows `image` dependency.

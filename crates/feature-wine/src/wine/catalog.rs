@@ -547,7 +547,7 @@ impl WineManagerView {
                                 .get_or_init(|| {
                                     Arc::new(Image::from_bytes(
                                         ImageFormat::Svg,
-                                        include_bytes!("layers.svg").to_vec(),
+                                        irori_ui::components::wine_layers_svg(),
                                     ))
                                 })
                                 .clone())

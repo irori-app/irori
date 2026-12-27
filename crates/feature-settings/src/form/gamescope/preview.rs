@@ -82,7 +82,7 @@ impl SettingsForm {
         static SUNSET: LazyLock<Arc<gpui_kit::Image>> = LazyLock::new(|| {
             Arc::new(gpui_kit::Image::from_bytes(
                 gpui_kit::ImageFormat::Svg,
-                include_bytes!("../../../../../assets/brand/settings-sunset.svg").to_vec(),
+                irori_ui::components::settings_sunset_svg(),
             ))
         });
         let art = match &self.target {

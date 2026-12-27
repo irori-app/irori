@@ -53,6 +53,14 @@ const THEME_FILES: &[&str] = &[
     "../../assets/themes/ayu.json",
 ];
 
+const BRAND_FILES: &[&str] = &[
+    "../../assets/brand/irori-mark.svg",
+    "../../assets/brand/irori-wordmark.svg",
+    "../../assets/brand/settings-sunset.svg",
+    "../../packaging/app.irori.Irori-symbolic.svg",
+    "../feature-wine/src/wine/layers.svg",
+];
+
 const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/steam.svg",
     "../../assets/brand/stores/epicgames.svg",
@@ -172,6 +180,7 @@ fn compress_assets() -> Result<(), Box<dyn std::error::Error>> {
 
     write_bundle(&dst_dir.join("fonts.zst"), FONT_FILES, level)?;
     write_bundle(&dst_dir.join("themes.zst"), THEME_FILES, level)?;
+    write_bundle(&dst_dir.join("brand.zst"), BRAND_FILES, level)?;
     write_bundle(&dst_dir.join("store_logos.zst"), STORE_LOGO_FILES, level)?;
 
     let system_paths: Vec<String> = SYSTEM_LOGO_IDS

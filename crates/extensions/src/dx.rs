@@ -20,8 +20,20 @@ pub use self::validate::{
     validate_extension_zip,
 };
 
+const IRORI_D_TS_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.d.ts.zst"));
+
 /// Embedded TypeScript ambient definitions written by `irori ext new`.
-pub const IRORI_D_TS: &str = include_str!("irori.d.ts");
+pub fn irori_d_ts() -> &'static str {
+    static DECODED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DECODED
+        .get_or_init(|| {
+            zstd::stream::decode_all(IRORI_D_TS_ZST)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .unwrap_or_default()
+        })
+        .as_str()
+}
 
 /// Schema URL written into starter `extension.json` files.
 pub const EXTENSION_SCHEMA_URL: &str = "https://addons.irori.app/schemas/extension-v1.schema.json";
@@ -203,7 +215,7 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
 
     std::fs::write(&manifest_path, format!("{manifest_json}\n"))
         .with_context(|| format!("write {}", manifest_path.display()))?;
-    std::fs::write(dir.join("irori.d.ts"), IRORI_D_TS)
+    std::fs::write(dir.join("irori.d.ts"), irori_d_ts())
         .with_context(|| format!("write {}", dir.join("irori.d.ts").display()))?;
     std::fs::write(dir.join("index.js"), starter_js)
         .with_context(|| format!("write {}", dir.join("index.js").display()))?;
