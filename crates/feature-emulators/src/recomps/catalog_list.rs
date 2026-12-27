@@ -22,6 +22,68 @@ use super::toolbar::render_catalog_header;
 use super::views::{render_list_row, render_wide_card};
 use super::{CachedReadyView, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE, RecompsSection};
 
+fn render_list_header_item(
+    view_entity: &gpui_kit::Entity<RecompsSection>,
+    weak_view: &WeakEntity<RecompsSection>,
+    cached: &CachedReadyView,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let hovered_id = view_entity.read(cx).hovered_card.clone();
+    let featured_cards: Vec<AnyElement> = cached
+        .visible_featured
+        .iter()
+        .map(|g| {
+            let origin = view_entity.read(cx).origin_label(&g.primary);
+            let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
+            render_hero_card(
+                HeroCardCtx {
+                    group: g,
+                    origin_label: origin,
+                    showcase_kind: cached.showcase_kind,
+                    snap: &cached.snap,
+                    is_hovered,
+                },
+                hover_cb(g.primary.id.clone(), weak_view.clone()),
+                window,
+                cx,
+            )
+        })
+        .collect();
+    let (warning_banner, ext_banner, banner, featured_header) =
+        view_entity.update(cx, |this, cx| {
+            (
+                this.render_catalog_warnings_banner(cx),
+                this.render_external_import_banner(cx),
+                this.render_discovered_banner(cx),
+                (!featured_cards.is_empty()).then(|| {
+                    this.render_featured_header(cached.showcase_kind, cached.featured_total, cx)
+                }),
+            )
+        });
+    v_flex()
+        .w_full()
+        .gap_4()
+        .pb_3()
+        .pr_1()
+        .children(warning_banner)
+        .children(ext_banner)
+        .children(banner)
+        .when(!featured_cards.is_empty(), |col| {
+            col.child(
+                v_flex().w_full().gap_3().children(featured_header).child(
+                    h_flex().w_full().gap_3().children(
+                        featured_cards
+                            .into_iter()
+                            .map(|card| div().flex_1().min_w_0().child(card)),
+                    ),
+                ),
+            )
+        })
+        .child(render_catalog_header(cached.total, cx))
+        .into_any_element()
+}
+
 fn hover_cb(
     id: String,
     weak: WeakEntity<RecompsSection>,
@@ -40,7 +102,11 @@ impl RecompsSection {
     ) -> AnyElement {
         let layout = self.layout;
         let has_more = cached.remaining > 0;
-        let has_banner = !self.banner_dismissed && !self.discovered_rom_folders.is_empty();
+        let has_ext_banner =
+            !self.external_banner_dismissed && self.external_recomps.iter().any(|e| !e.dismissed);
+        let has_banner = (!self.banner_dismissed && !self.discovered_rom_folders.is_empty())
+            || has_ext_banner
+            || !self.catalog_warnings.is_empty();
         let toolbar = self.render_toolbar(
             cached.ready_uninstalled,
             cached.fav_count,
@@ -50,12 +116,16 @@ impl RecompsSection {
         );
 
         if cached.shown.is_empty() {
+            let warning_banner = self.render_catalog_warnings_banner(cx);
+            let ext_banner = self.render_external_import_banner(cx);
             let banner = self.render_discovered_banner(cx);
             return v_flex()
                 .size_full()
                 .min_h_0()
                 .gap_3()
                 .child(toolbar)
+                .children(warning_banner)
+                .children(ext_banner)
                 .children(banner)
                 .child(
                     v_flex()
@@ -123,59 +193,7 @@ impl RecompsSection {
                 return div().into_any_element();
             };
             if ix == 0 {
-                let hovered_id = view_entity.read(cx).hovered_card.clone();
-                let featured_cards: Vec<AnyElement> = cached
-                    .visible_featured
-                    .iter()
-                    .map(|g| {
-                        let origin = view_entity.read(cx).origin_label(&g.primary);
-                        let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
-                        render_hero_card(
-                            HeroCardCtx {
-                                group: g,
-                                origin_label: origin,
-                                showcase_kind: cached.showcase_kind,
-                                snap: &cached.snap,
-                                is_hovered,
-                            },
-                            hover_cb(g.primary.id.clone(), weak_view.clone()),
-                            window,
-                            cx,
-                        )
-                    })
-                    .collect();
-
-                let (banner, featured_header) = view_entity.update(cx, |this, cx| {
-                    (
-                        this.render_discovered_banner(cx),
-                        (!featured_cards.is_empty()).then(|| {
-                            this.render_featured_header(
-                                cached.showcase_kind,
-                                cached.featured_total,
-                                cx,
-                            )
-                        }),
-                    )
-                });
-                return v_flex()
-                    .w_full()
-                    .gap_4()
-                    .pb_3()
-                    .pr_1()
-                    .children(banner)
-                    .when(!featured_cards.is_empty(), |col| {
-                        col.child(
-                            v_flex().w_full().gap_3().children(featured_header).child(
-                                h_flex().w_full().gap_3().children(
-                                    featured_cards
-                                        .into_iter()
-                                        .map(|card| div().flex_1().min_w_0().child(card)),
-                                ),
-                            ),
-                        )
-                    })
-                    .child(render_catalog_header(cached.total, cx))
-                    .into_any_element();
+                return render_list_header_item(&view_entity, &weak_view, &cached, window, cx);
             }
             let row_ix = ix - 1;
             if row_ix >= catalog_rows {

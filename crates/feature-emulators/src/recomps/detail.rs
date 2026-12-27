@@ -1,5 +1,7 @@
 //! Detail and version-switcher dialog for a grouped PC recompilation.
 
+mod sections;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,10 +19,7 @@ use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::recomp::CatalogEntry;
-use irori_ui::store_ports::recomp::DetectedCopy;
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{icon_halo, surface_inset};
+use irori_ui::store_ports::recomp::{CatalogEntry, CatalogSource, DetectedCopy};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate, web_url};
 
@@ -31,10 +30,8 @@ use crate::common::{
 
 use super::actions::{badge_pill, inline_fav_button, is_recomp_favorite, neutral_pill};
 use super::cards::render_art_or_monogram;
-use super::folders::open_recomp_folders_dialog;
 use super::query::{
-    build_facts_line, clean_why, collect_feature_chips, entry_rating, format_downloads,
-    truncate_ellipsis,
+    build_facts_line, clean_why, entry_rating, format_downloads, truncate_ellipsis,
 };
 use super::{
     CardStatus, DisplayGroup, card_status, compat_tag, format_stars, is_recomp_installed,
@@ -65,6 +62,7 @@ pub(crate) fn open_detail_dialog(
             origin_label,
             detected_copy,
             selected_ix: initial_ix,
+            selected_source: None,
             expanded_desc: false,
             expanded_features: false,
             images: irori_ui::art::LruImageCache::new(12, cx),
@@ -102,6 +100,7 @@ struct RecompDetailDialog {
     origin_label: Option<String>,
     detected_copy: Option<DetectedCopy>,
     selected_ix: usize,
+    selected_source: Option<CatalogSource>,
     expanded_desc: bool,
     expanded_features: bool,
     images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
@@ -426,6 +425,7 @@ impl RecompDetailDialog {
                         })
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.selected_ix = ix;
+                            this.selected_source = None;
                             this.expanded_desc = false;
                             this.expanded_features = false;
                             w.refresh();
@@ -437,171 +437,8 @@ impl RecompDetailDialog {
         )
     }
 
-    fn render_features_section(
-        &self,
-        entry: &CatalogEntry,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let all_features = collect_feature_chips(entry);
-        if all_features.is_empty() {
-            return None;
-        }
-        let hidden = all_features.len().saturating_sub(MAX_FEATURE_CHIPS);
-        let visible = if self.expanded_features {
-            all_features
-        } else {
-            all_features.into_iter().take(MAX_FEATURE_CHIPS).collect()
-        };
-
-        Some(
-            v_flex()
-                .gap_1p5()
-                .child(heading_xs(t("manage.recomps.detail.features_heading"), cx))
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1p5()
-                        .children(visible.into_iter().map(|f| neutral_pill(f, cx)))
-                        .when(hidden > 0, |row| {
-                            let label = if self.expanded_features {
-                                t("manage.recomps.detail.show_less")
-                            } else {
-                                t_args(
-                                    "manage.recomps.detail.features_more",
-                                    &[("count", &hidden.to_string())],
-                                )
-                            };
-                            row.child(cap_btn_xs(
-                                "recomp-detail-toggle-features",
-                                CapsuleBtnVariant::Ghost,
-                                None,
-                                label,
-                                cx.listener(|this, _, _, cx| {
-                                    this.expanded_features = !this.expanded_features;
-                                    cx.notify();
-                                }),
-                            ))
-                        }),
-                )
-                .into_any_element(),
-        )
-    }
-
-    fn render_requirement_strip(
-        &self,
-        entry: &CatalogEntry,
-        installed: bool,
-        cx: &App,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let needs_text = entry.requirement_text().map(str::to_owned);
-        let note_text = entry
-            .player_note
-            .as_deref()
-            .filter(|s| !s.trim().is_empty());
-        let append_note = |mut tip: String| {
-            if let Some(note) = note_text {
-                tip.push('\n');
-                tip.push_str(note);
-            }
-            SharedString::from(tip)
-        };
-        let setup_pending = installed
-            && recomp_store(cx).is_some_and(|s| s.pending_setup_apps().contains(entry.id.as_str()));
-
-        let (req_icon, req_tone, req_title, req_subtitle, req_tip, show_rom_folders) =
-            if setup_pending {
-                (
-                    IconName::TriangleAlert,
-                    c.warning,
-                    t("manage.recomps.badge.setup_needed"),
-                    needs_text.map(SharedString::from),
-                    t("manage.recomps.detail.setup_pending"),
-                    true,
-                )
-            } else if let Some(copy) = self.detected_copy.as_ref() {
-                let source = copy.source_badge();
-                let path_str = copy.path.display().to_string();
-                (
-                    IconName::Check,
-                    c.success,
-                    t_args("manage.recomps.detail.copy_found", &[("source", &source)]),
-                    Some(SharedString::from(path_str.clone())),
-                    t_args(
-                        "manage.recomps.badge.copy_detected_path",
-                        &[("source", &source), ("path", &path_str)],
-                    ),
-                    false,
-                )
-            } else if let Some(req) = needs_text {
-                let tip = append_note(
-                    t_args("manage.recomps.detail.needs_body", &[("needs", &req)]).to_string(),
-                );
-                (
-                    IconName::HardDrive,
-                    c.warning,
-                    t("manage.recomps.detail.needs_title"),
-                    Some(SharedString::from(req)),
-                    tip,
-                    true,
-                )
-            } else {
-                (
-                    IconName::CircleCheck,
-                    c.success,
-                    t("manage.recomps.detail.standalone_title"),
-                    None,
-                    append_note(t("manage.recomps.detail.standalone_body").to_string()),
-                    false,
-                )
-            };
-        let req_title_fg = legible(req_tone, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
-
-        surface_inset(cx)
-            .rounded(rems(0.8))
-            .px_3()
-            .py_2p5()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .child(icon_halo(req_icon, req_tone, rems(1.75), cx))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(req_title_fg)
-                                            .child(req_title),
-                                    )
-                                    .child(info_tip("recomp-detail-req", req_tip, cx)),
-                            )
-                            .when_some(req_subtitle, |inner, sub| {
-                                inner.child(muted_xs(sub, cx).truncate())
-                            }),
-                    )
-                    .when(show_rom_folders, |row| {
-                        row.child(cap_btn_xs(
-                            "recomp-detail-rom-folders",
-                            CapsuleBtnVariant::Outline,
-                            Some(IconName::FolderOpen),
-                            t("manage.recomps.action.rom_folders"),
-                            |_, w, cx| close_and_defer(w, cx, open_recomp_folders_dialog),
-                        ))
-                    }),
-            )
-            .into_any_element()
-    }
-
+    /// Host-playable distinct catalog sources, features list, and requirement strip
+    /// live in `detail/sections.rs`.
     fn render_footer(&self, cx: &App) -> AnyElement {
         let entry = self.current().clone();
         let installed = is_recomp_installed(&entry.id, cx);
@@ -707,16 +544,26 @@ impl RecompDetailDialog {
                 loading: true,
                 ..CapsuleBtn::outline("recomp-detail-busy", t("manage.recomps.action.installing"))
             },
-            CardStatus::Available => cap_btn(
-                "recomp-detail-install",
-                CapsuleBtnVariant::Primary,
-                Some(IconName::Download),
-                t("manage.recomps.action.install"),
-                move |_, w, cx| {
-                    let e = entry.clone();
-                    close_and_defer(w, cx, move |w, cx| trigger_one_click_install(e, w, cx));
-                },
-            ),
+            CardStatus::Available => {
+                let chosen_source = self.effective_source(&entry);
+                cap_btn(
+                    "recomp-detail-install",
+                    CapsuleBtnVariant::Primary,
+                    Some(IconName::Download),
+                    t("manage.recomps.action.install"),
+                    move |_, w, cx| {
+                        let e = entry.clone();
+                        close_and_defer(w, cx, move |w, cx| {
+                            if let Some(src) = chosen_source
+                                && let Some(store) = recomp_store(cx)
+                            {
+                                store.set_preferred_source(&e.id, src);
+                            }
+                            trigger_one_click_install(e, w, cx);
+                        });
+                    },
+                )
+            }
         };
         actions.push(cta.into_any_element());
         modal_footer(None, actions, cx)
@@ -735,6 +582,7 @@ impl Render for RecompDetailDialog {
             .pr_2()
             .child(self.render_hero_header(&entry, window, cx))
             .children(self.render_variants_section(&entry, cx))
+            .children(self.render_sources_section(&entry, cx))
             .children(self.render_features_section(&entry, cx))
             .when(!entry.soon || installed, |col| {
                 col.child(self.render_requirement_strip(&entry, installed, cx))

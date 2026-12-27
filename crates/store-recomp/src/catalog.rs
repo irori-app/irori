@@ -3,6 +3,7 @@
 
 mod web_release;
 
+use std::io::BufReader;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -10,7 +11,10 @@ use std::time::SystemTime;
 use anyhow::{Context as _, Result, bail};
 use irori_core::github_releases::{CheckKind, GuardedFetch};
 use irori_core::{json_store, net};
-use irori_recomp_api::{Catalog, DEFAULT_CATALOG_URL, FetchStatus, ReleaseAsset};
+use irori_recomp_api::{
+    Catalog, CatalogEntry, CatalogSource, DEFAULT_CATALOG_URL, DEFAULT_QUIVER_API_URL, FetchStatus,
+    Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_catalogs,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::records::Layout;
@@ -19,13 +23,29 @@ pub use web_release::{
     resolve_direct_assets_entry, resolve_direct_catalog_asset, resolve_web_release,
 };
 
-/// Freshness TTL for the on-disk catalog copy (1 hour).
+/// Freshness TTL for the on-disk RecompLauncher catalog copy (1 hour).
 pub const CATALOG_FRESH_SECS: u64 = 3600;
-/// Freshness TTL for a single repository's cached GitHub release metadata.
+/// Freshness TTL for the on-disk Quiver catalog copy (6 hours).
+pub const QUIVER_FRESH_SECS: u64 = 6 * 3600;
+/// Freshness TTL for a single repository's cached GitHub/Quiver release metadata.
 pub const RELEASE_FRESH_SECS: u64 = 6 * 3600;
 /// Short reuse window for `CheckKind::Manual` so `install_info` followed by
-/// `install` does not hit GitHub twice in a row.
+/// `install` does not hit GitHub/Quiver twice in a row.
 pub const MANUAL_REUSE_SECS: u64 = 5 * 60;
+
+/// Non-fatal warning when one catalog feed failed while another succeeded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogWarning {
+    pub source: CatalogSource,
+    pub message: String,
+}
+
+/// Outcome of loading and merging RecompLauncher + Quiver catalogs.
+#[derive(Debug, Clone)]
+pub struct LoadedCatalog {
+    pub catalog: Arc<Catalog>,
+    pub warnings: Vec<CatalogWarning>,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -79,10 +99,22 @@ fn file_age_secs(path: &Path) -> Option<u64> {
     )
 }
 
-/// Read the cached catalog from disk without touching the network.
+/// Read the cached catalog(s) from disk without touching the network,
+/// streaming `catalog.json` directly from disk to keep peak memory low.
 pub fn load_cached(layout: &Layout) -> Option<Catalog> {
-    let bytes = std::fs::read(layout.catalog_file()).ok()?;
-    match irori_recomp_api::catalog::parse_bytes(&bytes) {
+    let rl = load_cached_rl(layout);
+    let quiver = load_cached_quiver(layout);
+    match (rl, quiver) {
+        (Some(primary), Some(q)) => Some(merge_catalogs(primary, q)),
+        (Some(primary), None) => Some(merge_catalogs(primary, Vec::new())),
+        (None, Some(q)) if !q.is_empty() => Some(merge_catalogs(Catalog::default(), q)),
+        _ => None,
+    }
+}
+
+fn load_cached_rl(layout: &Layout) -> Option<Catalog> {
+    let file = std::fs::File::open(layout.catalog_file()).ok()?;
+    match irori_recomp_api::catalog::parse_reader(BufReader::new(file)) {
         Ok(cat) => Some(cat),
         Err(e) => {
             tracing::warn!("ignoring unreadable cached Recomp catalog: {e:#}");
@@ -91,7 +123,19 @@ pub fn load_cached(layout: &Layout) -> Option<Catalog> {
     }
 }
 
-/// Effective catalog URL (test override, else user setting, else default).
+fn load_cached_quiver(layout: &Layout) -> Option<Vec<CatalogEntry>> {
+    let file = std::fs::File::open(layout.quiver_catalog_file()).ok()?;
+    match serde_json::from_reader::<_, Vec<CatalogEntry>>(BufReader::new(file)) {
+        Ok(list) if !list.is_empty() => Some(list),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::warn!("ignoring unreadable cached Quiver catalog: {e:#}");
+            None
+        }
+    }
+}
+
+/// Effective RecompLauncher catalog URL (test override, else user setting, else default).
 pub fn catalog_url(layout: &Layout, configured: &str) -> String {
     if let Some(over) = &layout.catalog_url {
         return over.clone();
@@ -104,22 +148,97 @@ pub fn catalog_url(layout: &Layout, configured: &str) -> String {
     }
 }
 
-/// Refresh the catalog when stale or forced, falling back to the cached disk
-/// copy if offline or if the catalog server is unreachable.
+/// Effective Quiver API base URL: enabled by default when using the default
+/// RecompLauncher catalog URL, disabled when a custom catalog URL is set
+/// (unless overridden explicitly in `layout.quiver_api_url` for tests).
+pub fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String> {
+    if let Some(over) = &layout.quiver_api_url {
+        let trimmed = over.trim();
+        return (!trimmed.is_empty()).then(|| trimmed.to_owned());
+    }
+    if layout.catalog_url.is_some() {
+        return None;
+    }
+    let trimmed = configured_rl_url.trim();
+    let is_default = trimmed.is_empty() || trimmed.eq_ignore_ascii_case(DEFAULT_CATALOG_URL);
+    is_default.then(|| DEFAULT_QUIVER_API_URL.to_owned())
+}
+
+/// Refresh RecompLauncher and Quiver catalogs in parallel, merging both feeds
+/// and falling back gracefully if one feed is temporarily unreachable.
+pub async fn fetch_or_cached_merged(
+    layout: &Layout,
+    rl_url: &str,
+    quiver_url: Option<&str>,
+    force: bool,
+) -> Result<LoadedCatalog> {
+    let (rl_res, quiver_res) = tokio::join!(fetch_or_cached_rl(layout, rl_url, force), async {
+        match quiver_url {
+            Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
+            None => None,
+        }
+    });
+
+    let mut warnings = Vec::new();
+    let rl_cat = match rl_res {
+        Ok(cat) => Some(cat),
+        Err(e) => {
+            warnings.push(CatalogWarning {
+                source: CatalogSource::RecompLauncher,
+                message: format!("{e:#}"),
+            });
+            None
+        }
+    };
+    let quiver_entries = match quiver_res {
+        Some(Ok(entries)) => entries,
+        Some(Err(e)) => {
+            warnings.push(CatalogWarning {
+                source: CatalogSource::Quiver,
+                message: format!("{e:#}"),
+            });
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+
+    match (rl_cat, quiver_entries.is_empty()) {
+        (Some(primary), _) => Ok(LoadedCatalog {
+            catalog: Arc::new(merge_catalogs(primary, quiver_entries)),
+            warnings,
+        }),
+        (None, false) => Ok(LoadedCatalog {
+            catalog: Arc::new(merge_catalogs(Catalog::default(), quiver_entries)),
+            warnings,
+        }),
+        (None, true) => {
+            let reason = warnings
+                .first()
+                .map(|w| w.message.clone())
+                .unwrap_or_else(|| "could not reach any Recomp catalog".to_owned());
+            bail!("{reason}");
+        }
+    }
+}
+
+/// Refresh the RecompLauncher catalog when stale or forced, falling back to the
+/// cached disk copy if offline or unreachable.
 pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<Arc<Catalog>> {
+    fetch_or_cached_rl(layout, url, force).await.map(Arc::new)
+}
+
+async fn fetch_or_cached_rl(layout: &Layout, url: &str, force: bool) -> Result<Catalog> {
     let cached_path = layout.catalog_file();
-    let cached = load_cached(layout);
+    let cached = load_cached_rl(layout);
     if !force
         && let Some(cat) = cached.as_ref()
         && file_age_secs(&cached_path).is_some_and(|age| age < CATALOG_FRESH_SECS)
     {
-        return Ok(Arc::new(cat.clone()));
+        return Ok(cat.clone());
     }
 
     if net::working_offline() {
-        return cached
-            .map(Arc::new)
-            .context("Working offline and no cached Recomp catalog is available");
+        return cached.context("Working offline and no cached Recomp catalog is available");
     }
 
     let validators: HttpValidators = if cached.is_some() {
@@ -137,11 +256,10 @@ pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<
 
     match fetch {
         Ok(FetchStatus::NotModified) => {
-            // Bump mtime so the TTL resets without rewriting the whole catalog.
-            let _ = touch_mtime(&cached_path);
-            cached
-                .map(Arc::new)
-                .context("Catalog returned 304 Not Modified without a local cache")
+            if let Err(e) = touch_mtime(&cached_path) {
+                tracing::debug!("touching Recomp catalog mtime: {e:#}");
+            }
+            cached.context("Catalog returned 304 Not Modified without a local cache")
         }
         Ok(FetchStatus::Updated {
             catalog,
@@ -152,21 +270,169 @@ pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<
             if let Err(e) = json_store::write_bytes(&cached_path, &raw_bytes) {
                 tracing::warn!("saving Recomp catalog cache: {e:#}");
             }
-            let _ = json_store::write(
+            if let Err(e) = json_store::write(
                 &layout.catalog_tag_file(),
                 &HttpValidators {
                     etag,
                     last_modified,
                 },
-            );
-            Ok(Arc::new(catalog))
+            ) {
+                tracing::warn!("saving Recomp catalog validators: {e:#}");
+            }
+            Ok(*catalog)
         }
         Err(e) => {
             if let Some(cat) = cached {
                 tracing::warn!("Recomp catalog refresh failed; using cached copy: {e:#}");
-                Ok(Arc::new(cat))
+                Ok(cat)
             } else {
                 tracing::warn!("Recomp catalog fetch failed: {e:#}");
+                Err(e)
+            }
+        }
+    }
+}
+
+async fn fetch_or_cached_quiver(
+    layout: &Layout,
+    base_url: &str,
+    force: bool,
+) -> Result<Vec<CatalogEntry>> {
+    let cached_path = layout.quiver_catalog_file();
+    let cached = load_cached_quiver(layout);
+    if !force
+        && let Some(entries) = cached.as_ref()
+        && file_age_secs(&cached_path).is_some_and(|age| age < QUIVER_FRESH_SECS)
+    {
+        return Ok(entries.clone());
+    }
+    if net::working_offline() {
+        return cached.context("Working offline and no cached Quiver catalog is available");
+    }
+    match irori_recomp_api::fetch_quiver_catalog(&irori_core::http::client(), base_url).await {
+        Ok(entries) if !entries.is_empty() => {
+            if let Err(e) = json_store::write(&cached_path, &entries) {
+                tracing::warn!("saving Quiver catalog cache: {e:#}");
+            }
+            Ok(entries)
+        }
+        Ok(_) => {
+            if let Some(entries) = cached {
+                Ok(entries)
+            } else {
+                bail!("Quiver catalog returned an empty list")
+            }
+        }
+        Err(e) => {
+            if let Some(entries) = cached {
+                tracing::warn!("Quiver catalog refresh failed; using cached copy: {e:#}");
+                Ok(entries)
+            } else {
+                tracing::warn!("Quiver catalog fetch failed: {e:#}");
+                Err(e)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct CachedQuiverRelease {
+    version: String,
+    assets: Vec<CachedQuiverAsset>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct CachedQuiverAsset {
+    name: String,
+    download_url: String,
+    size: u64,
+    sha256: Option<String>,
+    os: Option<Os>,
+    architecture: String,
+}
+
+impl From<&QuiverRelease> for CachedQuiverRelease {
+    fn from(r: &QuiverRelease) -> Self {
+        Self {
+            version: r.version.clone(),
+            assets: r
+                .assets
+                .iter()
+                .map(|a| CachedQuiverAsset {
+                    name: a.asset.name.clone(),
+                    download_url: a.asset.download_url.clone(),
+                    size: a.asset.size,
+                    sha256: a.asset.sha256.clone(),
+                    os: a.os,
+                    architecture: a.architecture.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<CachedQuiverRelease> for QuiverRelease {
+    fn from(c: CachedQuiverRelease) -> Self {
+        Self {
+            version: c.version,
+            assets: c
+                .assets
+                .into_iter()
+                .map(|a| QuiverAsset {
+                    asset: ReleaseAsset {
+                        name: a.name,
+                        download_url: a.download_url,
+                        size: a.size,
+                        sha256: a.sha256,
+                    },
+                    os: a.os,
+                    architecture: a.architecture,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Fetch and cache the latest verified release assets for a Quiver app `slug`.
+pub async fn fetch_quiver_release_cached(
+    layout: &Layout,
+    base_url: &str,
+    slug: &str,
+    check: CheckKind,
+) -> Result<Option<QuiverRelease>> {
+    let cache_path = layout.quiver_release_cache_file(slug);
+    let cached: Option<QuiverRelease> = json_store::read::<CachedQuiverRelease>(&cache_path)
+        .ok()
+        .flatten()
+        .map(Into::into);
+    let reuse_ttl = match check {
+        CheckKind::Automatic => RELEASE_FRESH_SECS,
+        CheckKind::Manual => MANUAL_REUSE_SECS,
+    };
+    if let Some(rel) = cached.as_ref()
+        && file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+    {
+        return Ok(Some(rel.clone()));
+    }
+    if net::working_offline() {
+        return Ok(cached);
+    }
+    match irori_recomp_api::fetch_quiver_release(&irori_core::http::client(), base_url, slug).await
+    {
+        Ok(Some(rel)) => {
+            if let Err(e) = json_store::write(&cache_path, &CachedQuiverRelease::from(&rel)) {
+                tracing::warn!("saving Quiver release cache for {slug}: {e:#}");
+            }
+            Ok(Some(rel))
+        }
+        Ok(None) => Ok(None),
+        Err(e) => {
+            if let Some(rel) = cached {
+                tracing::warn!("using cached Quiver release for {slug}: {e:#}");
+                Ok(Some(rel))
+            } else {
                 Err(e)
             }
         }
@@ -387,7 +653,7 @@ mod tests {
             cache: tmp.path().join("cache"),
             data: tmp.path().join("data"),
             catalog_url: Some(server.url("/pc-catalog.json")),
-            github_api_base: None,
+            ..Layout::default()
         };
         std::fs::create_dir_all(&layout.cache).unwrap();
         // Simulate a corrupted cached catalog alongside a stale ETag file.

@@ -220,12 +220,17 @@ pub async fn resolve_direct_catalog_asset(
         return None;
     }
     let (owner, repo) = entry.github_repo()?;
-    let tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let tag = entry.tag_for_os(os)?;
     let file_digest = entry.files.get(os.catalog_key())?;
+    if file_digest.is_blocked_unverified() {
+        tracing::debug!(
+            "skipping unverified direct RecompLauncher asset for {} ({:?}): scan={:?}",
+            entry.id,
+            os,
+            file_digest.scan
+        );
+        return None;
+    }
     let name = file_digest
         .name
         .as_deref()
@@ -252,11 +257,7 @@ pub async fn resolve_direct_assets_entry(
         return None;
     }
     let (owner, repo) = entry.github_repo()?;
-    let tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let tag = entry.tag_for_os(os)?;
     let name = entry
         .assets
         .get(os.catalog_key())
@@ -300,11 +301,7 @@ pub async fn resolve_web_release(
         return Some((rel, asset, kind));
     }
 
-    let catalog_tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty() && is_safe_tag(t));
+    let catalog_tag = entry.tag_for_os(os).filter(|t| is_safe_tag(t));
 
     let base = web_base(layout);
     let mut parsed = if let Some(tag) = catalog_tag {

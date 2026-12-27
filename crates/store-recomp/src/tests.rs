@@ -2,6 +2,7 @@
 //! `irori_depot::test_server::TestServer`.
 
 mod achievements;
+mod dual_and_import;
 mod web_release;
 
 use std::io::Write as _;
@@ -150,6 +151,7 @@ fn start_fixture(zip_bytes: Vec<u8>, with_matching_rom: bool) -> Fixture {
         data: root.join("data"),
         catalog_url: Some(server.url("/pc-catalog.json")),
         github_api_base: Some(server.url("")),
+        ..Layout::default()
     };
     let roms_str = roms_dir.parent().unwrap().to_string_lossy().into_owned();
     let settings = Arc::new(move || {
@@ -527,6 +529,7 @@ async fn direct_catalog_download_bypasses_rate_limited_github_api_and_falls_back
         data: root.join("data"),
         catalog_url: Some(server.url("/pc-catalog.json")),
         github_api_base: Some(server.url("")),
+        ..Layout::default()
     };
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout);
@@ -660,6 +663,7 @@ async fn insufficient_free_space_leaves_no_staging_dir() {
         data: root.join("data"),
         catalog_url: Some(server.url("/pc-catalog.json")),
         github_api_base: Some(server.url("")),
+        ..Layout::default()
     };
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout);
@@ -818,6 +822,7 @@ async fn updatable_games_refreshes_stale_catalog_without_pinning_evicted_cache()
         data: root.join("data"),
         catalog_url: Some(server.url("/pc-catalog.json")),
         github_api_base: Some(server.url("")),
+        ..Layout::default()
     };
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout.clone());

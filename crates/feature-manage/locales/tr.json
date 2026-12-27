@@ -2464,5 +2464,21 @@
   "manage.addons.slot.copied": "Panoya kopyalandı",
   "manage.addons.tab.catalog": "Topluluk Kataloğu",
   "manage.addons.tab.installed": "Kurulu",
-  "manage.stores.tab.addons": "Eklentiler"
+  "manage.stores.tab.addons": "Eklentiler",
+  "manage.recomps.action.import_external": "İçe aktar ({count})",
+  "manage.recomps.quiver_credit": "Katalog: Quiver",
+  "manage.recomps.warning.partial_feed": "{source} kataloğu yenilenemedi: {error}",
+  "manage.recomps.detail.sources_heading": "Katalog kaynağı",
+  "manage.recomps.import.title": "Yüklü recomp'ları içe aktar",
+  "manage.recomps.import.subtitle": "RecompLauncher veya Quiver Launcher ile yüklenen recomp'lar oyun süresi ve ayarlarıyla kendi klasörlerinde kalır.",
+  "manage.recomps.import.empty": "İçe aktarılacak recomp kalmadı.",
+  "manage.recomps.import.banner_one": "{launcher} ile yüklü 1 recomp bulundu.",
+  "manage.recomps.import.banner_other": "{launcher} ile yüklü {count} recomp bulundu.",
+  "manage.recomps.import.banner_cta": "İçe aktar",
+  "manage.recomps.import.confirm_one": "1 recomp içe aktar",
+  "manage.recomps.import.confirm_other": "{count} recomp içe aktar",
+  "manage.recomps.import.cancel": "İptal",
+  "manage.recomps.import.done_one": "1 recomp içe aktarıldı.",
+  "manage.recomps.import.done_other": "{count} recomp içe aktarıldı.",
+  "manage.recomps.import.failed": "İçe aktarma başarısız"
 }

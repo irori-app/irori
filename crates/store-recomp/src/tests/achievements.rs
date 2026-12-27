@@ -21,8 +21,7 @@ fn test_store(root: &std::path::Path) -> (Arc<RecompStore>, Layout) {
         config: root.join("config"),
         cache: root.join("cache"),
         data: root.join("recomp-data"),
-        catalog_url: None,
-        github_api_base: None,
+        ..Layout::default()
     };
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout.clone());

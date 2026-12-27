@@ -8,8 +8,12 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod consoles;
+pub mod external_launchers;
 pub mod manifest;
 pub mod match_asset;
+pub mod merge;
+pub mod quiver;
 
 use std::time::Duration;
 
@@ -18,11 +22,18 @@ use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 
 pub use catalog::{
-    AboutInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, FileDigest, FileMode,
-    GroupedEntry, HandheldInfo, Origin, StartIs, SupportInfo, TitleGroup,
+    AboutInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, CatalogSource, FileDigest,
+    FileMode, GroupedEntry, HandheldInfo, Origin, QuiverInfo, StartIs, SupportInfo, TitleGroup,
+};
+pub use external_launchers::{
+    ExternalInstallEntry, is_clean_abs_path, parse_quiver_installs, parse_recomplauncher_library,
 };
 pub use manifest::{Manifest, ManifestInput, ManifestStart, safe_rel_path};
 pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_asset, pick_asset};
+pub use merge::merge_catalogs;
+pub use quiver::{
+    DEFAULT_QUIVER_API_URL, QuiverAsset, QuiverRelease, fetch_quiver_catalog, fetch_quiver_release,
+};
 
 /// Default PC recompilation catalog feed served by RecompLauncher.
 pub const DEFAULT_CATALOG_URL: &str = "https://recomplauncher.com/pc-catalog.json";
@@ -40,7 +51,7 @@ pub enum FetchStatus {
     NotModified,
     /// Fresh catalog bytes validated and parsed.
     Updated {
-        catalog: Catalog,
+        catalog: Box<Catalog>,
         raw_bytes: Vec<u8>,
         etag: Option<String>,
         last_modified: Option<String>,
@@ -124,7 +135,7 @@ pub async fn fetch_catalog(
         raw.extend_from_slice(&chunk);
     }
 
-    let catalog = catalog::parse_bytes(&raw)?;
+    let catalog = Box::new(catalog::parse_bytes(&raw)?);
     Ok(FetchStatus::Updated {
         catalog,
         raw_bytes: raw,

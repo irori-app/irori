@@ -131,8 +131,8 @@ impl RecompStore {
         }
 
         let dir_for_files = install_dir.to_path_buf();
-        let release_files =
-            Self::blocking(move || extract::collect_relative_files(&dir_for_files)).await?;
+        let release_manifest =
+            Self::blocking(move || extract::collect_release_manifest(&dir_for_files)).await?;
         let data_dir = self.layout.app_data_dir(app);
         let dir_c = install_dir.to_path_buf();
         if let Ok(restored) =
@@ -149,6 +149,12 @@ impl RecompStore {
             asset_name: file_name,
             sha256: None,
             store_url: entry.repo_url(),
+            catalog_source: previous
+                .as_ref()
+                .map(crate::records::InstalledRecord::effective_source)
+                .unwrap_or(irori_recomp_api::CatalogSource::RecompLauncher),
+            quiver_slug: entry.quiver.as_ref().map(|q| q.slug.clone()),
+            listed_version: None,
         };
         self.finalize_install(
             app,
@@ -156,7 +162,7 @@ impl RecompStore {
             &title,
             install_dir,
             platform,
-            release_files,
+            release_manifest,
             previous,
             meta,
             ctx,

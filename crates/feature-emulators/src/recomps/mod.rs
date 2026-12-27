@@ -11,6 +11,7 @@ mod detail;
 mod featured;
 mod filters;
 mod folders;
+mod import_dialog;
 mod popovers;
 mod query;
 #[cfg(test)]
@@ -38,8 +39,9 @@ use irori_core::settings::RecompStorePrefs;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;
-use irori_ui::store_ports::recomp::Catalog;
-use irori_ui::store_ports::recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
+use irori_ui::store_ports::recomp::{
+    Catalog, CatalogWarning, CopyScanQuery, DetectedCopy, ExternalRecomp, InstalledPcGame,
+};
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -130,6 +132,9 @@ pub(crate) struct RecompsSection {
     copies_gen: u64,
     favs_gen: u64,
     ready_cache: Option<Rc<CachedReadyView>>,
+    catalog_warnings: Vec<CatalogWarning>,
+    external_recomps: Vec<ExternalRecomp>,
+    external_banner_dismissed: bool,
     discovered_rom_folders: Vec<PathBuf>,
     banner_dismissed: bool,
     last_rom_roots: (Vec<String>, Vec<String>),
@@ -241,6 +246,9 @@ impl RecompsSection {
             copies_gen: 0,
             favs_gen: 0,
             ready_cache: None,
+            catalog_warnings: Vec::new(),
+            external_recomps: Vec::new(),
+            external_banner_dismissed: false,
             discovered_rom_folders: Vec::new(),
             banner_dismissed: false,
             last_rom_roots,
@@ -323,13 +331,15 @@ impl RecompsSection {
         let task = irori_ui::run(cx, async move {
             let unlinked = store.discover_unlinked_rom_folders().await;
             let detected = store.scan_detected_copies(queries, installed_pc).await;
-            Ok((unlinked, detected))
+            let external = store.discover_external_recomps().await;
+            Ok((unlinked, detected, external))
         });
         self._rom_scan = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Ok((unlinked, detected)) = task.await {
+            if let Ok((unlinked, detected, external)) = task.await {
                 let _ = this.update(cx, |this, cx| {
                     this.discovered_rom_folders = unlinked;
                     this.detected_copies = Arc::new(detected);
+                    this.external_recomps = external;
                     this.copies_gen = this.copies_gen.wrapping_add(1);
                     cx.notify();
                 });
@@ -431,6 +441,7 @@ impl RecompsSection {
             .retain(|id| origin_counts.iter().any(|(key, _, _)| key == id));
         self.groups = groups;
         self.soon_groups = soon_groups;
+        self.catalog_warnings = cat.warnings.clone();
         if self.soon_groups.is_empty() {
             self.coming_soon_only = false;
         }

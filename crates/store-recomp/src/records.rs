@@ -4,21 +4,25 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use irori_core::{GameInfo, InstallPlatform, InstalledInfo, Paths, Runner};
-use irori_recomp_api::{BootSpec, CatalogEntry, FileMode, StartIs};
+use irori_recomp_api::{BootSpec, CatalogEntry, CatalogSource, FileMode, StartIs};
 use serde::{Deserialize, Serialize};
 
 use crate::metadata;
 
 /// Filesystem and endpoint layout (customizable for offline tests).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Layout {
     pub config: PathBuf,
     pub cache: PathBuf,
     pub data: PathBuf,
-    /// Optional catalog URL override for tests.
+    /// Optional RecompLauncher catalog URL override for tests.
     pub catalog_url: Option<String>,
+    /// Optional Quiver API base URL override for tests (`Some("")` disables Quiver).
+    pub quiver_api_url: Option<String>,
     /// Optional GitHub API base override (e.g. `http://127.0.0.1:PORT`) for tests.
     pub github_api_base: Option<String>,
+    /// Optional external launcher data directories override for tests.
+    pub external_launcher_dirs: Option<Vec<(CatalogSource, PathBuf)>>,
 }
 
 impl Layout {
@@ -29,12 +33,18 @@ impl Layout {
             cache: paths.store_cache_dir(&Runner::Recomp),
             data: paths.data.join("recomp-data"),
             catalog_url: None,
+            quiver_api_url: None,
             github_api_base: None,
+            external_launcher_dirs: None,
         }
     }
 
     pub fn installed_file(&self) -> PathBuf {
         self.config.join("installed.json")
+    }
+
+    pub fn dismissed_imports_file(&self) -> PathBuf {
+        self.config.join("dismissed-imports.json")
     }
 
     pub fn manifest_file(&self, app: &str) -> PathBuf {
@@ -47,6 +57,17 @@ impl Layout {
 
     pub fn catalog_tag_file(&self) -> PathBuf {
         self.cache.join("catalog.tag.json")
+    }
+
+    pub fn quiver_catalog_file(&self) -> PathBuf {
+        self.cache.join("quiver-catalog.json")
+    }
+
+    pub fn quiver_release_cache_file(&self, slug: &str) -> PathBuf {
+        let key = irori_core::paths::sanitize(slug);
+        self.cache
+            .join("quiver-releases")
+            .join(format!("{key}.json"))
     }
 
     pub fn release_cache_file(&self, owner: &str, repo: &str) -> PathBuf {
@@ -98,12 +119,41 @@ pub enum ByodState {
     },
 }
 
-/// List of relative paths installed from a release archive so uninstall can
-/// distinguish port binaries from player-created saves, mods, and textures.
+/// List of relative paths installed from a release archive together with their
+/// original SHA-256 hashes (or symlink targets) so updates and uninstalls can
+/// preserve both player-created files and shipped defaults edited by the user.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReleaseManifest {
     pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub file_hashes: BTreeMap<String, String>,
+}
+
+/// Metadata tracking an installation imported from RecompLauncher or Quiver Launcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BroughtRecord {
+    pub launcher: CatalogSource,
+    pub data_dir: PathBuf,
+    pub external_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<PathBuf>,
+    /// True once Irori has updated this folder in-place and taken over ownership.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handed_over: bool,
+}
+
+impl Default for BroughtRecord {
+    fn default() -> Self {
+        Self {
+            launcher: CatalogSource::RecompLauncher,
+            data_dir: PathBuf::new(),
+            external_id: String::new(),
+            prefix: None,
+            handed_over: false,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -126,6 +176,16 @@ pub struct InstalledRecord {
     pub tag: String,
     pub asset_name: String,
     pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_source: Option<CatalogSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiver_slug: Option<String>,
+    /// Version advertised by the catalog at install time (when Quiver served a
+    /// newer verified release than the cached catalog snapshot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought: Option<BroughtRecord>,
     pub platform: InstallPlatform,
     pub install_path: String,
     pub executable: String,
@@ -162,6 +222,10 @@ impl Default for InstalledRecord {
             tag: String::new(),
             asset_name: String::new(),
             sha256: None,
+            catalog_source: None,
+            quiver_slug: None,
+            listed_version: None,
+            brought: None,
             platform: InstallPlatform::default(),
             install_path: String::new(),
             executable: String::new(),
@@ -183,6 +247,22 @@ impl Default for InstalledRecord {
 }
 
 impl InstalledRecord {
+    /// Whether this installation is still managed by an external launcher
+    /// (RecompLauncher or Quiver) and has not yet been handed over to Irori.
+    pub fn kept_by_external(&self) -> Option<&BroughtRecord> {
+        self.brought.as_ref().filter(|b| !b.handed_over)
+    }
+
+    pub fn effective_source(&self) -> CatalogSource {
+        self.catalog_source.unwrap_or_else(|| {
+            if self.quiver_slug.is_some() {
+                CatalogSource::Quiver
+            } else {
+                CatalogSource::RecompLauncher
+            }
+        })
+    }
+
     pub fn to_installed_info(&self) -> InstalledInfo {
         InstalledInfo {
             install_path: self.install_path.clone(),
@@ -326,7 +406,12 @@ pub fn catalog_game_info(entry: &CatalogEntry, installed: Option<&InstalledRecor
         art_icon: metadata::clean_opt(&entry.icon),
         is_installed: active.is_some(),
         install: active.map(InstalledRecord::to_installed_info),
-        installable: !platforms.is_empty() && entry.github_repo().is_some(),
+        installable: !platforms.is_empty()
+            && (entry.github_repo().is_some()
+                || entry
+                    .quiver
+                    .as_ref()
+                    .is_some_and(|q| !q.installable_systems.is_empty())),
         can_run_offline: true,
         is_linux_native: entry.supports_system("linux"),
         is_mac_native: entry.supports_system("macos"),

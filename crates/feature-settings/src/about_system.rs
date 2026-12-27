@@ -38,7 +38,7 @@ const PANEL_CHROME_REM: f32 = 21.75;
 /// (collapses on Steam Deck `1280x800` at ~47-49 rem, stays 2-col on `1440x900` / `16:9` / `21:9`).
 const TWO_COL_MIN_USABLE_REM: f32 = 52.0;
 
-const CREDITS: [(&str, bool, &str); 7] = [
+const CREDITS: [(&str, bool, &str); 8] = [
     ("settings.about.credit_gpui", true, "Apache-2.0"),
     ("settings.about.credit_lucide", true, "ISC"),
     ("settings.about.credit_themes", true, "Apache-2.0"),
@@ -50,6 +50,7 @@ const CREDITS: [(&str, bool, &str); 7] = [
         true,
         "recomplauncher.com",
     ),
+    ("settings.about.credit_quiver", true, "quiverlauncher.com"),
 ];
 
 /// Unified About & System panel rendered by `SettingsSection::About`.

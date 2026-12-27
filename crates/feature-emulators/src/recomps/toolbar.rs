@@ -18,10 +18,13 @@ use crate::common::{
     status_banner_card, tonal_pill_surface, wrapped_tooltip,
 };
 
+use std::rc::Rc;
+
 use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
+use super::import_dialog::open_external_import_dialog;
 use super::query::{FilterState, ShowcaseKind, StoreSnapshot, filter_and_sort, is_console_entry};
-use super::{FEATURED_LIMIT, PAGE, RecompsSection};
+use super::{FEATURED_LIMIT, PAGE, RecompsSection, recomp_store};
 
 /// Monospace count pill embedded inside filter chips (toolbar & popovers).
 pub(super) fn count_chip(count: usize, bg: Hsla, cx: &App) -> Div {
@@ -35,11 +38,45 @@ pub(super) fn count_chip(count: usize, bg: Hsla, cx: &App) -> Div {
 }
 
 impl RecompsSection {
-    /// Trailing Row 1 hub controls (`ROM folders` pill + icon-only `Refresh`).
+    /// Trailing Row 1 hub controls (`Import` when detected, `ROM folders` pill + icon-only `Refresh`).
     pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
-        let reloading = entity.read(cx).reloading;
+        let state = entity.read(cx);
+        let reloading = state.reloading;
+        let external = state.external_recomps.clone();
         let weak = entity.downgrade();
-        vec![
+        let mut actions = Vec::new();
+        if !external.is_empty() {
+            let weak_imp = weak.clone();
+            let count = external.len();
+            actions.push(
+                cap_btn(
+                    "recomp-import-btn",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::Download),
+                    t_args(
+                        "manage.recomps.action.import_external",
+                        &[("count", &count.to_string())],
+                    ),
+                    move |_, w, cx| {
+                        let w_done = weak_imp.clone();
+                        open_external_import_dialog(
+                            external.clone(),
+                            Rc::new(move |w, cx| {
+                                if let Err(e) = w_done.update(cx, |this, cx| {
+                                    this.schedule_copy_scan(w, cx);
+                                }) {
+                                    tracing::debug!("recomps section dropped before rescan: {e:#}");
+                                }
+                            }),
+                            w,
+                            cx,
+                        );
+                    },
+                )
+                .into_any_element(),
+            );
+        }
+        actions.push(
             cap_btn(
                 "recomp-folders-btn",
                 CapsuleBtnVariant::Outline,
@@ -48,6 +85,8 @@ impl RecompsSection {
                 |_, w, cx| open_recomp_folders_dialog(w, cx),
             )
             .into_any_element(),
+        );
+        actions.push(
             CapsuleBtn {
                 compact: false,
                 loading: reloading,
@@ -62,7 +101,8 @@ impl RecompsSection {
                 )
             }
             .into_any_element(),
-        ]
+        );
+        actions
     }
 
     /// Compact single-row pinned command bar sitting above the catalog list.
@@ -183,6 +223,135 @@ impl RecompsSection {
                     .child(self.render_layout_popover(cx)),
             )
             .into_any_element()
+    }
+
+    /// Non-blocking banner when one catalog feed failed while the other loaded.
+    pub(super) fn render_catalog_warnings_banner(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let first = self.catalog_warnings.first()?;
+        let c = UiColors::of(cx);
+        let msg = t_args(
+            "manage.recomps.warning.partial_feed",
+            &[("source", first.source.label()), ("error", &first.message)],
+        );
+        Some(status_banner_card(
+            "recomp-catalog-warning-banner",
+            IconName::TriangleAlert,
+            c.warning,
+            None,
+            msg,
+            None,
+            cx,
+        ))
+    }
+
+    /// 1-click banner offering to import recomps installed by RecompLauncher or Quiver Launcher.
+    pub(super) fn render_external_import_banner(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.external_banner_dismissed {
+            return None;
+        }
+        let offered: Vec<_> = self
+            .external_recomps
+            .iter()
+            .filter(|e| !e.dismissed)
+            .cloned()
+            .collect();
+        if offered.is_empty() {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let count = offered.len();
+        let has_rl = offered
+            .iter()
+            .any(|e| e.launcher == irori_ui::store_ports::recomp::CatalogSource::RecompLauncher);
+        let has_q = offered
+            .iter()
+            .any(|e| e.launcher == irori_ui::store_ports::recomp::CatalogSource::Quiver);
+        let launchers = match (has_rl, has_q) {
+            (true, true) => "RecompLauncher & Quiver",
+            (true, false) => "RecompLauncher",
+            _ => "Quiver",
+        };
+        let msg = if count == 1 {
+            t_args(
+                "manage.recomps.import.banner_one",
+                &[("launcher", launchers)],
+            )
+        } else {
+            t_args(
+                "manage.recomps.import.banner_other",
+                &[("count", &count.to_string()), ("launcher", launchers)],
+            )
+        };
+        let all_items = self.external_recomps.clone();
+        let dismiss_keys: Vec<String> = offered.iter().map(|e| e.key.clone()).collect();
+        let weak = cx.entity().downgrade();
+        let trailing = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(cap_btn_xs(
+                "recomp-ext-banner-import",
+                CapsuleBtnVariant::Primary,
+                Some(IconName::Download),
+                t("manage.recomps.import.banner_cta"),
+                move |_, window, cx| {
+                    let w_done = weak.clone();
+                    open_external_import_dialog(
+                        all_items.clone(),
+                        Rc::new(move |w, cx| {
+                            if let Err(e) = w_done.update(cx, |this, cx| {
+                                this.schedule_copy_scan(w, cx);
+                            }) {
+                                tracing::debug!("recomps section dropped before rescan: {e:#}");
+                            }
+                        }),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+            .child(cap_icon_btn(
+                "recomp-ext-banner-dismiss",
+                Size::XSmall,
+                IconName::X,
+                t("manage.recomps.banner.dismiss"),
+                cx.listener(move |this, _, _, cx| {
+                    this.external_banner_dismissed = true;
+                    for item in &mut this.external_recomps {
+                        if dismiss_keys.contains(&item.key) {
+                            item.dismissed = true;
+                        }
+                    }
+                    if let Some(store) = recomp_store(cx) {
+                        let keys = dismiss_keys.clone();
+                        irori_ui::run(cx, async move {
+                            if let Err(e) = store.dismiss_external_recomps(keys).await {
+                                tracing::warn!("dismissing external recomps: {e:#}");
+                            }
+                            Ok(())
+                        })
+                        .detach();
+                    }
+                    cx.notify();
+                }),
+            ))
+            .into_any_element();
+
+        Some(status_banner_card(
+            "recomp-external-import-banner",
+            IconName::FolderOpen,
+            c.info,
+            None,
+            msg,
+            Some(trailing),
+            cx,
+        ))
     }
 
     /// 1-click multi-disk ROM discovery banner.
@@ -394,7 +563,7 @@ impl RecompsSection {
     }
 }
 
-/// Catalog section header with a subtle attribution link to RecompLauncher.
+/// Catalog section header with subtle attribution links to RecompLauncher and Quiver.
 pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
     let url = irori_ui::models(cx)
         .settings
@@ -405,14 +574,24 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
         .to_owned();
     let is_default = url.is_empty()
         || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL);
-    let credit = is_default.then(|| {
-        cap_btn_xs(
-            "recomp-catalog-credit",
-            CapsuleBtnVariant::Ghost,
-            Some(IconName::ExternalLink),
-            t("manage.recomps.catalog_credit"),
-            |_, _, cx| cx.open_url("https://recomplauncher.com"),
-        )
+    let credits = is_default.then(|| {
+        h_flex()
+            .items_center()
+            .gap_1()
+            .child(cap_btn_xs(
+                "recomp-catalog-credit",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::ExternalLink),
+                t("manage.recomps.catalog_credit"),
+                |_, _, cx| cx.open_url("https://recomplauncher.com"),
+            ))
+            .child(cap_btn_xs(
+                "recomp-quiver-credit",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::ExternalLink),
+                t("manage.recomps.quiver_credit"),
+                |_, _, cx| cx.open_url("https://quiverlauncher.com"),
+            ))
     });
     row_between()
         .gap_3()
@@ -420,6 +599,6 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
             "manage.recomps.section.catalog",
             &[("count", &total.to_string())],
         )))
-        .children(credit)
+        .children(credits)
         .into_any_element()
 }

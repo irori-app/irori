@@ -270,6 +270,7 @@ async fn web_release_resolution_bypasses_rate_limited_api_for_missing_files_glob
         data: root.join("data"),
         catalog_url: Some(server.url("/pc-catalog.json")),
         github_api_base: Some(server.url("")),
+        ..Layout::default()
     };
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout);

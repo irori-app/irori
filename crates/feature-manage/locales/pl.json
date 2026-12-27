@@ -2464,5 +2464,21 @@
   "manage.addons.slot.copied": "Skopiowano do schowka",
   "manage.addons.tab.catalog": "Katalog społeczności",
   "manage.addons.tab.installed": "Zainstalowane",
-  "manage.stores.tab.addons": "Dodatki"
+  "manage.stores.tab.addons": "Dodatki",
+  "manage.recomps.action.import_external": "Importuj ({count})",
+  "manage.recomps.quiver_credit": "Katalog: Quiver",
+  "manage.recomps.warning.partial_feed": "Nie udało się odświeżyć katalogu {source}: {error}",
+  "manage.recomps.detail.sources_heading": "Źródło katalogu",
+  "manage.recomps.import.title": "Importuj zainstalowane recompy",
+  "manage.recomps.import.subtitle": "Recompy zainstalowane przez RecompLauncher lub Quiver Launcher pozostają w swoich folderach wraz z czasem gry i ustawieniami.",
+  "manage.recomps.import.empty": "Brak recompów do zaimportowania.",
+  "manage.recomps.import.banner_one": "Znaleziono 1 recomp zainstalowany przez {launcher}.",
+  "manage.recomps.import.banner_other": "Znaleziono {count} recompów zainstalowanych przez {launcher}.",
+  "manage.recomps.import.banner_cta": "Importuj",
+  "manage.recomps.import.confirm_one": "Importuj 1 recomp",
+  "manage.recomps.import.confirm_other": "Importuj {count} recompów",
+  "manage.recomps.import.cancel": "Anuluj",
+  "manage.recomps.import.done_one": "Zaimportowano 1 recomp.",
+  "manage.recomps.import.done_other": "Zaimportowano {count} recompów.",
+  "manage.recomps.import.failed": "Import nie powiódł się"
 }

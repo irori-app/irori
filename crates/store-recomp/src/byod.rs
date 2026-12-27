@@ -489,7 +489,7 @@ pub fn safe_uninstall(
                 .map(|f| f.replace('\\', "/"))
                 .collect();
             let preserved = app_data_dir.join("preserved");
-            preserve_user_files(install_dir, install_dir, &release_set, &preserved)?;
+            preserve_user_files(install_dir, install_dir, &release_set, manifest, &preserved)?;
         }
 
         irori_core::fs_guard::remove_dir_all(install_dir)
@@ -504,10 +504,24 @@ pub fn safe_uninstall(
     Ok(())
 }
 
+fn is_modified_from_release(path: &Path, rel: &str, manifest: &ReleaseManifest) -> bool {
+    let Some(expected) = manifest.file_hashes.get(rel) else {
+        return false;
+    };
+    if expected.is_empty() {
+        // Explicit sentinel (e.g. external launcher file modified after install).
+        return true;
+    }
+    crate::extract::file_fingerprint(path)
+        .map(|actual| actual != *expected)
+        .unwrap_or(false)
+}
+
 fn preserve_user_files(
     root: &Path,
     dir: &Path,
     release_set: &HashSet<String>,
+    manifest: &ReleaseManifest,
     preserved_root: &Path,
 ) -> Result<()> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -530,8 +544,8 @@ fn preserve_user_files(
             continue;
         }
         if meta.is_dir() {
-            preserve_user_files(root, &path, release_set, preserved_root)?;
-        } else if !release_set.contains(&rel) {
+            preserve_user_files(root, &path, release_set, manifest, preserved_root)?;
+        } else if !release_set.contains(&rel) || is_modified_from_release(&path, &rel, manifest) {
             let dst = preserved_root.join(&rel);
             if let Some(parent) = dst.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -573,6 +587,9 @@ fn restore_walk(root: &Path, dir: &Path, install_dir: &Path, count: &mut usize) 
             let dst = install_dir.join(rel);
             if let Some(parent) = dst.parent() {
                 std::fs::create_dir_all(parent)?;
+            }
+            if dst.exists() {
+                irori_core::store_helpers::remove_file_quietly(&dst);
             }
             if std::fs::rename(&path, &dst).is_err() {
                 std::fs::copy(&path, &dst)?;

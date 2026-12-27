@@ -2464,5 +2464,21 @@
   "manage.addons.slot.copied": "Zkopírováno do schránky",
   "manage.addons.tab.catalog": "Komunitní katalog",
   "manage.addons.tab.installed": "Nainstalované",
-  "manage.stores.tab.addons": "Doplňky"
+  "manage.stores.tab.addons": "Doplňky",
+  "manage.recomps.action.import_external": "Importovat ({count})",
+  "manage.recomps.quiver_credit": "Katalog poskytuje Quiver",
+  "manage.recomps.warning.partial_feed": "Katalog {source} se nepodařilo obnovit: {error}",
+  "manage.recomps.detail.sources_heading": "Zdroj katalogu",
+  "manage.recomps.import.title": "Importovat nainstalované recompy",
+  "manage.recomps.import.subtitle": "Recompy nainstalované přes RecompLauncher nebo Quiver Launcher zůstávají ve svých složkách včetně odehraného času a nastavení.",
+  "manage.recomps.import.empty": "Žádné další recompy k importu.",
+  "manage.recomps.import.banner_one": "Nalezen 1 recomp nainstalovaný pomocí {launcher}.",
+  "manage.recomps.import.banner_other": "Nalezeno {count} recompů nainstalovaných pomocí {launcher}.",
+  "manage.recomps.import.banner_cta": "Importovat",
+  "manage.recomps.import.confirm_one": "Importovat 1 recomp",
+  "manage.recomps.import.confirm_other": "Importovat {count} recompů",
+  "manage.recomps.import.cancel": "Zrušit",
+  "manage.recomps.import.done_one": "Importován 1 recomp.",
+  "manage.recomps.import.done_other": "Importováno {count} recompů.",
+  "manage.recomps.import.failed": "Import selhal"
 }

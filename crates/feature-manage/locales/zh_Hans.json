@@ -2464,5 +2464,21 @@
   "manage.addons.slot.copied": "已复制到剪贴板",
   "manage.addons.tab.catalog": "社区目录",
   "manage.addons.tab.installed": "已安装",
-  "manage.stores.tab.addons": "扩展包"
+  "manage.stores.tab.addons": "扩展包",
+  "manage.recomps.action.import_external": "导入 ({count})",
+  "manage.recomps.quiver_credit": "目录由 Quiver 提供",
+  "manage.recomps.warning.partial_feed": "无法刷新 {source} 目录：{error}",
+  "manage.recomps.detail.sources_heading": "目录来源",
+  "manage.recomps.import.title": "导入已安装的重编译版",
+  "manage.recomps.import.subtitle": "通过 RecompLauncher 或 Quiver Launcher 安装的重编译版将保留在原文件夹中，同时保留游玩时间和设置。",
+  "manage.recomps.import.empty": "没有可导入的重编译版。",
+  "manage.recomps.import.banner_one": "发现 1 个通过 {launcher} 安装的重编译版。",
+  "manage.recomps.import.banner_other": "发现 {count} 个通过 {launcher} 安装的重编译版。",
+  "manage.recomps.import.banner_cta": "导入",
+  "manage.recomps.import.confirm_one": "导入 1 个重编译版",
+  "manage.recomps.import.confirm_other": "导入 {count} 个重编译版",
+  "manage.recomps.import.cancel": "取消",
+  "manage.recomps.import.done_one": "已导入 1 个重编译版。",
+  "manage.recomps.import.done_other": "已导入 {count} 个重编译版。",
+  "manage.recomps.import.failed": "导入失败"
 }
