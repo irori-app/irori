@@ -31,7 +31,9 @@ pub use ids::{
     DONGLE_INTERFACES, PID_BLE, PID_DONGLE, PID_WIRED, TransportKind, VALVE_VID,
     WIRED_CONTROL_INTERFACE, is_steam_controller_vid_pid, transport_for_vid_pid,
 };
-pub use mapper::{MappedOutput, MouseButton, MouseDelta, SteamControllerMapper, VirtualPadState};
+pub use mapper::{
+    HapticBatch, MappedOutput, MouseButton, MouseDelta, SteamControllerMapper, VirtualPadState,
+};
 pub use profile::{
     DesktopSwitchMode, PaddleBinding, PresetId, SteamControllerConfig, SteamControllerProfile,
     builtin_profile, builtin_profiles,

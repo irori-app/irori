@@ -324,12 +324,7 @@ impl SteamControllerDaemon {
         let status_ref = Arc::clone(&self.status);
         let result = hub
             .subscribe(move |ev| {
-                let is_hidraw = ev.paths.iter().any(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with("hidraw"))
-                });
-                if is_hidraw {
+                if is_relevant_hidraw_event(ev) {
                     let diag = probe_diagnostic();
                     status_ref.write().diagnostic = diag;
                 }
@@ -346,6 +341,31 @@ impl SteamControllerDaemon {
             Err(err) => tracing::debug!("could not watch /dev for hidraw hotplug: {err}"),
         }
     }
+}
+
+/// Filter `/dev` `notify` events so only hidraw device creation, removal,
+/// rename, or attribute changes (`IN_ATTRIB` -> `Modify(Metadata)`, emitted by
+/// udev after applying ACLs/permissions) trigger a sysfs re-probe, ignoring
+/// high-frequency `Access(Open/Close)` and `Modify(Data)` I/O noise.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn is_relevant_hidraw_event(ev: &irori_core::fs_watch::Event) -> bool {
+    use irori_core::fs_watch::EventKind;
+    use irori_core::fs_watch::notify::event::ModifyKind;
+
+    let relevant_kind = matches!(
+        ev.kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Metadata(_) | ModifyKind::Name(_) | ModifyKind::Any)
+    );
+    if !relevant_kind {
+        return false;
+    }
+    ev.paths.iter().any(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("hidraw"))
+    })
 }
 
 impl Drop for SteamControllerDaemon {

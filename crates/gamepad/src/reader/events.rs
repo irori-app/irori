@@ -11,9 +11,7 @@ use super::super::input::{
     AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
     SelectStartEvent,
 };
-use super::super::telemetry::{
-    CIRCULARITY_SECTORS, LivePadSnapshot, RumbleCommand, RumblePattern, button_bit,
-};
+use super::super::telemetry::{CIRCULARITY_SECTORS, RumbleCommand, RumblePattern, button_bit};
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
 use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
 use crate::{CAPTURE_CALIBRATED, CAPTURE_NONE};
@@ -33,6 +31,12 @@ pub(super) fn pulse_envelope_ticks(duration_ms: u32) -> (Ticks, Ticks) {
     (play_for, ramp)
 }
 
+#[inline]
+fn norm_axis(v: f32) -> f32 {
+    let clamped = v.clamp(-1.0, 1.0);
+    if clamped.abs() < 1e-4 { 0.0 } else { clamped }
+}
+
 impl Reader {
     pub(super) fn clear_telemetry_peaks(&mut self) {
         self.left_sectors = [0.0; CIRCULARITY_SECTORS];
@@ -40,13 +44,18 @@ impl Reader {
         self.stick_batch.clear();
     }
 
-    pub(super) fn finish_telemetry_batch(&mut self) {
+    pub(super) fn finish_telemetry_batch(&mut self, gilrs: &Gilrs) {
         if !self.shared.telemetry.is_active() {
             self.stick_batch.clear();
             return;
         }
         self.stick_batch
             .flush(&mut self.left_sectors, &mut self.right_sectors);
+        if self.live_dirty
+            && let Some(id) = self.live_pad_id
+        {
+            self.sync_live_snapshot_from_pad(id, gilrs);
+        }
         self.live_snap.left_sectors = self.left_sectors;
         self.live_snap.right_sectors = self.right_sectors;
         self.live_snap.reset_epoch = self.live_reset_epoch;
@@ -65,10 +74,6 @@ impl Reader {
             return;
         };
         let pad = gilrs.gamepad(id);
-        let norm_axis = |v: f32| -> f32 {
-            let clamped = v.clamp(-1.0, 1.0);
-            if clamped.abs() < 1e-4 { 0.0 } else { clamped }
-        };
         let lx = norm_axis(pad.value(Axis::LeftStickX));
         // gilrs reports Y up-positive; invert for screen coordinates (down-positive).
         let ly = norm_axis(-pad.value(Axis::LeftStickY));
@@ -118,20 +123,20 @@ impl Reader {
             mask |= button_bit(PadButton::RightTrigger);
         }
 
-        self.live_snap = LivePadSnapshot {
-            identity: device.identity.clone(),
-            kind: device.kind,
-            left_stick: (lx, ly),
-            right_stick: (rx, ry),
-            left_sectors: self.left_sectors,
-            right_sectors: self.right_sectors,
-            reset_epoch: self.live_reset_epoch,
-            left_trigger: lt.clamp(0.0, 1.0),
-            right_trigger: rt.clamp(0.0, 1.0),
-            pressed_mask: mask,
-            polling_hz: self.polling_meter.hz(),
-            rumble_supported: pad.is_ff_supported(),
-        };
+        if self.live_snap.identity != device.identity {
+            self.live_snap.identity = device.identity.clone();
+        }
+        self.live_snap.kind = device.kind;
+        self.live_snap.left_stick = (lx, ly);
+        self.live_snap.right_stick = (rx, ry);
+        self.live_snap.left_sectors = self.left_sectors;
+        self.live_snap.right_sectors = self.right_sectors;
+        self.live_snap.reset_epoch = self.live_reset_epoch;
+        self.live_snap.left_trigger = lt.clamp(0.0, 1.0);
+        self.live_snap.right_trigger = rt.clamp(0.0, 1.0);
+        self.live_snap.pressed_mask = mask;
+        self.live_snap.polling_hz = self.polling_meter.hz();
+        self.live_snap.rumble_supported = pad.is_ff_supported();
         self.live_dirty = true;
     }
 
@@ -154,20 +159,34 @@ impl Reader {
                 | EventType::ButtonPressed(_, _)
                 | EventType::ButtonReleased(_, _)
         ) {
+            if self.live_pad_id != Some(event.id) {
+                self.live_pad_id = Some(event.id);
+                self.polling_meter.reset();
+                self.clear_telemetry_peaks();
+            }
             if let Ok(dur) = event.time.duration_since(UNIX_EPOCH) {
                 self.polling_meter.record(dur.as_nanos() as u64);
             } else if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
                 self.polling_meter.record(dur.as_nanos() as u64);
             }
-            self.sync_live_snapshot_from_pad(event.id, gilrs);
+            let pad = gilrs.gamepad(event.id);
+            let left_stick = (
+                norm_axis(pad.value(Axis::LeftStickX)),
+                norm_axis(-pad.value(Axis::LeftStickY)),
+            );
+            let right_stick = (
+                norm_axis(pad.value(Axis::RightStickX)),
+                norm_axis(-pad.value(Axis::RightStickY)),
+            );
             self.stick_batch.push(
                 usize::from(event.id),
                 event.time,
-                self.live_snap.left_stick,
-                self.live_snap.right_stick,
+                left_stick,
+                right_stick,
                 &mut self.left_sectors,
                 &mut self.right_sectors,
             );
+            self.live_dirty = true;
         }
     }
 

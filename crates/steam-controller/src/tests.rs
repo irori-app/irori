@@ -448,3 +448,25 @@ fn config_persists_atomically_and_resolves_per_game_profiles() {
         PresetId::ShooterTrackballGyro.id()
     );
 }
+
+#[test]
+fn haptic_batch_stores_up_to_two_pulses_inline_without_heap_alloc() {
+    let mut batch = crate::HapticBatch::default();
+    assert!(batch.is_empty());
+    assert_eq!(batch.len(), 0);
+    assert_eq!(batch.iter().count(), 0);
+
+    let left = HapticPulse::confirm(HapticPad::Left);
+    let right = HapticPulse::confirm(HapticPad::Right);
+    batch.push(left);
+    batch.push(right);
+    assert!(!batch.is_empty());
+    assert_eq!(batch.len(), 2);
+
+    let collected: Vec<HapticPulse> = (&batch).into_iter().copied().collect();
+    assert_eq!(collected, vec![left, right]);
+
+    // Pushing beyond 2 is ignored safely without panicking.
+    batch.push(left);
+    assert_eq!(batch.len(), 2);
+}

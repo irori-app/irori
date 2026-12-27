@@ -37,8 +37,35 @@ use parking_lot::Mutex;
 
 /// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
 const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16);
-/// Maximum wake interval while the Calibrate & test tab is open (for prompt rumble).
+/// Fallback wake interval on platforms where `gilrs::Waker` is a no-op (non-Linux)
+/// while the Calibrate & test tab is open so rumble/reset stays prompt.
 const TELEMETRY_WAKE: Duration = Duration::from_millis(32);
+
+/// Next wake deadline for live telemetry.
+///
+/// On Linux (`has_waker == true`), `gilrs::Waker` interrupts `epoll` immediately
+/// via `eventfd` on `acquire`, guard `drop`, `queue_rumble`, and `request_reset`,
+/// so an idle controller sleeps with `None` (0% idle CPU, 0 wakeups/s).
+/// On non-Linux targets (`has_waker == false`), `gilrs::Waker` is a no-op so we
+/// keep the bounded `TELEMETRY_WAKE` fallback while telemetry is active.
+pub(super) fn telemetry_deadline(
+    telemetry_on: bool,
+    live_dirty: bool,
+    last_sent: Instant,
+    now: Instant,
+    has_waker: bool,
+) -> Option<Instant> {
+    if !telemetry_on {
+        return None;
+    }
+    if live_dirty {
+        Some(last_sent + TELEMETRY_INTERVAL)
+    } else if has_waker {
+        None
+    } else {
+        Some(now + TELEMETRY_WAKE)
+    }
+}
 
 /// How often battery levels are re-read while a controller is connected.
 const BATTERY_REFRESH: Duration = Duration::from_secs(30);
@@ -422,13 +449,13 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
         let battery_due =
             (!reader.controllers.is_empty()).then(|| reader.last_battery + BATTERY_REFRESH);
-        let telemetry_due = telemetry_on.then(|| {
-            if reader.live_dirty {
-                reader.last_telemetry_sent + TELEMETRY_INTERVAL
-            } else {
-                now + TELEMETRY_WAKE
-            }
-        });
+        let telemetry_due = telemetry_deadline(
+            telemetry_on,
+            reader.live_dirty,
+            reader.last_telemetry_sent,
+            now,
+            cfg!(target_os = "linux"),
+        );
         let rumble_due = reader.active_rumble.as_ref().map(|(_, stop_at)| *stop_at);
         let deadline = [
             #[cfg(target_os = "linux")]
@@ -457,7 +484,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                     reader.record_telemetry_event(&more, &gilrs);
                     reader.handle(more, &gilrs);
                 }
-                reader.finish_telemetry_batch();
+                reader.finish_telemetry_batch(&gilrs);
             }
             None if deadline.is_none() && started.elapsed() < Duration::from_millis(1) => {
                 // The backend failed without blocking (epoll error); back off

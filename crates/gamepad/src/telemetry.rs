@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
+#[cfg(test)]
 use super::bindings::CALIBRATION_ORDER;
 use super::input::{ControllerKind, PadButton, PadIdentity};
 
@@ -35,12 +36,29 @@ pub fn record_circularity_sector(sectors: &mut [f32; CIRCULARITY_SECTORS], pos: 
     }
 }
 
-/// Bit index for `button` in [`LivePadSnapshot::pressed_mask`].
-pub fn button_bit(button: PadButton) -> u32 {
-    CALIBRATION_ORDER
-        .iter()
-        .position(|&b| b == button)
-        .map_or(0, |ix| 1u32 << ix)
+/// Bit index for `button` in [`LivePadSnapshot::pressed_mask`], matching
+/// [`CALIBRATION_ORDER`] in O(1) without a linear scan.
+pub const fn button_bit(button: PadButton) -> u32 {
+    let ix: u32 = match button {
+        PadButton::DPadUp => 0,
+        PadButton::DPadDown => 1,
+        PadButton::DPadLeft => 2,
+        PadButton::DPadRight => 3,
+        PadButton::South => 4,
+        PadButton::East => 5,
+        PadButton::West => 6,
+        PadButton::North => 7,
+        PadButton::LeftShoulder => 8,
+        PadButton::LeftTrigger => 9,
+        PadButton::RightShoulder => 10,
+        PadButton::RightTrigger => 11,
+        PadButton::LeftStickClick => 12,
+        PadButton::RightStickClick => 13,
+        PadButton::Select => 14,
+        PadButton::Start => 15,
+        PadButton::Guide => 16,
+    };
+    1u32 << ix
 }
 
 /// Live analog and button telemetry snapshot for the active controller.
@@ -188,10 +206,13 @@ impl TelemetryBridge {
 
     pub fn request_reset(&self) -> u64 {
         let next = self.reset_epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        let mut latest = self.latest.lock();
-        latest.left_sectors = [0.0; CIRCULARITY_SECTORS];
-        latest.right_sectors = [0.0; CIRCULARITY_SECTORS];
-        latest.reset_epoch = next;
+        {
+            let mut latest = self.latest.lock();
+            latest.left_sectors = [0.0; CIRCULARITY_SECTORS];
+            latest.right_sectors = [0.0; CIRCULARITY_SECTORS];
+            latest.reset_epoch = next;
+        }
+        self.wake_reader();
         next
     }
 
@@ -224,7 +245,9 @@ pub struct TelemetryGuard {
 
 impl Drop for TelemetryGuard {
     fn drop(&mut self) {
-        self.bridge.active_listeners.fetch_sub(1, Ordering::AcqRel);
+        if self.bridge.active_listeners.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.bridge.wake_reader();
+        }
     }
 }
 
@@ -317,5 +340,12 @@ mod tests {
         assert!(bridge.is_active());
         drop(g2);
         assert!(!bridge.is_active());
+    }
+
+    #[test]
+    fn button_bit_matches_calibration_order_indices() {
+        for (ix, &button) in CALIBRATION_ORDER.iter().enumerate() {
+            assert_eq!(button_bit(button), 1u32 << ix, "mismatch for {button:?}");
+        }
     }
 }

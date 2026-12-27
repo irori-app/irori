@@ -273,3 +273,50 @@ fn windows_hid_path_filter_selects_only_valve_control_interfaces() {
         TransportKind::BluetoothLe
     ));
 }
+
+#[test]
+fn hidraw_watch_filter_accepts_hotplug_and_udev_attrib_and_ignores_io_noise() {
+    use irori_core::fs_watch::notify::event::{
+        AccessKind, AccessMode, CreateKind, DataChange, MetadataKind, ModifyKind, RemoveKind,
+        RenameMode,
+    };
+    use irori_core::fs_watch::{Event, EventKind};
+    use std::path::PathBuf;
+
+    let hidraw = PathBuf::from("/dev/hidraw3");
+    let other = PathBuf::from("/dev/tty0");
+
+    // Hotplug create/remove/rename and udev IN_ATTRIB (chmod/chown -> Modify(Metadata)) pass.
+    for kind in [
+        EventKind::Create(CreateKind::Any),
+        EventKind::Remove(RemoveKind::Any),
+        EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+        EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+        EventKind::Modify(ModifyKind::Any),
+    ] {
+        let ev = Event::new(kind).add_path(hidraw.clone());
+        assert!(
+            super::is_relevant_hidraw_event(&ev),
+            "should accept {kind:?}"
+        );
+        let non_hidraw = Event::new(kind).add_path(other.clone());
+        assert!(
+            !super::is_relevant_hidraw_event(&non_hidraw),
+            "should reject non-hidraw {kind:?}"
+        );
+    }
+
+    // Active I/O noise (Open, Close, Data modify) must NOT trigger full sysfs re-probes.
+    for kind in [
+        EventKind::Access(AccessKind::Open(AccessMode::Any)),
+        EventKind::Access(AccessKind::Close(AccessMode::Write)),
+        EventKind::Access(AccessKind::Close(AccessMode::Read)),
+        EventKind::Modify(ModifyKind::Data(DataChange::Any)),
+    ] {
+        let ev = Event::new(kind).add_path(hidraw.clone());
+        assert!(
+            !super::is_relevant_hidraw_event(&ev),
+            "should ignore noisy {kind:?}"
+        );
+    }
+}

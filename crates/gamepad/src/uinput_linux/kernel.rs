@@ -494,17 +494,28 @@ fn run_loop(ctx: LoopCtx) {
     let mut diverted = control.diverted.load(Ordering::Acquire);
     // SAFETY: `libc::input_event` is plain integers; zeroed array is valid.
     let mut events: [libc::input_event; 64] = unsafe { std::mem::zeroed() };
+    let mut fds: Vec<libc::pollfd> = Vec::with_capacity(2 + held.len());
+    let mut gone: Vec<usize> = Vec::new();
 
     loop {
-        let mut fds: Vec<libc::pollfd> = [&stop_read, &wake_read]
-            .into_iter()
-            .chain(held.iter().map(|h| &h.fd))
-            .map(|fd| libc::pollfd {
-                fd: fd.as_raw_fd(),
+        fds.clear();
+        fds.push(libc::pollfd {
+            fd: stop_read.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        });
+        fds.push(libc::pollfd {
+            fd: wake_read.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        });
+        for h in &held {
+            fds.push(libc::pollfd {
+                fd: h.fd.as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
-            })
-            .collect();
+            });
+        }
         let timeout = if diverted {
             held.iter()
                 .filter_map(|d| d.repeat.deadline())
@@ -547,7 +558,7 @@ fn run_loop(ctx: LoopCtx) {
             // Rebuild poll entries before indexing the new set of fds.
             continue;
         }
-        let mut gone = Vec::new();
+        gone.clear();
         for (ix, entry) in fds.iter().enumerate().skip(2) {
             if entry.revents == 0 {
                 continue;
@@ -591,7 +602,7 @@ fn run_loop(ctx: LoopCtx) {
                 device.process(ev, diverted, epoch, &shared, &tx, &virtual_pad);
             }
         }
-        for ix in gone.into_iter().rev() {
+        for ix in gone.drain(..).rev() {
             let mut dev = held.remove(ix);
             let neutral = dev.state.mapper.neutralize_events();
             virtual_pad.emit(&neutral);
