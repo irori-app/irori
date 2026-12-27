@@ -86,6 +86,38 @@ impl GDriveOAuthApp {
             client_secret: client_secret.to_string(),
         })
     }
+
+    /// Parse a Google Cloud Console OAuth desktop client JSON (`installed`
+    /// wrapper, or `web`/flat object fallback) into a validated [`GDriveOAuthApp`].
+    pub fn from_google_json(raw: &str) -> Result<Self> {
+        let value: serde_json::Value =
+            serde_json::from_str(raw).context("Could not parse Google OAuth JSON file")?;
+        let obj = value
+            .as_object()
+            .context("Google OAuth JSON must be a JSON object")?;
+        let block = obj
+            .get("installed")
+            .and_then(serde_json::Value::as_object)
+            .or_else(|| obj.get("web").and_then(serde_json::Value::as_object))
+            .unwrap_or(obj);
+        let client_id = block
+            .get("client_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .context("Google OAuth JSON is missing a non-empty \"client_id\"")?
+            .to_string();
+        let client_secret = block
+            .get("client_secret")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string();
+        Ok(Self {
+            client_id,
+            client_secret,
+        })
+    }
 }
 
 /// Stored Google Drive OAuth credentials, persisted via `irori-secrets`.

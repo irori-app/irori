@@ -1282,3 +1282,33 @@ async fn loopback_rejects_callback_prefix_spoof_and_cancels_during_idle_preconne
         .unwrap_err();
     assert!(format!("{err:#}").contains("cancelled"), "{err:#}");
 }
+
+#[test]
+fn oauth_app_from_google_json_parses_installed_and_rejects_malformed() {
+    let installed = r#"{
+        "installed": {
+            "client_id": "  980303-test.apps.googleusercontent.com  ",
+            "project_id": "demo-project",
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "client_secret": "  GOCSPX-test-secret-value  "
+        }
+    }"#;
+    let parsed = GDriveOAuthApp::from_google_json(installed).expect("valid installed JSON");
+    assert_eq!(parsed.client_id, "980303-test.apps.googleusercontent.com");
+    assert_eq!(parsed.client_secret, "GOCSPX-test-secret-value");
+    assert!(!format!("{parsed:?}").contains("GOCSPX-test-secret-value"));
+
+    let no_secret = r#"{"installed":{"client_id":"public-client.apps.googleusercontent.com"}}"#;
+    let parsed_public = GDriveOAuthApp::from_google_json(no_secret).expect("secret optional");
+    assert_eq!(
+        parsed_public.client_id,
+        "public-client.apps.googleusercontent.com"
+    );
+    assert!(parsed_public.client_secret.is_empty());
+
+    assert!(GDriveOAuthApp::from_google_json("{not valid json").is_err());
+    assert!(GDriveOAuthApp::from_google_json("[]").is_err());
+    assert!(GDriveOAuthApp::from_google_json(r#"{"installed":{"client_id":"   "}}"#).is_err());
+    assert!(GDriveOAuthApp::from_google_json(r#"{"installed":{}}"#).is_err());
+}

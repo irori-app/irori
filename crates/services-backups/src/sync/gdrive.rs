@@ -45,6 +45,25 @@ static GDRIVE_AUTH_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// across `.await` and never acquired on the GPUI UI thread.
 static GDRIVE_CREDS_LOCK: Mutex<()> = Mutex::new(());
 
+/// Authorization URL for the currently active browser sign-in, so the UI's
+/// "Open again" button can reopen the same loopback OAuth session.
+static ACTIVE_SIGN_IN_URL: Mutex<Option<String>> = Mutex::new(None);
+
+struct ActiveSignInUrlGuard;
+
+impl ActiveSignInUrlGuard {
+    fn set(url: String) -> Self {
+        *ACTIVE_SIGN_IN_URL.lock() = Some(url);
+        Self
+    }
+}
+
+impl Drop for ActiveSignInUrlGuard {
+    fn drop(&mut self) {
+        *ACTIVE_SIGN_IN_URL.lock() = None;
+    }
+}
+
 fn set_cached_gdrive_account(email: Option<String>) {
     let cleaned = email
         .map(|e| e.trim().to_string())
@@ -181,6 +200,18 @@ impl Svc {
         Ok(())
     }
 
+    /// Read a Google Cloud Console desktop OAuth JSON file, seal it in
+    /// `gdrive_oauth.json`, and return only the non-secret `client_id`.
+    /// Call off the UI thread.
+    pub fn import_gdrive_oauth_json_file(&self, path: &std::path::Path) -> Result<String> {
+        let raw = std::fs::read_to_string(path)
+            .with_context(|| format!("Cannot read {}", path.display()))?;
+        let app = GDriveOAuthApp::from_google_json(&raw)?;
+        let client_id = app.client_id.clone();
+        self.set_gdrive_oauth_app(Some(app))?;
+        Ok(client_id)
+    }
+
     /// Run an interactive RFC 8252 loopback OAuth 2.0 sign-in in the system
     /// browser, seal the resulting credentials, and return the account email.
     pub async fn sign_in_gdrive(&self, cancel: CancellationToken) -> Result<String> {
@@ -195,11 +226,13 @@ impl Svc {
         }
         let pending = GDriveSignInPending::start(app).await?;
         let auth_url = pending.auth_url().to_string();
+        let _active_url = ActiveSignInUrlGuard::set(auth_url.clone());
         self.spawn_blocking(move || open::that_detached(&auth_url))
             .await
             .context("Failed starting system browser task")?
             .context("Could not open your browser for Google Drive sign-in")?;
         let creds = pending.finish(cancel, SIGN_IN_TIMEOUT).await?;
+        drop(_active_url);
         let email = creds.account_email.clone();
         self.spawn_blocking(move || {
             let _guard = GDRIVE_CREDS_LOCK.lock();
@@ -209,8 +242,20 @@ impl Svc {
             Ok::<_, anyhow::Error>(())
         })
         .await??;
+        self.sync().clear_session_expired();
         self.bus.emit(Event::SettingsChanged);
         Ok(email)
+    }
+
+    /// Reopen the active in-flight Google Drive sign-in URL in the system
+    /// browser without restarting the loopback listener. Call off the UI thread.
+    pub fn reopen_gdrive_sign_in_browser(&self) -> Result<()> {
+        let Some(url) = ACTIVE_SIGN_IN_URL.lock().clone() else {
+            bail!("No Google Drive sign-in is currently waiting for your browser");
+        };
+        open::that_detached(&url)
+            .context("Could not reopen your browser for Google Drive sign-in")?;
+        Ok(())
     }
 
     /// Remove stored Google Drive credentials and spawn a best-effort detached
