@@ -483,6 +483,30 @@ fn open_exclusive_settings(
 }
 
 #[gpui_kit::test]
+fn pending_backdrops_skip_intermediate_games_and_identical_art(cx: &mut TestAppContext) {
+    let (_, view) = open(cx);
+    let art = |url: &str| {
+        Some(Arc::new(GameInfo {
+            art_background: Some(url.to_owned()),
+            ..GameInfo::default()
+        }))
+    };
+    view.update(cx, |v, _| {
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(art("b"));
+        assert!(v.hero_blend.is_some());
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none(), "B was never painted");
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(None);
+        assert!(v.hero.is_none());
+        assert!(v.hero_blend.is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppContext) {
     let (_userdata, handle, view) = open_exclusive_userdata(cx);
 
@@ -5709,7 +5733,6 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         );
     });
 }
-
 #[cfg(debug_assertions)]
 #[gpui_kit::test]
 fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestAppContext) {
@@ -5739,28 +5762,4 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
             "{shape:?} had aspect {actual}"
         );
     }
-}
-
-#[gpui_kit::test]
-fn pending_backdrops_skip_intermediate_games_and_identical_art(cx: &mut TestAppContext) {
-    let (_, view) = open(cx);
-    let art = |url: &str| {
-        Some(Arc::new(GameInfo {
-            art_background: Some(url.to_owned()),
-            ..GameInfo::default()
-        }))
-    };
-    view.update(cx, |v, _| {
-        v.replace_hero(art("a"));
-        assert!(v.hero_blend.is_none());
-        v.replace_hero(art("b"));
-        assert!(v.hero_blend.is_some());
-        v.replace_hero(art("a"));
-        assert!(v.hero_blend.is_none(), "B was never painted");
-        v.replace_hero(art("a"));
-        assert!(v.hero_blend.is_none());
-        v.replace_hero(None);
-        assert!(v.hero.is_none());
-        assert!(v.hero_blend.is_none());
-    });
 }
