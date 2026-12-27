@@ -458,9 +458,15 @@ impl GuideTap {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn held(&self, device: usize, now: Instant) -> bool {
-        self.pressed.iter().any(|held| {
-            held.device == device && now.saturating_duration_since(held.last) <= Self::STALE
-        })
+        self.deadline(device).is_some_and(|until| now <= until)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn deadline(&self, device: usize) -> Option<Instant> {
+        self.pressed
+            .iter()
+            .find(|h| h.device == device)
+            .map(|h| h.last + Self::STALE)
     }
 
     /// Forget Guide on a controller that went away.

@@ -104,6 +104,15 @@ impl Gesture {
 }
 
 impl GuideGrabs {
+    pub(super) fn forget(&mut self, id: GamepadId) {
+        self.active.remove(&id);
+        self.echoes.remove(&id);
+    }
+
+    pub(super) fn contains(&self, id: GamepadId) -> bool {
+        self.active.contains_key(&id)
+    }
+
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.active
             .values()
@@ -178,6 +187,7 @@ impl Reader {
                 gesture,
             },
         );
+        self.settle_mirror(gilrs, now);
     }
 
     pub(super) fn guide_edge(&mut self, id: GamepadId, button: PadButton, down: bool) -> bool {
@@ -236,7 +246,7 @@ impl Reader {
         true
     }
 
-    fn cancel_after_dropped_report(&mut self, id: GamepadId) {
+    pub(super) fn cancel_device_input(&mut self, id: GamepadId) {
         let slot = usize::from(id);
         self.guide.forget(slot);
         self.grabs.echoes.remove(&id);
@@ -263,8 +273,7 @@ impl Reader {
     pub(super) fn filter_guide_event(&mut self, ev: &Event, gilrs: &Gilrs) -> bool {
         let id = ev.id;
         if matches!(ev.event, EventType::Connected | EventType::Disconnected) {
-            self.grabs.active.remove(&id);
-            self.grabs.echoes.remove(&id);
+            self.grabs.forget(id);
             return false;
         }
         if let Some(capture) = self.grabs.active.get_mut(&id)
@@ -279,12 +288,12 @@ impl Reader {
                     .router
                     .begin_guide_close(&capture.reservation.claim);
             }
-            self.cancel_after_dropped_report(id);
+            self.cancel_device_input(id);
         }
         // gilrs marks state recovered after SYN_DROPPED with an epoch
         // timestamp. A recovered down isn't a new press or chord.
         if ev.time == UNIX_EPOCH {
-            self.cancel_after_dropped_report(id);
+            self.cancel_device_input(id);
             return true;
         }
         let Some(echo) = self.grabs.echoes.get_mut(&id) else {

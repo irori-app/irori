@@ -361,6 +361,7 @@ pub(super) struct GameDeviceState {
 }
 
 struct PhysicalDevice {
+    mirror: Option<crate::reader::steam::ExternalGuide>,
     id: usize,
     resync: bool,
     fd: OwnedFd,
@@ -389,6 +390,7 @@ fn build_physical_devices(
                 }
             }
             Some(PhysicalDevice {
+                mirror: None,
                 id,
                 resync: false,
                 fd,
@@ -639,6 +641,7 @@ fn run_loop(ctx: LoopCtx) {
                         let neutral = dev.state.mapper.neutralize_events();
                         virtual_pad.emit(&neutral);
                         dev.state.reset_edges();
+                        dev.mirror = None;
                     }
                 } else {
                     for dev in &mut held {
@@ -678,6 +681,7 @@ fn run_loop(ctx: LoopCtx) {
                     // press. Release the virtual state and await fresh input.
                     device.resync = true;
                     device.state.reset_edges();
+                    device.mirror = None;
                     guide.forget(device.id);
                     repeater.reset();
                     virtual_pad.emit(&device.state.mapper.neutralize_events());
@@ -698,6 +702,7 @@ fn run_loop(ctx: LoopCtx) {
                         &tx,
                     );
                 } else {
+                    let was_held = device.state.guide_focus.is_some();
                     handle_game_event(
                         device.id,
                         &mut device.state,
@@ -707,6 +712,16 @@ fn run_loop(ctx: LoopCtx) {
                         &tx,
                         &virtual_pad,
                     );
+                    if let Some(focus) = device.state.guide_focus {
+                        if !was_held && shared.guide_enabled() {
+                            device.mirror = shared.mirror_guide(&device.fd);
+                        }
+                        if let Some(mirror) = &device.mirror {
+                            mirror.set(guide.deadline(device.id).map(|until| (focus, until)));
+                        }
+                    } else {
+                        device.mirror = None;
+                    }
                 }
             }
         }

@@ -60,6 +60,27 @@ impl PublicKeys {
     fn eligible(&self) -> bool {
         self.guide && !self.other
     }
+
+    fn mirror_owed(&self) -> Option<bool> {
+        (!self.other).then_some(self.guide)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Node(u64, u64, u64);
+
+impl Node {
+    pub fn of(fd: BorrowedFd<'_>) -> io::Result<Self> {
+        File::from(fd.try_clone_to_owned()?)
+            .metadata()
+            .map(Self::from)
+    }
+}
+
+impl From<std::fs::Metadata> for Node {
+    fn from(m: std::fs::Metadata) -> Self {
+        Self(m.dev(), m.ino(), m.rdev())
+    }
 }
 
 pub(crate) struct GuideFile {
@@ -71,14 +92,13 @@ pub(crate) struct GuideFile {
 }
 
 impl GuideFile {
-    pub fn prepare(fd: BorrowedFd<'_>, path: &Path, code: u16) -> io::Result<Option<Self>> {
+    fn open(fd: BorrowedFd<'_>, path: &Path, code: u16) -> io::Result<Option<Self>> {
         let reader = File::from(fd.try_clone_to_owned()?);
         let observer = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
             .open(path)?;
-        let (a, b) = (reader.metadata()?, observer.metadata()?);
-        if (a.dev(), a.ino(), a.rdev()) != (b.dev(), b.ino(), b.rdev()) {
+        if Node::from(reader.metadata()?) != Node::from(observer.metadata()?) {
             return Ok(None);
         }
         let file = Self {
@@ -88,18 +108,51 @@ impl GuideFile {
             grabbed: false,
             owed: false,
         };
-        // ABS_RX (3) and ABS_RY (4) are the right stick.
-        for axis in [ABS_X, ABS_Y, ABS_Z, 3, 4, ABS_RZ, ABS_HAT0X, ABS_HAT0Y] {
-            if file.axis_held(axis, None)? {
-                return Ok(None);
-            }
-        }
-        if !file.keys()?.eligible() {
+        Ok(Some(file))
+    }
+
+    pub fn prepare(fd: BorrowedFd<'_>, path: &Path, code: u16) -> io::Result<Option<Self>> {
+        let Some(file) = Self::open(fd, path, code)? else {
+            return Ok(None);
+        };
+        if !file.axes_neutral()? || !file.keys()?.eligible() {
             // The game already got another button down, or even Guide up.
             // Leave those edges on the ordinary gilrs path.
             return Ok(None);
         }
         Ok(Some(file))
+    }
+
+    pub fn mirror(fd: BorrowedFd<'_>, path: &Path) -> io::Result<Option<Self>> {
+        let Some(mut file) = Self::open(fd, path, crate::uinput_linux::BTN_MODE)? else {
+            return Ok(None);
+        };
+        // Steam can copy Guide before we grab it, or omit it altogether.
+        // In the former case we owe the game the same public up as on the
+        // physical pad. Any other public input must retain its own release.
+        let Some(owed) = file.keys()?.mirror_owed() else {
+            return Ok(None);
+        };
+        if !file.axes_neutral()? {
+            return Ok(None);
+        }
+        let held = if owed { file.grab()? } else { file.resume()? };
+        Ok(held.then_some(file))
+    }
+
+    pub fn neutral(&self) -> io::Result<bool> {
+        let keys = self.keys()?;
+        Ok(!keys.guide && !keys.other && self.axes_neutral()?)
+    }
+
+    fn axes_neutral(&self) -> io::Result<bool> {
+        // ABS_RX (3) and ABS_RY (4) are the right stick.
+        for axis in [ABS_X, ABS_Y, ABS_Z, 3, 4, ABS_RZ, ABS_HAT0X, ABS_HAT0Y] {
+            if self.axis_held(axis, None)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn axis_held(&self, axis: u16, value: Option<i32>) -> io::Result<bool> {
@@ -302,6 +355,31 @@ impl Drop for GuideFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirror_accepts_neutral_or_public_guide_but_never_steals_an_attack_release() {
+        let mut keys = PublicKeys::default();
+        let guide = crate::uinput_linux::BTN_MODE;
+        assert_eq!(keys.mirror_owed(), Some(false));
+        keys.observe(guide, EV_KEY, guide, 1);
+        assert_eq!(keys.mirror_owed(), Some(true));
+        keys.observe(guide, EV_KEY, 0x137, 1);
+        assert_eq!(keys.mirror_owed(), None);
+        keys.observe(guide, EV_KEY, guide, 0);
+        assert_eq!(keys.mirror_owed(), None);
+    }
+
+    #[test]
+    fn a_reused_mirror_path_is_rejected_before_any_ioctl() {
+        use std::os::fd::AsFd as _;
+        let old = tempfile::tempfile().unwrap();
+        let replacement = tempfile::NamedTempFile::new().unwrap();
+        assert!(
+            GuideFile::mirror(old.as_fd(), replacement.path())
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn public_queue_already_saw_release_or_attack() {
