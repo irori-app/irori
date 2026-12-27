@@ -59,6 +59,8 @@ impl BigPictureView {
         };
         let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
         self.page = Some(GamePage {
+            achievement_revision: models(cx).library.read(cx).achievement_revision(&id),
+            _achievement_interest: b.watch_achievement_progress(&id),
             id,
             logo_spot: Default::default(),
             view: PageView::Hero,
@@ -105,6 +107,46 @@ impl BigPictureView {
             self.hero_gen += 1;
         }
         self.after_focus_change(cx);
+    }
+
+    pub(super) fn refresh_page_achievements(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &self.page else { return };
+        let id = page.id.clone();
+        let revision = page.achievement_revision;
+        let b = irori_ui::backend(cx);
+        let lang = b.settings.app().ui_language.clone();
+        let read_id = id.clone();
+        let task = irori_ui::run(cx, async move {
+            let list = match b.published_achievements(&read_id, &lang) {
+                Some(list) => list,
+                None => b.achievements(&read_id, &lang).await?,
+            };
+            let summary = b
+                .cached_achievement_index()
+                .games
+                .get(&read_id.key())
+                .cloned();
+            Ok((list, summary))
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok((list, summary)) = task.await
+                && let Err(e) = this.update(cx, |this, cx| {
+                    if let Some(page) = &mut this.page
+                        && page.id == id
+                        && page.achievement_revision == revision
+                    {
+                        page.ach_list_rev = page.ach_list_rev.wrapping_add(1);
+                        page.extras.achievement_list = Some(list);
+                        page.extras.achievements = summary;
+                        page.sync_ach_cache();
+                        cx.notify();
+                    }
+                })
+            {
+                tracing::debug!("game page closed during achievement refresh: {e}");
+            }
+        })
+        .detach();
     }
 
     /// Alt on a cover: the focused game's main command without opening its

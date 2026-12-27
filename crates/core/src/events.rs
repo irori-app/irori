@@ -145,6 +145,8 @@ pub enum Event {
     /// A running game unlocked achievements Irori hadn't seen; UIs take
     /// them with `Backend::take_live_unlocks` and show them over the game.
     AchievementsUnlocked(GameId),
+    /// Refresh the list without announcing a new unlock.
+    AchievementProgressChanged(GameId),
     SettingsChanged,
     /// Per-game settings changed.
     GameSettingsChanged(GameId),

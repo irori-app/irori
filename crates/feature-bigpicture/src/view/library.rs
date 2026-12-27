@@ -289,7 +289,7 @@ impl BigPictureView {
                     .cached_achievement_index()
                     .games
                     .get(&game.id().key())
-                    .filter(|s| s.total > 0)
+                    .filter(|s| !s.partial && s.total > 0)
                     .map(|s| {
                         let pct = ((s.unlocked as f32 / s.total as f32) * 100.0).round() as u32;
                         let accent = if s.unlocked >= s.total {

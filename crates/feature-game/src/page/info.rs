@@ -107,13 +107,17 @@ impl GamePage {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
             tabs.push((
                 InfoTab::Achievements,
-                t_args(
-                    "game.info.tab_achievements",
-                    &[(
-                        "percent",
-                        &completion_percent(unlocked, list.len()).to_string(),
-                    )],
-                ),
+                if irori_core::Achievement::partial_list(list) {
+                    t("game.header.achievements")
+                } else {
+                    t_args(
+                        "game.info.tab_achievements",
+                        &[(
+                            "percent",
+                            &completion_percent(unlocked, list.len()).to_string(),
+                        )],
+                    )
+                },
             ));
         }
         if self.has_news_tab(cx) {

@@ -303,12 +303,15 @@ impl Backend {
                 };
                 store.forget_achievements(&id.app_name).await;
                 (
-                    store.achievements(&id.app_name, &language).await,
+                    store
+                        .achievements(&id.app_name, &language)
+                        .await
+                        .map(Into::into),
                     Source::Store,
                 )
             }
         };
-        let list = match answer {
+        let answer = match answer {
             Ok(list) => list,
             Err(e) => {
                 tracing::debug!("achievements of {id}: {e:#}");
@@ -316,22 +319,26 @@ impl Backend {
                 return CheckOutcome::Failed(source);
             }
         };
+        let list = &answer.list;
         if list.is_empty() {
             return CheckOutcome::NoAchievements;
         }
-        let before = self.achievement_store.record(id.key(), &list).await;
+        let before = self
+            .achievement_store
+            .record_answer(id.key(), &answer)
+            .await;
         if announce == Announce::Quietly {
             return CheckOutcome::Ok(source);
         }
         let notices_on = self.settings.app().achievement_notices;
         // Without an earlier answer every unlock would look new, unless the
         // session explicitly started with an empty baseline.
-        let before = match known.or(before) {
+        let before = match known.filter(|g| g.identity == answer.identity).or(before) {
             Some(prev) => prev,
             None if assume_empty_baseline => GameAchievements::default(),
             None => return CheckOutcome::Ok(source),
         };
-        let fresh = new_unlocks(&before, &list);
+        let fresh = new_unlocks(&before, list);
         if fresh.is_empty() {
             return CheckOutcome::Ok(source);
         }

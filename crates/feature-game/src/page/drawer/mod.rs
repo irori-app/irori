@@ -123,6 +123,7 @@ impl GamePage {
     fn render_drawer_achievements(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let items = self.achievements.ready().filter(|a| !a.is_empty())?;
         let done = items.iter().filter(|a| a.is_unlocked()).count();
+        let partial = irori_core::Achievement::partial_list(items);
         let pct = completion_percent(done, items.len());
         let c = UiColors::of(cx);
         let mono = cx.theme().mono_font_family.clone();
@@ -153,10 +154,17 @@ impl GamePage {
                                 .child(trunc_xs(t("game.header.achievements"), pm).font_semibold())
                                 .child(xs("·", pm))
                                 .child(
-                                    xs(format!("{done} / {}", items.len()), tx)
-                                        .flex_shrink_0()
-                                        .font_bold()
-                                        .font_family(mono),
+                                    xs(
+                                        if partial {
+                                            done.to_string()
+                                        } else {
+                                            format!("{done} / {}", items.len())
+                                        },
+                                        tx,
+                                    )
+                                    .flex_shrink_0()
+                                    .font_bold()
+                                    .font_family(mono),
                                 ),
                         )
                         .child(
@@ -164,11 +172,13 @@ impl GamePage {
                                 .flex_shrink_0()
                                 .items_center()
                                 .gap_1()
-                                .child(ach_pct_pill(pct, tx, cx))
+                                .when(!partial, |d| d.child(ach_pct_pill(pct, tx, cx)))
                                 .child(Icon::new(IconName::ChevronRight).xsmall().text_color(pm)),
                         ),
                 )
-                .child(Progress::new("drawer-ach-bar").value(pct as f32))
+                .when(!partial, |d| {
+                    d.child(Progress::new("drawer-ach-bar").value(pct as f32))
+                })
                 .children(highlight)
                 .on_click(move |_, _, cx| {
                     super::info::set_pending_tab(id.clone(), InfoTab::Achievements, cx);

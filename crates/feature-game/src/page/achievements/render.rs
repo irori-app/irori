@@ -220,6 +220,13 @@ impl GamePage {
     fn render_achievement_summary(&self, s: &Summary, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
         let mono = cx.theme().mono_font_family.clone();
+        if s.partial {
+            let label = t_args(
+                "game.achievements.filter_unlocked_count",
+                &[("count", &s.unlocked.to_string())],
+            );
+            return sm(label, c.fg).font_bold().into_any_element();
+        }
         let complete = s.total > 0 && s.unlocked == s.total;
         let percent = s.percent();
         let bar_color = if complete { c.success } else { c.primary };

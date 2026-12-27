@@ -515,6 +515,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     let mut changed_game = None;
 
     for event in batch {
+        let progress_only = matches!(&event, Event::AchievementProgressChanged(_));
         match event {
             Event::LibraryUpdated(_) => {
                 library = true;
@@ -583,12 +584,15 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::ModsChanged(_) | Event::ModToolFinished { .. } => {}
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
-            Event::AchievementsUnlocked(id) => {
+            Event::AchievementProgressChanged(id) | Event::AchievementsUnlocked(id) => {
                 m.library.update(cx, |l, cx| {
                     let rev = l.achievement_revisions.entry(id.clone()).or_insert(0);
                     *rev = rev.wrapping_add(1);
                     cx.notify();
                 });
+                if progress_only {
+                    continue;
+                }
                 let unlocks = b.take_live_unlocks(&id);
                 if !unlocks.is_empty()
                     && !crate::hooks::show_unlocks(id.clone(), unlocks.clone(), cx)

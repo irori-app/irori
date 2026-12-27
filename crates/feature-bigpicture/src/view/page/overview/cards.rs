@@ -209,11 +209,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let page = self.page.as_ref()?;
-        let (unlocked, total, latest_name, latest_icon, latest_at) = if let Some(full) = page
-            .extras
-            .achievement_list
-            .as_deref()
-            .filter(|l| !l.is_empty())
+        let (partial, unlocked, total, latest_name, latest_icon, latest_at) = if let Some(full) =
+            page.extras
+                .achievement_list
+                .as_deref()
+                .filter(|l| !l.is_empty())
         {
             let latest = full.iter().filter(|a| a.is_unlocked()).max_by_key(|a| {
                 a.unlock_time()
@@ -221,6 +221,7 @@ impl BigPictureView {
                     .unwrap_or(i64::MIN)
             });
             (
+                irori_core::Achievement::partial_list(full),
                 full.iter().filter(|a| a.is_unlocked()).count(),
                 full.len(),
                 latest.map(|a| a.name.clone()),
@@ -230,6 +231,7 @@ impl BigPictureView {
         } else if let Some(summary) = page.extras.achievements.as_ref().filter(|a| a.total > 0) {
             let latest = summary.recent.first().or_else(|| summary.history.first());
             (
+                summary.partial,
                 summary.unlocked,
                 summary.total,
                 latest.map(|u| u.name.clone()),
@@ -272,7 +274,11 @@ impl BigPictureView {
                                         .text_sm()
                                         .font_extrabold()
                                         .text_color(c.primary)
-                                        .child(format!("{pct}%")),
+                                        .child(if partial {
+                                            unlocked.to_string()
+                                        } else {
+                                            format!("{pct}%")
+                                        }),
                                 )
                                 .child(
                                     Icon::new(IconName::ChevronRight)
@@ -286,15 +292,21 @@ impl BigPictureView {
                         .text_sm()
                         .font_semibold()
                         .text_color(c.foreground)
-                        .child(t_args(
-                            "bigpicture.overlay.achievements_progress",
-                            &[
-                                ("unlocked", &unlocked.to_string()),
-                                ("total", &total.to_string()),
-                            ],
-                        )),
+                        .child(if partial {
+                            t("bigpicture.ach.unlocked")
+                        } else {
+                            t_args(
+                                "bigpicture.overlay.achievements_progress",
+                                &[
+                                    ("unlocked", &unlocked.to_string()),
+                                    ("total", &total.to_string()),
+                                ],
+                            )
+                        }),
                 )
-                .child(bp_progress_bar(fraction, 0.44, c.primary, c))
+                .when(!partial, |d| {
+                    d.child(bp_progress_bar(fraction, 0.44, c.primary, c))
+                })
                 .when_some(latest_name, |d, name| {
                     d.child(
                         h_flex()

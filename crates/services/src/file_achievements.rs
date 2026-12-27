@@ -32,16 +32,19 @@ static SCHEMAS: Lazy<AchievementCache> = Lazy::new(|| {
     )
 });
 
+pub(crate) use irori_file_achievements::catalogue::{Answer, FileSession};
+
 impl Backend {
-    /// A game's achievements from its files, when the setting is on, the
-    /// game is one Irori starts itself and its files name a Steam app id
-    /// along with an emulator's saves or definitions (or the user chose
-    /// the app id). `None` leaves the answer to the store.
-    pub(crate) async fn file_achievements(
-        &self,
-        id: &GameId,
-        language: &str,
-    ) -> Option<Result<Vec<Achievement>>> {
+    pub(crate) async fn refresh_schema(&self, session: &mut FileSession, language: &str) {
+        let lang = steam_language(language);
+        if session.needs_schema(lang) {
+            let schema = self.file_schema(session.app_id(), lang).await;
+            session.set_schema(lang, schema);
+        }
+    }
+
+    /// Resolve settings only. The Wine root is probed on the blocking pool.
+    pub(crate) fn file_game(&self, id: &GameId) -> Option<GameFiles> {
         if !self.settings.app().file_achievements || !applies_to(id.runner.clone()) {
             return None;
         }
@@ -66,7 +69,7 @@ impl Backend {
         let host = HostPlatform::current();
         let prefix = (host.needs_wine(platform))
             .then(|| irori_runtime::prefix_path(&self.settings.app(), &settings, &game));
-        let files = GameFiles {
+        Some(GameFiles {
             exe: executable(&install_dir, &settings.target_exe, &store_exe),
             install_dir,
             variables: settings
@@ -75,38 +78,67 @@ impl Backend {
                 .map(|v| (v.key.clone(), v.value.clone()))
                 .collect(),
             chosen_app_id: formats::app_id(&settings.steam_app_id),
-            prefix: None,
+            prefix,
             windows: platform == InstallPlatform::Windows,
-        };
+        })
+    }
+
+    pub(crate) async fn open_file_session(
+        &self,
+        id: &GameId,
+        language: &str,
+    ) -> Option<FileSession> {
+        let mut spec = self.file_game(id)?;
         let steam_lang = steam_language(language);
-        let found = irori_core::task::spawn_blocking(move || {
-            let files = GameFiles {
-                prefix: prefix
-                    .as_deref()
-                    .and_then(crate::prefixes::wine_prefix_root),
-                ..files
-            };
-            discover::discover(&files, &HostDirs::current(), steam_lang)
+        let files = irori_core::task::spawn_blocking(move || {
+            spec.prefix = spec
+                .prefix
+                .as_deref()
+                .and_then(crate::prefixes::wine_prefix_root);
+            discover::Session::open(&spec, &HostDirs::current(), steam_lang)
         })
         .await
         .ok()??;
-        let chosen = found.source == Some(discover::AppIdSource::Chosen);
-        if !chosen && !found.emulator_files {
-            return None;
-        }
-        Some(self.file_answer(found, steam_lang).await)
+        let mut session = FileSession::new(files);
+        self.refresh_schema(&mut session, language).await;
+        Some(session)
     }
 
-    async fn file_answer(
+    pub(crate) async fn file_achievements(
         &self,
-        found: discover::Found,
-        steam_lang: &str,
-    ) -> Result<Vec<Achievement>> {
-        let app = found.app_id.to_string();
+        id: &GameId,
+        language: &str,
+    ) -> Option<Result<Answer>> {
+        let session = self.open_file_session(id, language).await?;
+        let answer = session.answer();
+        if (session.transient_error() || (session.truncated() && answer.is_none()))
+            && self
+                .achievement_store
+                .current()
+                .await
+                .games
+                .get(&id.key())
+                .is_some_and(|g| {
+                    g.identity.as_ref().is_some_and(|identity| {
+                        identity.split_once(':').is_some_and(|(app, _)| {
+                            app.parse::<u32>().ok() == Some(session.app_id())
+                        })
+                    })
+                })
+        {
+            return Some(Err(anyhow::anyhow!(
+                "incomplete read of local achievement files"
+            )));
+        }
+        answer.map(Ok)
+    }
+
+    async fn file_schema(&self, app_id: u32, steam_lang: &str) -> Option<Vec<Achievement>> {
+        let app = app_id.to_string();
         let cached = SCHEMAS.get(&app, steam_lang).await;
-        let schema = match cached.as_ref().filter(|c| c.fresh) {
-            Some(c) => Some(c.list.clone()),
-            None => match self.fetch_schema(found.app_id, steam_lang).await {
+        match cached {
+            Some(c) if c.fresh => Some(c.list),
+            cached => match self.fetch_schema(app_id, steam_lang).await {
                 Ok(list) => {
                     SCHEMAS.put(&app, steam_lang, &list).await;
                     Some(list)
@@ -116,13 +148,7 @@ impl Backend {
                     cached.map(|c| c.list)
                 }
             },
-        };
-        let definitions = match schema {
-            Some(list) if !list.is_empty() => list,
-            _ if !found.definitions.is_empty() => found.definitions,
-            _ => discover::bare_definitions(&found.unlocks),
-        };
-        Ok(apply_unlocks(definitions, &found.unlocks))
+        }
     }
 
     async fn fetch_schema(&self, app_id: u32, steam_lang: &str) -> Result<Vec<Achievement>> {

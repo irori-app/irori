@@ -65,6 +65,44 @@ struct AchRowMeta {
     icon_px: u32,
 }
 
+fn rarity_summary(
+    counts: [(RarityTier, usize, usize); 4],
+    partial: bool,
+    c: Colors,
+) -> impl IntoElement {
+    let is_dark = c.background.l < 0.5;
+
+    h_flex()
+        .flex_shrink_0()
+        .gap_1p5()
+        .items_center()
+        .children(counts.into_iter().map(|(tier, u, tot)| {
+            let col_accent = tier.color(c);
+            bp_h_box(
+                999.0,
+                c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }),
+                col_accent.opacity(if is_dark { 0.24 } else { 0.18 }),
+            )
+            .w_auto()
+            .gap_1()
+            .px_2()
+            .py_0p5()
+            .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
+            .child(
+                div()
+                    .text_xs()
+                    .font_bold()
+                    .text_color(c.foreground)
+                    .child(if partial {
+                        u.to_string()
+                    } else {
+                        format!("{u}/{tot}")
+                    }),
+            )
+            .child(bp_muted_xs(tier.label(), c).text_size(rems(0.66)))
+        }))
+}
+
 impl BigPictureView {
     pub(super) fn render_achievements_tab(
         &mut self,
@@ -95,6 +133,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let rem = window.rem_size();
         let (
+            partial,
             total,
             unlocked_count,
             hardcore_count,
@@ -112,6 +151,10 @@ impl BigPictureView {
             };
             page.ach_cache.ensure_sizes(rem);
             (
+                page.extras
+                    .achievement_list
+                    .as_ref()
+                    .is_some_and(|list| Achievement::partial_list(list)),
                 page.ach_cache.total_count,
                 page.ach_cache.unlocked_count,
                 page.ach_cache.hardcore_count,
@@ -127,36 +170,15 @@ impl BigPictureView {
         };
         let locked_count = total.saturating_sub(unlocked_count);
         let fraction = (unlocked_count as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-        let pct: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
+        let pct: SharedString = if partial {
+            unlocked_count.to_string()
+        } else {
+            format!("{}%", (fraction * 100.0).round() as u32)
+        }
+        .into();
         let is_dark = c.background.l < 0.5;
 
-        let tiers_row =
-            h_flex()
-                .flex_shrink_0()
-                .gap_1p5()
-                .items_center()
-                .children(counts.into_iter().map(|(tier, u, tot)| {
-                    let col_accent = tier.color(c);
-                    bp_h_box(
-                        999.0,
-                        c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }),
-                        col_accent.opacity(if is_dark { 0.24 } else { 0.18 }),
-                    )
-                    .w_auto()
-                    .gap_1()
-                    .px_2()
-                    .py_0p5()
-                    .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(c.foreground)
-                            .child(format!("{u}/{tot}")),
-                    )
-                    .child(bp_muted_xs(tier.label(), c).text_size(rems(0.66)))
-                }));
-
+        let tiers_row = rarity_summary(counts, partial, c);
         let summary_card = card_box(c)
             .px_3p5()
             .py_2p5()
@@ -186,13 +208,17 @@ impl BigPictureView {
                                     .text_sm()
                                     .font_semibold()
                                     .text_color(c.foreground)
-                                    .child(t_args(
-                                        "bigpicture.overlay.achievements_progress",
-                                        &[
-                                            ("unlocked", &unlocked_count.to_string()),
-                                            ("total", &total.to_string()),
-                                        ],
-                                    )),
+                                    .child(if partial {
+                                        t("bigpicture.ach.unlocked")
+                                    } else {
+                                        t_args(
+                                            "bigpicture.overlay.achievements_progress",
+                                            &[
+                                                ("unlocked", &unlocked_count.to_string()),
+                                                ("total", &total.to_string()),
+                                            ],
+                                        )
+                                    }),
                             )
                             .when(points_total > 0, |r| {
                                 r.child(
@@ -223,7 +249,9 @@ impl BigPictureView {
                     )
                     .child(tiers_row),
             )
-            .child(bp_progress_bar(fraction, 0.35, c.primary, c));
+            .when(!partial, |d| {
+                d.child(bp_progress_bar(fraction, 0.35, c.primary, c))
+            });
 
         let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
             bp_filter_pill(

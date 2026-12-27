@@ -244,7 +244,7 @@ impl StatsView {
         let percent = if totals.total == 0 {
             0.0
         } else {
-            totals.unlocked as f32 / totals.total as f32 * 100.0
+            totals.known_unlocked as f32 / totals.total as f32 * 100.0
         };
         let pct_round = percent.round() as u32;
         let ring = progress_ring(
@@ -269,10 +269,18 @@ impl StatsView {
         let mut stat_items = vec![
             (
                 totals.unlocked.to_string(),
-                t_args(
-                    "library.stats.achievements.unlocked_of",
-                    &[("total", &totals.total.to_string())],
-                ),
+                if totals.partial_games > 0 {
+                    text::count_word(
+                        "library.year.achievements.unlocked_one",
+                        "library.year.achievements.unlocked_other",
+                        totals.unlocked as u64,
+                    )
+                } else {
+                    t_args(
+                        "library.stats.achievements.unlocked_of",
+                        &[("total", &totals.total.to_string())],
+                    )
+                },
             ),
             (
                 totals.perfect.to_string(),
@@ -312,7 +320,7 @@ impl StatsView {
             .p_3p5()
             .gap_4()
             .items_center()
-            .child(ring)
+            .when(totals.total > 0, |d| d.child(ring))
             .child(
                 h_flex()
                     .flex_1()
