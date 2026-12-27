@@ -12,6 +12,7 @@ use irori_core::settings::WineInstallation;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::clamped_dropdown_max_h as dropdown_h;
 use irori_ui::wine_choice::build_label;
 use serde_json::Value;
 
@@ -204,7 +205,7 @@ impl SettingsForm {
                 .tooltip(t("settings.exe_menu.tooltip"))
                 .disabled(disabled)
                 .dropdown_menu(move |menu, window, _| {
-                    let mut menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                    let mut menu = menu.scrollable(true).max_h(dropdown_h(24.0, window));
                     if has_override {
                         let view = view.clone();
                         menu = menu.item(
@@ -295,7 +296,7 @@ impl SettingsForm {
                 .tooltip(t("settings.prefix_menu.tooltip"))
                 .disabled(disabled)
                 .dropdown_menu(move |menu, window, _| {
-                    let menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                    let menu = menu.scrollable(true).max_h(dropdown_h(24.0, window));
                     let Some(list) = &choices else {
                         return menu.label(t("settings.prefix_menu.looking"));
                     };
@@ -304,11 +305,15 @@ impl SettingsForm {
                     }
                     list.iter().fold(menu, |menu, choice| {
                         let path = choice.path.to_string_lossy().into_owned();
+                        let display = match choice.name.as_deref() {
+                            Some(name) if !name.is_empty() => format!("{name} ({path})"),
+                            _ => path.clone(),
+                        };
                         let label: SharedString = match choice.games.as_slice() {
-                            [] => path.clone().into(),
+                            [] => display.into(),
                             games => t_args(
                                 "settings.prefix_menu.used_by",
-                                &[("path", &path), ("games", &games.join(", "))],
+                                &[("path", &display), ("games", &games.join(", "))],
                             ),
                         };
                         let view = view.clone();
@@ -331,8 +336,8 @@ impl SettingsForm {
         let task = irori_ui::run(cx, async move {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
                 b.displays(false),
-                irori_runtime::wrappers::gamescope_version(),
-                irori_core::host::find_program("gamemoderun"),
+                irori_runtime::wrappers::GamescopeProbe::detect(),
+                irori_core::host::find_preferred_program("gamemoderun"),
             );
             Ok((displays, gs_ver, gamemode_bin.is_some()))
         });
@@ -342,7 +347,7 @@ impl SettingsForm {
             };
             this.update(cx, |this, cx| {
                 this.displays.get_or_insert(displays);
-                this.gamescope_version = Some(gs_ver);
+                this.gamescope_probe = Some(gs_ver);
                 this.gamemode_available = Some(has_gamemode);
                 cx.notify();
             })
@@ -370,14 +375,7 @@ impl SettingsForm {
             cx.spawn_in(window, async move |this, cx| {
                 let result = task.await;
                 this.update_in(cx, |this, window, cx| {
-                    match result {
-                        Ok(tags) => {
-                            this.tool_versions.insert(path, tags);
-                        }
-                        Err(e) => {
-                            this.errors.insert(path, format!("{e:#}").into());
-                        }
-                    }
+                    this.record_tool_versions(path, result);
                     let items = this.tool_version_items(path);
                     let current: SharedString = value_to_text(this.value(path)).into();
                     if let Some(state) = this.choices.get(path) {
@@ -391,6 +389,24 @@ impl SettingsForm {
                 .ok();
             })
             .detach();
+        }
+    }
+
+    pub(super) fn record_tool_versions(
+        &mut self,
+        path: &'static str,
+        result: anyhow::Result<Vec<String>>,
+    ) {
+        match result {
+            Ok(tags) => {
+                self.errors.remove(path);
+                self.tool_versions.insert(path, tags);
+            }
+            Err(e) => {
+                tracing::warn!("Could not load {path} releases: {e:#}");
+                self.errors
+                    .insert(path, t("settings.tool_version.unavailable"));
+            }
         }
     }
 

@@ -705,6 +705,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
             store!(GameJolt, "gamejolt"),
             store!(Xbox, "xbox"),
             store!(Psn, "psn"),
+            store!(BattleNet, "battlenet"),
         ];
         assert_eq!(stores.len() + 1, ACCOUNT_STORES.len());
         for (runner, hero, account_panel, folder_panel) in stores {
@@ -756,6 +757,7 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
                 Runner::Gog => &["store-gog-settings"],
                 Runner::Legendary => &["store-epic-egl-sync", "store-epic-eos-overlay"],
                 Runner::GameJolt => &["store-gamejolt-settings"],
+                Runner::BattleNet => &["store-battlenet-settings"],
                 #[cfg(target_os = "linux")]
                 Runner::Xbox => &["accounts-xbox-market"],
                 _ => &[],
@@ -818,6 +820,11 @@ fn pass2_accounts_pc_launchers_keep_setup_and_wine_controls(cx: &mut TestAppCont
                 LauncherKind::Rockstar,
                 "launcher-detail-rockstar",
                 "launcher-rockstar-set-up",
+            ),
+            (
+                LauncherKind::TapTap,
+                "launcher-detail-taptap",
+                "launcher-taptap-set-up",
             ),
         ] {
             vcx.update(|_, cx| view.update(cx, |this, cx| this.select_wine_launcher(kind, cx)));

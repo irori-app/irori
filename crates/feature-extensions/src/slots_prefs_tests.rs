@@ -1,0 +1,258 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use gpui_kit::{
+    AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px,
+    size,
+};
+use irori_core::Paths;
+use irori_core::settings::PackSlotsPrefs;
+use irori_packs::{InstalledPack, PackManifest, ThemeModePref, ThemeSeed};
+use irori_services::Backend;
+use irori_ui::hooks::PackApplyCallbacks;
+
+use super::*;
+
+fn init_test_paths() {
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let _ = ROOT.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("create temp test paths dir");
+        let _ = Paths::init(Paths::under(tmp.path()));
+        tmp
+    });
+}
+
+fn sample_installed_pack(id: &str) -> InstalledPack {
+    let json = format!(
+        r##"{{
+            "manifest_version": 2,
+            "id": "{id}",
+            "name": "Ember Dusk",
+            "version": "1.0.0",
+            "seed": {{
+                "background": "#121016",
+                "surface": "#1c1824",
+                "foreground": "#f3effa",
+                "accent": "#ff6b2c"
+            }}
+        }}"##
+    );
+    InstalledPack {
+        manifest: PackManifest::parse_bytes(json.as_bytes()).expect("parse manifest"),
+        dir: PathBuf::from(format!("/data/packs/{id}")),
+    }
+}
+
+#[test]
+fn parses_theme_seed_into_four_swatch_colors_and_rejects_invalid_hex() {
+    let valid = ThemeSeed {
+        mode: ThemeModePref::Dark,
+        background: "#121016".into(),
+        surface: "#1c1824".into(),
+        foreground: "#f3effa".into(),
+        accent: "#ff6b2c".into(),
+        highlight: None,
+    };
+    let swatch = seed_swatch_colors(&valid).expect("valid seed parses");
+    assert!(swatch.accent.a > 0.99);
+    assert!(swatch.background.l < swatch.foreground.l);
+
+    let broken = ThemeSeed {
+        accent: "not-a-color".into(),
+        ..valid
+    };
+    assert!(seed_swatch_colors(&broken).is_none());
+}
+
+#[test]
+fn responsive_column_helpers_cover_narrow_steam_deck_16_9_and_ultrawide() {
+    // Narrow 960x600 (minus sidebar ~40 rem)
+    assert_eq!(slot_grid_columns(40.0), 1);
+    assert_eq!(pack_cards_columns(40.0), 1);
+
+    // 16:10 Steam Deck (1280x800 ~71 rem) and 16:9 1440x900 (~80 rem)
+    assert_eq!(slot_grid_columns(71.0), 2);
+    assert_eq!(pack_cards_columns(71.0), 2);
+
+    // 16:9 1920x1080 (~106 rem) and 21:9 (~140 rem) / 32:9 (~280 rem)
+    assert_eq!(slot_grid_columns(106.0), 3);
+    assert_eq!(pack_cards_columns(106.0), 3);
+    assert_eq!(slot_grid_columns(140.0), 3);
+    assert_eq!(pack_cards_columns(140.0), 4);
+}
+
+#[test]
+fn resolves_effective_desktop_and_icon_pack_targets_from_slots() {
+    let packs = vec![
+        sample_installed_pack("community.primary"),
+        sample_installed_pack("community.icons"),
+    ];
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some("community.primary".into()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        resolve_desktop_pack_id(&slots).as_deref(),
+        Some("community.primary")
+    );
+    assert_eq!(
+        resolve_icon_pack_dir(&slots, &packs),
+        Some(PathBuf::from("/data/packs/community.primary"))
+    );
+
+    slots.icon_pack = Some("community.icons".into());
+    assert_eq!(
+        resolve_icon_pack_dir(&slots, &packs),
+        Some(PathBuf::from("/data/packs/community.icons"))
+    );
+
+    slots.clear();
+    assert_eq!(resolve_desktop_pack_id(&slots), None);
+    assert_eq!(resolve_icon_pack_dir(&slots, &packs), None);
+}
+
+#[gpui_kit::test]
+fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAppContext) {
+    init_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+
+    let icon_swaps: Arc<Mutex<Vec<Option<PathBuf>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sound_invalidations = Arc::new(AtomicUsize::new(0));
+    let trial_clears = Arc::new(AtomicUsize::new(0));
+
+    let swaps_cb = Arc::clone(&icon_swaps);
+    let sounds_cb = Arc::clone(&sound_invalidations);
+    let clears_cb = Arc::clone(&trial_clears);
+    let callbacks = PackApplyCallbacks {
+        swap_icon_overlay: Some(Arc::new(move |dir, _| {
+            swaps_cb.lock().expect("lock swaps").push(dir);
+        })),
+        invalidate_sound_pack_cache: Some(Arc::new(move || {
+            sounds_cb.fetch_add(1, Ordering::SeqCst);
+        })),
+        arm_trial_sentinel: None,
+        clear_trial_sentinel: Some(Arc::new(move || {
+            clears_cb.fetch_add(1, Ordering::SeqCst);
+        })),
+    };
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let panel_cb = callbacks.clone();
+    let (handle, entity) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| PackSlotsPanel::new(panel_cb, window, cx))
+        })
+        .expect("open pack slots panel window")
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    for selector in [
+        "pack-slots-panel",
+        "addons-pack-slots-card",
+        "addons-installed-packs-card",
+        "addons-packs-import-zip",
+        "addons-packs-import-folder",
+        "pack-slot-card-primary",
+        "pack-slot-card-desktop",
+        "pack-slot-card-bigpicture",
+        "pack-slot-card-icon",
+        "pack-slot-card-glyph",
+        "pack-slot-card-sound",
+    ] {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("expected {selector} to render"));
+        assert!(
+            bounds.size.width > px(0.) && bounds.size.height > px(0.),
+            "{selector} bounds empty: {bounds:?}"
+        );
+    }
+
+    // Apply a primary pack slot and confirm settings persistence + live callbacks run.
+    vcx.update(|window, cx| {
+        entity.update(cx, |panel, cx| {
+            panel
+                .state
+                .installed_packs
+                .push(sample_installed_pack("community.ember"));
+            panel.apply_slots(
+                false,
+                Some((PackSlotKind::Primary, Some("community.ember".into()))),
+                window,
+                cx,
+            );
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        backend.settings.app().ui.pack_slots.primary_pack.as_deref(),
+        Some("community.ember")
+    );
+    assert!(sound_invalidations.load(Ordering::SeqCst) >= 1);
+    assert!(trial_clears.load(Ordering::SeqCst) >= 1);
+    assert_eq!(
+        icon_swaps
+            .lock()
+            .expect("lock swaps")
+            .last()
+            .cloned()
+            .flatten(),
+        Some(PathBuf::from("/data/packs/community.ember"))
+    );
+
+    // Reset all slots and confirm slots clear to default.
+    vcx.update(|window, cx| {
+        entity.update(cx, |panel, cx| {
+            panel.apply_slots(true, None, window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    assert!(backend.settings.app().ui.pack_slots.is_empty());
+
+    // Big Picture surface mounts cleanly without desktop file-picker buttons.
+    let bp_cb = callbacks;
+    let bp_options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (bp_handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(bp_options, cx, |window, cx| {
+            cx.new(|cx| {
+                PackSlotsPanel::with_surface(bp_cb, PackPanelSurface::BigPicturePacks, window, cx)
+            })
+        })
+        .expect("open bp pack slots panel window")
+    });
+    let mut bp_vcx = VisualTestContext::from_window(bp_handle, cx);
+    bp_vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    bp_vcx.run_until_parked();
+    assert!(bp_vcx.debug_bounds("addons-pack-slots-card").is_some());
+    assert!(bp_vcx.debug_bounds("addons-packs-import-zip").is_none());
+}

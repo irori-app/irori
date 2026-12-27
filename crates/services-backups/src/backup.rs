@@ -17,8 +17,10 @@
 
 pub mod bundle;
 mod merge;
+mod types;
 pub use bundle::LibraryPrefixesEstimate;
 use merge::{merge_library, merge_playtime, merge_sessions};
+pub use types::{BackupParts, BackupPrefixEntry, InstallRecord, PathCheck, PathKind};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
@@ -26,9 +28,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::game::{GameOverrides, PlaytimeRecord};
-use irori_core::{
-    AppSettings, GameId, GameSettingsOverrides, InstallPlatform, Runner, json_store, util,
-};
+use irori_core::{AppSettings, GameId, GameSettingsOverrides, Runner, json_store, util};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -46,66 +46,6 @@ const FORMAT: &str = "irori-backup";
 pub(crate) const VERSION: u32 = 1;
 /// Maximum plain-JSON library backup size read into memory.
 const MAX_BACKUP_JSON_BYTES: u64 = 32 * 1024 * 1024;
-
-/// Which parts of a backup to write or restore.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BackupParts {
-    pub settings: bool,
-    pub game_settings: bool,
-    pub library: bool,
-    pub playtime: bool,
-    /// Where store games were installed, to attach them again.
-    pub installs: bool,
-}
-
-impl BackupParts {
-    pub const ALL: BackupParts = BackupParts {
-        settings: true,
-        game_settings: true,
-        library: true,
-        playtime: true,
-        installs: true,
-    };
-
-    pub fn any(self) -> bool {
-        self.settings || self.game_settings || self.library || self.playtime || self.installs
-    }
-}
-
-/// A store game installed when the backup was made.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct InstallRecord {
-    /// `GameId::key()`.
-    pub game: String,
-    pub title: String,
-    pub path: String,
-    pub platform: InstallPlatform,
-}
-
-/// What a path a restore needs is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PathKind {
-    /// A game's install folder.
-    Install,
-    /// A game's (or the defaults') Wine prefix.
-    Prefix,
-    /// A game's (or the defaults') Wine or Proton build.
-    WineBuild,
-}
-
-/// One path a restore needs, checked on this computer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathCheck {
-    pub kind: PathKind,
-    /// The game it belongs to; `None` for the defaults.
-    pub game: Option<GameId>,
-    pub title: String,
-    /// As the backup wrote it.
-    pub original: String,
-    /// After the remaps (for a Wine build, its name).
-    pub path: String,
-    pub found: bool,
-}
 
 /// Favourites, hidden games, categories, play statuses, backlog goals,
 /// custom titles and art, ratings and journal notes.
@@ -158,20 +98,6 @@ pub struct PlaytimeBackup {
     pub adjust: BTreeMap<String, i64>,
 }
 
-/// One Wine/Proton prefix included inside a `.tar.zst` library backup bundle.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct BackupPrefixEntry {
-    /// Entry path inside the `.tar.zst` bundle (`prefixes/<slug>.tar.zst`).
-    pub archive_entry: String,
-    /// Human-readable folder name.
-    pub name: String,
-    /// Original prefix path on the source machine (remapped on restore).
-    pub original_path: String,
-    /// Estimated uncompressed payload bytes when packed.
-    pub payload_bytes: u64,
-}
-
 /// The contents of a backup file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -201,6 +127,10 @@ pub struct Backup {
     /// Wine/Proton prefixes bundled alongside `backup.json` in a `.tar.zst` bundle.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wine_prefixes: Vec<BackupPrefixEntry>,
+    /// Managed Wine/Proton prefix configs (`config/prefixes.json`), optional for
+    /// backward compatibility with earlier backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefixes: Option<Value>,
 }
 
 impl Backup {
@@ -266,6 +196,9 @@ impl Backup {
             }
             true
         });
+        if let Some(prefixes_val) = &mut out.prefixes {
+            backup_paths::remap_value(prefixes_val, remaps, windows);
+        }
         (out, dropped)
     }
 }
@@ -321,18 +254,67 @@ pub(crate) fn game_id(key: &str) -> Option<GameId> {
     Some(GameId::new(Runner::from_id(runner)?, app))
 }
 
+/// Scan `<config>/games/<runner>/<stem>.json` once so backup creation skips
+/// probing nonexistent per-game settings files across large libraries.
+fn existing_game_settings_files()
+-> std::collections::HashMap<String, std::collections::HashSet<String>> {
+    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    let root = irori_core::Paths::get().config.join("games");
+    let Ok(runners) = std::fs::read_dir(&root) else {
+        return out;
+    };
+    for runner_entry in runners.flatten() {
+        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+            continue;
+        };
+        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+        let mut stems = std::collections::HashSet::new();
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                stems.insert(stem.to_owned());
+            }
+        }
+        if !stems.is_empty() {
+            out.insert(runner_name, stems);
+        }
+    }
+    out
+}
+
 impl Svc {
     /// Setting overrides of every game in the library, or ever seen in it
     /// (the library is still empty while Irori starts).
     fn all_game_overrides(&self) -> Vec<(GameId, GameSettingsOverrides)> {
-        let mut ids: BTreeSet<GameId> = self.library().all_games().map(|g| g.id()).collect();
-        ids.extend(
-            self.userdata
-                .snapshot()
-                .first_seen
-                .keys()
-                .filter_map(|k| game_id(k)),
-        );
+        let cached: std::collections::HashSet<GameId> =
+            self.settings.cached_game_ids().into_iter().collect();
+        let disk_files = existing_game_settings_files();
+        if cached.is_empty() && disk_files.is_empty() {
+            return Vec::new();
+        }
+        let mut ids: BTreeSet<GameId> = cached.iter().cloned().collect();
+        let has_override = |id: &GameId| {
+            cached.contains(id)
+                || disk_files.get(id.runner.id()).is_some_and(|stems| {
+                    stems.contains(irori_core::paths::sanitize(&id.app_name).as_str())
+                })
+        };
+        for g in self.library().all_games() {
+            let id = g.id();
+            if has_override(&id) {
+                ids.insert(id);
+            }
+        }
+        for k in self.userdata.snapshot().first_seen.keys() {
+            if let Some(id) = game_id(k)
+                && has_override(&id)
+            {
+                ids.insert(id);
+            }
+        }
         ids.into_iter()
             .map(|id| {
                 let o = self.settings.overrides(&id);
@@ -390,6 +372,13 @@ impl Svc {
                 sessions: sessions::read_all(),
             }),
             wine_prefixes: Vec::new(),
+            prefixes: parts
+                .settings
+                .then(|| {
+                    self.extension::<irori_services::extensions::PrefixHooks>()
+                        .and_then(|h| (h.export_store)())
+                })
+                .flatten(),
         })
     }
 
@@ -410,11 +399,17 @@ impl Svc {
         Ok(settings)
     }
 
-    /// Write a backup of the chosen parts to `path`.
+    /// Write a pretty-printed backup of the chosen parts to `path`.
     pub fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()> {
         let backup = self.create_backup(parts)?;
-        let text = serde_json::to_string_pretty(&backup)?;
-        json_store::write_bytes(path, text.as_bytes())
+        json_store::write(path, &backup).with_context(|| format!("Cannot write {}", path.display()))
+    }
+
+    /// Write a compact-JSON backup (used for automatic scheduled backups) while
+    /// preserving full schema and restore compatibility with [`Self::read_backup`].
+    pub(crate) fn write_backup_compact(&self, path: &Path, parts: BackupParts) -> Result<()> {
+        let backup = self.create_backup(parts)?;
+        json_store::write_compact(path, &backup)
             .with_context(|| format!("Cannot write {}", path.display()))
     }
 
@@ -495,6 +490,13 @@ impl Svc {
             settings.sunshine = cur.sunshine.clone();
             self.settings.replace_app(settings);
             summary.settings = true;
+        }
+        if parts.settings
+            && let Some(prefixes_val) = &backup.prefixes
+            && let Some(hooks) = self.extension::<irori_services::extensions::PrefixHooks>()
+        {
+            let _imported = (hooks.import_store)(prefixes_val);
+            self.bus.emit(irori_core::Event::PrefixesChanged);
         }
         if parts.game_settings {
             for (key, value) in &backup.game_settings {

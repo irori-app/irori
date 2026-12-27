@@ -4,8 +4,10 @@
 use gpui_kit::component::{StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Hsla, IntoElement as _, ParentElement as _, Styled as _, div, px, rems,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, div, px, rems,
 };
+use irori_core::GameId;
 use irori_ui::components::{BadgeMark, StoreBadge, StoreLogo};
 
 /// The primary tags shown on a cover: the first two Steam store tags
@@ -93,4 +95,31 @@ pub(super) fn cover_store_mark(mark: BadgeMark, scrim: Hsla) -> AnyElement {
                 .child(logo.icon().size(size).text_color(gpui_kit::white())),
         )
         .into_any_element()
+}
+
+/// Cached `game_card_badge` elements for a cover tile (empty in Focus thumbnails).
+pub(super) fn tile_ext_badges(id: &GameId, focus_view: bool, cx: &App) -> Vec<AnyElement> {
+    if focus_view {
+        Vec::new()
+    } else {
+        irori_ui::hooks::addons::game_card_badges(id, cx)
+    }
+}
+
+/// Inline `game_card_badge` pill strip for list rows (`None` when empty).
+pub(super) fn list_ext_badges(id: &GameId, cx: &App) -> Option<AnyElement> {
+    let badges = irori_ui::hooks::addons::game_card_badges(id, cx);
+    if badges.is_empty() {
+        return None;
+    }
+    let key = id.key();
+    Some(
+        h_flex()
+            .debug_selector(move || format!("row-ext-badges:{key}"))
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .children(badges)
+            .into_any_element(),
+    )
 }

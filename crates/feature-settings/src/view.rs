@@ -1,26 +1,28 @@
 //! The application settings page (`Route::Settings`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    AnyElement, AnyView, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, rems,
 };
-use irori_ui::components::{CapsuleTab, CapsuleTabs, PageHeader};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::components::PageHeader;
+use irori_ui::i18n::t;
 use irori_ui::{backend, models, nav};
 
+use gpui_kit::AppContext as _;
+mod addons;
 mod lazy;
 mod routing;
 mod search;
-mod sections;
 mod sidebar;
+mod subtabs;
+pub use irori_settings_registry::sections::SettingsSection;
 pub use lazy::SettingsMemory;
-pub use sections::SettingsSection;
 
 use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;
@@ -36,10 +38,10 @@ use crate::widgets::CAPSULE_RADIUS;
 /// field, and the selected section.
 pub struct SettingsView {
     pub(super) section: SettingsSection,
+    pub(super) defaults_expanded: bool,
     pub(super) general_tab: &'static str,
     pub(super) controller_tab: &'static str,
     pub(super) defaults_tab: &'static str,
-    pub(super) advanced_tab: &'static str,
     pub(super) search: Entity<InputState>,
     pub(super) query: String,
     pub(super) app_form: Entity<SettingsForm>,
@@ -49,10 +51,15 @@ pub struct SettingsView {
     pub(super) backup: Option<Entity<BackupPanel>>,
     pub(super) about_system: Option<Entity<AboutSystemPanel>>,
     pub(super) preview: Option<Entity<AppearancePreview>>,
+    pub(super) packs_panel: Option<AnyView>,
+    addons: Option<Entity<addons::Addons>>,
     pub(super) storage: Option<Entity<StoragePanel>>,
     pub(super) storage_sub: Option<Subscription>,
     pub(super) wine_view: Option<AnyView>,
     pub(super) emulators_view: Option<AnyView>,
+    nav_scroll: gpui_kit::ScrollHandle,
+    last_revealed: Option<usize>,
+    pub(super) addons_view: Option<AnyView>,
     pub(super) nav_focus: gpui_kit::FocusHandle,
     pub(super) content_focus: gpui_kit::FocusHandle,
     pub(super) images: Entity<irori_ui::art::LruImageCache>,
@@ -88,6 +95,7 @@ impl SettingsView {
         match section {
             SettingsSection::WineManager => self.wine_view.clone(),
             SettingsSection::Emulators => self.emulators_view.clone(),
+            SettingsSection::Addons => self.addons_view.clone(),
             _ => None,
         }
     }
@@ -153,17 +161,11 @@ impl SettingsView {
         self.storage.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn advanced_tab_for_test(&self) -> &'static str {
-        self.advanced_tab
-    }
-
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
             SettingsSection::General => self.general_tab = tab,
             SettingsSection::Controller => self.controller_tab = tab,
             SettingsSection::GameDefaults => self.defaults_tab = tab,
-            SettingsSection::Advanced => self.advanced_tab = tab,
             _ => return,
         }
         self.open(self.section, false, window, cx);
@@ -176,23 +178,30 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let section = if section.supported_on_host() {
-            section
-        } else {
-            SettingsSection::General
+        let prev = self.section;
+        let section = match section {
+            s if !s.supported_on_host() => SettingsSection::General,
+            SettingsSection::Advanced => {
+                self.general_tab = "app";
+                SettingsSection::General
+            }
+            s => s,
         };
-        if self.section == SettingsSection::Logs
+        if prev == SettingsSection::Logs
             && section != SettingsSection::Logs
             && let Some(log) = &self.log
         {
             log.update(cx, |l, cx| l.stop(cx));
-        }
-        if self.section == SettingsSection::Storage
+        } else if prev == SettingsSection::Storage
             && section != SettingsSection::Storage
             && let Some(storage) = &self.storage
         {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
+        self.defaults_expanded |= matches!(
+            section,
+            SettingsSection::GameDefaults | SettingsSection::PerformanceHud
+        );
         self.section = section;
         if !self.query.is_empty() {
             self.query.clear();
@@ -202,11 +211,21 @@ impl SettingsView {
             let subtab = match section {
                 SettingsSection::General => Some(self.general_tab),
                 SettingsSection::Controller => Some(self.controller_tab),
-                SettingsSection::Advanced => Some(self.advanced_tab),
+                SettingsSection::Media => Some("artwork"),
+                SettingsSection::Advanced => Some("system"),
                 _ => None,
             };
             self.app_form.update(cx, |f, cx| {
-                f.set_sections(vec![fs], cx);
+                let sections =
+                    if matches!(section, SettingsSection::General | SettingsSection::Media) {
+                        vec![
+                            crate::registry::FieldSection::General,
+                            crate::registry::FieldSection::Advanced,
+                        ]
+                    } else {
+                        vec![fs]
+                    };
+                f.set_sections(sections, cx);
                 f.set_subtab(subtab, cx);
             });
         }
@@ -216,6 +235,16 @@ impl SettingsView {
             }
             SettingsSection::Emulators if self.emulators_view.is_none() => {
                 self.emulators_view = irori_ui::hooks::emulators_view(window, cx);
+            }
+            SettingsSection::Addons => {
+                if self.addons_view.is_none() {
+                    self.addons_view = irori_ui::hooks::addons_view(window, cx);
+                }
+                if self.addons_view.is_none() {
+                    self.addons
+                        .get_or_insert_with(|| cx.new(|_| addons::Addons::default()))
+                        .update(cx, |panel, cx| panel.refresh(window, cx));
+                }
             }
             SettingsSection::GameDefaults => {
                 let sections = crate::layout::defaults_sections_for_tab(self.defaults_tab).to_vec();
@@ -233,36 +262,43 @@ impl SettingsView {
             }
             SettingsSection::Appearance => {
                 let _ = self.ensure_preview(cx);
+                self.ensure_packs_panel(window, cx);
             }
             SettingsSection::Backup => {
                 let _ = self.ensure_backup(window, cx);
             }
-            SettingsSection::Logs => {
-                let log = self.ensure_log(window, cx);
-                log.update(cx, |l, cx| l.start(window, cx));
-            }
-            SettingsSection::About => {
-                let about = self.ensure_about_system(cx);
-                about.update(cx, |panel, cx| panel.ensure_loaded(window, cx));
-            }
-            SettingsSection::Storage => {
-                let storage = self.ensure_storage(window, cx);
-                storage.update(cx, |s, cx| s.ensure_loaded(window, cx));
-            }
+            SettingsSection::Logs => self
+                .ensure_log(window, cx)
+                .update(cx, |l, cx| l.start(window, cx)),
+            SettingsSection::About => self
+                .ensure_about_system(cx)
+                .update(cx, |p, cx| p.ensure_loaded(window, cx)),
+            SettingsSection::Storage => self
+                .ensure_storage(window, cx)
+                .update(cx, |s, cx| s.ensure_loaded(window, cx)),
             _ => {}
         }
+        if section != prev
+            && !self.nav_focus.contains_focused(window, cx)
+            && !self.search.focus_handle(cx).is_focused(window)
+        {
+            self.content_focus.focus(window, cx);
+        }
         if sync_nav {
-            let navigator = nav::navigator(cx);
-            let target = nav::Route::Settings(section.id().into());
-            let should_sync = {
-                let current = navigator.read(cx).current();
-                current.section() == "settings" && current != &target
-            };
-            if should_sync {
-                navigator.update(cx, |n, cx| n.replace(target, cx));
-            }
+            self.sync_settings_route(nav::Route::Settings(section.id().into()), cx);
         }
         cx.notify();
+    }
+
+    fn sync_settings_route(&self, target: nav::Route, cx: &mut Context<Self>) {
+        let navigator = nav::navigator(cx);
+        let should_sync = {
+            let current = navigator.read(cx).current();
+            current.section() == "settings" && current != &target
+        };
+        if should_sync {
+            navigator.update(cx, |n, cx| n.replace(target, cx));
+        }
     }
 
     pub(super) fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -307,75 +343,6 @@ impl SettingsView {
             .expect("about system panel should be initialized before inspection")
     }
 
-    fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, tabs, current): (&'static str, Vec<crate::layout::SubTab>, &'static str) =
-            match self.section {
-                SettingsSection::General => (
-                    "settings-general-tabs",
-                    crate::layout::GENERAL_TABS.to_vec(),
-                    self.general_tab,
-                ),
-                SettingsSection::Controller => (
-                    "settings-controller-tabs",
-                    crate::layout::CONTROLLER_TABS.to_vec(),
-                    self.controller_tab,
-                ),
-                SettingsSection::GameDefaults => (
-                    "settings-defaults-tabs",
-                    crate::layout::supported_defaults_tabs(),
-                    self.defaults_tab,
-                ),
-                SettingsSection::Advanced => (
-                    "settings-advanced-tabs",
-                    crate::layout::supported_advanced_tabs(),
-                    self.advanced_tab,
-                ),
-                _ => return None,
-            };
-        if tabs.len() <= 1 {
-            return None;
-        }
-        let selected = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
-        let tab_ids: Vec<&'static str> = tabs.iter().map(|tab| tab.id).collect();
-        let warning = cx.theme().warning;
-        let section = self.section;
-        Some(
-            div()
-                .pb_2()
-                .child(
-                    CapsuleTabs::new(id)
-                        .selected_index(selected)
-                        .children(tabs.iter().map(|tab| {
-                            let tab_id = tab.id;
-                            let changed_dot = self
-                                .changed_index
-                                .as_ref()
-                                .filter(|idx| idx.has_subtab(section, tab_id))
-                                .map(|_| {
-                                    div()
-                                        .debug_selector(move || {
-                                            format!("subtab-changed-dot-{tab_id}")
-                                        })
-                                        .flex_none()
-                                        .size_1p5()
-                                        .rounded_full()
-                                        .bg(warning)
-                                        .into_any_element()
-                                });
-                            CapsuleTab::new(t(tab.label_key))
-                                .icon(tab.icon)
-                                .opt_suffix(changed_dot)
-                        }))
-                        .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                            if let Some(&tab_id) = tab_ids.get(*ix) {
-                                this.set_subtab(tab_id, window, cx);
-                            }
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
-
     fn render_hud_reset_action(&self, cx: &mut Context<Self>) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
         let customized = crate::changed_defaults::hud_changed(&app);
@@ -396,7 +363,7 @@ impl SettingsView {
                     if cfg!(target_os = "linux") {
                         s.game.show_mangohud = false;
                     }
-                    if cfg!(target_os = "macos") {
+                    if cfg!(any(target_os = "macos", target_os = "linux")) {
                         s.game.show_fps = false;
                     }
                 });
@@ -404,71 +371,8 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        match self.section {
-            SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
-            SettingsSection::Storage => {
-                let storage = self.storage.as_ref()?;
-                let s = storage.read(cx);
-                let freeable = s.selected_cleanup_bytes();
-                let show_free_up = freeable > 0 && !s.is_cleanup_tab();
-                let loading = s.loading();
-                let cleaning = s.cleaning();
-                Some(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("storage-rescan")
-                                .outline()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::RefreshCw)
-                                .label(t("settings.storage.rescan"))
-                                .loading(loading)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    let storage = this.ensure_storage(window, cx);
-                                    storage.update(cx, |s, cx| s.load(true, window, cx))
-                                })),
-                        )
-                        .when(show_free_up, |row| {
-                            row.child(
-                                Button::new("storage-header-free-up")
-                                    .primary()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::BrushCleaning)
-                                    .label(t_args(
-                                        "settings.storage.header_free_up",
-                                        &[("size", &irori_core::util::format_bytes(freeable))],
-                                    ))
-                                    .loading(cleaning)
-                                    .disabled(cleaning)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let storage = this.ensure_storage(window, cx);
-                                        storage.update(cx, |s, cx| {
-                                            s.confirm_selected_from_header(window, cx)
-                                        })
-                                    })),
-                            )
-                        })
-                        .into_any_element(),
-                )
-            }
-            _ => None,
-        }
-    }
-}
-
-impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.language.changed() {
-            cx.defer_in(window, |this, window, cx| {
-                let placeholder = t("settings.common.search_settings");
-                this.search
-                    .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
-            });
-        }
-        let searching = !self.query.trim().is_empty();
-        let section = self.section;
-        let content: AnyElement = if !searching && section.is_embedded() {
+    fn embedded_content(&self, section: SettingsSection, cx: &mut Context<Self>) -> AnyElement {
+        if section.is_embedded() {
             match self.embedded_view(section) {
                 Some(view) => div()
                     .id("settings-embedded-content")
@@ -488,7 +392,7 @@ impl Render for SettingsView {
                     .child(PageHeader::new(section.label()))
                     .into_any_element(),
             }
-        } else if !searching && section == SettingsSection::Logs {
+        } else if section == SettingsSection::Logs {
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -496,7 +400,7 @@ impl Render for SettingsView {
                 .p_5()
                 .children(self.log.clone())
                 .into_any_element()
-        } else if !searching && section == SettingsSection::PerformanceHud {
+        } else {
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -510,95 +414,112 @@ impl Render for SettingsView {
                 .child(PageHeader::new(section.label()).action(self.render_hud_reset_action(cx)))
                 .child(div().flex_1().min_h_0().children(self.hud_view()))
                 .into_any_element()
-        } else if !searching && section == SettingsSection::Appearance {
-            let wide_split = crate::appearance::use_wide_split(window);
-            if wide_split {
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .w_full()
-                    .max_w(rems(crate::appearance::APPEARANCE_SPLIT_MAX_W_REM))
-                    .px_5()
-                    .pt_4()
-                    .gap_3()
-                    .child(PageHeader::new(section.label()))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .items_stretch()
-                            .gap_5()
-                            .child(
-                                div()
-                                    .id("settings-content")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .overflow_y_scrollbar()
-                                    .child(v_flex().w_full().pb_10().child(self.app_form.clone())),
-                            )
-                            .child(
-                                v_flex()
-                                    .w(rems(crate::appearance::APPEARANCE_PREVIEW_RAIL_REM))
-                                    .flex_shrink_0()
-                                    .pt_2()
-                                    .pb_6()
-                                    .children(self.preview.clone()),
-                            ),
-                    )
-                    .into_any_element()
+        }
+    }
+
+    fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        match self.section {
+            SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
+            _ => None,
+        }
+    }
+}
+
+impl SettingsView {
+    fn settings_content(
+        &self,
+        body: AnyElement,
+        width: gpui_kit::Rems,
+        searching: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let content = v_flex()
+            .w_full()
+            .max_w(width)
+            .px_5()
+            .pt_3()
+            .pb_10()
+            .child(body);
+        let pane = div().flex_1().min_w_0().min_h_0();
+        if matches!(
+            self.section,
+            SettingsSection::Media | SettingsSection::General | SettingsSection::Appearance
+        ) && !searching
+        {
+            let app = self.app_form.read(cx);
+            let scroll = if self.section == SettingsSection::Media {
+                app.media_scroll()
             } else {
-                let hairline = irori_ui::surface::hairline_color(cx);
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .w_full()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(hairline)
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(rems(crate::appearance::APPEARANCE_COMPACT_MAX_W_REM))
-                                    .px_5()
-                                    .pt_4()
-                                    .pb_3()
-                                    .gap_2()
-                                    .child(PageHeader::new(section.label()))
-                                    .children(self.preview.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("settings-content")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(rems(crate::appearance::APPEARANCE_COMPACT_MAX_W_REM))
-                                    .px_5()
-                                    .pt_2()
-                                    .pb_10()
-                                    .child(self.app_form.clone()),
-                            ),
-                    )
-                    .into_any_element()
-            }
+                app.preference_scroll()
+            };
+            pane.relative()
+                .child(
+                    div()
+                        .id("settings-pane-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .child(content),
+                )
+                .vertical_scrollbar(scroll)
+                .into_any_element()
+        } else {
+            pane.id("settings-content")
+                .overflow_y_scrollbar()
+                .child(content)
+                .into_any_element()
+        }
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            cx.defer_in(window, |this, window, cx| {
+                let placeholder = t("settings.common.search_settings");
+                this.search
+                    .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+            });
+        }
+        let searching = !self.query.trim().is_empty();
+        let section = self.section;
+        let content: AnyElement = if !searching
+            && (section.is_embedded()
+                || matches!(
+                    section,
+                    SettingsSection::Logs | SettingsSection::PerformanceHud
+                )) {
+            self.embedded_content(section, cx)
         } else {
             let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
-            let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
+            let subtabs = (!searching
+                && (section == SettingsSection::Controller
+                    || (section == SettingsSection::GameDefaults
+                        && matches!(self.defaults_tab, "performance" | "gamescope"))))
+            .then(|| self.render_subtabs(cx))
+            .flatten();
             let title = if searching {
                 t("settings.common.search_results")
             } else {
-                section.label()
+                match section {
+                    SettingsSection::General => crate::layout::GENERAL_TABS
+                        .iter()
+                        .find(|tab| tab.id == self.general_tab)
+                        .map(|tab| t(tab.label_key)),
+                    SettingsSection::GameDefaults => crate::layout::supported_defaults_tabs()
+                        .iter()
+                        .find(|tab| {
+                            tab.id
+                                == if self.defaults_tab == "gamescope" {
+                                    "performance"
+                                } else {
+                                    self.defaults_tab
+                                }
+                        })
+                        .map(|tab| t(tab.label_key)),
+                    _ => None,
+                }
+                .unwrap_or_else(|| section.label())
             };
             let mut page_header = PageHeader::new(title);
             if let Some(actions) = header_actions {
@@ -610,10 +531,27 @@ impl Render for SettingsView {
                 self.render_search(cx)
             } else {
                 match section {
+                    SettingsSection::Appearance => v_flex()
+                        .w_full()
+                        .gap_3()
+                        .children(self.preview.clone())
+                        .child(self.app_form.clone())
+                        .children(self.packs_panel.clone().map(|panel| {
+                            div()
+                                .id("settings-appearance-packs-panel")
+                                .debug_selector(|| "settings-appearance-packs-panel".into())
+                                .w_full()
+                                .min_w_0()
+                                .child(panel)
+                        }))
+                        .into_any_element(),
                     SettingsSection::General
-                    | SettingsSection::Appearance
                     | SettingsSection::Controller
+                    | SettingsSection::Media
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
+                    SettingsSection::Addons => {
+                        opt_el(self.addons.clone().map(IntoElement::into_any_element))
+                    }
                     SettingsSection::Storage => {
                         opt_el(self.storage.clone().map(IntoElement::into_any_element))
                     }
@@ -627,9 +565,7 @@ impl Render for SettingsView {
                     SettingsSection::About => {
                         opt_el(self.about_system.clone().map(IntoElement::into_any_element))
                     }
-                    SettingsSection::WineManager
-                    | SettingsSection::Emulators
-                    | SettingsSection::Logs => div().into_any_element(),
+                    _ => div().into_any_element(),
                 }
             };
             let max_width = if searching {
@@ -668,23 +604,7 @@ impl Render for SettingsView {
                                 .children(subtabs),
                         ),
                 )
-                .child(
-                    div()
-                        .id("settings-content")
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .overflow_y_scrollbar()
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .max_w(max_width)
-                                .px_5()
-                                .pt_3()
-                                .pb_10()
-                                .child(body),
-                        ),
-                )
+                .child(self.settings_content(body, max_width, searching, cx))
                 .into_any_element()
         };
         irori_ui::focus_zones::register_zone(
@@ -721,16 +641,25 @@ impl Render for SettingsView {
                     this.step_subtab(1, window, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    this.search.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
             .child(self.render_nav(cx))
             .child(
                 div()
+                    .relative()
                     .track_focus(&self.content_focus)
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .h_full()
                     .flex()
-                    .child(content),
+                    .child(content)
+                    .child(irori_ui::focus_zones::track_zone_bounds(
+                        irori_ui::focus_zones::ZoneSlot::Content,
+                    )),
             )
     }
 }

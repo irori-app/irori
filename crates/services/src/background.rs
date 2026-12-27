@@ -8,19 +8,29 @@ use futures::StreamExt as _;
 use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
-use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
+use crate::{
+    Backend, CONNECTIVITY_INTERVAL, DownloadItem, StatusRegistry, gpu_hide, gpu_preference,
+    launchers_rescan_due,
+};
 
 /// Restore `StatusKind::Queued` for persisted downloads that are waiting,
 /// leaving any download `download_worker` already started untouched.
-fn apply_restored_queued_statuses(
-    active: &[crate::DownloadItem],
-    statuses: &crate::StatusRegistry,
-) {
+fn apply_restored_queued_statuses(active: &[DownloadItem], statuses: &StatusRegistry) {
     for item in active {
         if item.state != crate::DownloadState::Running {
             statuses.set(&item.id, irori_core::StatusKind::Queued);
         }
     }
+}
+
+fn opt_in_switches(a: &irori_core::AppSettings) -> [(Runner, bool); 5] {
+    [
+        (Runner::Zoom, a.zoom_platform),
+        (Runner::Itch, a.itch_io),
+        (Runner::GameJolt, a.game_jolt),
+        (Runner::Xbox, a.xbox),
+        (Runner::BattleNet, a.battlenet),
+    ]
 }
 
 fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
@@ -31,8 +41,7 @@ fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
 
 impl Backend {
     pub(crate) fn restore_queued_statuses(&self) {
-        let active = self.downloads().active;
-        apply_restored_queued_statuses(&active, &self.statuses);
+        apply_restored_queued_statuses(&self.downloads().active, &self.statuses);
     }
 
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
@@ -115,8 +124,6 @@ impl Backend {
             if !interactive || b.isolated {
                 return;
             }
-            let warm = b.clone();
-            b.spawn(async move { warm.preload_optional_secrets().await });
             // Repair stale Linux `.desktop` handler entries (for example old
             // `/nix/store/` paths) without creating entries the user never enabled.
             #[cfg(target_os = "linux")]
@@ -132,10 +139,12 @@ impl Backend {
                     }
                 });
             }
+            // Finish preloading optional secret-backed keys before checking
+            // unreadable logins so startup notices are deterministic.
+            b.preload_optional_secrets().await;
             b.web_downloads_wake.notify_one();
-            if irori_secrets::unreadable_logins() {
-                b.bus
-                    .startup_notice(crate::keyring_unlock::logins_locked_notice());
+            if let Some(notice) = crate::keyring_unlock::current_unreadable_notice() {
+                b.bus.startup_notice(notice);
             }
             b.sync_steam_tools().await;
             if b.app_update.refine_environment().await {
@@ -174,10 +183,7 @@ impl Backend {
         let initial_app = self.settings.app();
         let mut steam_local = initial_app.steam_local;
         let mut default_steam_path = initial_app.default_steam_path.clone();
-        // Opt-in stores show their account and games only while on.
-        let switches =
-            |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.game_jolt, a.xbox];
-        let mut on = switches(&initial_app);
+        let mut on = opt_in_switches(&initial_app);
         let mut game_jolt_browser_only = initial_app.game_jolt_show_browser_only;
         let mut copies = initial_app.ui.group_copies;
         let mut store_priority = initial_app.ui.effective_store_priority();
@@ -259,22 +265,16 @@ impl Backend {
                                 b.web_downloads_wake.notify_one();
                             }
                         }
-                        let now = switches(&app);
-                        for (runner, (was, is)) in
-                            [Runner::Zoom, Runner::Itch, Runner::GameJolt, Runner::Xbox]
-                                .into_iter()
-                                .zip(on.iter().zip(now))
-                        {
-                            if *was != is {
-                                b.bus.emit(Event::AccountChanged(runner));
+                        let now = opt_in_switches(&app);
+                        for ((runner, was), (_, is)) in on.iter().zip(&now) {
+                            if *was != *is {
+                                b.bus.emit(Event::AccountChanged(runner.clone()));
                             }
                         }
                         let steam_local_changed = app.steam_local != steam_local;
                         let steam_path_changed = app.default_steam_path != default_steam_path;
-                        if steam_local_changed {
+                        if steam_local_changed || steam_path_changed {
                             steam_local = app.steam_local;
-                        }
-                        if steam_path_changed {
                             default_steam_path = app.default_steam_path.clone();
                         }
                         if (steam_local_changed || steam_path_changed)
@@ -367,6 +367,7 @@ impl Backend {
 
     fn spawn_interactive_tasks(&self) {
         self.spawn_auto_artwork_worker();
+        self.spawn_score_worker();
         let b = self.clone();
         self.spawn(async move {
             b.load_steam_shortcut_queue().await;
@@ -455,70 +456,5 @@ pub(crate) fn drain_library_burst(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{DownloadItem, DownloadKind, DownloadState};
-
-    #[test]
-    fn restore_queued_statuses_skips_running_downloads() {
-        let statuses = crate::StatusRegistry::new(irori_core::EventBus::new());
-        let running_id = irori_core::GameId::new(Runner::Gog, "running-game");
-        let queued_id = irori_core::GameId::new(Runner::Gog, "queued-game");
-        let paused_id = irori_core::GameId::new(Runner::Gog, "paused-game");
-        let active = vec![
-            DownloadItem {
-                id: running_id.clone(),
-                title: "Running".into(),
-                kind: DownloadKind::Install(Default::default()),
-                state: DownloadState::Running,
-                added_at: 0,
-                started_at: Some(1),
-                finished_at: None,
-                download_size: 100,
-                error: None,
-                progress: None,
-            },
-            DownloadItem {
-                id: queued_id.clone(),
-                title: "Queued".into(),
-                kind: DownloadKind::Install(Default::default()),
-                state: DownloadState::Queued,
-                added_at: 0,
-                started_at: None,
-                finished_at: None,
-                download_size: 100,
-                error: None,
-                progress: None,
-            },
-            DownloadItem {
-                id: paused_id.clone(),
-                title: "Paused".into(),
-                kind: DownloadKind::Install(Default::default()),
-                state: DownloadState::Paused,
-                added_at: 0,
-                started_at: None,
-                finished_at: None,
-                download_size: 100,
-                error: None,
-                progress: None,
-            },
-        ];
-        statuses.set(&running_id, irori_core::StatusKind::Installing);
-
-        apply_restored_queued_statuses(&active, &statuses);
-
-        assert_eq!(
-            statuses.get(&running_id).map(|s| s.kind),
-            Some(irori_core::StatusKind::Installing),
-            "running download must not be reset to Queued"
-        );
-        assert_eq!(
-            statuses.get(&queued_id).map(|s| s.kind),
-            Some(irori_core::StatusKind::Queued)
-        );
-        assert_eq!(
-            statuses.get(&paused_id).map(|s| s.kind),
-            Some(irori_core::StatusKind::Queued)
-        );
-    }
-}
+#[path = "background_tests.rs"]
+mod tests;

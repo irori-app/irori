@@ -48,6 +48,16 @@ impl BigPictureView {
         if let Some(intro) = self.intro.take() {
             intro.cleanup(cx);
         }
+        self.packs.bp_packs_panel = None;
+        self.packs.bp_trial_bar = None;
+        let report = self.packs.pack_ambient.stop_immediate();
+        tracing::debug!(
+            generation = report.generation,
+            "stopped pack ambient on release"
+        );
+        if self.look.pack.as_ref().is_some_and(|p| p.is_trial) {
+            self.packs.teardown(cx);
+        }
         super::restore_minimized_on_blur(cx);
     }
 
@@ -576,6 +586,26 @@ impl BigPictureView {
         irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) }).detach();
     }
 
+    pub(super) fn return_game(
+        &self,
+        _cx: &App,
+        fallback: impl FnOnce() -> Option<GameId>,
+    ) -> Option<GameId> {
+        #[cfg(windows)]
+        {
+            use irori_services::game_window::GameWindowSource as _;
+            select_return(
+                self.drawer_return.as_ref(),
+                |id| irori_ui::backend(_cx).window_session(id),
+                fallback,
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fallback()
+        }
+    }
+
     pub(super) fn apply_pending_ingame_return(
         &mut self,
         window: &mut Window,
@@ -584,13 +614,17 @@ impl BigPictureView {
         self.intro = None;
         self.menu_guard_until =
             Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
+        #[cfg(windows)]
+        {
+            self.drawer_return = irori_ui_bigpicture::overlay_state::take_drawer_return(cx);
+        }
         if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
             self.close_all_modals(cx);
             self.open_game_osk_modal(cx);
             self.focus.focus(window, cx);
             return;
         }
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(any(target_os = "linux", windows, test))]
         match irori_ui_bigpicture::overlay_state::take_pending_bp_dest(cx) {
             Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Home) => {
                 self.page = None;
@@ -615,9 +649,10 @@ impl BigPictureView {
             }
             Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
         }
-        if let Some(running_id) = irori_ui_bigpicture::overlay_state::running_game(cx)
-            .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
-        {
+        if let Some(running_id) = self.return_game(cx, || {
+            irori_ui_bigpicture::overlay_state::running_game(cx)
+                .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
+        }) {
             self.return_home_for_running_game(running_id, cx);
         } else {
             self.page = None;
@@ -627,6 +662,19 @@ impl BigPictureView {
             self.after_focus_change(cx);
         }
         self.focus.focus(window, cx);
+    }
+}
+
+/// Never substitute a different game if the verified session has ended.
+#[cfg(any(windows, test))]
+pub(super) fn select_return(
+    bound: Option<&(GameId, std::time::Instant)>,
+    session: impl FnOnce(&GameId) -> Option<std::time::Instant>,
+    fallback: impl FnOnce() -> Option<GameId>,
+) -> Option<GameId> {
+    match bound {
+        Some((id, started)) => (session(id) == Some(*started)).then(|| id.clone()),
+        None => fallback(),
     }
 }
 

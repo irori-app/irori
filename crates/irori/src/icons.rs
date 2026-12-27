@@ -15,7 +15,9 @@ use std::sync::Arc;
 use anyhow::Result as AnyResult;
 use gpui_kit::{AssetSource, Global, Result, SharedString};
 use irori_packs::{DiscoveredAssets, validate_svg_bytes};
-use irori_ui::components::{MARK_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, WORDMARK_SVG};
+use irori_ui::components::{
+    GOOGLE_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, mark_svg, wordmark_svg,
+};
 use parking_lot::RwLock;
 
 /// Asset path prefix covering Lucide icons, `StoreLogo`, `SystemLogo`, and brand marks.
@@ -39,6 +41,7 @@ define_irori_icons!(
     ArrowDownAZ,
     ArrowDownUp,
     ArrowLeft,
+    ArrowLeftRight,
     ArrowRight,
     ArrowUp,
     AudioWaveform,
@@ -48,6 +51,7 @@ define_irori_icons!(
     BatteryFull,
     BatteryLow,
     BatteryMedium,
+    Bell,
     Biohazard,
     Bluetooth,
     BluetoothOff,
@@ -62,6 +66,7 @@ define_irori_icons!(
     Bug,
     Building2,
     Cable,
+    Calendar,
     CalendarClock,
     CalendarDays,
     Camera,
@@ -109,6 +114,7 @@ define_irori_icons!(
     Crown,
     DatabaseBackup,
     Dices,
+    Disc,
     DoorOpen,
     Download,
     Drama,
@@ -171,6 +177,8 @@ define_irori_icons!(
     LayoutGrid,
     LayoutPanelLeft,
     LibraryBig,
+    Library,
+    Smartphone,
     Lightbulb,
     Link,
     Link2,
@@ -274,6 +282,7 @@ define_irori_icons!(
     Tent,
     Terminal,
     TextWrap,
+    ThumbsUp,
     Timer,
     Trash,
     Trees,
@@ -429,9 +438,10 @@ impl IroriAssets {
             return Ok(SystemLogo::raw_svg(stem).map(Cow::Owned));
         }
         match path {
-            "icons/brand/mark.svg" => return Ok(Some(Cow::Borrowed(MARK_SVG.as_bytes()))),
-            "icons/brand/wordmark.svg" => return Ok(Some(Cow::Borrowed(WORDMARK_SVG.as_bytes()))),
+            "icons/brand/mark.svg" => return Ok(Some(Cow::Owned(mark_svg()))),
+            "icons/brand/wordmark.svg" => return Ok(Some(Cow::Owned(wordmark_svg()))),
             "icons/brand/protondb.svg" => return Ok(Some(Cow::Borrowed(PROTONDB_SVG))),
+            "icons/brand/google.svg" => return Ok(Some(Cow::Borrowed(GOOGLE_SVG))),
             _ => {}
         }
         if let Some(bytes) = IroriIcons.load(path)? {

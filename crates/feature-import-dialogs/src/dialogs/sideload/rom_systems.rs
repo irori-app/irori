@@ -1,12 +1,19 @@
 //! Emulated console system dropdown items and ROM/folder auto-detection.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::SharedString;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::select::{SearchableVec, SelectItem, SelectState};
+use gpui_kit::{App, Context, SharedString, Window};
 use irori_engines::EngineManifest;
 use irori_engines::manifest::Source;
+use irori_ui::i18n::t;
+use irori_ui::{Route, navigate};
+
+use super::SideloadDialog;
+use super::helpers::{apply_pending_links, game_overrides, set_input};
+use crate::dialogs::{optional_text, text};
 
 #[derive(Debug, Clone)]
 pub(crate) struct RomSystemItem {
@@ -42,6 +49,18 @@ pub(crate) fn rom_system_items() -> SearchableVec<RomSystemItem> {
     SearchableVec::new(items)
 }
 
+/// Result of inspecting a user-picked or dropped path for ROM/console hints.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum RomPathMatch {
+    /// Matched a specific console system by extension, header, or folder name.
+    Detected(&'static irori_engines::System),
+    /// Recognized as a console disc image or playlist (`.iso`, `.chd`, `.cue`,
+    /// `.rvz`, `.cso`, etc.) whose exact console needs user confirmation.
+    AmbiguousDisc,
+    /// Not a ROM or console disc image.
+    None,
+}
+
 /// Detect which emulated system a picked file or folder belongs to. Blocking; call off UI thread.
 pub(super) fn detect_emulated_path(
     path: &Path,
@@ -50,6 +69,22 @@ pub(super) fn detect_emulated_path(
     irori_engines::systems::detect_picked_path(path, |dir| {
         emulation.is_some_and(|e| e.has_dos_program(dir))
     })
+}
+
+/// Like [`detect_emulated_path`], also identifying ambiguous console disc
+/// images so `SideloadDialog` switches to Emulator mode automatically instead
+/// of leaving them as host executables.
+pub(super) fn detect_emulated_path_or_disc(
+    path: &Path,
+    emulation: Option<&std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>>,
+) -> RomPathMatch {
+    if let Some(sys) = detect_emulated_path(path, emulation) {
+        return RomPathMatch::Detected(sys);
+    }
+    if irori_engines::systems::is_console_disc_extension(path) {
+        return RomPathMatch::AmbiguousDisc;
+    }
+    RomPathMatch::None
 }
 
 fn wildcard_matches_ci(pattern: &str, name: &str) -> bool {
@@ -138,4 +173,187 @@ pub(super) fn detect_emulator_executable(
         fallback.get_or_insert_with(|| manifest.clone());
     }
     fallback
+}
+
+impl SideloadDialog {
+    pub(super) fn selected_rom_system(&self, cx: &App) -> Option<String> {
+        self.rom_system_select.read(cx).selected_value().cloned()
+    }
+
+    pub(super) fn schedule_rom_detection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some()
+            || self.s.replaces.is_some()
+            || crate::emulation_store(cx).is_none()
+        {
+            return;
+        }
+        let raw = text(&self.executable, cx);
+        if raw.is_empty() {
+            self.s._detect_rom_task = None;
+            return;
+        }
+        let path = PathBuf::from(&raw);
+        let emulation = crate::emulation_store(cx);
+        let task = cx
+            .background_executor()
+            .spawn(async move { detect_emulated_path_or_disc(&path, emulation.as_ref()) });
+        self.s._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let matched = task.await;
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
+                if text(&this.executable, cx) != raw {
+                    return;
+                }
+                let mut changed = false;
+                let mut rematch = false;
+                match matched {
+                    RomPathMatch::Detected(sys) => {
+                        let id = sys.id.clone();
+                        this.rom_system_select
+                            .update(cx, |s, cx| s.set_selected_value(&id, w, cx));
+                        if !this.s.emulated {
+                            (this.s.emulated, this.s.rom_auto_switched) =
+                                (true, Some(sys.name.clone().into()));
+                        }
+                        (changed, rematch) = (true, true);
+                    }
+                    RomPathMatch::AmbiguousDisc if !this.s.emulated => {
+                        (this.s.emulated, changed, rematch) = (true, true, true);
+                    }
+                    _ => {}
+                }
+                if !matches!(matched, RomPathMatch::None) || this.s.emulated {
+                    let path_ref = Path::new(&raw);
+                    let cur = text(&this.title, cx);
+                    let raw_title =
+                        super::helpers::title_from_executable(path_ref).unwrap_or_default();
+                    if (cur.is_empty() || cur == raw_title)
+                        && let Some(stem) = path_ref.file_stem().and_then(|s| s.to_str())
+                    {
+                        let clean = crate::emulation_store(cx)
+                            .map(|e| e.parse_rom_title(stem))
+                            .unwrap_or_else(|| stem.to_string());
+                        if !clean.is_empty() && clean != cur {
+                            set_input(&this.title, clean, w, cx);
+                            (changed, rematch) = (true, true);
+                        }
+                    }
+                }
+                if rematch {
+                    this.s.auto_match_query.clear();
+                    this.schedule_auto_match(w, cx);
+                }
+                if changed {
+                    cx.notify();
+                }
+            }) {
+                tracing::debug!("sideload dialog closed before ROM detection finished: {err:#}");
+            }
+        }));
+    }
+
+    pub(super) fn add_as_rom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = crate::emulation_store(cx) else {
+            return;
+        };
+        let raw = text(&self.executable, cx);
+        if raw.is_empty() {
+            return self.set_error(t("library.sideload.hint.enter_rom"), cx);
+        }
+        let (path, system, title) = (
+            PathBuf::from(raw),
+            self.selected_rom_system(cx),
+            optional_text(&self.title, cx),
+        );
+        let (cover, square, wide, bg, logo, icon, dev) = (
+            optional_text(&self.cover, cx),
+            self.s.pending_square.clone(),
+            self.s.pending_wide.clone(),
+            optional_text(&self.background, cx),
+            self.s.pending_logo.clone(),
+            optional_text(&self.icon, cx),
+            optional_text(&self.developer, cx),
+        );
+        let genres: Vec<String> = text(&self.genres, cx)
+            .split(',')
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut pending_extra = self.collect_pending_extra(cx);
+        let desc = self.description.read(cx).value().trim().to_owned();
+        if !desc.is_empty() {
+            pending_extra.description = Some(desc);
+        }
+        if let Some(rd) = optional_text(&self.release_date, cx) {
+            pending_extra.release_date = Some(rd);
+        }
+        let (pending_links, b) = (self.s.pending_links.clone(), irori_ui::backend(cx));
+        (self.s.saving, self.error) = (true, None);
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            let id = store.add_game(&path, system.as_deref(), title).await?;
+            if cover.is_some()
+                || square.is_some()
+                || wide.is_some()
+                || bg.is_some()
+                || logo.is_some()
+                || icon.is_some()
+                || dev.is_some()
+                || !genres.is_empty()
+            {
+                let mut o = game_overrides(&b, &id).unwrap_or_default();
+                (
+                    o.art_cover,
+                    o.art_square,
+                    o.art_wide,
+                    o.art_background,
+                    o.art_logo,
+                    o.art_icon,
+                    o.developer,
+                ) = (
+                    cover.or(o.art_cover),
+                    square.or(o.art_square),
+                    wide.or(o.art_wide),
+                    bg.or(o.art_background),
+                    logo.or(o.art_logo),
+                    icon.or(o.art_icon),
+                    dev.or(o.developer),
+                );
+                if !genres.is_empty() {
+                    o.genres = Some(genres);
+                }
+                b.userdata.set_overrides(&id, o);
+            }
+            apply_pending_links(&b, &id, &pending_links);
+            if pending_extra != irori_services::FetchedApply::default() {
+                b.apply_fetched_metadata(&id, pending_extra).await;
+            }
+            if b.settings.app().auto_fill_artwork {
+                b.start_artwork_fill(
+                    vec![id.clone()],
+                    irori_services::ArtworkFillKind::AutoNewGames,
+                    false,
+                );
+            }
+            Ok(id)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
+                this.s.saving = false;
+                match result {
+                    Ok(id) => {
+                        this.discard_provisional(cx);
+                        w.close_dialog(cx);
+                        navigate(Route::Game(id), cx);
+                    }
+                    Err(e) => this.error = Some(format!("{e:#}").into()),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!("sideload dialog closed before ROM save finished: {err:#}");
+            }
+        })
+        .detach();
+    }
 }

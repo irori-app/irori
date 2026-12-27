@@ -204,6 +204,16 @@ fn filters_body_height(
 impl FiltersPanel {
     pub fn new(model: Entity<FilterModel>, cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
+        let ext_collections = crate::ext_collections::ensure(cx);
+        let mut observe = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe(&m.library, |_, _, cx| cx.notify()),
+            cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+        ];
+        if let Some(ext) = ext_collections {
+            observe.push(cx.observe(&ext, |_, _, cx| cx.notify()));
+        }
         Self {
             stores_with_games: Default::default(),
             systems: Default::default(),
@@ -215,12 +225,7 @@ impl FiltersPanel {
             active_tab: FiltersTab::Filters,
             active_facet: None,
             has_missing: false,
-            _observe: vec![
-                cx.observe(&model, |_, _, cx| cx.notify()),
-                cx.observe(&m.library, |_, _, cx| cx.notify()),
-                cx.observe(&m.accounts, |_, _, cx| cx.notify()),
-                cx.observe(&m.settings, |_, _, cx| cx.notify()),
-            ],
+            _observe: observe,
             model,
         }
     }
@@ -578,58 +583,22 @@ impl FiltersPanel {
                 .is_empty();
             let cols = !user.smart_categories.is_empty()
                 || !user.categories.is_empty()
+                || !crate::ext_collections::current(cx).is_empty()
                 || f.has_categories();
             (systems, devs, years, cols)
         };
-        let theme = cx.theme();
         let panel_weak = cx.entity().downgrade();
-        let specs = [
-            (
-                !offered_stores.is_empty() || !f.selected_stores().is_empty(),
-                "filter-facet-store",
-                Facet::Store,
-                IconName::Store,
-                theme.info,
-            ),
-            (
+        let specs = drilldown::facet_specs(
+            f,
+            drilldown::FacetPresence {
+                has_stores: !offered_stores.is_empty(),
                 has_collections,
-                "filter-facet-collection",
-                Facet::Collection,
-                IconName::FolderOpen,
-                theme.chart_5,
-            ),
-            // Tags is always offered with the full library + POPULAR_TAGS catalog.
-            (
-                true,
-                "filter-facet-tags",
-                Facet::Tags,
-                IconName::Tags,
-                theme.success,
-            ),
-            (
-                has_devs || !f.developers.is_empty(),
-                "filter-facet-developer",
-                Facet::Developer,
-                IconName::Building2,
-                theme.warning,
-            ),
-            (
-                has_years
-                    || f.released != filter::ReleaseWindow::Any
-                    || !f.release_years.is_empty(),
-                "filter-facet-year",
-                Facet::ReleaseYear,
-                IconName::CalendarDays,
-                theme.info,
-            ),
-            (
-                has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty(),
-                "filter-facet-system",
-                Facet::System,
-                IconName::Cpu,
-                theme.chart_5,
-            ),
-        ];
+                has_devs,
+                has_years,
+                has_systems,
+            },
+            cx,
+        );
         let mut pills: Vec<AnyElement> = specs
             .into_iter()
             .filter(|s| s.0)
@@ -664,10 +633,10 @@ impl FiltersPanel {
             ));
         }
 
-        chip_section(
+        widgets::section(
             Some("library-filters-facets"),
             t("library.filters.section.filter_by"),
-            pills,
+            div().grid().grid_cols(2).w_full().gap_1p5().children(pills),
             cx,
         )
     }

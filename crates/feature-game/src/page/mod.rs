@@ -16,6 +16,7 @@ pub(crate) mod compat;
 mod copies;
 mod details;
 mod drawer;
+mod ext_slots;
 mod extras;
 mod focus_body;
 mod focus_screenshots;
@@ -52,14 +53,16 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, v_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollHandle,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, px,
     rems,
 };
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
 use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
-use irori_ui::components::{ArtBackdrop, BackdropInk, EmptyState};
+use irori_ui::components::{
+    ArtBackdrop, BackdropInk, EmptyState, hero_seam_fade, prefetch_hero_art,
+};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
 use irori_ui::{Route, backend, models, navigate};
@@ -73,11 +76,8 @@ use crate::{
     RunPrimaryAction, ToggleFavourite, ToggleTrailer, TroubleshootLaunch, ops,
 };
 
-/// Fallback page width (in rem) before the first layout measures the viewport.
 pub(super) const PAGE_DEFAULT_WIDTH_REM: f32 = 88.;
-/// Page width (in rem) where the ultrawide layout activates (e.g. 2560x1080).
 pub(super) const ULTRAWIDE_REM: f32 = 112.;
-/// Page width (in rem) where the extra-wide layout activates (e.g. 3440x1440).
 pub(super) const SUPERWIDE_REM: f32 = 155.;
 
 /// Horizontal page padding (in rem) scaled smoothly across window widths.
@@ -229,7 +229,9 @@ pub struct GamePage {
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
+    ext_slots: ext_slots::ExtSlotsState,
     /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
+    compat_generation: u64,
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
     /// Steam reception (reviews, players now); `Ready(None)` if not on Steam.
     reception: Load<Option<irori_services::steam_reception::SteamReception>>,
@@ -237,6 +239,7 @@ pub struct GamePage {
     pc_check: Option<irori_extras::pc_check::PcCheck>,
     steam_link: irori_services::SteamLink,
     extra_rev: u64,
+    achievement_rev: u64,
     launchbox_ready: bool,
     ra_game_id: Option<u64>,
     overlay: Option<Entity<EosOverlayPanel>>,
@@ -245,8 +248,7 @@ pub struct GamePage {
     files_available: bool,
     shortcuts_exist: Option<bool>,
     measured_size: Option<u64>,
-    /// Games that may be other copies of this one, as of the last library
-    /// change.
+    /// Games that may be other copies of this one, as of the last library change.
     possible_copies: Vec<Arc<GameInfo>>,
     tab: InfoTab,
     pending_tab: Option<InfoTab>,
@@ -259,19 +261,16 @@ pub struct GamePage {
     was_preparing: bool,
     /// Pre-computed off the UI thread: whether first-launch preparation is pending.
     needs_prepare: bool,
-    /// Pre-computed bundled redistributables inside the game's install folder.
     bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
-    /// User dismissed the inline bundled-redistributables strip this session.
     bundled_dismissed: bool,
+    install_display: prepare_strip::InstallDisplayCache,
+    install_display_gen: u64,
     scroll: ScrollHandle,
-    /// Where the primary action ends in the scrolled content, measured each
-    /// frame; past it the sticky bar shows.
+    /// Where the primary action ends in the scrolled content; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
-    /// Width of the page, measured each frame; layouts that adapt to the
-    /// window (header, screenshot grid) read it.
+    /// Width of the page, measured each frame for responsive layouts.
     page_width: Rc<Cell<Pixels>>,
-    /// Bottom edge of the "More actions" trigger button in window coordinates,
-    /// updated during trigger prepaint so the dropdown sizes to the room below.
+    /// Bottom edge of "More actions" in window coordinates for dropdown sizing.
     more_anchor_bottom: Rc<Cell<Option<Pixels>>>,
     /// The About card's full description height, as last laid out.
     about_height: Rc<Cell<Option<Pixels>>>,
@@ -314,43 +313,64 @@ impl Focusable for GamePage {
     }
 }
 
-fn lookup_game(id: &GameId, cx: &App) -> Option<Arc<GameInfo>> {
-    models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .enriched(id)
-        .or_else(|| backend(cx).game(id))
-}
-
-fn steam_link_of(game: Option<&Arc<GameInfo>>, cx: &App) -> irori_services::SteamLink {
-    game.map_or(irori_services::SteamLink::Unknown, |g| {
-        backend(cx).steam_link(g)
-    })
+mod lookup;
+use lookup::{lookup_game, steam_link_of};
+/// Resolve the blurred backdrop art URL for Full Game Page, Drawer, or Focus
+/// mode. Full Game Page and Drawer unify on `game.hero_art()` while Focus
+/// preserves [`irori_ui::components::library_backdrop_url`].
+pub(crate) fn page_backdrop_art(
+    panel: Option<GamePanel>,
+    game: &GameInfo,
+    ui: &irori_core::settings::UiPrefs,
+    cx: &App,
+) -> Option<String> {
+    if irori_ui::theme::reduce_transparency(cx) {
+        return None;
+    }
+    match panel {
+        None => game.hero_art().map(str::to_owned),
+        Some(GamePanel::Drawer) => (!ui.library_info_panel_solid)
+            .then(|| game.hero_art().map(str::to_owned))
+            .flatten(),
+        Some(GamePanel::Focus) => (!ui.library_info_panel_solid)
+            .then(|| irori_ui::components::library_backdrop_url(ui, Some(game), cx))
+            .flatten(),
+    }
 }
 
 impl GamePage {
-    /// Create the page for `id` and start loading store details,
-    /// achievements, launch options and compatibility data.
+    /// Create the page for `id` and start loading its data.
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(id, None, window, cx)
+        Self::build(id, None, None, window, cx)
     }
 
-    /// The page for `id` inside the library, shaped as `panel`. It leaves
-    /// keyboard focus where it is, and in [`GamePanel::Focus`] draws no
-    /// backdrop: the library draws one behind its covers and the page.
+    /// The page for `id` inside the library (`GamePanel::Focus` draws no backdrop).
     pub fn embedded(
         id: GameId,
         panel: GamePanel,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::build(id, Some(panel), window, cx)
+        Self::build(id, Some(panel), None, window, cx)
+    }
+
+    /// Like [`Self::embedded`], reusing a shared bounded [`LruImageCache`] so
+    /// switching games in the drawer or Focus view stays warm on repeat views
+    /// without duplicating the decoded-image budget.
+    pub fn embedded_with_cache(
+        id: GameId,
+        panel: GamePanel,
+        image_cache: Option<Entity<LruImageCache>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(id, Some(panel), image_cache, window, cx)
     }
 
     fn build(
         id: GameId,
         panel: Option<GamePanel>,
+        shared_cache: Option<Entity<LruImageCache>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -388,7 +408,9 @@ impl GamePage {
                 this.sandbox = sandbox::configured(&this.id, cx);
                 this.possible_copies = backend(cx).possible_copies(&this.id);
                 this.load_install_state(window, cx);
+                this.load_install_display_cache(window, cx);
                 this.load_ra_game_id(true, window, cx);
+                this.sync_ext_slots(window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -413,6 +435,7 @@ impl GamePage {
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
         let extra_rev = m.library.read(cx).extra_revision(&id);
+        let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
@@ -421,6 +444,15 @@ impl GamePage {
             info::take_pending_tab(&id, cx)
         } else {
             None
+        };
+        let image_cache = shared_cache
+            .unwrap_or_else(|| LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx));
+        if panel == Some(GamePanel::Drawer) {
+            prefetch_hero_art(game.as_ref(), drawer::HERO_WIDTH, &image_cache, cx);
+        }
+        let install_display = prepare_strip::InstallDisplayCache {
+            hidden_detail_rows: crate::detail_rows::effective_hidden(&id, cx),
+            ..Default::default()
         };
         let mut this = Self {
             id,
@@ -446,12 +478,15 @@ impl GamePage {
             launch_select,
             selected_option: None,
             compat: Load::Idle,
+            ext_slots: ext_slots::ExtSlotsState::default(),
             quick_compat: None,
+            compat_generation: 0,
             reception: Load::Idle,
             this_pc: None,
             pc_check: None,
             steam_link,
             extra_rev,
+            achievement_rev,
             launchbox_ready,
             ra_game_id: None,
             overlay: None,
@@ -465,13 +500,15 @@ impl GamePage {
             pending_tab,
             tab_chosen: false,
             pending: HashSet::new(),
-            image_cache: LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
+            image_cache,
             was_installed,
             was_playing: false,
             was_preparing: false,
             needs_prepare: false,
             bundled_redists: Vec::new(),
             bundled_dismissed: false,
+            install_display,
+            install_display_gen: 0,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
@@ -541,9 +578,11 @@ impl GamePage {
         self.load_extra(window, cx);
         self.load_achievements(window, cx);
         self.load_compat(window, cx);
+        self.load_ext_slots(window, cx);
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);
+        self.load_install_display_cache(window, cx);
         self.load_ra_game_id(false, window, cx);
         self.load_timeline(window, cx);
     }
@@ -630,40 +669,6 @@ impl GamePage {
         );
     }
 
-    fn load_achievements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        // Added games have achievements only in their files.
-        if self.id.runner == irori_core::Runner::Sideload && !b.settings.app().file_achievements {
-            return;
-        }
-        if !matches!(self.achievements, Load::Ready(_)) {
-            self.achievements = Load::Loading;
-        }
-        let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
-        let task = irori_ui::run(cx, async move {
-            if b.store(&id.runner).is_none() {
-                return Err(crate::i18n::store_unavailable(id.runner));
-            }
-            b.achievements(&id, &language).await
-        });
-        self.spawn_task(
-            task,
-            |this, result, _, _| {
-                this.achievements = Load::from_result(result);
-                if !this.has_achievements() {
-                    if this.tab == InfoTab::Achievements {
-                        this.tab = InfoTab::About;
-                    }
-                    if this.pending_tab == Some(InfoTab::Achievements) {
-                        this.pending_tab = None;
-                    }
-                }
-            },
-            window,
-            cx,
-        );
-    }
-
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
@@ -675,8 +680,11 @@ impl GamePage {
         let previous = std::mem::replace(&mut self.game, next);
         let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
-        let rev = models(cx).library.read(cx).extra_revision(&self.id);
+        let lib = models(cx).library.read(cx);
+        let rev = lib.extra_revision(&self.id);
+        let ach_rev = lib.achievement_revision(&self.id);
         let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
+        let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
         let lb_ready =
             self.id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
         let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
@@ -689,6 +697,9 @@ impl GamePage {
             }
             if relinked || extra_bumped || lb_became_ready {
                 self.load_extra(window, cx);
+            }
+            if ach_bumped {
+                self.load_achievements(window, cx);
             }
             if relinked {
                 self.reload_compat(window, cx);
@@ -703,6 +714,7 @@ impl GamePage {
             }
         }
         self.sync_install_state(previous.as_deref(), first, window, cx);
+        self.load_install_display_cache(window, cx);
         self.sync_local_media(window, cx);
         cx.notify();
     }
@@ -830,7 +842,7 @@ impl GamePage {
         .detach();
     }
 
-    fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         ops::set_favourite(&self.id, !fav, cx);
     }
@@ -860,13 +872,7 @@ impl GamePage {
         cx.notify();
     }
 
-    /// Fetch what `tab` shows that the page doesn't load up front.
-    pub(super) fn load_tab_data(
-        &mut self,
-        tab: InfoTab,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn load_tab_data(&mut self, tab: InfoTab, window: &mut Window, cx: &mut Context<Self>) {
         if tab == InfoTab::Extras {
             self.load_extras(window, cx);
         } else if tab == InfoTab::News {
@@ -950,9 +956,7 @@ impl Render for GamePage {
                     this.step_tab(-1, w, cx)
                 }),
             )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                irori_ui::controller_hint::clear(cx)
-            })
+            .map(|el| self.bind_gamepad_actions(el, cx))
             .size_full()
             .when(self.panel.is_none(), |d| d.bg(cx.theme().background))
             .text_color(cx.theme().foreground);
@@ -967,39 +971,29 @@ impl Render for GamePage {
                     ),
             );
         };
-        // Not the banner's art, so the banner stands out from the blur.
+        let reduce_t = irori_ui::theme::reduce_transparency(cx);
+        let ui_prefs = models(cx).settings.read(cx).app.ui.clone();
+        let art = page_backdrop_art(self.panel, &game, &ui_prefs, cx);
+        self.ink = match self.panel {
+            Some(GamePanel::Focus) => BackdropInk::of_library(&ui_prefs, art.as_deref(), cx),
+            _ => BackdropInk::of_panel_backed(art.as_deref(), cx),
+        };
         if self.panel == Some(GamePanel::Drawer) {
-            let hide = irori_ui::theme::reduce_transparency(cx)
-                || models(cx).settings.read(cx).app.ui.library_info_panel_solid;
-            let art = (!hide).then(|| game.backdrop_art()).flatten();
-            self.ink = BackdropInk::of_panel_backed(art, cx);
-            let backdrop = art.map(|a| self.backdrop(Some(a.to_owned()), 0.90).radius(rems(0.85)));
+            let opaque_empty = art.is_none()
+                && (reduce_t
+                    || ui_prefs.library_info_panel_solid
+                    || !irori_ui::glass::current(cx).is_translucent());
+            let backdrop = art.map(|a| self.backdrop(Some(a), 0.90).radius(rems(0.85)).no_fade());
             return base
                 .relative()
+                .when(opaque_empty, |d| d.bg(cx.theme().background))
                 .children(backdrop)
                 .child(self.render_drawer(&game, window, cx));
         }
-        // The full page can use a screenshot; Focus follows `library_background`.
-        let art = match self.panel {
-            None => screenshots::backdrop_art(&game, self.screenshots_slice()).map(str::to_owned),
-            Some(GamePanel::Focus) => {
-                use irori_core::settings::LibraryBackground as Bg;
-                let ui = &models(cx).settings.read(cx).app.ui;
-                let on = !ui.library_info_panel_solid && ui.library_background_strength > 0;
-                match (on, ui.library_background) {
-                    (true, Bg::GameArt) => game.backdrop_art().map(str::to_owned),
-                    (true, Bg::Picture) => Some(ui.library_background_picture.trim())
-                        .filter(|p| !p.is_empty())
-                        .map(|p| format!("file://{p}")),
-                    _ => None,
-                }
-            }
-            Some(_) => game.backdrop_art().map(str::to_owned),
-        };
-        let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        self.ink =
-            BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-        let backdrop = (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art, 0.95));
+        let backdrop =
+            (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art.clone(), 0.95));
+        let seam_fade = (game.hero_art().is_some() && art.is_some())
+            .then(|| hero_seam_fade(4.5, cx.theme().background));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();
@@ -1049,7 +1043,13 @@ impl Render for GamePage {
                                     .size_full(),
                                 ),
                             )
-                            .child(body),
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .children(seam_fade)
+                                    .child(div().relative().w_full().child(body)),
+                            ),
                     ),
             )
             .vertical_scrollbar(&self.scroll)

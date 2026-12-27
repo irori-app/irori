@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::MAX_CATALOG_BYTES;
+
 use super::*;
 
 #[test]
@@ -381,5 +383,94 @@ fn rejects_catalog_above_max_catalog_bytes() {
     assert!(
         err.to_string().contains("48 MiB safety limit"),
         "unexpected error: {err:#}"
+    );
+}
+
+#[test]
+fn supports_replaced_ids_os_specific_tags_scan_verification_and_streaming_reader() {
+    let json = br#"\xEF\xBB\xBF"#;
+    let _ = json;
+    let payload = [
+        b"\xEF\xBB\xBF".as_slice(),
+        br#"{
+            "replaced": {"old-soh": "soh", "cycle-a": "cycle-b", "cycle-b": "cycle-a"},
+            "apps": [{
+                "id": "soh",
+                "name": "Ship of Harkinian",
+                "repo": "HarbourMasters/Shipwright",
+                "tag": "9.3.1",
+                "linux_tag": "9.3.2-linux",
+                "windows_tag": "9.3.1-win",
+                "files": {
+                    "linux": {"name": "soh.AppImage", "sha256": "aa", "scan": "green"},
+                    "windows": {"name": "soh.zip", "sha256": "bb", "scan": "yellow", "reviewed": true},
+                    "macos": {"name": "soh.dmg", "sha256": "cc", "scan": "pending", "reviewed": false}
+                }
+            }]
+        }"#,
+    ]
+    .concat();
+
+    let cat = parse_reader(std::io::Cursor::new(&payload)).unwrap();
+    let soh = cat.find("old-soh").unwrap();
+    assert_eq!(soh.id, "soh");
+    assert_eq!(cat.resolve_id("cycle-a"), "cycle-a");
+    assert_eq!(soh.tag_for_os(crate::Os::Linux), Some("9.3.2-linux"));
+    assert_eq!(soh.tag_for_os(crate::Os::Windows), Some("9.3.1-win"));
+    assert_eq!(soh.tag_for_os(crate::Os::Mac), Some("9.3.1"));
+
+    assert!(soh.files["linux"].is_verified());
+    assert!(!soh.files["linux"].is_blocked_unverified());
+    assert!(soh.files["windows"].is_verified());
+    assert!(!soh.files["windows"].is_blocked_unverified());
+    assert!(!soh.files["macos"].is_verified());
+    assert!(soh.files["macos"].is_blocked_unverified());
+}
+
+#[test]
+fn matches_project_key_matches_project_key_across_hosts() {
+    let entries = [
+        CatalogEntry {
+            id: "gh".into(),
+            repo: Some("HarbourMasters/Shipwright".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "gl".into(),
+            gitlab: Some("/OpenMW/openmw/".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "custom".into(),
+            server: Some("https://codeberg.org/".into()),
+            repo: Some("/Team/Port/".into()),
+            ..Default::default()
+        },
+        CatalogEntry {
+            id: "empty".into(),
+            ..Default::default()
+        },
+    ];
+    for entry in &entries {
+        if let Some(key) = entry.project_key() {
+            assert!(
+                entry.matches_project_key(&key),
+                "expected {} to match {}",
+                entry.id,
+                key
+            );
+            assert!(!entry.matches_project_key("github.com/other/repo"));
+        } else {
+            assert!(!entry.matches_project_key("github.com/other/repo"));
+        }
+    }
+    let cat = Catalog {
+        apps: entries.into_iter().map(Arc::new).collect(),
+        ..Default::default()
+    };
+    assert_eq!(
+        cat.find_by_repo("harbourmasters/shipwright")
+            .map(|e| e.id.as_str()),
+        Some("gh")
     );
 }

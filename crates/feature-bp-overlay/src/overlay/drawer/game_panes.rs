@@ -479,6 +479,12 @@ impl OverlayDrawerView {
                                 let label = osk_key_label(key, self.osk.layout, self.osk.layer);
                                 let base = h_flex()
                                     .id(("overlay-osk-key", r_ix * 16 + c_ix))
+                                    .when(r_ix == 0 && c_ix == 0, |d| {
+                                        d.debug_selector(|| "overlay-osk-first".into())
+                                    })
+                                    .when(key == OskKey::Done, |d| {
+                                        d.debug_selector(|| "overlay-osk-done".into())
+                                    })
                                     .flex_1()
                                     .h(rems(2.25))
                                     .justify_center()

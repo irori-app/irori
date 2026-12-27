@@ -5,6 +5,34 @@ use crate::search::Query;
 use crate::userdata::UserData;
 use irori_core::InstallPlatform;
 
+#[test]
+fn art_media_override_replaces_or_clears_candidates() {
+    let mut game = GameInfo {
+        art_media: vec![
+            "https://images.launchbox-app.com/cart1.png".into(),
+            "https://images.launchbox-app.com/cart2.png".into(),
+        ],
+        ..Default::default()
+    };
+    apply_display_overrides(
+        &mut game,
+        &irori_core::GameOverrides {
+            art_media: Some("https://example.org/custom.png".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(game.art_media, ["https://example.org/custom.png"]);
+
+    apply_display_overrides(
+        &mut game,
+        &irori_core::GameOverrides {
+            art_media: Some("   ".into()),
+            ..Default::default()
+        },
+    );
+    assert!(game.art_media.is_empty());
+}
+
 fn game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {
     Arc::new(
         GameInfo {
@@ -87,8 +115,7 @@ fn sorts_by_times_played_and_rating_unknown_last() {
         game: game.into(),
         started: "2026-10-23T10:00:00Z".into(),
         seconds: 60,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let plays =
         SessionStats::from_sessions(&[session("gog:1"), session("gog:1"), session("gog:2")]);
@@ -662,6 +689,12 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     let backend =
         crate::Backend::start_for_tests(move |_, _| vec![Arc::new(StubStore(store_games))])
             .expect("backend");
+    // The startup snapshot must finish before the test publishes its own revision.
+    assert!(
+        backend
+            .runtime()
+            .block_on(backend.wait_until_stores_ready(std::time::Duration::from_secs(5)))
+    );
     backend.userdata.set_field_rule(
         crate::field_rules::Field::Genre,
         "Rogue-lite",

@@ -10,6 +10,7 @@ use irori_ui::style::{ICON_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{elevation_shadow, hairline_color, hairline_strong, popover_frame};
 use irori_ui::theme::UiColors;
 
+use super::model::{store_display_name, store_icon_for};
 use super::widgets::{RailRowProps, rail_row};
 use super::*;
 
@@ -42,7 +43,7 @@ impl Render for DraggedStore {
                     .text_color(theme.muted_foreground),
             )
             .child(
-                store_icon(&self.runner)
+                store_icon_for(&self.runner, cx)
                     .small()
                     .text_color(theme.foreground),
             )
@@ -142,7 +143,10 @@ impl AccountsView {
         let dot = if has_expired {
             Some(c.warning)
         } else if is_connected {
-            if card_data.accounts.iter().any(|a| a.signed_in) || card_data.xbox_live_connected {
+            if card_data.accounts.iter().any(|a| a.signed_in)
+                || (!card_data.local && card_data.user.is_some())
+                || card_data.xbox_live_connected
+            {
                 Some(c.success)
             } else {
                 Some(c.info)
@@ -151,13 +155,14 @@ impl AccountsView {
             None
         };
 
+        let display_name = store_display_name(&runner, cx);
         let row = rail_row(
             RailRowProps {
                 id: format!("account-{}", runner.id()).into(),
-                icon: store_icon(&runner),
+                icon: store_icon_for(&runner, cx),
                 halo_tone: (is_connected || is_selected)
                     .then(|| model::store_accent(runner.clone(), cx)),
-                label: runner.store_name().to_string().into(),
+                label: display_name.clone(),
                 selected: is_selected,
                 active: is_connected,
                 muted_label: card_data.disabled,
@@ -187,7 +192,7 @@ impl AccountsView {
 
         let dragged = DraggedStore {
             runner: runner.clone(),
-            name: SharedString::from(runner.store_name().to_string()),
+            name: display_name,
         };
         let view = cx.entity().downgrade();
         let drop_runner = runner.clone();

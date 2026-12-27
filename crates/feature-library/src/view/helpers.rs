@@ -178,7 +178,7 @@ pub(super) fn add_game_menu_row(
     cx: &gpui_kit::App,
 ) -> gpui_kit::Div {
     use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
-    use gpui_kit::{ParentElement as _, Styled as _, div, px, rems};
+    use gpui_kit::{ParentElement as _, Styled as _, div, rems};
     let color = irori_ui::style::legible(
         tint,
         &[cx.theme().popover],
@@ -186,20 +186,20 @@ pub(super) fn add_game_menu_row(
         cx,
     );
     h_flex()
-        .h(rems(1.75))
+        .h(rems(2.1))
         .items_center()
         .gap_2()
         .child(
             div()
-                .w(px(22.))
-                .h(px(22.))
+                .w(rems(1.6))
+                .h(rems(1.6))
                 .rounded_full()
                 .bg(tint.opacity(0.16))
                 .flex()
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
-                .child(Icon::new(icon).xsmall().text_color(color)),
+                .child(Icon::new(icon).small().text_color(color)),
         )
         .child(div().text_sm().child(label))
 }
@@ -289,11 +289,6 @@ impl LibraryView {
         }
         self.density = ui.density;
         self.ui_prefs = ui.clone();
-        if prev.library_list_columns.score != ui.library_list_columns.score
-            || prev.library_layout != ui.library_layout
-        {
-            self.on_score_sort_changed(cx);
-        }
         if !self.compat_active() {
             self.cancel_compat();
         }
@@ -308,6 +303,14 @@ impl LibraryView {
         }
         cx.notify();
     }
+}
+
+/// Wake the sound output while someone uses the library, unless the "Surprise
+/// me" sounds are off. Some hardware needs over a second to wake, longer than
+/// the whole reel spins, so waking it on the click is too late.
+pub(super) fn warm_surprise_me(cx: &App) {
+    let sounds = models(cx).settings.read(cx).app.ui.shuffle_sounds;
+    irori_services::audio::sfx::warm_shuffle_sfx(!sounds);
 }
 
 #[cfg(test)]

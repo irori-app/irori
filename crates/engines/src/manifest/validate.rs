@@ -17,12 +17,12 @@ pub fn normalize_https_host(raw: &str) -> Result<String> {
     } else {
         format!("https://{trimmed}")
     };
-    let parsed = url::Url::parse(&candidate).with_context(|| format!("invalid host {raw:?}"))?;
+    let parsed = url::Url::parse(&candidate).context("invalid forge host")?;
     if parsed.scheme() != "https" {
-        bail!("forge host {raw:?} must use https");
+        bail!("forge host must use https");
     }
     let Some(host) = parsed.host_str() else {
-        bail!("forge host {raw:?} has no hostname");
+        bail!("forge host has no hostname");
     };
     if !parsed.username().is_empty()
         || parsed.password().is_some()
@@ -30,7 +30,7 @@ pub fn normalize_https_host(raw: &str) -> Result<String> {
         || parsed.fragment().is_some()
         || (parsed.path() != "/" && !parsed.path().is_empty())
     {
-        bail!("forge host {raw:?} must be an origin without path, credentials, or query");
+        bail!("forge host must be an origin without path, credentials, or query");
     }
     Ok(match parsed.port() {
         Some(port) => format!("https://{host}:{port}"),
@@ -39,10 +39,13 @@ pub fn normalize_https_host(raw: &str) -> Result<String> {
 }
 
 fn validate_https_url(raw: &str, label: &str, engine_id: &str) -> Result<()> {
-    let parsed = url::Url::parse(raw)
-        .with_context(|| format!("{engine_id}: invalid {label} URL {raw:?}"))?;
+    let parsed =
+        url::Url::parse(raw).with_context(|| format!("{engine_id}: invalid {label} URL"))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("{engine_id}: {label} URL cannot contain credentials");
+    }
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
-        bail!("{engine_id}: {label} URL {raw:?} must use https");
+        bail!("{engine_id}: {label} URL must use https");
     }
     Ok(())
 }
@@ -54,9 +57,9 @@ fn validate_repo_slug(slug: &str, label: &str, engine_id: &str) -> Result<()> {
         || slug.ends_with('/')
         || slug
             .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '?' | '#'))
+            .any(|c| c.is_whitespace() || matches!(c, '?' | '#' | '@' | ':'))
     {
-        bail!("{engine_id}: invalid {label} {slug:?}");
+        bail!("{engine_id}: invalid {label}");
     }
     Ok(())
 }

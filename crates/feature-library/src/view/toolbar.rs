@@ -27,6 +27,7 @@ use irori_ui::theme::UiColors;
 
 use super::{Item, LibraryView, item_rem};
 use crate::chips::{self, FilterChipKind};
+use crate::ext_collections::toolbar_filter_chips;
 use crate::filter::{AccountFilter, ViewFilter};
 use crate::{grid, views};
 
@@ -92,6 +93,7 @@ impl LibraryView {
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
             }))
+            .children(super::score_fetch::progress(cx))
             .child(parts.search_box)
             .child(display)
             .children(trailing)
@@ -127,18 +129,14 @@ impl LibraryView {
         };
 
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
-        let score_banner = self.render_score_fetch_banner(filter, cx);
         let art_banner = self.render_art_fetch_banner(cx);
-        let scrape_banner = crate::dialogs::scrape::render_scrape_banner(cx);
         v_flex()
             .w_full()
             .gap_2()
             .child(top_bar)
             .children(emulated_bar)
             .children(parts.chips_row)
-            .children(score_banner)
             .children(art_banner)
-            .children(scrape_banner)
             .into_any_element()
     }
 
@@ -152,7 +150,7 @@ impl LibraryView {
         let col_tabs = views::all_collection_tabs(&user);
         let active_tab =
             chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
-        let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
+        let filter_chips = toolbar_filter_chips(filter, active_tab.as_ref(), &user, cx);
         let active = filter_chips.len();
         let panel = self.filters_panel.clone();
         let filters_tooltip = {

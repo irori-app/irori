@@ -57,6 +57,7 @@ impl SideloadDialog {
         self.platform != SideloadPlatform::Browser
             && !self.s.flatpak_mode
             && !self.s.ms_store_mode
+            && !self.is_not_installed_mode()
             && irori_runtime::sandbox::applies_to(&Runner::Sideload)
     }
 
@@ -65,14 +66,14 @@ impl SideloadDialog {
         launch_card: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.shows_sandbox_card() {
+        if !self.shows_sandbox_card() || !self.more {
             return launch_card;
         }
         v_flex()
             .w_full()
             .gap_3()
-            .child(self.render_sandbox_card(cx))
             .child(launch_card)
+            .child(self.render_sandbox_card(cx))
             .into_any_element()
     }
 

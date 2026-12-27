@@ -342,12 +342,12 @@ fn normalizes_ms_store_apps_and_roundtrips_through_game_info() {
         prefix_name: None,
         app: app.clone(),
     };
-    let (info, extras) = stored.clone().into_game_info_and_extras(true);
+    let (info, explicit, extras) = stored.clone().into_game_info_and_extras(true);
     assert_eq!(
         info.ms_store_aumid.as_deref(),
         Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
     );
-    let back = StoredApp::from_game_info(&info, extras.as_ref());
+    let back = StoredApp::from_game_info(&info, explicit, extras.as_deref());
     assert_eq!(back, stored);
 
     let mut invalid_aumid = app.clone();
@@ -401,10 +401,94 @@ fn stored_app_roundtrips_through_game_info_and_extras() {
         },
     ];
     for original in cases {
-        let (game, extras) = original.clone().into_game_info_and_extras(true);
-        let recovered = StoredApp::from_game_info(&game, extras.as_ref());
+        let (game, explicit, extras) = original.clone().into_game_info_and_extras(true);
+        let recovered = StoredApp::from_game_info(&game, explicit, extras.as_deref());
         assert_eq!(recovered, original);
     }
+}
+
+#[test]
+fn explicit_install_folder_matching_executable_dir_allocates_no_app_extras() {
+    let native = |path: &str| {
+        let abs = absolute(path);
+        if cfg!(windows) {
+            abs.replace('/', "\\")
+        } else {
+            abs
+        }
+    };
+    let original = StoredApp {
+        app_name: "pgo000001".into(),
+        prefix_name: None,
+        app: SideloadApp {
+            title: "Training Game 0001".into(),
+            executable: Some(PathBuf::from(native("/games/seed/game.sh"))),
+            platform: SideloadPlatform::Linux,
+            cover_art: Some(native("/art/cover-0001.png")),
+            background_art: Some(native("/art/hero-01.png")),
+            install_folder: Some(PathBuf::from(native("/games/seed"))),
+            launcher_args: String::new(),
+            description: Some("Desc".into()),
+            developer: Some("Studio".into()),
+            release_date: Some("2025-01-01".into()),
+            genres: vec!["Action".into()],
+            ..Default::default()
+        },
+    };
+    let (game, explicit, extras) = original.clone().into_game_info_and_extras(true);
+    assert!(explicit);
+    assert!(
+        extras.is_none(),
+        "explicit install_folder matching install_path must not allocate AppExtras"
+    );
+    let recovered = StoredApp::from_game_info(&game, explicit, extras.as_deref());
+    assert_eq!(recovered, original);
+}
+
+#[test]
+fn explicit_file_url_cover_art_roundtrips_losslessly() {
+    let original = StoredApp {
+        app_name: "file-art".into(),
+        prefix_name: None,
+        app: SideloadApp {
+            title: "File Art".into(),
+            executable: Some(PathBuf::from(absolute("/games/a/run.sh"))),
+            platform: SideloadPlatform::Linux,
+            cover_art: Some("file:///tmp/cover.png".into()),
+            ..Default::default()
+        },
+    };
+    let (game, explicit, extras) = original.clone().into_game_info_and_extras(true);
+    let recovered = StoredApp::from_game_info(&game, explicit, extras.as_deref());
+    assert_eq!(recovered, original);
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_install_folder_is_preserved_losslessly_in_extras() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let raw_dir = PathBuf::from(OsString::from_vec(b"/games/caf\xff".to_vec()));
+    let original = StoredApp {
+        app_name: "non-utf8".into(),
+        prefix_name: None,
+        app: SideloadApp {
+            title: "Non UTF8".into(),
+            executable: Some(PathBuf::from("/games/a/run.sh")),
+            platform: SideloadPlatform::Linux,
+            install_folder: Some(raw_dir.clone()),
+            ..Default::default()
+        },
+    };
+    let (game, explicit, extras) = original.clone().into_game_info_and_extras(true);
+    assert!(!explicit);
+    assert_eq!(
+        extras.as_deref().and_then(|e| e.install_folder.as_ref()),
+        Some(&raw_dir)
+    );
+    let recovered = StoredApp::from_game_info(&game, explicit, extras.as_deref());
+    assert_eq!(recovered, original);
 }
 
 #[test]

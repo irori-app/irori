@@ -11,15 +11,18 @@
 //!   `iroriRomFolders` and `iroriRecompSources`, and safe uninstall preserving
 //!   saves, mods, textures, and configs by default.
 
+mod achievements;
 pub mod byod;
 pub mod catalog;
 pub mod copy_match;
 mod exe_choice;
 pub mod extract;
+pub mod import_external;
 mod install;
 pub mod launch;
 pub mod metadata;
 mod offline;
+pub mod quiver_resolve;
 pub mod records;
 pub mod rom_index;
 #[cfg(test)]
@@ -31,20 +34,24 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
+use irori_core::achievement_cache::AchievementCache;
 use irori_core::github_releases::CheckKind;
 use irori_core::{
-    Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner,
-    SettingsFn, Store, UpdateRequest, UserInfo, json_store,
+    Achievement, AchievementSignal, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
+    OpContext, Outcome, RemoveArgs, Runner, SettingsFn, Store, UpdateRequest, UserInfo, json_store,
 };
 use irori_recomp_api::Os;
 use parking_lot::RwLock;
 
 pub use byod::{RecompFilesMissing, RomCandidate};
+pub use catalog::CatalogWarning;
 pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
-pub use irori_recomp_api::{Catalog, CatalogEntry, FileMode, GroupedEntry};
+pub use import_external::{ExternalRecomp, ImportedExternalRecomp};
+pub use irori_recomp_api::{Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry};
 pub use launch::RecompExecutableMissing;
-pub use records::{ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
+pub use quiver_resolve::{CatalogBuildOption, build_options_for};
+pub use records::{BroughtRecord, ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
 
 /// Heroic has no Recomp store, so there is nothing to import.
 pub fn import_from_heroic(_heroic_config_dir: &Path) -> Result<()> {
@@ -81,6 +88,8 @@ pub struct RecompStatus {
 #[derive(Default)]
 struct State {
     catalog: Option<Arc<Catalog>>,
+    warnings: Vec<CatalogWarning>,
+    preferred_sources: HashMap<String, CatalogSource>,
     installed: records::InstalledMap,
     games: Vec<Arc<GameInfo>>,
     by_app: HashMap<String, Arc<GameInfo>>,
@@ -106,16 +115,21 @@ pub struct RecompStore {
     settings: SettingsFn,
     layout: Layout,
     auto_discover_roms: bool,
+    local_achievements: AchievementCache,
     state: RwLock<State>,
 }
 
 impl RecompStore {
     pub fn new(bus: EventBus, settings: SettingsFn) -> Arc<Self> {
+        let layout = Layout::default_paths();
+        let local_achievements =
+            AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
         Arc::new(Self {
             bus,
             settings,
-            layout: Layout::default_paths(),
+            layout,
             auto_discover_roms: true,
+            local_achievements,
             state: RwLock::new(State::default()),
         })
     }
@@ -123,11 +137,14 @@ impl RecompStore {
     /// Construct with explicit paths and optional test endpoints (zero `$HOME`
     /// or real-network access).
     pub fn with_layout(bus: EventBus, settings: SettingsFn, layout: Layout) -> Arc<Self> {
+        let local_achievements =
+            AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
         Arc::new(Self {
             bus,
             settings,
             layout,
             auto_discover_roms: false,
+            local_achievements,
             state: RwLock::new(State::default()),
         })
     }
@@ -149,27 +166,51 @@ impl RecompStore {
         self.state.read().catalog.clone()
     }
 
+    /// Non-fatal catalog load warnings from the latest refresh (e.g. one feed
+    /// temporarily unreachable while the other loaded cleanly).
+    pub fn catalog_warnings(&self) -> Vec<CatalogWarning> {
+        self.state.read().warnings.clone()
+    }
+
+    /// Record a preferred catalog source for the next install/update of `app`.
+    pub fn set_preferred_source(&self, app: &str, source: CatalogSource) {
+        self.state
+            .write()
+            .preferred_sources
+            .insert(app.to_owned(), source);
+    }
+
+    pub(crate) fn take_preferred_source(&self, app: &str) -> Option<CatalogSource> {
+        self.state.write().preferred_sources.remove(app)
+    }
+
     /// Release the in-memory storefront catalog while keeping installed ports
     /// and their composed library entries intact.
     pub fn clear_catalog_cache(&self) {
         self.state.write().catalog = None;
     }
 
-    /// Fetch or refresh the catalog on demand (called lazily when the user opens
-    /// `Stores -> Recomp` or clicks Reload).
+    /// Fetch or refresh the merged RecompLauncher + Quiver catalog on demand
+    /// (called lazily when the user opens `Stores -> Recomp` or clicks Reload).
     pub async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let configured = (self.settings)().recomps_catalog_url.clone();
-        let url = catalog::catalog_url(&self.layout, &configured);
-        let cat = catalog::fetch_or_cached(&self.layout, &url, force).await?;
+        let rl_url = catalog::catalog_url(&self.layout, &configured);
+        let q_url = catalog::quiver_api_url(&self.layout, &configured);
+        let loaded =
+            catalog::fetch_or_cached_merged(&self.layout, &rl_url, q_url.as_deref(), force).await?;
         {
             let mut s = self.state.write();
-            s.catalog = Some(cat.clone());
+            s.catalog = Some(loaded.catalog.clone());
+            s.warnings = loaded.warnings;
             s.recompose();
+        }
+        if let Err(e) = self.follow_external_updates().await {
+            tracing::warn!("following external recomp updates: {e:#}");
         }
         if !self.state.read().installed.is_empty() {
             self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         }
-        Ok(cat)
+        Ok(loaded.catalog)
     }
 
     pub(crate) async fn resolve_entry(&self, app: &str) -> Result<CatalogEntry> {
@@ -210,7 +251,7 @@ impl RecompStore {
     /// Status summary for BYOD setup, first-run UI prompts, and Game Page enrichment.
     pub fn recomp_status(&self, app: &str) -> Option<RecompStatus> {
         let state = self.state.read();
-        let rec = state.installed.get(app)?.clone();
+        let rec = state.installed.get(app).filter(|r| r.installed)?.clone();
         let entry = state.catalog.as_ref().and_then(|c| c.find(app)).cloned();
         drop(state);
 
@@ -277,7 +318,7 @@ impl RecompStore {
             .read()
             .installed
             .iter()
-            .filter(|(_, rec)| matches!(rec.byod, ByodState::Pending))
+            .filter(|(_, rec)| rec.installed && matches!(rec.byod, ByodState::Pending))
             .map(|(app, _)| app.clone())
             .collect()
     }
@@ -285,7 +326,12 @@ impl RecompStore {
     /// Recorded install directory for an installed Recomp port (in-memory only).
     pub fn install_dir(&self, app: &str) -> Option<PathBuf> {
         let state = self.state.read();
-        let path = state.installed.get(app)?.install_path.trim();
+        let path = state
+            .installed
+            .get(app)
+            .filter(|r| r.installed)?
+            .install_path
+            .trim();
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 
@@ -294,6 +340,7 @@ impl RecompStore {
     pub async fn configure_byod(&self, app: &str, source: PathBuf) -> Result<ByodState> {
         let rec = self
             .record(app)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app} is not installed"))?;
         let dir = PathBuf::from(&rec.install_path);
         let prev_byod = rec.byod.clone();
@@ -325,7 +372,7 @@ impl RecompStore {
 
     /// List candidate executables inside an installed port for manual fallback selection.
     pub async fn list_installed_executables(&self, app: &str) -> Vec<PathBuf> {
-        let Some(rec) = self.record(app) else {
+        let Some(rec) = self.record(app).filter(|r| r.installed) else {
             return Vec::new();
         };
         let dir = PathBuf::from(rec.install_path);
@@ -427,12 +474,16 @@ impl Store for RecompStore {
         let layout = self.layout.clone();
         let installed: records::InstalledMap =
             Self::blocking(move || json_store::read_or_default(&layout.installed_file())).await?;
-        {
+        let should_emit = {
             let mut s = self.state.write();
+            let had_installed = !s.installed.is_empty();
             s.installed = installed;
             s.recompose();
+            had_installed || !s.installed.is_empty()
+        };
+        if should_emit {
+            self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         }
-        self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         Ok(())
     }
 
@@ -472,84 +523,24 @@ impl Store for RecompStore {
         platform: InstallPlatform,
         _query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
-        let (entry, release, asset, _) = self
-            .resolve_release_for(app_name, platform, CheckKind::Manual)
+        let preferred_source = self.state.read().preferred_sources.get(app_name).copied();
+        let resolved = self
+            .resolve_release_for(app_name, platform, CheckKind::Manual, preferred_source)
             .await?;
         Ok(InstallInfo {
             app_name: app_name.to_owned(),
-            title: entry.name,
+            title: resolved.entry.name,
             platform,
-            download_size: asset.size,
-            disk_size: asset.size.saturating_mul(2),
-            version: Some(release.tag_name),
+            download_size: resolved.asset.size,
+            disk_size: resolved.asset.size.saturating_mul(2),
+            version: Some(resolved.release.tag_name),
             is_native: !platform.needs_wine(),
             ..Default::default()
         })
     }
 
     async fn updatable_games(&self) -> Result<Vec<String>> {
-        let installed: Vec<(String, InstalledRecord)> = {
-            let s = self.state.read();
-            s.installed
-                .iter()
-                .filter(|(_, r)| !r.pinned_version && !r.tag.is_empty())
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect()
-        };
-        if installed.is_empty() {
-            return Ok(Vec::new());
-        }
-        let configured = (self.settings)().recomps_catalog_url.clone();
-        let url = catalog::catalog_url(&self.layout, &configured);
-        let catalog = match catalog::fetch_or_cached(&self.layout, &url, false).await {
-            Ok(cat) => {
-                // Keep the in-memory copy fresh only when already loaded so idle
-                // checks do not re-pin the storefront catalog after eviction.
-                let mut s = self.state.write();
-                if s.catalog.is_some() {
-                    s.catalog = Some(cat.clone());
-                    s.recompose();
-                }
-                Some(cat)
-            }
-            Err(e) => {
-                tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
-                self.state.read().catalog.clone()
-            }
-        };
-        let mut updatable = Vec::new();
-        for (app, rec) in installed {
-            if let Some(tag) = catalog
-                .as_ref()
-                .and_then(|c| c.find(&app))
-                .and_then(|e| e.tag.as_deref())
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-            {
-                if tag != rec.tag {
-                    updatable.push(app);
-                }
-                continue;
-            }
-            let Some(raw_repo) = rec.repo.as_deref() else {
-                continue;
-            };
-            let Some((owner, repo)) = raw_repo.split_once('/') else {
-                continue;
-            };
-            match catalog::fetch_latest_release(&self.layout, owner, repo, CheckKind::Automatic)
-                .await
-            {
-                Ok(rel) if !rel.tag_name.is_empty() && rel.tag_name != rec.tag => {
-                    updatable.push(app);
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::debug!("update check for recomp {app}: {e:#}");
-                }
-            }
-        }
-        Ok(updatable)
+        self.check_updatable_games().await
     }
 
     async fn install(
@@ -602,6 +593,7 @@ impl Store for RecompStore {
     ) -> Result<Outcome> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         Box::pin(self.run_pipeline(
             app_name,
@@ -620,8 +612,14 @@ impl Store for RecompStore {
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
         let rec = self
             .record(app_name)
-            .with_context(|| format!("{app_name} is not installed"))?;
-        if args.delete_files {
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        // Never delete files owned by RecompLauncher or Quiver Launcher until
+        // Irori has taken over ownership via an in-place update.
+        if rec.installed
+            && args.delete_files
+            && !rec.install_path.trim().is_empty()
+            && rec.kept_by_external().is_none()
+        {
             let install_dir = PathBuf::from(&rec.install_path);
             let app_data_dir = self.layout.app_data_dir(app_name);
             let manifest: ReleaseManifest =
@@ -640,10 +638,30 @@ impl Store for RecompStore {
                 )
             })
             .await??;
+        } else if !rec.installed && args.remove_user_data {
+            let app_data_dir = self.layout.app_data_dir(app_name);
+            let settings = (self.settings)();
+            Self::blocking(move || {
+                irori_core::store_helpers::remove_dir_protected(&app_data_dir, &settings)
+            })
+            .await??;
         }
         irori_core::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
         self.update_installed(|m| {
-            m.remove(app_name);
+            if args.keep_in_library {
+                if let Some(entry) = m.get_mut(app_name) {
+                    entry.installed = false;
+                    entry.install_path.clear();
+                    entry.executable.clear();
+                    entry.executable_source = irori_core::ExecutableSource::Unknown;
+                    entry.executable_ambiguous = false;
+                    entry.executable_user_chosen = false;
+                    entry.size = 0;
+                    entry.byod = ByodState::NotNeeded;
+                }
+            } else {
+                m.remove(app_name);
+            }
         })
         .await
     }
@@ -688,8 +706,19 @@ impl Store for RecompStore {
     ) -> Result<LaunchPlan> {
         let rec = self
             .record(app_name)
+            .filter(|r| r.installed)
             .with_context(|| format!("{app_name} is not installed"))?;
         let data_dir = self.layout.app_data_dir(app_name);
         launch::build_plan(app_name, &rec, &data_dir, request)
     }
+
+    async fn achievements(&self, app_name: &str, _language: &str) -> Result<Vec<Achievement>> {
+        self.read_achievements(app_name).await
+    }
+
+    async fn achievement_signal(&self, app_name: &str) -> AchievementSignal {
+        self.recomp_achievement_signal(app_name).await
+    }
+
+    async fn forget_achievements(&self, _app_name: &str) {}
 }

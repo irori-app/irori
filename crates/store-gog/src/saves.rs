@@ -394,7 +394,7 @@ impl GogStore {
             };
             (ctx.step)(&format!("Syncing {}", loc.name));
             let storage = Storage::new(
-                &self.content.endpoints.cloud_storage,
+                &self.endpoints.cloud_storage,
                 &creds.access_token,
                 &galaxy.user_id,
                 &client_id,

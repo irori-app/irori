@@ -110,6 +110,16 @@ impl Paths {
         self.config.join("settings.json")
     }
 
+    /// Native Valve Steam Controller profile and focus configuration.
+    pub fn steam_controller_config(&self) -> PathBuf {
+        self.config.join("steam-controller.json")
+    }
+
+    /// Managed Wine/Proton prefixes registry (`prefixes.json`).
+    pub fn prefixes_file(&self) -> PathBuf {
+        self.config.join("prefixes.json")
+    }
+
     /// Sparse per-game settings file.
     pub fn game_settings_file(&self, id: &GameId) -> PathBuf {
         self.config
@@ -124,8 +134,8 @@ impl Paths {
     }
 
     /// A store's credentials, install records and other state.
-    pub fn store_config_dir(&self, runner: &Runner) -> PathBuf {
-        self.config.join("stores").join(runner.id())
+    pub fn store_config_dir(&self, runner: impl std::borrow::Borrow<Runner>) -> PathBuf {
+        self.config.join("stores").join(runner.borrow().id())
     }
 
     /// Cached store API responses.
@@ -429,6 +439,32 @@ pub fn sanitize(name: &str) -> String {
     } else {
         clean
     }
+}
+
+/// Decode the URL path portion of an `irori://wine-prefix/<path>` deep link,
+/// preserving Unix leading `/` and Windows drive prefixes while rejecting `..`,
+/// NUL bytes, UNC paths, and bare drive roots.
+pub fn parse_prefix_deep_link(decoded_url_path: &str) -> Option<PathBuf> {
+    if decoded_url_path.contains('\0') {
+        return None;
+    }
+    let trimmed = decoded_url_path.trim_start_matches('/');
+    if trimmed.is_empty()
+        || trimmed.starts_with('\\')
+        || trimmed.split(['/', '\\']).any(|s| s == "..")
+    {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let is_win = bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':');
+    if is_win {
+        let rest = trimmed.get(2..)?;
+        if rest.trim_start_matches(['/', '\\']).is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(trimmed));
+    }
+    Some(PathBuf::from(format!("/{trimmed}")))
 }
 
 /// Expand a leading `~` to the home directory.

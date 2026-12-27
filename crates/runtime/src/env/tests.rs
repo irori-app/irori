@@ -939,3 +939,76 @@ fn user_env_overrides_wayland_and_hdr_toggles() {
     assert_eq!(layered.get("DISPLAY").map(String::as_str), Some(""));
     assert_eq!(layered.get("DXVK_HDR").map(String::as_str), Some("0"));
 }
+
+#[test]
+fn cnc_ddraw_merges_winedlloverrides_without_clobbering_user_entries() {
+    use irori_core::HostPlatform::{Linux, Mac, Windows};
+    let host = HostEnv::default();
+    let p = proton();
+    let dir = tempfile::tempdir().unwrap();
+    let w = wine(dir.path());
+
+    // Off by default: Proton gets no WINEDLLOVERRIDES, Wine gets only winemenubuilder.
+    let off = GameSettings::default();
+    assert!(!wine_env_for(Linux, &input(&off, &p, &host)).contains_key("WINEDLLOVERRIDES"));
+    assert_eq!(
+        wine_env_for(Linux, &input(&off, &w, &host))["WINEDLLOVERRIDES"],
+        "winemenubuilder.exe=d"
+    );
+
+    // Enabled on Proton with no user WINEDLLOVERRIDES.
+    let on = GameSettings {
+        enable_cnc_ddraw: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        wine_env_for(Linux, &input(&on, &p, &host))["WINEDLLOVERRIDES"],
+        "ddraw=n,b"
+    );
+    // Enabled on Wine merges after winemenubuilder.exe=d.
+    assert_eq!(
+        wine_env_for(Linux, &input(&on, &w, &host))["WINEDLLOVERRIDES"],
+        "winemenubuilder.exe=d;ddraw=n,b"
+    );
+
+    // Enabled on Proton preserves existing user WINEDLLOVERRIDES and key casing.
+    let proton_user = GameSettings {
+        enable_cnc_ddraw: true,
+        environment_options: vec![user("WineDllOverrides", "\"dinput8=n,b;\"")],
+        ..Default::default()
+    };
+    let mut layered = generic_env_for(Linux, &proton_user, None, None, &host);
+    layer(
+        &mut layered,
+        wine_env_for(Linux, &input(&proton_user, &p, &host)),
+    );
+    assert_eq!(layered["WineDllOverrides"], "dinput8=n,b;ddraw=n,b");
+    assert!(!layered.contains_key("WINEDLLOVERRIDES"));
+
+    // Explicit user ddraw override is never duplicated or overwritten.
+    for expr in ["ddraw=b;dinput8=n", "DDRAW.DLL,d3d9=b", "\"ddraw=d\""] {
+        let gs = GameSettings {
+            enable_cnc_ddraw: true,
+            environment_options: vec![user("WINEDLLOVERRIDES", expr)],
+            ..Default::default()
+        };
+        let env_p = wine_env_for(Linux, &input(&gs, &p, &host));
+        assert!(
+            !env_p.contains_key("WINEDLLOVERRIDES"),
+            "Proton should leave user ddraw override untouched for {expr}"
+        );
+        let env_w = wine_env_for(Linux, &input(&gs, &w, &host));
+        assert!(
+            !env_w["WINEDLLOVERRIDES"].contains("ddraw=n,b"),
+            "Wine should not duplicate ddraw=n,b for {expr}: {}",
+            env_w["WINEDLLOVERRIDES"]
+        );
+    }
+
+    // macOS merges ddraw=n,b; Windows ignores Wine env completely.
+    assert_eq!(
+        wine_env_for(Mac, &input(&on, &w, &host))["WINEDLLOVERRIDES"],
+        "ddraw=n,b"
+    );
+    assert!(wine_env_for(Windows, &input(&on, &w, &host)).is_empty());
+}

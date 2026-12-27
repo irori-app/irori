@@ -6,14 +6,19 @@ mod bento;
 mod changed_view;
 mod control_helpers;
 mod controls;
+mod disclosures;
 mod frame_rate;
 mod gamescope;
 mod github;
+mod hud_host;
 mod launch_layout;
 mod launch_right;
 mod loaders;
+mod media;
 mod mutations;
 mod panels;
+mod performance;
+mod preferences;
 mod render;
 mod render_controls;
 mod render_custom;
@@ -22,7 +27,24 @@ mod saves_layout;
 mod search_render;
 #[cfg(test)]
 mod tests;
+pub(crate) mod wave_card;
 mod wine_tuning;
+
+#[derive(Clone, Copy)]
+pub(crate) enum PrefixAction {
+    Folder,
+    Create,
+    Winecfg,
+    Regedit,
+    Run,
+    Winetricks,
+    Manage,
+    Backups,
+    Dx(irori_runtime::DxTool, bool),
+    Shaders,
+    Stop,
+}
+impl EventEmitter<PrefixAction> for SettingsForm {}
 
 pub(crate) use actions::{open_config_folder, open_existing_directory};
 
@@ -37,8 +59,8 @@ use gpui_kit::{
     AnyView, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
+use irori_core::GameId;
 use irori_core::settings::{GameSettings, WineInstallation};
-use irori_core::{GameId, Runner};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::hooks::{ControllerTestHandle, OptiscalerHandle};
@@ -47,7 +69,7 @@ use irori_ui::{backend, models};
 use serde_json::Value;
 
 use crate::i18n::LanguageStamp;
-use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
+use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec};
 use crate::widgets::muted;
 
 /// Whether `game` is installed as this system's own build: native Linux
@@ -141,6 +163,13 @@ struct WinePicker {
 /// For a game target, each field that differs from the global default shows
 /// an "Overridden" marker with a reset button.
 pub struct SettingsForm {
+    pub(crate) prefix_actions: bool,
+    pub(crate) prefix_shaders: bool,
+    pub(crate) running_dx: HashMap<irori_runtime::DxTool, bool>,
+    maintenance_open: bool,
+    inspector: changed_view::Inspector,
+    changed_expansion: HashMap<&'static str, bool>,
+    reset_selection: std::collections::BTreeSet<&'static str>,
     target: FormTarget,
     fields: Vec<&'static FieldSpec>,
     /// Current values as JSON (`AppSettings` for App/Defaults, effective
@@ -150,7 +179,18 @@ pub struct SettingsForm {
     defaults_json: Value,
     defaults: GameSettings,
     effective: GameSettings,
+    pinned_fields: HashSet<String>,
+    media: media::MediaPage,
+    prefs_scroll: control_helpers::ColumnScroll,
+    look_tab: usize,
+    screen_tab: usize,
+    pref_open: HashSet<&'static str>,
+    pref_game: usize,
     overridden: HashSet<String>,
+    /// Game target: 3-layer prefix provenance (Global -> Prefix -> Game).
+    prefix_provenance: Option<irori_services_prefixes::GamePrefixProvenance>,
+    /// Game target: warning when this game overrides `wineVersion` on a shared prefix.
+    shared_build_conflict: Option<irori_services_prefixes::SharedBuildConflict>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
     /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
@@ -171,8 +211,8 @@ pub struct SettingsForm {
     /// The displays, for the HDR and gamescope hints (Linux, where those
     /// settings exist).
     displays: Option<Arc<irori_services::displays::DisplayReport>>,
-    /// Probed `gamescope --version` on Linux: `None` before probe, `Some(None)` if missing.
-    gamescope_version: Option<Option<String>>,
+    gamescope_probe: Option<irori_runtime::wrappers::GamescopeProbe>,
+    gamescope_draft: Option<gamescope::Draft>,
     /// Probed `gamemoderun` availability on Linux: `None` before probe.
     gamemode_available: Option<bool>,
     /// Probed Linux SC Controller daemon availability and profiles (game target only).
@@ -205,6 +245,8 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Whether the artwork backlog row has missing games or active fill state to show.
     artwork_backlog_visible: bool,
+    /// Whether any store game is on the removed list.
+    removed_games_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -232,6 +274,10 @@ pub struct SettingsForm {
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
     gamescope_advanced_expanded: bool,
+    hud_overview: Option<irori_ui::hooks::tuning::AppCallback>,
+    cap_error: Option<gpui_kit::Task<()>>,
+    cap_width: f32,
+    cap_draft: Option<frame_rate::CapDraft>,
     /// Remembered shared prefix path within this Settings session so toggling
     /// `Shared -> Per game -> Shared` restores it instead of resetting to `Default`.
     last_shared_prefix: Option<String>,
@@ -252,6 +298,9 @@ pub(crate) struct JumpToField(pub(crate) &'static FieldSpec);
 
 impl EventEmitter<JumpToField> for SettingsForm {}
 
+pub(crate) struct ReturnToChanged;
+impl EventEmitter<ReturnToChanged> for SettingsForm {}
+
 impl SettingsForm {
     /// Create a form for `target`, showing every section that applies to it.
     pub fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -259,54 +308,44 @@ impl SettingsForm {
             FormTarget::Game(id) => backend(cx).game(id),
             _ => None,
         };
-        let is_flatpak_game = target_game
-            .as_ref()
-            .is_some_and(|g| g.flatpak_app_id.is_some());
-        let is_ms_store_game = target_game
-            .as_ref()
-            .is_some_and(|g| g.ms_store_aumid.is_some());
-        let is_packaged_sideload = is_flatpak_game || is_ms_store_game;
-        let is_trackable_sideload = matches!(&target, FormTarget::Game(id) if id.runner == Runner::Sideload)
-            && target_game.as_ref().is_none_or(|g| g.browser_url.is_none());
-        let fields: Vec<&'static FieldSpec> = registry::FIELDS
-            .iter()
-            .filter(|f| f.supported_on_host())
-            .filter(|f| match &target {
-                FormTarget::App => f.scope == Scope::App,
-                FormTarget::Defaults => f.applies_to_game(false),
-                FormTarget::Game(id) => {
-                    f.applies_to_game(true)
-                        && ((!f.path.starts_with("iroriSandbox.")
-                            && f.path != "panel.windows-sandbox")
-                            || (!is_packaged_sideload
-                                && irori_runtime::sandbox::applies_to(&id.runner)))
-                        && (!is_packaged_sideload || f.path != "targetExe")
-                        && (!is_ms_store_game || f.path != "launcherArgs")
-                        && (f.path != "iroriWorkingDir" || is_flatpak_game)
-                        && (!matches!(
-                            f.path,
-                            "iroriSessionTrackMode"
-                                | "iroriSessionTrackProcess"
-                                | "iroriSessionTrackFolder"
-                        ) || is_trackable_sideload)
-                        && (f.path != irori_services::file_achievements::APP_ID_KEY
-                            || irori_services::file_achievements::applies_to(id.runner.clone()))
-                        && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
-                }
-            })
-            .collect();
+        let fields = match &target {
+            FormTarget::App => registry::fields_for_form(None, false),
+            FormTarget::Defaults => registry::fields_for_form(None, true),
+            FormTarget::Game(id) => {
+                registry::fields_for_form(Some((id, target_game.as_deref())), false)
+            }
+        };
         let sections = match target {
             FormTarget::App => FieldSection::APP.to_vec(),
             _ => FieldSection::GAME.to_vec(),
         };
         let mut this = Self {
+            prefix_actions: false,
+            prefix_shaders: false,
+            running_dx: HashMap::new(),
+            maintenance_open: false,
+            inspector: Default::default(),
+            changed_expansion: HashMap::new(),
+            reset_selection: Default::default(),
             target,
             fields,
             snapshot: Value::Null,
             defaults_json: Value::Null,
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
+            pinned_fields: HashSet::new(),
+            media: media::MediaPage::default(),
+            prefs_scroll: control_helpers::ColumnScroll {
+                show_heading: true,
+                ..Default::default()
+            },
+            look_tab: 0,
+            screen_tab: 0,
+            pref_open: HashSet::new(),
+            pref_game: 0,
             overridden: HashSet::new(),
+            prefix_provenance: None,
+            shared_build_conflict: None,
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
             texts: HashMap::new(),
@@ -319,7 +358,8 @@ impl SettingsForm {
             graphics: None,
             hideable_gpus: None,
             displays: None,
-            gamescope_version: None,
+            gamescope_probe: None,
+            gamescope_draft: None,
             gamemode_available: None,
             sc_controller: irori_services::sc_controller::ScControllerStatus::default(),
             prefix_choices: None,
@@ -338,6 +378,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             artwork_backlog_visible: false,
+            removed_games_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,
@@ -351,6 +392,10 @@ impl SettingsForm {
             scripts_expanded: false,
             wine_advanced_expanded: false,
             gamescope_advanced_expanded: false,
+            hud_overview: None,
+            cap_error: None,
+            cap_width: 24.,
+            cap_draft: None,
             last_shared_prefix: None,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
@@ -382,6 +427,17 @@ impl SettingsForm {
                 .any(|f| f.path == "iroriScControllerProfile")
         {
             this.load_sc_controller(window, cx);
+        }
+        if matches!(this.target, FormTarget::App) {
+            this._subscriptions
+                .push(cx.observe_window_bounds(window, |form, _, cx| {
+                    if matches!(
+                        form.subtab,
+                        Some("artwork" | "app" | "library" | "big-picture") | None
+                    ) {
+                        cx.notify();
+                    }
+                }));
         }
         let settings_model = models(cx).settings.clone();
         this._subscriptions.push(
@@ -454,8 +510,19 @@ impl SettingsForm {
         (panel.set_telemetry_active)(visible, cx);
     }
 
+    pub(crate) fn focus_text(&self, path: &str, w: &mut Window, cx: &mut gpui_kit::App) {
+        use gpui_kit::Focusable as _;
+        if let Some(input) = self.texts.get(path) {
+            input.read(cx).focus_handle(cx).focus(w, cx);
+        }
+    }
     /// Show only these sections (in this order).
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
+        self.inspector = Default::default();
+        self.prefs_scroll.focus_requested.set(None);
+        self.prefs_scroll.reveal.set(None);
+        self.prefs_scroll.scroll.set_offset(Default::default());
         self.filter = FormFilter::Sections(sections);
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -464,6 +531,8 @@ impl SettingsForm {
     /// Show only the fields that differ from the game defaults (game
     /// target), grouped by section, each with its reset.
     pub fn set_changed_only(&mut self, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
+        self.inspector = Default::default();
         self.filter = FormFilter::Changed;
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -498,6 +567,8 @@ impl SettingsForm {
 
     /// Show the fields matching a search query, grouped by section.
     pub fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.reset_selection.clear();
+        self.inspector = Default::default();
         self.filter = FormFilter::Query(query.to_string());
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -508,20 +579,36 @@ impl SettingsForm {
         self.visible_fields().count()
     }
 
-    /// Number of fields that differ from the global defaults (game target).
-    pub fn overridden_count(&self) -> usize {
-        self.overridden.len()
+    pub(crate) fn optiscaler_dormant(&self, cx: &gpui_kit::App) -> bool {
+        self.optiscaler_panel
+            .as_ref()
+            .is_some_and(|o| !(o.is_installed_and_enabled)(cx))
     }
 
-    /// Root override keys that differ from defaults but have no visible row in
-    /// the current form (for example panel-managed settings such as FPS
-    /// overlay, Frame Generation on Steam, vkBasalt, or OptiScaler).
-    pub(crate) fn unmatched_overridden_keys(&self) -> Vec<String> {
+    /// Number of fields that differ from the global defaults (game target).
+    pub fn overridden_count(&self) -> usize {
+        preference_count(self.overridden.iter().map(String::as_str))
+    }
+
+    pub(crate) fn visible_overridden_count(&self, cx: &gpui_kit::App) -> usize {
+        let hide_opti = self.optiscaler_dormant(cx);
+        preference_count(
+            self.overridden
+                .iter()
+                .map(String::as_str)
+                .filter(|&k| !(hide_opti && k == "iroriOptiscaler")),
+        )
+    }
+
+    pub(crate) fn unmatched_overridden_keys(&self, cx: &gpui_kit::App) -> Vec<String> {
         let shown: HashSet<&str> = self.visible_fields().map(|f| f.override_key()).collect();
+        let hide_opti = self.optiscaler_dormant(cx);
         let mut rest: Vec<String> = self
             .overridden
             .iter()
-            .filter(|k| !shown.contains(k.as_str()))
+            .filter(|k| {
+                !(shown.contains(k.as_str()) || hide_opti && k.as_str() == "iroriOptiscaler")
+            })
             .cloned()
             .collect();
         rest.sort();
@@ -537,7 +624,18 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.reveal_preference(spec);
+        if spec.section == FieldSection::Launch {
+            self.reveal_launch(spec);
+        }
+        if wine_tuning::library_setting(spec.path) {
+            self.pref_open.insert("wine-libraries");
+        }
+        if crate::layout::subtab_of(spec) == Some("artwork") {
+            self.media.reveal(spec.path);
+        }
         if self.compact
+            && !spec.path.starts_with("iroriAmbientMedia.")
             && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
                 || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))
         {
@@ -551,6 +649,15 @@ impl SettingsForm {
             self.wine_advanced_expanded = true;
         } else if spec.group == "settings.group.gamescope" {
             self.gamescope_advanced_expanded = true;
+        }
+        if matches!(self.target, FormTarget::App) {
+            let anchor = match spec.path {
+                "iroriAutoUpdateUntil" => "iroriAutoUpdateFrom",
+                "iroriOverlay.toggleTrigger" => "panel.overlay",
+                path => path,
+            };
+            self.prefs_scroll.focus_requested.set(Some(spec.path));
+            self.prefs_scroll.reveal.set(Some(anchor));
         }
         self.highlighted_field = Some(spec.path);
         let path = spec.path;
@@ -574,6 +681,9 @@ impl SettingsForm {
         self.highlighted_field
     }
 }
+
+/// Enabling the limit and setting its value are a single user action.
+pub(crate) use irori_settings_registry::game_changes::preference_count;
 
 impl Render for SettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

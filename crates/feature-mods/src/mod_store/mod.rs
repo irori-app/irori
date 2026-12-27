@@ -2,6 +2,7 @@
 //! from Thunderstore, GameBanana, and Nexus Mods, manage profiles & load order,
 //! resolve per-file conflicts, and visually edit mod config files.
 
+mod events;
 use irori_services_mods::ModsServiceExt as _;
 mod actions;
 mod bulk;
@@ -15,7 +16,7 @@ mod hero;
 #[cfg(test)]
 pub(crate) use hero::{HERO_LEFT_SCRIM_STOP, HERO_RIGHT_SCRIM_STOP};
 mod installed;
-mod nexus_connect;
+pub(crate) mod nexus_connect;
 mod nexus_window;
 pub use nexus_window::open_nexus_companion;
 mod render;
@@ -41,7 +42,7 @@ use irori_services_mods::{
     ModConfigDocument, ModConfigFileSummary, ModStoreCard, StoreModProviderKind, StoreModSort,
     StoreModUpdateInfo, StoreNexusUser,
 };
-use irori_services_mods::{ModStoreSearchPage, ModsView};
+use irori_services_mods::{ModStoreSearchPage, ModsView, RecompModHint};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models, run};
@@ -99,6 +100,7 @@ pub(crate) struct ModStoreSection {
     collections: collections::CollectionsState,
     aurelia_enabled: bool,
     sort: StoreModSort,
+    alphabetical: bool,
     selected_category: Option<String>,
     page: u32,
     query: String,
@@ -113,6 +115,7 @@ pub(crate) struct ModStoreSection {
     nexus_download_progress: Option<nexus_window::NexusDownloadStatus>,
     nexus_user: Option<StoreNexusUser>,
     mods_view: Option<ModsView>,
+    recomp_hint: Option<RecompModHint>,
     updates: HashMap<String, StoreModUpdateInfo>,
     checking_updates: bool,
     sorting_loot: bool,
@@ -121,18 +124,28 @@ pub(crate) struct ModStoreSection {
     selection: selection::CardSelection,
     installed_selection: irori_services_mods::mod_batch::InstalledSelection,
     bulk: Option<bulk::BulkQueue>,
+    bulk_folded: bool,
+    bulk_retry: Option<(GameId, Vec<bulk::BulkItem>)>,
     bulk_failures: Option<bulk::BulkFailureReport>,
     removing_installed_bulk: bool,
     expanded_conflict_mod: Option<String>,
     expanded_mod_files: Vec<String>,
+    visible_files: usize,
+    compact_picker: bool,
+    with_mods_only: bool,
+    group_ui: installed::groups::GroupUi,
+    group_input: Entity<InputState>,
+    installed_search: Entity<InputState>,
     new_profile_input: Entity<InputState>,
     show_new_profile: bool,
     // Config editor state
     config_files: Vec<ModConfigFileSummary>,
     selected_config: Option<PathBuf>,
     config_doc: Option<ModConfigDocument>,
+    editor: config::Session,
     config_raw_mode: bool,
     config_raw_dirty: bool,
+    file_search: Entity<InputState>,
     config_search: Entity<InputState>,
     config_raw_input: Entity<EditorState>,
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
@@ -145,8 +158,9 @@ pub(crate) struct ModStoreSection {
     catalog_gen: u64,
     detail_gen: u64,
     installed_gen: u64,
+    recomp_hint_gen: u64,
     pub(super) configs_gen: u64,
-    user_picked_game: bool,
+    initial_selection_done: bool,
     focus_handle: FocusHandle,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
@@ -164,7 +178,9 @@ fn new_input(
 struct StoreInputs {
     search: Entity<InputState>,
     game_filter: Entity<InputState>,
+    installed_search: Entity<InputState>,
     new_profile: Entity<InputState>,
+    file_search: Entity<InputState>,
     config_search: Entity<InputState>,
     config_raw: Entity<EditorState>,
 }
@@ -173,7 +189,9 @@ fn create_store_inputs(window: &mut Window, cx: &mut Context<ModStoreSection>) -
     StoreInputs {
         search: new_input(t("manage.mod_store.search_placeholder"), window, cx),
         game_filter: new_input(t("manage.mod_store.filter_games"), window, cx),
+        installed_search: new_input(t("manage.mod_store.search_placeholder"), window, cx),
         new_profile: new_input(t("manage.mod_store.profile_name_placeholder"), window, cx),
+        file_search: new_input(t("manage.mod_store.picker.files"), window, cx),
         config_search: new_input(t("manage.mod_store.config.search_placeholder"), window, cx),
         config_raw: cx.new(|cx| EditorState::new(window, cx).soft_wrap(true)),
     }
@@ -251,6 +269,10 @@ fn build_store_subs(
                 }
             },
         ),
+        cx.subscribe(&inputs.installed_search, |_, _, _: &InputEvent, cx| {
+            cx.notify()
+        }),
+        cx.subscribe(&inputs.file_search, |_, _, _: &InputEvent, cx| cx.notify()),
         cx.subscribe(&inputs.config_search, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
@@ -258,6 +280,7 @@ fn build_store_subs(
         }),
         cx.subscribe(&inputs.config_raw, |this, state, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
+                this.editor.revision = this.editor.revision.wrapping_add(1);
                 let dirty = this
                     .config_doc
                     .as_ref()
@@ -281,13 +304,35 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::new_with_sub_view(initial_game, ModStoreSubView::Catalog, window, cx)
+    }
+
+    pub(super) fn new_with_sub_view(
+        initial_game: Option<GameId>,
+        sub_view: ModStoreSubView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let inputs = create_store_inputs(window, cx);
-        let subs = build_store_subs(&inputs, window, cx);
+        let mut subs = build_store_subs(&inputs, window, cx);
+        subs.push(
+            cx.observe_global_in::<nexus_connect::NexusConnected>(window, |this, w, cx| {
+                let user = cx.global::<nexus_connect::NexusConnected>().0.clone();
+                if collections::is_collections_view(this) {
+                    this.nexus_user = Some(user);
+                    cx.notify();
+                } else {
+                    this.set_nexus_user_and_reload(Some(user), w, cx);
+                }
+            }),
+        );
         let StoreInputs {
             search: search_input,
             game_filter: game_filter_input,
+            installed_search,
             new_profile: new_profile_input,
+            file_search,
             config_search,
             config_raw: config_raw_input,
         } = inputs;
@@ -299,7 +344,7 @@ impl ModStoreSection {
             }
             _ => (GameScope::InstalledOnly, installed),
         };
-        let user_picked_game = initial_game.is_some();
+        let initial_selection_done = initial_game.is_some();
         let selected_game = initial_game.or_else(|| {
             games
                 .iter()
@@ -323,7 +368,7 @@ impl ModStoreSection {
             game_filter: String::new(),
             game_filter_input,
             selected_game,
-            sub_view: ModStoreSubView::Catalog,
+            sub_view,
             view_mode: CatalogViewMode::Grid,
             provider: StoreModProviderKind::All,
             workshop_scope: WorkshopScope::Browse,
@@ -331,6 +376,7 @@ impl ModStoreSection {
             collections: collections::CollectionsState::default(),
             aurelia_enabled,
             sort: StoreModSort::Popular,
+            alphabetical: false,
             selected_category: None,
             page: 1,
             query: String::new(),
@@ -345,6 +391,7 @@ impl ModStoreSection {
             nexus_download_progress: None,
             nexus_user: None,
             mods_view: None,
+            recomp_hint: None,
             updates: HashMap::new(),
             checking_updates: false,
             sorting_loot: false,
@@ -353,17 +400,27 @@ impl ModStoreSection {
             selection: selection::CardSelection::default(),
             installed_selection: irori_services_mods::mod_batch::InstalledSelection::default(),
             bulk: None,
+            bulk_folded: false,
+            bulk_retry: None,
             bulk_failures: None,
             removing_installed_bulk: false,
             expanded_conflict_mod: None,
             expanded_mod_files: Vec::new(),
+            visible_files: 40,
+            compact_picker: false,
+            with_mods_only: false,
+            group_ui: Default::default(),
+            group_input: new_input(t("manage.mod_store.groups.name"), window, cx),
+            installed_search,
             new_profile_input,
             show_new_profile: false,
             config_files: Vec::new(),
             selected_config: None,
             config_doc: None,
+            editor: Default::default(),
             config_raw_mode: false,
             config_raw_dirty: false,
+            file_search,
             config_search,
             config_raw_input,
             config_entry_inputs: HashMap::new(),
@@ -376,8 +433,9 @@ impl ModStoreSection {
             catalog_gen: 0,
             detail_gen: 0,
             installed_gen: 0,
+            recomp_hint_gen: 0,
             configs_gen: 0,
-            user_picked_game,
+            initial_selection_done,
             focus_handle: cx.focus_handle(),
             _search_debounce: None,
             _events: events,
@@ -388,33 +446,12 @@ impl ModStoreSection {
         this.sync_game_mod_counts(window, cx);
         if this.selected_game.is_some() {
             this.load_installed(window, cx);
-            this.load_catalog(1, false, window, cx);
+            this.load_recomp_hint(window, cx);
+            if this.sub_view == ModStoreSubView::Catalog {
+                this.load_catalog(1, false, window, cx);
+            }
         }
         this
-    }
-
-    pub(super) fn clear_catalog_images(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.images
-            .update(cx, |images, cx| images.clear(Some(window), cx));
-    }
-
-    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.clear_catalog_images(window, cx);
-        self.rail_images
-            .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.clear_config_state();
-    }
-
-    pub(super) fn set_nexus_user_and_reload(
-        &mut self,
-        user: Option<StoreNexusUser>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.nexus_user = user;
-        self.load_catalog(1, false, window, cx);
-        self.reload_detail_page(window, cx);
-        cx.notify();
     }
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
@@ -428,8 +465,17 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty && self.selected_game.as_ref() != Some(&id) {
+            self.guard_editor(
+                move |s, w, c| s.select_game_internal(id, explicit, w, c),
+                cx,
+            );
+            return;
+        }
         if explicit {
-            self.user_picked_game = true;
+            self.compact_picker = false;
+            cx.notify();
+            self.initial_selection_done = true;
         }
         if !self.games.iter().any(|g| g.id() == id) {
             self.scope = GameScope::AllGames;
@@ -443,10 +489,14 @@ impl ModStoreSection {
             }
             return;
         }
+        self.group_ui = Default::default();
+        self.installed_search
+            .update(cx, |input, cx| input.set_value("", window, cx));
         self.selected_game = Some(id.clone());
         self.detail_page = None;
         self.selected_category = None;
         self.mods_view = None;
+        self.recomp_hint = None;
         self._search_debounce = None;
         self.workshop_next_cursor = None;
         if self.provider == StoreModProviderKind::SteamWorkshop && id.runner != Runner::Steam {
@@ -461,6 +511,7 @@ impl ModStoreSection {
         self.expanded_mod_files.clear();
         self.clear_config_state();
         self.load_installed(window, cx);
+        self.load_recomp_hint(window, cx);
         if self.collections.show_modlists {
             self.ensure_modlists(window, cx);
         }
@@ -724,55 +775,6 @@ impl ModStoreSection {
             window,
             cx,
         );
-    }
-
-    fn spawn_mod_events(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
-        let mut rx = backend(cx).subscribe();
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                match rx.recv().await {
-                    Ok(Event::ModsChanged(changed)) => {
-                        let _ = this.update_in(cx, |this, w, cx| {
-                            this.game_update_counts.remove(&changed);
-                            this.sync_game_mod_counts(w, cx);
-                            if this.selected_game.as_ref() == Some(&changed) {
-                                this.waiting_nxm = None;
-                                this.nexus_download_progress = None;
-                                this.load_installed(w, cx);
-                                if matches!(
-                                    this.sub_view,
-                                    ModStoreSubView::Config | ModStoreSubView::Installed
-                                ) || this.detail_page.is_some()
-                                {
-                                    this.load_configs(w, cx);
-                                } else {
-                                    this.clear_config_state();
-                                }
-                            }
-                        });
-                    }
-                    Ok(Event::ModToolFinished {
-                        id,
-                        tool_name,
-                        written_delta,
-                    }) => {
-                        if let Err(e) = this.update_in(cx, |this, w, cx| {
-                            if this.selected_game.as_ref() == Some(&id) {
-                                if written_delta > 0 {
-                                    this.tool_output = Some((tool_name, written_delta));
-                                }
-                                this.load_installed(w, cx);
-                                cx.notify();
-                            }
-                        }) {
-                            tracing::debug!("mod store closed during tool finish: {e:#}");
-                        }
-                    }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(_) => break,
-                }
-            }
-        })
     }
 
     pub(super) fn selected_game_title(&self) -> Option<SharedString> {

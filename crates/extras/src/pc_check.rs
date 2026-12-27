@@ -559,9 +559,11 @@ fn gpu_family_prefix(first_segment: &str) -> Option<&'static str> {
         .find(|fam| names_model(&w, fam))
 }
 
-/// The rough speed of the graphics card `name` names; `None` for one the
-/// table doesn't know.
-pub fn gpu_score(name: &str) -> Option<u32> {
+/// The rough `(min, max)` speed range of the graphics card `name` names.
+/// Exact names return `(s, s)`; slash-separated multi-SKU PCI strings
+/// (`Navi 32 [Radeon RX 7700 XT / 7800 XT]`) span the lowest and highest
+/// named SKUs.
+pub fn gpu_score_range(name: &str) -> Option<(u32, u32)> {
     if is_software_gpu(name) {
         return None;
     }
@@ -571,32 +573,43 @@ pub fn gpu_score(name: &str) -> Option<u32> {
         .iter()
         .any(|w| normalized.contains(w));
     // Linux `lspci` often groups multiple SKUs sharing a PCI device ID under
-    // slashes (`Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]`). Score every named
-    // SKU conservatively (taking the floor) so we never overclaim a faster card.
+    // slashes (`Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]`).
     if name.contains('/') {
         let mut segments = name.split('/');
         let first = segments.next().unwrap_or_default();
         let family = gpu_family_prefix(first);
-        let mut scores: Vec<u32> = Vec::new();
+        let mut range: Option<(u32, u32)> = None;
+        let mut push = |s: u32| {
+            range = Some(match range {
+                Some((lo, hi)) => (lo.min(s), hi.max(s)),
+                None => (s, s),
+            });
+        };
         if let Some(s) = single_gpu_score(first, mobile) {
-            scores.push(s);
+            push(s);
         }
         for seg in segments {
             let trimmed = seg.trim_matches(|c: char| matches!(c, ' ' | '[' | ']' | '(' | ')'));
             if let Some(s) = single_gpu_score(trimmed, mobile) {
-                scores.push(s);
+                push(s);
             } else if let Some(fam) = family {
                 let expanded = format!("{fam} {trimmed}");
                 if let Some(s) = single_gpu_score(&expanded, mobile) {
-                    scores.push(s);
+                    push(s);
                 }
             }
         }
-        if let Some(min_score) = scores.into_iter().min() {
-            return Some(min_score);
+        if range.is_some() {
+            return range;
         }
     }
-    single_gpu_score(name, mobile)
+    single_gpu_score(name, mobile).map(|s| (s, s))
+}
+
+/// The rough speed of the graphics card `name` names; `None` for one the
+/// table doesn't know.
+pub fn gpu_score(name: &str) -> Option<u32> {
+    gpu_score_range(name).map(|(min, _)| min)
 }
 
 /// The rough speed of a processor (higher is faster): Intel Core and AMD
@@ -683,24 +696,26 @@ pub fn cpu_score(name: &str) -> Option<u32> {
 /// The weakest card or processor of the ones `text` lists as alternatives
 /// that `score` can rank: the need is met by any of them.
 fn needed_score(text: &str, score: fn(&str) -> Option<u32>) -> Option<u32> {
+    static ALT_SEP: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?i)\s+(?:or|oder|ou|o)\s+");
     text.split(['/', '|', ';', ',', '(', ')'])
-        .flat_map(|part| part.split(" or "))
-        .flat_map(|part| part.split(" oder "))
-        .flat_map(|part| part.split(" ou "))
-        .flat_map(|part| part.split(" o "))
+        .flat_map(|part| ALT_SEP.split(part))
         .filter_map(score)
         .min()
 }
 
-fn fit(have: Option<u32>, need: Option<&str>, score: fn(&str) -> Option<u32>) -> Fit {
+fn fit_range(have: Option<(u32, u32)>, need: Option<&str>, score: fn(&str) -> Option<u32>) -> Fit {
     let Some(need) = need else {
         return Fit::NotGiven;
     };
     match (have, needed_score(need, score)) {
-        (Some(have), Some(need)) if have >= need => Fit::Meets,
-        (Some(_), Some(_)) => Fit::Short,
+        (Some((min, _)), Some(need)) if min >= need => Fit::Meets,
+        (Some((_, max)), Some(need)) if max < need => Fit::Short,
         _ => Fit::Unknown,
     }
+}
+
+fn fit(have: Option<u32>, need: Option<&str>, score: fn(&str) -> Option<u32>) -> Fit {
+    fit_range(have.map(|s| (s, s)), need, score)
 }
 
 /// Compare a store page's requirements with this computer.
@@ -714,9 +729,9 @@ pub fn check(rows: &[Requirement], pc: &ThisPc) -> Option<PcCheck> {
         .gpus
         .iter()
         .filter(|g| !is_software_gpu(g))
-        .filter_map(|g| gpu_score(g).map(|s| (s, g)))
-        .max_by_key(|(s, _)| *s);
-    let best_gpu = best_gpu_entry.map(|(s, _)| s);
+        .filter_map(|g| gpu_score_range(g).map(|r| (r, g)))
+        .max_by_key(|((min, max), _)| (*min, min == max, *max));
+    let best_gpu = best_gpu_entry.map(|(r, _)| r);
     let display_gpu = best_gpu_entry
         .map(|(_, g)| clean_gpu_name(g))
         .or_else(|| {
@@ -732,11 +747,13 @@ pub fn check(rows: &[Requirement], pc: &ThisPc) -> Option<PcCheck> {
             let (have, at_minimum, at_recommended) = match kind {
                 PartKind::Memory => {
                     let have = (pc.memory_bytes > 0).then_some(pc.memory_bytes / (1024 * 1024));
-                    // A computer sold with 8 GB reports a little less.
+                    // Firmware and iGPU UMA carve-outs leave slightly less usable RAM than nominal.
                     let level = |need: Option<&String>| match need {
                         None => Fit::NotGiven,
                         Some(need) => match (have, memory_mib(need)) {
-                            (Some(h), Some(n)) if h + 512 >= n => Fit::Meets,
+                            (Some(h), Some(n)) if h.saturating_add((n / 12).max(512)) >= n => {
+                                Fit::Meets
+                            }
                             (Some(_), Some(_)) => Fit::Short,
                             _ => Fit::Unknown,
                         },
@@ -749,8 +766,8 @@ pub fn check(rows: &[Requirement], pc: &ThisPc) -> Option<PcCheck> {
                 }
                 PartKind::Graphics => (
                     display_gpu.clone(),
-                    fit(best_gpu, minimum.as_deref(), gpu_score),
-                    fit(best_gpu, recommended.as_deref(), gpu_score),
+                    fit_range(best_gpu, minimum.as_deref(), gpu_score),
+                    fit_range(best_gpu, recommended.as_deref(), gpu_score),
                 ),
                 PartKind::Processor => {
                     let have = cpu_score(&pc.cpu);

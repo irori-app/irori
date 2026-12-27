@@ -26,7 +26,7 @@ use irori_ui::surface::hairline_color;
 
 use super::super::custom::capsule_text_input;
 use super::super::ui::{neutral_pill, semantic_pill};
-use super::AddSourceDialog;
+use super::{AddSourceDialog, FieldError};
 use crate::common::{PILL, capsule_select, muted_xs, notify_error, notify_success};
 
 impl AddSourceDialog {
@@ -69,6 +69,7 @@ impl AddSourceDialog {
                 return;
             };
             if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.portable_error = None;
                 this.portable_dir.update(cx, |s, cx| {
                     s.set_value(dir.display().to_string(), window, cx)
                 });
@@ -95,6 +96,7 @@ impl AddSourceDialog {
                 return;
             };
             if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.portable_error = None;
                 this.portable_program.update(cx, |s, cx| {
                     s.set_value(path.display().to_string(), window, cx)
                 });
@@ -235,6 +237,7 @@ impl AddSourceDialog {
         let Some(engine_id) = self.selected_portable_engine_id(cx) else {
             return;
         };
+        self.portable_error = None;
         let program = PathBuf::from(self.portable_program.read(cx).value().trim());
         let version = {
             let v = self.portable_version.read(cx).value().trim().to_string();
@@ -268,12 +271,15 @@ impl AddSourceDialog {
                         );
                     }
                     Err(e) => {
-                        notify_error(
-                            t("manage.emulators.source.portable.adopt_failed"),
-                            &e,
-                            window,
-                            cx,
-                        );
+                        this.portable_error = FieldError::from_error(&e);
+                        if this.portable_error.is_none() {
+                            notify_error(
+                                t("manage.emulators.source.portable.adopt_failed"),
+                                &e,
+                                window,
+                                cx,
+                            );
+                        }
                         cx.notify();
                     }
                 }
@@ -508,6 +514,7 @@ impl AddSourceDialog {
                         capsule_text_input(&self.portable_preserve, self.saving, window, cx),
                     ))),
             )
+            .children(self.portable_error.as_ref().map(|error| error.render(cx)))
             .when(!chips_list.is_empty(), |col| {
                 col.child(Self::field(
                     t("manage.emulators.source.portable.protected"),
@@ -554,3 +561,6 @@ impl AddSourceDialog {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

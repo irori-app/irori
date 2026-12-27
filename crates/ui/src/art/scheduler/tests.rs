@@ -121,7 +121,7 @@ fn prune_stale_never_cancels_ambient_or_physical_jobs() {
 
 #[test]
 fn failure_tracker_cools_down_transient_and_blocks_permanent() {
-    let mut tracker: FailureTracker<&str> = FailureTracker::new();
+    let mut tracker: FailureTracker<&str> = FailureTracker::default();
     let t0 = Instant::now();
 
     tracker.record("missing", true, t0);
@@ -143,4 +143,24 @@ fn failure_tracker_cools_down_transient_and_blocks_permanent() {
     let t2 = t1 + TRANSIENT_COOLDOWN;
     tracker.record("rate-limited", false, t2);
     assert!(tracker.is_blocked(&"rate-limited", t2 + Duration::from_secs(3600)));
+}
+
+#[test]
+fn scheduler_shrinks_burst_tables_when_drained() {
+    let sched = ArtScheduler::new(4);
+    let ids: Vec<u64> = (0..80)
+        .map(|i| sched.register(thumb_key(&format!("burst-{i}")), ArtPriority::Visible, 1))
+        .collect();
+    {
+        let s = sched.state.lock();
+        assert!(s.registered.capacity() > 32);
+        assert!(s.by_key.capacity() > 32);
+    }
+    for id in ids {
+        sched.complete_without_download(id);
+    }
+    let s = sched.state.lock();
+    assert_eq!(s.registered.capacity(), 0);
+    assert_eq!(s.by_key.capacity(), 0);
+    assert_eq!(s.waiters.capacity(), 0);
 }

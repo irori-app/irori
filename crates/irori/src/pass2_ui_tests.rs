@@ -189,27 +189,32 @@ fn pass2_shell_sidebar_collapses_below_narrow_window_rem_and_on_inner_nav(cx: &m
         WIDTH_REM * rem
     );
 
-    // Stores, WineManager, and Emulators keep the sidebar expanded in wide windows;
-    // Settings still auto-collapses to avoid double sidebars.
-    for route in [Route::Stores, Route::WineManager, Route::Emulators] {
+    // Stores keeps the outer sidebar expanded in wide windows; WineManager,
+    // Emulators, and Settings render SettingsView (which has its own inner
+    // navigation sidebar) and therefore auto-collapse the outer sidebar.
+    cx.update(|cx| nav::navigate(Route::Stores, cx));
+    redraw(cx, wide);
+    let (w_stores, rem_stores) = sidebar_width_and_rem(cx, wide);
+    assert!(
+        (w_stores - WIDTH_REM * rem_stores).abs() < 2.0,
+        "Stores should keep sidebar expanded at {} px, got {w_stores} px",
+        WIDTH_REM * rem_stores
+    );
+
+    for route in [
+        Route::WineManager,
+        Route::Emulators,
+        Route::Settings("general".into()),
+    ] {
         cx.update(|cx| nav::navigate(route.clone(), cx));
         redraw(cx, wide);
-        let (w_route, rem_route) = sidebar_width_and_rem(cx, wide);
+        let (w_inner, rem_inner) = sidebar_width_and_rem(cx, wide);
         assert!(
-            (w_route - WIDTH_REM * rem_route).abs() < 2.0,
-            "{route:?} should keep sidebar expanded at {} px, got {w_route} px",
-            WIDTH_REM * rem_route
+            (w_inner - COLLAPSED_REM * rem_inner).abs() < 2.0,
+            "{route:?} should auto-collapse sidebar to {} px, got {w_inner} px",
+            COLLAPSED_REM * rem_inner
         );
     }
-
-    cx.update(|cx| nav::navigate(Route::Settings("general".into()), cx));
-    redraw(cx, wide);
-    let (w_settings, rem_settings) = sidebar_width_and_rem(cx, wide);
-    assert!(
-        (w_settings - COLLAPSED_REM * rem_settings).abs() < 2.0,
-        "Settings route should auto-collapse sidebar to {} px, got {w_settings} px",
-        COLLAPSED_REM * rem_settings
-    );
 
     // Returning to Library restores the expanded sidebar in the wide window.
     cx.update(|cx| nav::navigate(Route::Library, cx));
@@ -460,4 +465,278 @@ fn pass2_shell_palette_opens_closes_and_dispatches_toggle_sidebar(cx: &mut TestA
     cx.dispatch_keystroke(shell_handle, Keystroke::parse("escape").expect("escape"));
     redraw(cx, shell_handle);
     assert!(!cx.read(irori_ui::tour::running));
+}
+
+#[gpui_kit::test]
+fn desktop_gamepad_hint_bar_global_pointer_clear_and_modal_back(cx: &mut TestAppContext) {
+    let _tour_guard = lock_tour_test();
+    let (backend, _) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.sidebar_collapsed = false;
+        s.controller.desktop_navigation = true;
+    });
+    cx.update(init_shell_features);
+
+    let shell_handle = open_shell(1440.0, 900.0, cx);
+    cx.update(|cx| nav::navigate(Route::Library, cx));
+    redraw(cx, shell_handle);
+    let mut vcx = VisualTestContext::from_window(shell_handle, cx);
+    vcx.run_until_parked();
+
+    // 1. Desktop hint bar is hidden until controller input activates it.
+    assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
+
+    vcx.update(|_, cx| {
+        irori_ui::controller_hint::set_active(irori_ui::controller_hint::HintFamily::Xbox, cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("desktop-controller-hints").is_some(),
+        "desktop controller hint bar should show on Library when pad is active"
+    );
+
+    // 2. Navigating to Settings keeps the desktop hint bar visible.
+    vcx.update(|_, cx| nav::navigate(Route::Settings("general".into()), cx));
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(
+        vcx.debug_bounds("desktop-controller-hints").is_some(),
+        "desktop controller hint bar should show on Settings when pad is active"
+    );
+
+    // 3. Focusing into Settings with pad D-pad Down lands in Content; verify
+    //    SettingsView's inner Content bounds override AppShell's outer pane
+    //    bounds so right-stick scroll_target aims inside the right Content pane
+    //    (not the combined SubNav+Content center), and moving Left aims at SubNav.
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Down,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let content_scroll = vcx.update(irori_ui::focus_zones::scroll_target);
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Left,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let subnav_scroll = vcx.update(irori_ui::focus_zones::scroll_target);
+    assert!(
+        subnav_scroll.x < px(400.),
+        "SubNav focus should target Settings SubNav rail, got x={:?}",
+        subnav_scroll.x
+    );
+    // At 1440px wide with collapsed sidebar (~76px) + 15rem SubNav (~270px),
+    // the combined outer pane center is ~758px while the inner Content pane
+    // center is ~893px.
+    assert!(
+        content_scroll.x > px(820.),
+        "Content focus must target inner Settings Content pane (not clobbered outer shell center ~758px), got x={:?}",
+        content_scroll.x
+    );
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Right,
+            window,
+            cx,
+        );
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Menu,
+            window,
+            cx,
+        );
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Back,
+            window,
+            cx,
+        );
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        vcx.read(|cx| navigator(cx).read(cx).current().section()),
+        "settings",
+        "Back should close Command Palette before navigating back"
+    );
+
+    // 4. Pressing GamepadInput::Back again navigates back to Library.
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Back,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read(|cx| navigator(cx).read(cx).current().section()),
+        "library"
+    );
+
+    // 5. Real mouse movement clears the desktop hint bar globally via PointerActivity.
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position: gpui_kit::point(px(240.), px(240.)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        !vcx.read(|cx| irori_ui::controller_hint::current(cx).active),
+        "PointerActivity must clear controller hints globally on mouse motion"
+    );
+    assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
+}
+
+#[cfg(all(feature = "feature-wine", feature = "feature-emulators"))]
+#[gpui_kit::test]
+fn global_shortcuts_survive_ctrl4_wine_manager_transition_from_focused_general_switch(
+    cx: &mut TestAppContext,
+) {
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.reduce_motion = true;
+    });
+    cx.update(|cx| {
+        init_shell_features(cx);
+        irori_wine::init(cx);
+        irori_emulators::init(cx);
+    });
+
+    let handle = open_shell(1280.0, 800.0, cx);
+
+    // Jump straight to a General switch (mirrors Ctrl+K -> "Start maximized" -> Enter),
+    // which focuses the switch inside SettingsView's General form.
+    cx.update(|cx| {
+        nav::navigate(Route::Settings("field:iroriUi.startMaximized".into()), cx);
+    });
+    redraw(cx, handle);
+
+    let key = |stroke: &str| {
+        let bound = if cfg!(target_os = "macos") {
+            stroke.replacen("ctrl-", "cmd-", 1)
+        } else {
+            stroke.to_owned()
+        };
+        Keystroke::parse(&bound).unwrap_or_else(|e| panic!("parse {bound}: {e}"))
+    };
+
+    // Press Ctrl+4 (GoWine) to switch from focused General switch to WineManager.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-4"), cx);
+    })
+    .expect("dispatch ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::WineManager,
+        "Ctrl+4 from focused General switch must navigate to Route::WineManager"
+    );
+
+    // Press Ctrl+K (OpenPalette): focus must still live inside AppShell's key_context.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-4");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog"),
+        "Ctrl+K must still open Command Palette after Ctrl+4 transitions to WineManager"
+    );
+
+    // Dismiss palette with Escape and verify Ctrl+7 (GoEmulators) also works.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("escape"), cx);
+    })
+    .expect("dispatch escape");
+    redraw(cx, handle);
+    assert!(
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette closed")
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-7"), cx);
+    })
+    .expect("dispatch ctrl-7 after ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Emulators,
+        "Ctrl+7 must still navigate to Route::Emulators after Ctrl+4"
+    );
+
+    // Also verify Ctrl+2 (Downloads) -> Ctrl+3 (Stores) -> Ctrl+K keeps focus
+    // inside AppShell across route transitions outside SettingsView.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-2"), cx);
+    })
+    .expect("dispatch ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Downloads,
+        "Ctrl+2 must navigate to Route::Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-3"), cx);
+    })
+    .expect("dispatch ctrl-3 after ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Stores,
+        "Ctrl+3 must still navigate to Route::Stores after Ctrl+2 Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-3");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog after ctrl-3"),
+        "Ctrl+K must still open Command Palette after Ctrl+2 -> Ctrl+3"
+    );
 }

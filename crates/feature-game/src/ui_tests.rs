@@ -484,6 +484,7 @@ fn import_instead_transitions_from_install_to_import_dialog(cx: &mut TestAppCont
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("install-sheet").is_some());
+    assert!(vcx.debug_bounds("install-source-gog:1207658924").is_none());
     let import_btn = vcx
         .debug_bounds("import-instead")
         .expect("import button should be visible in install mode");
@@ -825,6 +826,7 @@ fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let hltb = crate::HowLongToBeat {
         main: Some(11.),
         main_extra: Some(14.),
@@ -838,7 +840,12 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
         known_fixes: vec!["Winetricks: vcrun2019".into()],
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    b.settings.update_app(|s| {
+        s.ui.show_game_page_compat_badges = true;
+        s.ui.hidden_detail_rows.clear();
+    });
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     let expected = [
@@ -912,6 +919,7 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn compat_tab_hidden_when_only_hero_and_hltb_data_exist(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let compat = crate::CompatibilityInfo {
         protondb_tier: Some("Gold".into()),
         protondb_url: Some("https://www.protondb.com/app/1091500".into()),
@@ -924,7 +932,10 @@ fn compat_tab_hidden_when_only_hero_and_hltb_data_exist(cx: &mut TestAppContext)
         }),
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    b.settings
+        .update_app(|s| s.ui.show_game_page_compat_badges = true);
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("hero-badge-protondb").is_some());
@@ -1510,6 +1521,7 @@ fn focus_install_setup_updates_after_sideload_executable_directory_change(cx: &m
 
 #[gpui_kit::test]
 fn predownload_hero_shows_anticheat_and_pc_check_badges_and_jumps_to_tabs(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let mut ac = crate::AnticheatReport::new(crate::AnticheatStatus::Supported);
     ac.anticheats = vec!["Easy Anti-Cheat".into()];
     let compat = crate::CompatibilityInfo {
@@ -1518,7 +1530,10 @@ fn predownload_hero_shows_anticheat_and_pc_check_badges_and_jumps_to_tabs(cx: &m
         anticheat: Some(ac),
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, test_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, test_game().id(), compat);
+    b.settings
+        .update_app(|s| s.ui.show_game_page_compat_badges = true);
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     for _ in 0..20 {
         settle();
@@ -1633,4 +1648,409 @@ fn install_modal_shows_anticheat_badge_and_collapsible_requirements(cx: &mut Tes
         vcx.debug_bounds("install-requirements-body").is_none(),
         "clicking install-requirements-toggle again must collapse the table"
     );
+}
+
+#[gpui_kit::test]
+fn install_source_switches_only_the_current_install(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _ = test_root();
+    let game = |runner, app: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(runner),
+                app_name: app.into(),
+                title: "Multi Store Install Test".into(),
+                installable: true,
+                platforms: vec![InstallPlatform::Windows],
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let a = game(Runner::Gog, "picker-gog");
+    let b = game(Runner::Legendary, "picker-epic");
+    let steam = game(Runner::Steam, "picker-steam");
+    let external = steam.id();
+    let from = a.id();
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(FakeStore { game: a }) as DynStore,
+            Arc::new(FakeStore { game: b }) as DynStore,
+            Arc::new(FakeStore { game: steam }) as DynStore,
+        ]
+    })
+    .expect("backend");
+    for _ in 0..400 {
+        if backend.library().copies_of(&from).len() == 3 {
+            break;
+        }
+        settle();
+    }
+    assert_eq!(backend.library().copies_of(&from).len(), 3);
+    let original = backend.library().entry_of(&from).map(|g| g.id());
+    let shared = backend.clone();
+    let (handle, _page) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                irori_ui::BackendTask::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(from.clone(), window, cx))
+        })
+        .expect("window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| crate::open_install_sheet(from.clone(), window, cx));
+    settle();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("install-source-gog:picker-gog").is_some());
+    let trigger = vcx
+        .debug_bounds("install-source-gog:picker-gog")
+        .expect("source selector");
+    vcx.simulate_click(trigger.center(), gpui_kit::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("down enter");
+    settle();
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("install-source-legendary:picker-epic")
+            .is_some()
+    );
+    assert_eq!(original, backend.library().entry_of(&from).map(|g| g.id()));
+    vcx.update(|window, cx| window.close_dialog(cx));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    vcx.update(|window, cx| crate::open_install_sheet(external, window, cx));
+    vcx.run_until_parked();
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    // The client chooser slides down on wall time. Measure the GOG button in
+    // its resting position so a click cannot land on a different store.
+    std::thread::sleep(*gpui_kit::component::dialog::ANIMATION_DURATION);
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let gog = vcx
+        .debug_bounds("install-client-gog:picker-gog")
+        .expect("choice before opening Steam");
+    vcx.simulate_click(gog.center(), gpui_kit::Modifiers::none());
+    settle();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("install-client-gog:picker-gog").is_none());
+    assert!(vcx.debug_bounds("install-source-gog:picker-gog").is_some());
+    assert_eq!(original, backend.library().entry_of(&from).map(|g| g.id()));
+}
+
+#[gpui_kit::test]
+fn play_button_label_never_truncates_in_hero_sticky_or_drawer(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, FontWeight, Pixels, WindowBounds, point, px, size};
+    use irori_ui::hooks::GamePanel;
+
+    cx.executor().allow_parking();
+    let b = backend();
+    let id = GameId::new(Runner::Legendary, "installed-quest");
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                irori_ui::BackendTask::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+
+    let measure_play = |vcx: &mut VisualTestContext, scale_rem: f32| -> Pixels {
+        vcx.update(|window, _| {
+            let label = irori_ui::i18n::t("game.action.play");
+            let font_size = window.rem_size() * scale_rem;
+            let mut style = window.text_style();
+            style.font_weight = FontWeight::EXTRA_BOLD;
+            let run = style.to_run(label.len());
+            window
+                .text_system()
+                .shape_line(label, font_size, &[run], None)
+                .width
+        })
+    };
+
+    // 1. Hero across desktop (1280x800), minimum (800x540), and tight (520x540) widths.
+    for (w, h) in [(1280.0_f32, 800.0_f32), (800.0, 540.0), (520.0, 540.0)] {
+        let open_id = id.clone();
+        let (handle, _page) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(w), px(h)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| GamePage::new(open_id, window, cx)),
+            )
+            .expect("open hero window")
+        });
+        settle();
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .expect("draw hero");
+            cx.run_until_parked();
+        }
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        let unclipped = measure_play(&mut vcx, 1.0);
+        let pill = vcx
+            .debug_bounds("primary-action-pill")
+            .expect("hero primary-action-pill");
+        let label = vcx
+            .debug_bounds("primary-action-label")
+            .expect("hero primary-action-label");
+        let trigger = vcx
+            .debug_bounds("game-more-trigger")
+            .expect("hero split chevron");
+        assert!(
+            label.size.width >= unclipped - px(0.5),
+            "hero {w}x{h}: Play label ({:?}) must not truncate below unclipped width ({unclipped:?})",
+            label.size.width
+        );
+        assert!(
+            trigger.left() >= pill.right() - px(1.0),
+            "hero {w}x{h}: split chevron ({trigger:?}) must not overlap Play pill ({pill:?})"
+        );
+    }
+
+    // 2. Sticky bar on a narrow 800x540 window once scrolled past the hero header.
+    {
+        let open_id = id.clone();
+        let (handle, _page) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(800.), px(540.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| GamePage::new(open_id, window, cx)),
+            )
+            .expect("open sticky window")
+        });
+        settle();
+        cx.run_until_parked();
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        let banner = vcx
+            .debug_bounds("game-hero-banner")
+            .expect("game-hero-banner");
+        for _ in 0..3 {
+            vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+                position: banner.center(),
+                delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-600.))),
+                modifiers: Default::default(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+            });
+            vcx.run_until_parked();
+        }
+        let unclipped_compact = measure_play(&mut vcx, 0.875);
+        let label = vcx
+            .debug_bounds("primary-action-label")
+            .expect("sticky primary-action-label");
+        assert!(
+            label.top() < px(80.),
+            "expected sticky bar Play label near top of window, got {label:?}"
+        );
+        assert!(
+            label.size.width >= unclipped_compact - px(0.5),
+            "sticky bar Play label ({:?}) must not truncate below unclipped width ({unclipped_compact:?})",
+            label.size.width
+        );
+    }
+
+    // 3. Grid Drawer at its minimum column width (22 rem).
+    {
+        let open_id = id.clone();
+        let (handle, _page) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(352.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    cx.new(|cx| GamePage::embedded(open_id, GamePanel::Drawer, window, cx))
+                },
+            )
+            .expect("open drawer window")
+        });
+        settle();
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .expect("draw drawer");
+            cx.run_until_parked();
+        }
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        let unclipped = measure_play(&mut vcx, 1.0);
+        let pill = vcx
+            .debug_bounds("primary-action-pill")
+            .expect("drawer primary-action-pill");
+        let label = vcx
+            .debug_bounds("primary-action-label")
+            .expect("drawer primary-action-label");
+        let trigger = vcx
+            .debug_bounds("game-more-trigger")
+            .expect("drawer split chevron");
+        assert!(
+            label.size.width >= unclipped - px(0.5),
+            "drawer Play label ({:?}) must not truncate below unclipped width ({unclipped:?})",
+            label.size.width
+        );
+        assert!(
+            trigger.left() >= pill.right() - px(1.0),
+            "drawer split chevron ({trigger:?}) must sit beside Play pill ({pill:?})"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (b, handle, page) = open_page(cx, test_game().id());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Offline);
+    vcx.update(|w, cx| {
+        page.update(cx, |p, cx| {
+            p.set_compat_failed_for_test("offline");
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-offline").is_some(),
+        "offline HLTB failure must show neutral dash"
+    );
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-search-failed").is_none(),
+        "offline HLTB failure must not show search-failed error copy"
+    );
+
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Online);
+    for _ in 0..40 {
+        if b.is_online() {
+            break;
+        }
+        settle();
+    }
+    assert!(
+        b.is_online(),
+        "Online network mode should mark backend online before redraw"
+    );
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("focus-bento-hltb-search-failed").is_some(),
+        "online HLTB failure should still report search-failed copy"
+    );
+    b.settings
+        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Auto);
+}
+
+#[gpui_kit::test]
+fn page_backdrop_art_unifies_on_hero_art_across_modes(cx: &mut TestAppContext) {
+    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_ui::hooks::GamePanel;
+
+    cx.update(gpui_kit::init);
+    let game = GameInfo {
+        art_background: Some("hero.jpg".into()),
+        art_wide: Some("wide.jpg".into()),
+        art_cover: Some("cover.jpg".into()),
+        ..Default::default()
+    };
+    let mut ui = UiPrefs {
+        library_info_panel_solid: false,
+        library_background: LibraryBackground::GameArt,
+        library_background_strength: 60,
+        ..Default::default()
+    };
+
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(None, &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Drawer), &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+    });
+
+    ui.library_info_panel_solid = true;
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Drawer), &game, &ui, cx),
+            None
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx),
+            None
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(None, &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+    });
+
+    ui.library_info_panel_solid = false;
+    ui.library_background = LibraryBackground::Picture;
+    ui.library_background_picture = "/tmp/bg.png".into();
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx).as_deref(),
+            Some("file:///tmp/bg.png")
+        );
+    });
+
+    ui.library_background = LibraryBackground::None;
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx),
+            None
+        );
+    });
 }

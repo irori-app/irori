@@ -1,9 +1,12 @@
 //! Release asset classification and platform/architecture selection.
 
+use serde::{Deserialize, Serialize};
+
 use crate::catalog::BootKind;
 
 /// Target operating system of a release asset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Os {
     Linux,
     Windows,
@@ -74,35 +77,50 @@ pub struct PickedAsset<'a> {
     pub kind: AssetKind,
 }
 
+fn ends_with_ci(s: &str, suffix: &str) -> bool {
+    s.len() >= suffix.len()
+        && s.as_bytes()
+            .get(s.len() - suffix.len()..)
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix.as_bytes()))
+}
+
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    !n.is_empty() && h.len() >= n.len() && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
 /// Classify a release file name into its packaging format.
 pub fn classify_asset(name: &str, boot_kind: Option<BootKind>) -> AssetKind {
-    let low = name.to_ascii_lowercase();
-    if low.ends_with(".zip") {
+    if ends_with_ci(name, ".zip") {
         AssetKind::Zip
-    } else if low.ends_with(".tar.gz") || low.ends_with(".tgz") {
+    } else if ends_with_ci(name, ".tar.gz") || ends_with_ci(name, ".tgz") {
         AssetKind::TarGz
-    } else if low.ends_with(".tar.xz") || low.ends_with(".txz") {
+    } else if ends_with_ci(name, ".tar.xz") || ends_with_ci(name, ".txz") {
         AssetKind::TarXz
-    } else if low.ends_with(".tar.zst") || low.ends_with(".tzst") {
+    } else if ends_with_ci(name, ".tar.zst") || ends_with_ci(name, ".tzst") {
         AssetKind::TarZst
-    } else if low.ends_with(".tar.bz2") || low.ends_with(".tbz2") || low.ends_with(".tbz") {
+    } else if ends_with_ci(name, ".tar.bz2")
+        || ends_with_ci(name, ".tbz2")
+        || ends_with_ci(name, ".tbz")
+    {
         AssetKind::TarBz2
-    } else if low.ends_with(".tar") {
+    } else if ends_with_ci(name, ".tar") {
         AssetKind::Tar
-    } else if low.ends_with(".7z") {
+    } else if ends_with_ci(name, ".7z") {
         AssetKind::SevenZ
-    } else if low.ends_with(".rar") {
+    } else if ends_with_ci(name, ".rar") {
         AssetKind::Rar
-    } else if low.ends_with(".appimage") {
+    } else if ends_with_ci(name, ".appimage") {
         AssetKind::AppImage
-    } else if low.ends_with(".dmg") {
+    } else if ends_with_ci(name, ".dmg") {
         AssetKind::Dmg
-    } else if low.ends_with(".flatpak") {
+    } else if ends_with_ci(name, ".flatpak") {
         AssetKind::Flatpak
-    } else if low.ends_with(".msi") {
+    } else if ends_with_ci(name, ".msi") {
         AssetKind::WindowsInstaller
-    } else if low.ends_with(".exe") {
-        if boot_kind == Some(BootKind::Installer) || looks_like_installer(&low) {
+    } else if ends_with_ci(name, ".exe") {
+        if boot_kind == Some(BootKind::Installer) || looks_like_installer(name) {
             AssetKind::WindowsInstaller
         } else {
             AssetKind::PortableExe
@@ -112,8 +130,8 @@ pub fn classify_asset(name: &str, boot_kind: Option<BootKind>) -> AssetKind {
     }
 }
 
-fn looks_like_installer(low: &str) -> bool {
-    low.contains("setup") || low.contains("install") || low.contains("installer")
+fn looks_like_installer(name: &str) -> bool {
+    contains_ascii_ci(name, "setup") || contains_ascii_ci(name, "install")
 }
 
 /// Non-game sidecar files ignored during heuristic selection.
@@ -162,18 +180,20 @@ fn contains_word(haystack: &str, needle: &str) -> bool {
     false
 }
 
-/// Case-insensitive glob matching supporting `*` and `?` without regex allocations.
+/// Case-insensitive glob matching supporting `*` and `?` without heap allocations.
 pub fn glob_matches(pattern: &str, text: &str) -> bool {
-    let p: Vec<u8> = pattern.bytes().map(|b| b.to_ascii_lowercase()).collect();
-    let t: Vec<u8> = text.bytes().map(|b| b.to_ascii_lowercase()).collect();
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
     let (mut pi, mut ti) = (0usize, 0usize);
     let (mut star_p, mut star_t) = (None, 0usize);
 
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == b'?' || p[pi] == t[ti]) {
+    while let Some(&tb) = t.get(ti) {
+        if let Some(&pb) = p.get(pi)
+            && (pb == b'?' || pb.eq_ignore_ascii_case(&tb))
+        {
             pi += 1;
             ti += 1;
-        } else if pi < p.len() && p[pi] == b'*' {
+        } else if p.get(pi) == Some(&b'*') {
             star_p = Some(pi);
             pi += 1;
             star_t = ti;
@@ -185,7 +205,7 @@ pub fn glob_matches(pattern: &str, text: &str) -> bool {
             return false;
         }
     }
-    while pi < p.len() && p[pi] == b'*' {
+    while p.get(pi) == Some(&b'*') {
         pi += 1;
     }
     pi == p.len()
@@ -204,29 +224,33 @@ pub fn pick_asset<'a>(
     boot_kind: Option<BootKind>,
 ) -> Option<PickedAsset<'a>> {
     if let Some(pat) = pattern.map(str::trim).filter(|s| !s.is_empty()) {
-        let mut matched: Vec<PickedAsset<'a>> = assets
-            .iter()
-            .filter(|a| glob_matches(pat, &a.name))
-            .map(|asset| PickedAsset {
-                asset,
-                kind: classify_asset(&asset.name, boot_kind),
-            })
-            .filter(|p| p.kind != AssetKind::Unsupported)
-            .collect();
-        if !matched.is_empty() {
-            matched.sort_by_key(|p| std::cmp::Reverse(arch_score(&p.asset.name, arch)));
-            return matched.into_iter().next();
+        let mut best: Option<(i32, PickedAsset<'a>)> = None;
+        for asset in assets {
+            if !glob_matches(pat, &asset.name) {
+                continue;
+            }
+            let kind = classify_asset(&asset.name, boot_kind);
+            if kind == AssetKind::Unsupported {
+                continue;
+            }
+            let score = arch_score(&asset.name, arch);
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
+                best = Some((score, PickedAsset { asset, kind }));
+            }
+        }
+        if let Some((_, picked)) = best {
+            return Some(picked);
         }
     }
 
     let mut best: Option<(i32, PickedAsset<'a>)> = None;
     for asset in assets {
-        let low = asset.name.to_ascii_lowercase();
-        if is_ignored_extra(&low) {
-            continue;
-        }
         let kind = classify_asset(&asset.name, boot_kind);
         if kind == AssetKind::Unsupported {
+            continue;
+        }
+        let low = asset.name.to_ascii_lowercase();
+        if is_ignored_extra(&low) {
             continue;
         }
         let Some(score) = score_asset(&low, kind, os, arch) else {
@@ -241,12 +265,16 @@ pub fn pick_asset<'a>(
 
 fn arch_score(name: &str, arch: Arch) -> i32 {
     let low = name.to_ascii_lowercase();
-    let is_arm = contains_word(&low, "arm64") || contains_word(&low, "aarch64");
-    let is_x64 = contains_word(&low, "x64")
-        || contains_word(&low, "x86_64")
-        || contains_word(&low, "amd64")
-        || contains_word(&low, "win64");
-    let is_universal = contains_word(&low, "universal");
+    arch_score_lower(&low, arch)
+}
+
+fn arch_score_lower(low: &str, arch: Arch) -> i32 {
+    let is_arm = contains_word(low, "arm64") || contains_word(low, "aarch64");
+    let is_x64 = contains_word(low, "x64")
+        || contains_word(low, "x86_64")
+        || contains_word(low, "amd64")
+        || contains_word(low, "win64");
+    let is_universal = contains_word(low, "universal");
     match arch {
         Arch::X64 => {
             if is_arm && !is_universal {
@@ -376,7 +404,7 @@ fn score_asset(low: &str, kind: AssetKind, os: Os, arch: Arch) -> Option<i32> {
         }
     };
 
-    score += arch_score(low, arch);
+    score += arch_score_lower(low, arch);
     Some(score)
 }
 
@@ -440,5 +468,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(picked.kind, AssetKind::WindowsInstaller);
+    }
+
+    #[test]
+    fn explicit_glob_tie_keeps_first_matching_asset() {
+        let list = vec![
+            asset("Port-Linux-arm64.zip"),
+            asset("Port-Linux-x64-first.zip"),
+            asset("Port-Linux-x64-second.zip"),
+        ];
+        let picked =
+            pick_asset(&list, Some("Port-Linux-*.zip"), Os::Linux, Arch::X64, None).unwrap();
+        assert_eq!(picked.asset.name, "Port-Linux-x64-first.zip");
     }
 }

@@ -23,7 +23,7 @@ use irori_ui::models;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
-use crate::common::{backend_op, card, plain_tooltip};
+use crate::common::{backend_op, plain_tooltip};
 use crate::login::{open_account_login_dialog, open_login_dialog};
 use crate::stores::website_url_and_blurb;
 
@@ -31,7 +31,8 @@ use super::AccountsView;
 use super::importers::ExternalLauncher;
 use super::model::*;
 use super::widgets::{
-    FolderCardProps, card_header, card_title, inner_box, inner_row, render_folder_card, tip_wrap,
+    FolderCardProps, card, card_header, card_title, inner_box, inner_row, render_folder_card,
+    tip_wrap,
 };
 
 impl AccountsView {
@@ -55,41 +56,38 @@ impl AccountsView {
         let any_expired = card_data.expired.is_some()
             || card_data.accounts.iter().any(|a| a.expired.is_some())
             || xbox_live_expired;
-        let account_signed_in = card_data.accounts.iter().any(|a| a.signed_in);
+        let account_signed_in = card_data.accounts.iter().any(|a| a.signed_in)
+            || (!card_data.local && card_data.user.is_some());
         let steam_local_found = card_data.local_library_available();
+        let optional_local =
+            !card_data.local && runner.has_optional_account() && is_connected && !account_signed_in;
 
-        let state_pill = if card_data.disabled {
-            status_pill(t("manage.accounts.state.turned_off"), StatusTone::Muted, cx)
-        } else if any_expired {
-            status_pill(t("manage.accounts.state.expired"), StatusTone::Warning, cx)
-        } else if account_signed_in
-            || card_data.xbox_live_connected
-            || (!card_data.local && card_data.user.is_some())
-        {
-            status_pill(
-                t("manage.accounts.state.signed_in"),
-                StatusTone::Connected,
-                cx,
-            )
-        } else if steam_local_found {
-            status_pill(t("manage.accounts.state.local"), StatusTone::Local, cx)
-        } else if card_data.local && card_data.steam_local {
-            status_pill(t("manage.accounts.state.not_found"), StatusTone::Muted, cx)
-        } else {
-            status_pill(
-                t("manage.accounts.state.disconnected"),
-                StatusTone::Muted,
-                cx,
-            )
-        };
+        let is_extension = matches!(runner, Runner::Extension(_));
+        let display_name = store_display_name(&runner, cx);
+        let state_pill = store_state_pill(
+            card_data,
+            any_expired,
+            account_signed_in,
+            steam_local_found,
+            optional_local,
+            cx,
+        );
 
         let steam_connected = runner == Runner::Steam && (steam_local_found || account_signed_in);
 
-        let blurb = website_url_and_blurb(runner.clone())
-            .map(|(_, b)| b)
-            .unwrap_or_else(|| t("manage.accounts.steam_available_hint"));
+        let blurb = if is_extension {
+            t("manage.accounts.extension_blurb")
+        } else {
+            website_url_and_blurb(runner.clone())
+                .map(|(_, b)| b)
+                .unwrap_or_else(|| t("manage.accounts.steam_available_hint"))
+        };
 
-        let open_store = render_storefront_buttons(runner.clone(), StorefrontStyle::Full, cx);
+        let open_store = if is_extension {
+            Some(Self::manage_addon_button(&runner))
+        } else {
+            render_storefront_buttons(runner.clone(), StorefrontStyle::Full, cx)
+        };
         let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
         let primary_cta = self.render_primary_cta(card_data, is_connected, disconnecting, cx);
 
@@ -136,6 +134,7 @@ impl AccountsView {
         let hero = hero::render_store_hero(
             hero::StoreHeroProps {
                 runner: runner.clone(),
+                display_name: display_name.clone(),
                 is_connected,
                 steam_connected,
                 state_pill,
@@ -156,15 +155,7 @@ impl AccountsView {
             cx,
         );
 
-        let unofficial_api_notice = match runner {
-            Runner::Psn => Some(("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))),
-            Runner::GameJolt => Some((
-                "gamejolt-unofficial-api-notice",
-                t("manage.accounts.gamejolt_notice"),
-            )),
-            _ => None,
-        }
-        .map(|(id, text)| status_banner(id.into(), IconName::Info, PillTone::Info, text, None, cx));
+        let unofficial_api_notice = store_notice(&runner, cx);
 
         if card_data.disabled {
             return v_flex()
@@ -177,7 +168,7 @@ impl AccountsView {
                         .p_4()
                         .child(div().text_sm().text_color(c.muted).child(t_args(
                             "manage.accounts.turned_off",
-                            &[("store", runner.store_name())],
+                            &[("store", display_name.as_ref())],
                         ))),
                 )
                 .into_any_element();
@@ -206,7 +197,7 @@ impl AccountsView {
                 .w_full()
                 .gap_4()
                 .child(self.render_install_folder_card(runner.clone(), &app, cx))
-                .children(self.render_store_extras(runner, &app, cx));
+                .children(self.render_store_extras(card_data, &app, cx));
             super::widgets::source_columns(library, settings).into_any_element()
         };
         v_flex()
@@ -216,6 +207,22 @@ impl AccountsView {
             .children(unofficial_api_notice)
             .child(body)
             .into_any_element()
+    }
+
+    fn manage_addon_button(runner: &Runner) -> AnyElement {
+        CapsuleBtn {
+            debug_id: Some(format!("manage-addon-{}", runner.id()).into()),
+            icon: Some(IconName::Puzzle),
+            label: Some(t("manage.accounts.manage_addon")),
+            on_click: Some(Box::new(|_, _, cx| {
+                irori_ui::nav::navigate(irori_ui::nav::Route::Settings("addons".into()), cx);
+            })),
+            ..CapsuleBtn::new(
+                ElementId::Name(format!("manage-addon-{}", runner.id()).into()),
+                CapsuleBtnVariant::Outline,
+            )
+        }
+        .into_any_element()
     }
 
     fn render_primary_cta(
@@ -238,6 +245,27 @@ impl AccountsView {
                 })),
                 ..CapsuleBtn::new(
                     ElementId::Name(format!("enable-{}", runner.id()).into()),
+                    CapsuleBtnVariant::Primary,
+                )
+            }
+            .into_any_element()
+        } else if matches!(runner, Runner::Extension(_)) && card_data.local {
+            let r = runner.clone();
+            let refreshing = self
+                .refreshing
+                .contains(&(runner.clone(), STORE_WIDE.into()))
+                || self.syncing_all;
+            CapsuleBtn {
+                debug_id: Some(format!("refresh-{}", runner.id()).into()),
+                icon: Some(IconName::RefreshCw),
+                label: Some(t("manage.accounts.refresh")),
+                loading: refreshing,
+                disabled: refreshing,
+                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                    this.refresh(r.clone(), STORE_WIDE.into(), window, cx)
+                }))),
+                ..CapsuleBtn::new(
+                    ElementId::Name(format!("refresh-{}", runner.id()).into()),
                     CapsuleBtnVariant::Primary,
                 )
             }
@@ -298,7 +326,7 @@ impl AccountsView {
         let _ = window;
         let runner = card_data.runner.clone();
         let c = UiColors::of(cx);
-        let radius = cx.theme().radius;
+        let radius = rems(crate::accounts::widgets::INSET_RADIUS_REM);
         let several = card_data.accounts.len() > 1;
         let explicit_default = app
             .store_default_accounts
@@ -511,10 +539,11 @@ impl AccountsView {
     ) -> AnyElement {
         let folder = PathBuf::from(app.install_folder(&runner));
         let is_custom = app.has_custom_install_folder(&runner);
+        let display_name = store_display_name(&runner, cx);
         let subtitle = if is_custom {
             t_args(
                 "manage.accounts.folder.custom_source",
-                &[("store", runner.store_name())],
+                &[("store", display_name.as_ref())],
             )
         } else {
             t("manage.accounts.folder.default_source")
@@ -548,10 +577,85 @@ impl AccountsView {
     }
 }
 
+fn store_state_pill(
+    card_data: &StoreCard,
+    any_expired: bool,
+    account_signed_in: bool,
+    steam_local_found: bool,
+    optional_local: bool,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    if card_data.disabled {
+        status_pill(t("manage.accounts.state.turned_off"), StatusTone::Muted, cx)
+    } else if any_expired {
+        status_pill(t("manage.accounts.state.expired"), StatusTone::Warning, cx)
+    } else if account_signed_in
+        || card_data.xbox_live_connected
+        || (!card_data.local && card_data.user.is_some())
+    {
+        status_pill(
+            t("manage.accounts.state.signed_in"),
+            StatusTone::Connected,
+            cx,
+        )
+    } else if matches!(card_data.runner, Runner::Extension(_)) && card_data.local {
+        status_pill(
+            t("manage.accounts.state.extension_active"),
+            StatusTone::Connected,
+            cx,
+        )
+    } else if steam_local_found || optional_local {
+        status_pill(t("manage.accounts.state.local"), StatusTone::Local, cx)
+    } else if card_data.local && card_data.steam_local {
+        status_pill(t("manage.accounts.state.not_found"), StatusTone::Muted, cx)
+    } else {
+        status_pill(
+            t("manage.accounts.state.disconnected"),
+            StatusTone::Muted,
+            cx,
+        )
+    }
+}
+
+fn store_notice(runner: &Runner, cx: &gpui_kit::App) -> Option<AnyElement> {
+    match runner {
+        Runner::Psn => Some(("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))),
+        Runner::GameJolt => Some((
+            "gamejolt-unofficial-api-notice",
+            t("manage.accounts.gamejolt_notice"),
+        )),
+        Runner::BattleNet => {
+            let app = &models(cx).settings.read(cx).app;
+            let text = if app.battlenet_services && app.battlenet_friends {
+                t("manage.accounts.battlenet_services_friends_notice")
+            } else if app.battlenet_services {
+                t("manage.accounts.battlenet_services_notice")
+            } else {
+                t("manage.accounts.battlenet_notice")
+            };
+            Some(("battlenet-account-safety-notice", text))
+        }
+        _ => None,
+    }
+    .map(|(id, text)| {
+        div()
+            .debug_selector(move || id.into())
+            .child(status_banner(
+                id.into(),
+                IconName::Info,
+                PillTone::Info,
+                text,
+                None,
+                cx,
+            ))
+            .into_any_element()
+    })
+}
+
 pub(super) mod aurelia;
 pub(crate) mod aurelia_login;
 pub(super) mod aurelia_session;
-mod extras;
+pub(super) mod extras;
 pub(super) mod hero;
 mod importer;
 mod steam;

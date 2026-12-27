@@ -683,6 +683,7 @@ fn the_art_picker_moves_through_pictures_with_the_arrows(cx: &mut TestAppContext
                 thumb: String::new(),
                 width: Some(600),
                 height: Some(900),
+                mime: None,
             },
         })
         .collect();
@@ -1194,8 +1195,8 @@ fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &m
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("sideload-panel-artwork").is_some());
-        assert!(vcx.debug_bounds("find-cover").is_some());
-        assert!(vcx.debug_bounds("find-background").is_some());
+        assert!(vcx.debug_bounds("preview-find-cover").is_some());
+        assert!(vcx.debug_bounds("preview-find-background").is_some());
     }
 
     // Missing again replays the flash with a new sequence number.
@@ -1213,7 +1214,9 @@ fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &m
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("sideload-panel-artwork").is_some());
-        let btn = vcx.debug_bounds("find-cover").expect("Find online button");
+        let btn = vcx
+            .debug_bounds("preview-find-cover")
+            .expect("Find online button");
         vcx.simulate_click(btn.center(), Default::default());
     }
     draw(window, cx);

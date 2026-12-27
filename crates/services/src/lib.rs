@@ -133,7 +133,7 @@ pub use achievements::{
 pub use app_update::{AppUpdateStatus, InstallKind, Release, SelfInstall, SystemPackageManager};
 pub use artwork_fill::{
     ArtworkFillKind, ArtworkFillProgress, ArtworkFillReport, ArtworkFillState, ArtworkFillSummary,
-    ArtworkUndoEntry, has_missing_artwork,
+    ArtworkReviewAction, ArtworkUndoEntry, has_missing_artwork,
 };
 pub use audio::{GameAudio, Volume, VolumeTarget};
 pub use backup_paths::Remap;
@@ -170,7 +170,7 @@ pub use prefixes::AffectedDefaultPrefixGame;
 pub use screenshots::{Screenshot, ScreenshotIndex};
 pub use scripts::{ScriptInstall, ScriptProgress, ScriptPrompt, ScriptRun};
 pub use self_update::SelfUpdateChannel;
-pub use sessions::Session;
+pub use sessions::{Session, SessionPrecision};
 pub use settings::SettingsService;
 pub use smart_categories::{
     AchievementStatus, CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule,
@@ -246,6 +246,9 @@ pub struct Inner {
     /// `Paused` state by `download_worker` and preserved by shortcut/Sunshine sync.
     pending_consent_extensions: RwLock<std::collections::HashSet<String>>,
     library: RwLock<Arc<LibrarySnapshot>>,
+    /// Serializes snapshot assembly and publication in `rebuild_library_inner`
+    /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
+    library_rebuild: Mutex<()>,
     downloads: Mutex<downloads::QueueState>,
     downloads_wake: Notify,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
@@ -287,7 +290,7 @@ pub struct Inner {
     /// network, the desktop or the system's settings.
     isolated: bool,
     sessions_adopted_tx: tokio::sync::watch::Sender<bool>,
-    extensions: extensions::ExtensionHost,
+    extensions: Arc<extensions::ExtensionHost>,
     auto_paused: AtomicBool,
     web_auto_paused: AtomicBool,
     screen_off_hold: AtomicBool,
@@ -414,7 +417,8 @@ impl Backend {
         ));
         let _guard = rt.enter();
         let bus = EventBus::new();
-        let settings = Arc::new(SettingsService::load(bus.clone()));
+        let extensions = Arc::new(extensions::ExtensionHost::default());
+        let settings = Arc::new(SettingsService::load(bus.clone(), extensions.clone()));
         if !isolated {
             settings.drive_network_policy();
         }
@@ -454,6 +458,7 @@ impl Backend {
             stores: RwLock::new(stores.into_iter().map(|s| (s.runner(), s)).collect()),
             pending_consent_extensions: RwLock::new(std::collections::HashSet::new()),
             library: RwLock::new(Arc::new(LibrarySnapshot::default())),
+            library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
             downloads_wake: Notify::new(),
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
@@ -480,7 +485,7 @@ impl Backend {
             interactive,
             isolated,
             sessions_adopted_tx: tokio::sync::watch::Sender::new(false),
-            extensions: extensions::ExtensionHost::default(),
+            extensions,
             auto_paused: AtomicBool::new(false),
             web_auto_paused: AtomicBool::new(false),
             screen_off_hold: AtomicBool::new(false),
@@ -502,7 +507,7 @@ impl Backend {
             gamedb: Default::default(),
             lutris: Default::default(),
             wikipedia: Default::default(),
-            screenscraper: Default::default(),
+            screenscraper: screenscraper::State::load(isolated),
             vndb: Default::default(),
             init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
@@ -524,6 +529,7 @@ impl Backend {
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
+        backend.register_launch_hook(Arc::new(games::ExtensionLaunchHook::default()));
         if !isolated && cfg!(windows) {
             let b = backend.clone();
             backend
@@ -964,7 +970,7 @@ impl Backend {
     /// Update the anticheat and known-fixes databases when their published
     /// checksums change (at most once per 24 hours when both cache files exist).
     pub(crate) async fn refresh_compat_data(&self) {
-        if cfg!(windows) || self.working_offline() {
+        if cfg!(windows) || !self.is_online() {
             return;
         }
         const TTL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -1099,6 +1105,9 @@ impl Backend {
             },
         };
         if self.online.swap(ok, Ordering::Relaxed) != ok {
+            if ok {
+                self.queue_scores(false);
+            }
             self.bus.emit(Event::Connectivity(ok));
         }
         ok
@@ -1416,6 +1425,7 @@ impl Backend {
     pub fn clear_volatile_caches(&self) {
         self.library().clear_search_index();
         steam_reception::clear_cache();
+        irori_media_hls::clear_volatile_caches();
         irori_extras::anticheat::clear_cache();
         irori_extras::known_fixes::clear_cache();
         irori_runtime::umu::clear_cache();

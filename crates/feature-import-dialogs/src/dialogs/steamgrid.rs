@@ -40,9 +40,9 @@ use parts::ellipsize_caption;
 pub use sources::shown;
 use sources::web_search_suffix;
 pub use sources::{
-    ART_PICKER_CONTEXT, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle, gamedb_images,
-    igdb_images, launchbox_images, lutris_images, pick_game, search_outcome, source_counts,
-    steam_images, step_cursor, vndb_images, web_search_query,
+    ART_PICKER_CONTEXT, ArtAnimationFilter, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle,
+    gamedb_images, igdb_images, launchbox_images, lutris_images, pick_game, search_outcome,
+    source_counts, steam_images, step_cursor, vndb_images, web_search_query,
 };
 pub(crate) use sources::{ArtKindExt, ArtSourceExt, art_kind_title};
 
@@ -91,6 +91,7 @@ pub struct ArtPicker {
     kind: ArtKind,
     sources: Sources,
     source: ArtSource,
+    pub(super) selection: Option<Entity<InputState>>,
     query: Entity<InputState>,
     sgdb_key_input: Entity<InputState>,
     saving_key: bool,
@@ -102,6 +103,9 @@ pub struct ArtPicker {
     captions: HashMap<String, SharedString>,
     _task: Option<Task<()>>,
     filter: Option<ArtSource>,
+    anim_filter: ArtAnimationFilter,
+    active_sgdb_game: Option<SgdbGame>,
+    hovered_tile: Option<usize>,
     sizes: HashMap<String, (u32, u32)>,
     _sizes_task: Option<Task<()>>,
     cursor: Option<usize>,
@@ -126,6 +130,7 @@ struct Sources {
     rom: Option<String>,
     launchbox_pc: bool,
     web_first: bool,
+    screenscraper: bool,
 }
 
 fn steam_supported(kind: ArtKind) -> bool {
@@ -147,6 +152,8 @@ impl ArtPicker {
             Sources {
                 key: backend(cx).cached_steamgrid_api_key(),
                 web_first: true,
+                screenscraper: backend(cx).settings.app().screenscraper.enabled
+                    && matches!(kind, ArtKind::Cover | ArtKind::Logo | ArtKind::Background),
                 ..Default::default()
             },
             window,
@@ -196,6 +203,7 @@ impl ArtPicker {
                 key,
                 steam_on: steam_supported(kind),
                 linked_steam_app,
+                screenscraper: app.screenscraper.enabled && lb_kind,
                 gamedb_on: gamedb_on && rom.is_none() && cover_or_bg,
                 igdb_on,
                 lutris_on: lutris_on && cover_or_bg,
@@ -255,6 +263,8 @@ impl ArtPicker {
     ) -> Self {
         let source = if sources.web_first {
             ArtSource::Web
+        } else if sources.rom.is_some() && sources.screenscraper {
+            ArtSource::All
         } else if sources.rom.is_some() {
             ArtSource::LaunchBox
         } else {
@@ -344,6 +354,7 @@ impl ArtPicker {
             sources,
             source,
             query,
+            selection: None,
             sgdb_key_input,
             saving_key: false,
             key_error: None,
@@ -352,6 +363,9 @@ impl ArtPicker {
             captions: HashMap::new(),
             _task: None,
             filter: None,
+            anim_filter: ArtAnimationFilter::All,
+            active_sgdb_game: None,
+            hovered_tile: None,
             sizes: HashMap::new(),
             _sizes_task: None,
             cursor: None,
@@ -378,6 +392,30 @@ impl ArtPicker {
         self.sync_filtered_indices();
     }
 
+    pub(super) fn set_anim_filter(
+        &mut self,
+        anim_filter: ArtAnimationFilter,
+        cx: &mut Context<Self>,
+    ) {
+        if self.anim_filter == anim_filter {
+            return;
+        }
+        self.anim_filter = anim_filter;
+        self.cursor = None;
+        if self.source == ArtSource::SteamGridDb
+            && let Some(game) = self.active_sgdb_game.clone()
+        {
+            self.load_images(game, cx);
+            return;
+        }
+        if self.source == ArtSource::All && anim_filter == ArtAnimationFilter::Animated {
+            self.search(cx);
+            return;
+        }
+        self.sync_filtered_indices();
+        cx.notify();
+    }
+
     fn sync_filtered_indices(&mut self) {
         self.filtered_indices.clear();
         if let Phase::Images(_, found) = &self.phase {
@@ -385,7 +423,10 @@ impl ArtPicker {
                 found
                     .iter()
                     .enumerate()
-                    .filter(|(_, item)| self.filter.is_none_or(|s| s == item.source))
+                    .filter(|(_, item)| {
+                        self.filter.is_none_or(|s| s == item.source)
+                            && self.anim_filter.matches(item)
+                    })
                     .map(|(ix, _)| ix),
             );
         }
@@ -394,6 +435,7 @@ impl ArtPicker {
     fn searchable(&self) -> Vec<ArtSource> {
         let s = &self.sources;
         [
+            (s.screenscraper && s.rom.is_some(), ArtSource::ScreenScraper),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
             (s.gamedb_on, ArtSource::GameDb),
@@ -410,6 +452,7 @@ impl ArtPicker {
         let s = &self.sources;
         [
             (s.web_first, ArtSource::Web),
+            (s.screenscraper, ArtSource::ScreenScraper),
             (self.searchable().len() >= 2, ArtSource::All),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
@@ -423,6 +466,22 @@ impl ArtPicker {
         .into_iter()
         .filter_map(|(on, s)| on.then_some(s))
         .collect()
+    }
+
+    pub(super) fn search_context(&self, cx: &App) -> (String, ArtSource) {
+        (self.query.read(cx).value().to_string(), self.source)
+    }
+
+    pub(super) fn thumbnail_for(&self, url: &str) -> Option<String> {
+        let Phase::Images(_, found) = &self.phase else {
+            return None;
+        };
+        found
+            .iter()
+            .find(|f| f.image.url == url)
+            .map(|f| &f.image.thumb)
+            .filter(|thumb| !thumb.is_empty() && *thumb != url)
+            .cloned()
     }
 
     pub fn kind(&self) -> ArtKind {

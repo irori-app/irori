@@ -1,8 +1,6 @@
 {
   "crates/app-update/src/app_update.rs": 1556,
   "crates/app-update/src/self_update.rs": 1692,
-  "crates/core/src/game.rs": 938,
-  "crates/core/src/github_releases.rs": 833,
   "crates/core/src/hud.rs": 1623,
   "crates/core/src/process.rs": 1797,
   "crates/epic/src/api.rs": 1209,
@@ -26,7 +24,6 @@
   "crates/launchers/src/xbox.rs": 1579,
   "crates/ludusavi/src/client.rs": 1293,
   "crates/mods/src/bethesda.rs": 843,
-  "crates/mods/src/config_editor.rs": 926,
   "crates/msixvc/src/streaming.rs": 1069,
   "crates/msixvc/src/xvd.rs": 1275,
   "crates/msstore/src/ops/license.rs": 1138,
@@ -36,11 +33,9 @@
   "crates/reshade/src/optiscaler_keys.rs": 843,
   "crates/scripts/src/exec.rs": 1074,
   "crates/services-backups/src/ludusavi.rs": 943,
-  "crates/services-mods/src/mod_store.rs": 1032,
+  "crates/services-mods/src/mod_store.rs": 959,
   "crates/services-mods/src/mods.rs": 1588,
-  "crates/services/src/journal.rs": 902,
   "crates/services/src/lib.rs": 1510,
-  "crates/services/src/programs.rs": 892,
   "crates/services/src/steam_link.rs": 1059,
   "crates/services/src/storage.rs": 1741,
   "crates/services/src/updates.rs": 1277,
@@ -51,7 +46,6 @@
   "crates/store-steam/src/lib.rs": 1821,
   "crates/store-zoom/src/install.rs": 1039,
   "crates/ui-bigpicture/src/model.rs": 1174,
-  "crates/ui/src/categories.rs": 847,
   "crates/ui/src/theme.rs": 2527,
   "crates/ui/src/trailer.rs": 874
 }

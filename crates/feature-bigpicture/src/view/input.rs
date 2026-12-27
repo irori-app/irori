@@ -155,7 +155,9 @@ impl BigPictureView {
             }
             return;
         }
-        if self.welcome.is_some() {
+        if self.media_panel.osk.is_some() {
+            self.osk_input(input, window, cx);
+        } else if self.welcome.is_some() {
             self.welcome_input(input, window, cx);
         } else if let Some(overlay) = self.overlay.clone() {
             self.overlay_input(overlay, input, window, cx);
@@ -600,6 +602,13 @@ impl BigPictureView {
                 self.with_bridge(Some(window), cx, |this, w, cx| {
                     if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
                         t.system_sheet_input(SystemSheet::GameOsk, input, w, cx);
+                    }
+                });
+            }
+            Overlay::Prefixes => {
+                self.with_bridge(Some(window), cx, |this, w, cx| {
+                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
+                        t.system_sheet_input(SystemSheet::Prefixes, input, w, cx);
                     }
                 });
             }

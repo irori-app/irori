@@ -5,16 +5,17 @@
     reason = "Linux uinput and evdev ioctl, pipe2, read/write, and poll FFI"
 )]
 
+mod hotplug;
+mod shortcuts;
+pub(crate) use hotplug::{Hotplug, Target};
+use hotplug::{PhysicalDevice, Remaps, reconcile};
+
 pub(super) fn check_uinput_access() -> super::UinputStatus {
-    let exists = std::path::Path::new(super::UINPUT_DEVICE_PATH).exists();
-    if !exists {
-        return super::classify_uinput_probe(
-            super::UINPUT_DEVICE_PATH,
-            false,
-            Some(std::io::ErrorKind::NotFound),
-        );
+    let path = super::UINPUT_DEVICE_PATH;
+    if !std::path::Path::new(path).exists() {
+        return super::classify_uinput_probe(path, false, Some(std::io::ErrorKind::NotFound));
     }
-    let Ok(c_path) = std::ffi::CString::new(super::UINPUT_DEVICE_PATH) else {
+    let Ok(c_path) = std::ffi::CString::new(path) else {
         return super::UinputStatus::MissingDevice;
     };
     // SAFETY: `c_path` is a valid NUL-terminated path; open flags are plain constants.
@@ -26,21 +27,16 @@ pub(super) fn check_uinput_access() -> super::UinputStatus {
     };
     if raw >= 0 {
         // SAFETY: `raw` is a newly opened descriptor owned exclusively here.
-        unsafe {
-            libc::close(raw);
-        }
-        super::classify_uinput_probe(super::UINPUT_DEVICE_PATH, true, None)
+        unsafe { libc::close(raw) };
+        super::classify_uinput_probe(path, true, None)
     } else {
-        let kind = std::io::Error::last_os_error().kind();
-        super::classify_uinput_probe(super::UINPUT_DEVICE_PATH, true, Some(kind))
+        super::classify_uinput_probe(path, true, Some(std::io::Error::last_os_error().kind()))
     }
 }
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
-use std::os::unix::ffi::OsStrExt as _;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -76,7 +72,6 @@ const UI_SET_KEYBIT: u64 = 0x4004_5565;
 const UI_SET_ABSBIT: u64 = 0x4004_5567;
 
 const EVIOCGRAB: u64 = 0x4004_4590;
-const GRAB: libc::c_int = 1;
 const UNGRAB: libc::c_int = 0;
 
 const XBOX360_KEYS: [u16; 11] = [
@@ -276,6 +271,12 @@ struct DiversionControl {
 impl ExternalGrabOwner for DiversionControl {
     fn set_overlay_diversion(&self, diverted: bool) {
         self.diverted.store(diverted, Ordering::Release);
+        self.wake();
+    }
+}
+
+impl DiversionControl {
+    fn wake(&self) {
         let byte = [1u8];
         // SAFETY: `byte` is 1 readable byte written to a non-blocking wake pipe.
         let res = unsafe { libc::write(self.wake_write.as_raw_fd(), byte.as_ptr().cast(), 1) };
@@ -296,40 +297,6 @@ fn drain_pipe(fd: &OwnedFd) {
         if n <= 0 {
             break;
         }
-    }
-}
-
-fn open_grabbed(path: &Path) -> Option<OwnedFd> {
-    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `c_path` is a NUL-terminated path with plain open flags.
-    let raw = unsafe {
-        libc::open(
-            c_path.as_ptr(),
-            libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC,
-        )
-    };
-    if raw < 0 {
-        tracing::warn!(
-            "virtual pad opening {}: {}",
-            path.display(),
-            std::io::Error::last_os_error()
-        );
-        return None;
-    }
-    // SAFETY: `raw` was just opened exclusively here.
-    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    let deadline = Instant::now() + RELEASE_WAIT + Duration::from_millis(200);
-    loop {
-        // SAFETY: `EVIOCGRAB` takes a `c_int` on this open evdev descriptor.
-        if unsafe { libc::ioctl(fd.as_raw_fd(), EVIOCGRAB as _, GRAB) } == 0 {
-            return Some(fd);
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::EBUSY) || Instant::now() >= deadline {
-            tracing::warn!("virtual pad grabbing {}: {err}", path.display());
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -354,58 +321,15 @@ pub(super) struct GameDeviceState {
     pub select_start: SelectStartChord,
     pub diverted_keys: BTreeSet<u16>,
     pub swallow_releases: BTreeSet<u16>,
-    pub guide_held: bool,
-    pub chord_fired: bool,
-}
-
-struct PhysicalDevice {
-    fd: OwnedFd,
-    state: GameDeviceState,
-}
-
-fn build_physical_devices(
-    devices: Vec<GrabDevice>,
-    remaps: &BTreeMap<String, BTreeMap<String, String>>,
-) -> Vec<PhysicalDevice> {
-    devices
-        .into_iter()
-        .filter_map(|dev| {
-            let fd = open_grabbed(&dev.path)?;
-            let mut pad = RawPad::with_key_map(dev.kind, dev.key_map);
-            let button_remap = remaps
-                .get(&dev.profile_key)
-                .map(parse_button_remap)
-                .unwrap_or_default();
-            let mut mapper = VirtualPadMapper::new(dev.kind, dev.raw_key_map, button_remap);
-            for axis in [ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ] {
-                if let Some((min, max)) = axis_range(&fd, axis) {
-                    pad.set_range(axis, min, max);
-                    mapper.set_axis_range(axis, min, max);
-                }
-            }
-            Some(PhysicalDevice {
-                fd,
-                state: GameDeviceState {
-                    kind: dev.kind,
-                    pad,
-                    mapper,
-                    select_start: SelectStartChord::default(),
-                    diverted_keys: BTreeSet::new(),
-                    swallow_releases: BTreeSet::new(),
-                    guide_held: false,
-                    chord_fired: false,
-                },
-            })
-        })
-        .collect()
+    pub guide_focus: Option<u64>,
+    pub private_axes: BTreeMap<u16, i32>,
 }
 
 pub(super) fn start_session(
     router: Arc<InGameInputRouter>,
     remaps: &BTreeMap<String, BTreeMap<String, String>>,
 ) -> Option<VirtualXboxPadSession> {
-    let devices = router.shared().devices.lock().clone();
-    if devices.is_empty() {
+    if router.shared().devices.lock().is_empty() {
         return None;
     }
     let virtual_pad = match VirtualXboxPad::create() {
@@ -424,18 +348,23 @@ pub(super) fn start_session(
     let owner_dyn: Arc<dyn ExternalGrabOwner> = Arc::clone(&control) as Arc<dyn ExternalGrabOwner>;
     // Release any active local grab first so grabbing physical devices does not contend.
     router.register_external_owner(Arc::clone(&owner_dyn));
-    let held = build_physical_devices(devices, remaps);
-    if held.is_empty() {
+    let mut held = Vec::new();
+    let shared = router.shared();
+    let targets = shared.uinput.subscribe(&control);
+    let pending = reconcile(&mut held, targets, remaps, shared, &virtual_pad, true);
+    if held.is_empty() && !pending {
+        shared.uinput.unsubscribe(&control);
         router.unregister_external_owner_if(&owner_dyn);
         return None;
     }
     let thread_router = Arc::clone(&router);
     let ctx = LoopCtx {
+        remaps: remaps.clone(),
         virtual_pad,
         held,
         stop_read,
         wake_read,
-        control,
+        control: Arc::clone(&control),
         owner: Arc::clone(&owner_dyn),
         shared: Arc::clone(router.shared()),
         tx: router.tx(),
@@ -453,6 +382,7 @@ pub(super) fn start_session(
         }),
         Err(err) => {
             tracing::warn!("starting virtual Xbox 360 pad thread: {err}");
+            shared.uinput.unsubscribe(&control);
             router.unregister_external_owner_if(&owner_dyn);
             None
         }
@@ -471,7 +401,7 @@ fn handle_diverted_event(
     ev: &libc::input_event,
     repeater: &mut Repeater,
     guide: &mut GuideTap,
-    tx: &UnboundedSender<Message>,
+    send: impl Fn(Message),
 ) {
     if ev.type_ == EV_KEY {
         if ev.value == 1 {
@@ -487,16 +417,13 @@ fn handle_diverted_event(
             state.pad.resolve_button(ev.code)
     {
         match state.select_start.update(btn, ev.value == 1) {
-            SelectStartEvent::Triggered => send_msg(tx, Message::BackStart),
+            SelectStartEvent::Triggered => send(Message::BackStart),
             SelectStartEvent::SingleTap(tap_btn) => {
                 if let Some(input) = crate::bindings::input(tap_btn, state.kind) {
-                    send_msg(
-                        tx,
-                        Message::Input {
-                            input,
-                            kind: state.kind,
-                        },
-                    );
+                    send(Message::Input {
+                        input,
+                        kind: state.kind,
+                    });
                 }
             }
             SelectStartEvent::None | SelectStartEvent::SwallowRelease => {}
@@ -508,131 +435,30 @@ fn handle_diverted_event(
             (GamepadInput::Guide, true) => guide.press(ix, Instant::now()),
             (GamepadInput::Guide, false) => {
                 if guide.release(ix, Instant::now()) {
-                    send_msg(
-                        tx,
-                        Message::Input {
-                            input: GamepadInput::Guide,
-                            kind: state.kind,
-                        },
-                    );
+                    send(Message::Input {
+                        input: GamepadInput::Guide,
+                        kind: state.kind,
+                    });
                 }
             }
             (input, true) if input.is_directional() => {
-                send_msg(
-                    tx,
-                    Message::Input {
-                        input: repeater.press(input, Instant::now()),
-                        kind: state.kind,
-                    },
-                );
+                send(Message::Input {
+                    input: repeater.press(input, Instant::now()),
+                    kind: state.kind,
+                });
             }
             (input, false) if input.is_directional() => repeater.release(input),
-            (input, true) => send_msg(
-                tx,
-                Message::Input {
-                    input,
-                    kind: state.kind,
-                },
-            ),
+            (input, true) => send(Message::Input {
+                input,
+                kind: state.kind,
+            }),
             (_, false) => {}
         }
     }
 }
 
-impl GameDeviceState {
-    pub(super) fn process_game_event(
-        &mut self,
-        ix: usize,
-        ev: VirtualEvent,
-        guide: &mut GuideTap,
-        shared: &SharedConfig,
-        tx: &UnboundedSender<Message>,
-    ) -> Vec<VirtualEvent> {
-        if ev.kind == EV_KEY && ev.value == 0 && self.swallow_releases.remove(&ev.code) {
-            return Vec::new();
-        }
-        // Keep overlay-open triggers (`Select+Start`, `Guide` tap, `Guide` chords)
-        // responsive even while the virtual pad owns EVIOCGRAB.
-        if ev.kind == EV_KEY
-            && (ev.value == 0 || ev.value == 1)
-            && let Some(btn) = self.pad.resolve_button(ev.code)
-        {
-            match btn {
-                PadButton::Select | PadButton::Start => {
-                    match self.select_start.update(btn, ev.value == 1) {
-                        SelectStartEvent::Triggered => {
-                            // Release whichever partner button (`Select` or `Start`) was
-                            // already pressed before the chord completed so the game never
-                            // sees a stuck button if overlay diversion does not activate.
-                            // `SelectStartChord` itself returns `SwallowRelease` for both
-                            // releases, so we must NOT insert into `swallow_releases`
-                            // (which would bypass `select_start.update(..., false)`).
-                            let release = self
-                                .mapper
-                                .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
-                            send_msg(tx, Message::BackStart);
-                            return release;
-                        }
-                        SelectStartEvent::SwallowRelease => return Vec::new(),
-                        SelectStartEvent::None | SelectStartEvent::SingleTap(_) => {}
-                    }
-                }
-                PadButton::Guide => {
-                    if ev.value == 1 {
-                        self.guide_held = true;
-                        self.chord_fired = false;
-                        guide.press(ix, Instant::now());
-                    } else {
-                        self.guide_held = false;
-                        let fired = std::mem::take(&mut self.chord_fired);
-                        if guide.release(ix, Instant::now()) && !fired {
-                            send_msg(
-                                tx,
-                                Message::Input {
-                                    input: GamepadInput::Guide,
-                                    kind: self.kind,
-                                },
-                            );
-                        }
-                    }
-                    // Consume Guide so Irori's overlay/chord trigger never leaks BTN_MODE to the game.
-                    return Vec::new();
-                }
-                other if self.guide_held && ev.value == 1 => {
-                    if let Some(chord) = Chord::of(other, shared.chords()) {
-                        self.chord_fired = true;
-                        self.swallow_releases.insert(ev.code);
-                        send_msg(tx, Message::Chord(chord));
-                        return Vec::new();
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.mapper.map_event(ev.kind, ev.code, ev.value)
-    }
-}
-
-fn handle_game_event(
-    ix: usize,
-    state: &mut GameDeviceState,
-    ev: &libc::input_event,
-    guide: &mut GuideTap,
-    shared: &SharedConfig,
-    tx: &UnboundedSender<Message>,
-    virtual_pad: &VirtualXboxPad,
-) {
-    let mapped = state.process_game_event(
-        ix,
-        VirtualEvent::new(ev.type_, ev.code, ev.value),
-        guide,
-        shared,
-        tx,
-    );
-    virtual_pad.emit(&mapped);
-}
-
 struct LoopCtx {
+    remaps: Remaps,
     virtual_pad: VirtualXboxPad,
     held: Vec<PhysicalDevice>,
     stop_read: OwnedFd,
@@ -646,6 +472,7 @@ struct LoopCtx {
 
 fn run_loop(ctx: LoopCtx) {
     let LoopCtx {
+        remaps,
         virtual_pad,
         mut held,
         stop_read,
@@ -656,28 +483,33 @@ fn run_loop(ctx: LoopCtx) {
         tx,
         router,
     } = ctx;
-    let (initial, interval) = shared.timing();
-    let mut repeater = Repeater::new(initial, interval);
-    let mut guide = GuideTap::default();
+    let mut epoch = shared.capture.current();
     let mut diverted = control.diverted.load(Ordering::Acquire);
     // SAFETY: `libc::input_event` is plain integers; zeroed array is valid.
     let mut events: [libc::input_event; 64] = unsafe { std::mem::zeroed() };
+    let mut fds: Vec<libc::pollfd> = Vec::with_capacity(2 + held.len());
+    let mut gone: Vec<usize> = Vec::new();
 
     loop {
-        let mut fds: Vec<libc::pollfd> = [&stop_read, &wake_read]
-            .into_iter()
-            .chain(held.iter().map(|h| &h.fd))
-            .map(|fd| libc::pollfd {
-                fd: fd.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            })
-            .collect();
+        fds.clear();
+        fds.extend(
+            [&stop_read, &wake_read]
+                .into_iter()
+                .chain(held.iter().map(|h| &h.fd))
+                .map(|fd| libc::pollfd {
+                    fd: fd.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                }),
+        );
         let timeout = if diverted {
-            repeater.deadline().map_or(-1, |d| {
-                let ms = d.saturating_duration_since(Instant::now()).as_millis();
-                libc::c_int::try_from(ms).unwrap_or(libc::c_int::MAX)
-            })
+            held.iter()
+                .filter_map(|d| d.repeat.deadline())
+                .min()
+                .map_or(-1, |d| {
+                    let ms = d.saturating_duration_since(Instant::now()).as_millis();
+                    libc::c_int::try_from(ms).unwrap_or(libc::c_int::MAX)
+                })
         } else {
             -1
         };
@@ -691,34 +523,28 @@ fn run_loop(ctx: LoopCtx) {
             tracing::warn!("virtual Xbox 360 pad poll error: {err}");
             break;
         }
-        if fds[0].revents != 0 {
+        if fds.first().is_some_and(|entry| entry.revents != 0) {
             break;
         }
-        if fds[1].revents != 0 {
+        if fds.get(1).is_some_and(|entry| entry.revents != 0) {
             drain_pipe(&wake_read);
             let next = control.diverted.load(Ordering::Acquire);
-            if next != diverted {
+            let generation = shared.capture.current();
+            if next != diverted || epoch != generation {
                 diverted = next;
-                repeater.reset();
-                guide = GuideTap::default();
-                if diverted {
-                    for dev in &mut held {
-                        let neutral = dev.state.mapper.neutralize_events();
-                        virtual_pad.emit(&neutral);
-                        dev.state.diverted_keys.clear();
-                        dev.state.guide_held = false;
-                        dev.state.chord_fired = false;
-                    }
-                } else {
-                    for dev in &mut held {
-                        dev.state
-                            .swallow_releases
-                            .extend(std::mem::take(&mut dev.state.diverted_keys));
-                    }
+                epoch = generation;
+                for dev in &mut held {
+                    dev.transfer(diverted, &virtual_pad);
                 }
             }
+            let Some(targets) = shared.uinput.current(&control) else {
+                break;
+            };
+            reconcile(&mut held, targets, &remaps, &shared, &virtual_pad, false);
+            // Rebuild poll entries before indexing the new set of fds.
+            continue;
         }
-        let mut gone = Vec::new();
+        gone.clear();
         for (ix, entry) in fds.iter().enumerate().skip(2) {
             if entry.revents == 0 {
                 continue;
@@ -728,7 +554,13 @@ fn run_loop(ctx: LoopCtx) {
                 gone.push(dev_idx);
                 continue;
             }
-            let device = &mut held[dev_idx];
+            let Some(device) = held.get_mut(dev_idx) else {
+                continue;
+            };
+            if device.token.strong_count() == 0 {
+                gone.push(dev_idx);
+                continue;
+            }
             // SAFETY: `events` is a writable buffer of `size_of_val(&events)` bytes.
             let read = unsafe {
                 libc::read(
@@ -738,43 +570,42 @@ fn run_loop(ctx: LoopCtx) {
                 )
             };
             if read <= 0 {
+                if read == 0
+                    || !matches!(
+                        std::io::Error::last_os_error().kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    )
+                {
+                    gone.push(dev_idx);
+                }
                 continue;
             }
             let count = read as usize / std::mem::size_of::<libc::input_event>();
-            for ev in &events[..count] {
-                if diverted {
-                    handle_diverted_event(
-                        dev_idx,
-                        &mut device.state,
-                        ev,
-                        &mut repeater,
-                        &mut guide,
-                        &tx,
-                    );
-                } else {
-                    handle_game_event(
-                        dev_idx,
-                        &mut device.state,
-                        ev,
-                        &mut guide,
-                        &shared,
-                        &tx,
-                        &virtual_pad,
-                    );
+            for ev in events.iter().take(count) {
+                if epoch != shared.capture.current() || device.token.strong_count() == 0 {
+                    break;
                 }
+                device.process(ev, diverted, epoch, &shared, &tx, &virtual_pad);
             }
         }
-        for ix in gone.into_iter().rev() {
+        for ix in gone.drain(..).rev() {
             let mut dev = held.remove(ix);
             let neutral = dev.state.mapper.neutralize_events();
             virtual_pad.emit(&neutral);
         }
-        if held.is_empty() {
-            break;
-        }
-        if diverted && let Some(input) = repeater.poll(Instant::now()) {
-            let kind = held.first().map(|h| h.state.kind).unwrap_or_default();
-            send_msg(&tx, Message::Input { input, kind });
+        if diverted {
+            for device in &mut held {
+                if let Some(input) = device.repeat.poll(Instant::now()) {
+                    let message = Message::Input {
+                        input,
+                        kind: device.state.kind,
+                    };
+                    send_msg(
+                        &tx,
+                        shared.capture.guard(device.token.clone(), epoch, message),
+                    );
+                }
+            }
         }
     }
     for dev in &mut held {
@@ -787,6 +618,7 @@ fn run_loop(ctx: LoopCtx) {
     }
     drop(held);
     drop(virtual_pad);
+    shared.uinput.unsubscribe(&control);
     // Unregister after physical grabs are released so local `Grab` can resume cleanly
     // even if the thread exited early because physical controllers disconnected.
     router.unregister_external_owner_if(&owner);

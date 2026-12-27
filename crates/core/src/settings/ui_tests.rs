@@ -111,6 +111,40 @@ fn big_picture_direct_appearance_prefs_round_trip() {
 }
 
 #[test]
+fn hero_banner_logos_and_backdrop_blur_defaults_and_round_trip() {
+    use super::LibraryBackgroundBlur;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
+    assert_eq!(ui.hero_banner_strength, 70);
+    assert!(ui.show_hero_logos);
+
+    let custom = UiPrefs {
+        library_background_blur: LibraryBackgroundBlur::Sharp,
+        hero_banner_strength: 100,
+        show_hero_logos: false,
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(json["libraryBackgroundBlur"], Value::String("sharp".into()));
+    assert_eq!(json["heroBannerStrength"], serde_json::json!(100));
+    assert_eq!(json["showHeroLogos"], Value::Bool(false));
+
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(back.library_background_blur, LibraryBackgroundBlur::Sharp);
+    assert_eq!(back.hero_banner_strength, 100);
+    assert!(!back.show_hero_logos);
+
+    // Forward-compat: unknown blur preset falls back to Standard.
+    let future: UiPrefs =
+        serde_json::from_str(r#"{"libraryBackgroundBlur":"ultra_crisp"}"#).unwrap();
+    assert_eq!(
+        future.library_background_blur,
+        LibraryBackgroundBlur::Standard
+    );
+}
+
+#[test]
 fn effective_store_priority_preserves_extension_runners() {
     let ext_a = crate::Runner::extension("community.alpha").unwrap();
     let ext_b = crate::Runner::extension("community.beta").unwrap();
@@ -247,4 +281,133 @@ fn pack_slots_prefs_camel_case_roundtrip_defaults_and_fallbacks() {
     let mut cleared = app.ui.pack_slots.clone();
     cleared.clear();
     assert!(cleared.is_empty());
+}
+
+#[test]
+fn show_game_page_compat_badges_defaults_by_os_and_round_trips() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.show_game_page_compat_badges, cfg!(target_os = "linux"));
+
+    let toggled = UiPrefs {
+        show_game_page_compat_badges: !cfg!(target_os = "linux"),
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&toggled).unwrap();
+    assert_eq!(
+        json["showGamePageCompatBadges"],
+        Value::Bool(!cfg!(target_os = "linux"))
+    );
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        back.show_game_page_compat_badges,
+        !cfg!(target_os = "linux")
+    );
+}
+
+#[test]
+fn about_section_size_clamps_round_trips_and_falls_back_on_unknown() {
+    use super::AboutSize;
+
+    assert_eq!(AboutSize::Compact.clamp_rem(), Some(6.0));
+    assert_eq!(AboutSize::Default.clamp_rem(), Some(10.0));
+    assert_eq!(AboutSize::Tall.clamp_rem(), Some(16.0));
+    assert_eq!(AboutSize::Full.clamp_rem(), None);
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.about_section_size, AboutSize::Default);
+
+    for (variant, raw) in [
+        (AboutSize::Compact, "compact"),
+        (AboutSize::Default, "default"),
+        (AboutSize::Tall, "tall"),
+        (AboutSize::Full, "full"),
+    ] {
+        let custom = UiPrefs {
+            about_section_size: variant,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["aboutSectionSize"], Value::String(raw.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.about_section_size, variant);
+    }
+
+    let future: UiPrefs = serde_json::from_str(r#"{"aboutSectionSize":"extra_tall_v9"}"#).unwrap();
+    assert_eq!(future.about_section_size, AboutSize::Default);
+}
+
+#[test]
+fn per_game_hidden_detail_rows_override_round_trips_and_preserves_empty_override() {
+    use crate::settings::{
+        DetailRow, GameSettings, GameSettingsOverrides, HIDDEN_DETAIL_ROWS_KEY, toggled_detail_rows,
+    };
+
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.hidden_detail_rows, None);
+
+    let mut overrides = GameSettingsOverrides::default();
+    assert_eq!(overrides.hidden_detail_rows(), None);
+
+    // Explicit empty override `Some(vec![])` is distinct from `None` (inherit global).
+    overrides.set_hidden_detail_rows(Some(Vec::new()));
+    assert_eq!(overrides.hidden_detail_rows(), Some(Vec::new()));
+    assert_eq!(
+        overrides.apply(&defaults).hidden_detail_rows,
+        Some(Vec::new())
+    );
+    let diff = GameSettingsOverrides::diff(&defaults, &overrides.apply(&defaults));
+    assert!(diff.is_overridden(HIDDEN_DETAIL_ROWS_KEY));
+
+    // Per-game hidden list hides requested rows while preserving unknown future ids.
+    let rows = toggled_detail_rows(&["future_row_id".to_string()], DetailRow::Publisher, false);
+    overrides.set_hidden_detail_rows(Some(rows.clone()));
+    assert_eq!(overrides.hidden_detail_rows(), Some(rows.clone()));
+    let applied = overrides.apply(&defaults);
+    assert_eq!(applied.hidden_detail_rows, Some(rows));
+    assert!(!DetailRow::Publisher.shown_in(applied.hidden_detail_rows.as_deref().unwrap()));
+
+    // Resetting returns to `None` (inherit global defaults).
+    overrides.set_hidden_detail_rows(None);
+    assert_eq!(overrides.hidden_detail_rows(), None);
+    assert_eq!(overrides.apply(&defaults).hidden_detail_rows, None);
+}
+
+#[test]
+fn animated_artwork_defaults_off_round_trips_and_falls_back_on_unknown() {
+    use super::AnimatedArtworkMode;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.animated_artwork, AnimatedArtworkMode::Off);
+    assert!(!AnimatedArtworkMode::Off.animates(false));
+    assert!(!AnimatedArtworkMode::Off.animates(true));
+    assert!(!AnimatedArtworkMode::HoverOrSelection.animates(false));
+    assert!(AnimatedArtworkMode::HoverOrSelection.animates(true));
+    assert!(AnimatedArtworkMode::Always.animates(false));
+    assert!(AnimatedArtworkMode::Always.animates(true));
+
+    for (mode, expected) in [
+        (AnimatedArtworkMode::Off, "off"),
+        (AnimatedArtworkMode::HoverOrSelection, "hover_or_selection"),
+        (AnimatedArtworkMode::Always, "always"),
+    ] {
+        let custom = UiPrefs {
+            animated_artwork: mode,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["animatedArtwork"], Value::String(expected.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.animated_artwork, mode);
+    }
+
+    let alias: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"hover_or_focus"}}"#).unwrap();
+    assert_eq!(
+        alias.ui.animated_artwork,
+        AnimatedArtworkMode::HoverOrSelection
+    );
+
+    let future: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"future_mode"}}"#).unwrap();
+    assert_eq!(future.ui.animated_artwork, AnimatedArtworkMode::Off);
 }

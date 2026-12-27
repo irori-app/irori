@@ -1,5 +1,6 @@
 //! Unified `Settings -> Controller -> Overview` screen.
 
+pub(super) mod devices;
 mod diagram_stage;
 
 #[cfg(test)]
@@ -8,6 +9,7 @@ pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -96,10 +98,10 @@ impl StageMetrics {
 fn face_button_accent(button: PadButton, shown: ControllerKind) -> Option<(Hsla, Hsla)> {
     let (dark, light): (Hsla, Hsla) = (rgb(0x0b1016).into(), rgb(0xf8fafc).into());
     let (hex, fg) = match (Shape::of(shown), button) {
-        (Shape::Offset, PadButton::South) => (0x22c55e, dark),
-        (Shape::Offset, PadButton::East) => (0xef4444, light),
-        (Shape::Offset, PadButton::West) => (0x3b82f6, light),
-        (Shape::Offset, PadButton::North) => (0xeab308, dark),
+        (Shape::Offset | Shape::SteamController, PadButton::South) => (0x22c55e, dark),
+        (Shape::Offset | Shape::SteamController, PadButton::East) => (0xef4444, light),
+        (Shape::Offset | Shape::SteamController, PadButton::West) => (0x3b82f6, light),
+        (Shape::Offset | Shape::SteamController, PadButton::North) => (0xeab308, dark),
         (Shape::PlayStation, PadButton::South) => (0x60a5fa, dark),
         (Shape::PlayStation, PadButton::East) => (0xf87171, dark),
         (Shape::PlayStation, PadButton::West) => (0xe879f9, dark),
@@ -334,7 +336,7 @@ impl ButtonMapPanel {
         actual: ControllerKind,
         shown: ControllerKind,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, AnyElement) {
         let muted = UiColors::of(cx).muted;
         let rumble_btn = active_controller(cx)
             .is_some_and(|p| p.rumble_supported)
@@ -404,6 +406,15 @@ impl ButtonMapPanel {
 
         let picker = |key: &'static str, lbl: &'static str, tip: &'static str, ctrl: AnyElement| {
             row()
+                .when(self.devices_only, |d| {
+                    d.w_full()
+                        .justify_between()
+                        .flex_wrap()
+                        .px_3p5()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(UiColors::of(cx).hairline)
+                })
                 .gap_1p5()
                 .child(label_with_tooltip(
                     t(lbl),
@@ -412,7 +423,7 @@ impl ButtonMapPanel {
                 ))
                 .child(ctrl)
         };
-        let reset_btn = (!prefs.buttons.is_empty()).then(|| {
+        let reset_btn = (!self.devices_only && !prefs.buttons.is_empty()).then(|| {
             btn_ic(
                 "overview-nav-reset",
                 CapsuleBtnVariant::Outline,
@@ -426,8 +437,23 @@ impl ButtonMapPanel {
             )
             .dbg("overview-nav-reset")
         });
+        let desktop_nav_switch = div()
+            .debug_selector(|| "overview-desktop-navigation".into())
+            .child(
+                Switch::new("overview-desktop-navigation")
+                    .checked(prefs.desktop_navigation)
+                    .accessibility_label(t("settings.controller_map.overview.desktop_nav"))
+                    .on_change(|on: &bool, _, cx| {
+                        let enabled = *on;
+                        irori_ui::backend(cx)
+                            .settings
+                            .update_app(|s| s.controller.desktop_navigation = enabled);
+                    }),
+            )
+            .into_any_element();
         let pickers = wrap_row()
-            .gap_4()
+            .when(self.devices_only, |r| r.w_full().min_w_0())
+            .when(!self.devices_only, |r| r.gap_4())
             .child(picker(
                 "overview-glyphs",
                 "settings.controller_map.overview.icons_short",
@@ -439,26 +465,36 @@ impl ButtonMapPanel {
                 "settings.controller_map.overview.confirm_short",
                 "settings.controller_map.overview.confirm_button_desc",
                 confirm_dropdown,
+            ))
+            .child(picker(
+                "overview-desktop-nav",
+                "settings.controller_map.overview.desktop_nav",
+                "settings.controller_map.overview.desktop_nav_desc",
+                desktop_nav_switch,
             ));
-        let footer = row_between()
-            .px_3p5()
-            .py_2()
-            .gap_3()
-            .flex_wrap()
-            .child(pickers)
-            .children(reset_btn)
-            .into_any_element();
-
-        render_controller_strip(
+        let footer = if self.devices_only {
+            pickers.into_any_element()
+        } else {
+            row_between()
+                .px_3p5()
+                .py_2()
+                .gap_3()
+                .flex_wrap()
+                .child(pickers)
+                .children(reset_btn)
+                .into_any_element()
+        };
+        let strip = render_controller_strip(
             controllers,
             ControllerStripSpec {
                 id_prefix: "overview-controllers",
                 extra_action: rumble_btn,
-                footer: Some(footer),
+                footer: None,
             },
             Some(notify_refresh(cx)),
             cx,
-        )
+        );
+        (strip, footer)
     }
 
     fn render_overview_dock_and_footer(
@@ -543,7 +579,26 @@ impl ButtonMapPanel {
             .border_color(c.hairline)
             .bg(c.muted_bg.opacity(0.65))
             .when(has_controller, |r| r.child(dot(0.5, c.success)))
-            .child(txt_xs(footer_text, c.muted).flex_1().min_w_0());
+            .child(txt_xs(footer_text, c.muted).flex_1().min_w_0())
+            .when(
+                self.navigation_only && !Self::prefs(cx).buttons.is_empty(),
+                |d| {
+                    d.child(
+                        btn_ic(
+                            "overview-nav-reset",
+                            CapsuleBtnVariant::Outline,
+                            Size::XSmall,
+                            IconName::RotateCcw,
+                            Some(t("settings.controller_map.reset")),
+                            cx.listener(|this, _, _, cx| {
+                                Self::save(ButtonMap::reset(&Self::prefs(cx)), cx);
+                                this.stop_editing(cx);
+                            }),
+                        )
+                        .dbg("overview-nav-reset"),
+                    )
+                },
+            );
 
         col().children(edit_dock).child(footer).into_any_element()
     }
@@ -554,6 +609,12 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (avail_w_rem, vis_h_rem) = stage_viewport_rems(window, 0.0);
+        // The embedded Big Screen card has a narrower content column than Controller.
+        let avail_w_rem = if self.navigation_only {
+            (avail_w_rem - 2.0).min(59.0)
+        } else {
+            avail_w_rem
+        };
         let compact_stage = avail_w_rem < MIN_STAGE_W_REM;
         let metrics = StageMetrics::compute(avail_w_rem, vis_h_rem);
         let app_settings = models(cx).settings.read(cx).app.clone();
@@ -566,7 +627,23 @@ impl ButtonMapPanel {
             .map(|m| m.read(cx).telemetry().clone())
             .unwrap_or_default();
 
-        let top_card = self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx);
+        let top_card = if self.navigation_only {
+            None
+        } else {
+            let (strip, controls) =
+                self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx);
+            if self.devices_only {
+                return self.device_overview(
+                    prefs,
+                    shown,
+                    (avail_w_rem, vis_h_rem),
+                    strip,
+                    controls,
+                    cx,
+                );
+            }
+            Some(col().child(strip).child(controls))
+        };
         let stage_el = self.render_nav_diagram(
             &map,
             (actual, shown),
@@ -591,7 +668,7 @@ impl ButtonMapPanel {
             .when(editing, |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .child(top_card)
+            .children(top_card)
             .child(hero_card)
             .into_any_element()
     }

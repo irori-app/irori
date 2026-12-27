@@ -15,6 +15,7 @@ pub type AppCallback = Rc<dyn Fn(&mut App)>;
 pub type WindowCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 /// Read-only predicate against app state.
 pub type AppPredicate = Rc<dyn Fn(&App) -> bool>;
+pub type AppAvailability = Rc<dyn Fn(&App) -> Option<bool>>;
 /// Read-only optional label query against app state.
 pub type AppOptLabel = Rc<dyn Fn(&App) -> Option<SharedString>>;
 /// Read-only string query against app state.
@@ -54,6 +55,8 @@ pub enum HudPanelScope {
 /// Opaque handle to a Performance HUD panel instance.
 #[derive(Clone)]
 pub struct HudPanelHandle {
+    pub bind_frame_rate: BindFrameRate,
+    pub show_overview: AppCallback,
     pub view: AnyView,
     pub has_active_work: AppPredicate,
     pub set_tab_by_id: StrSetter,
@@ -65,6 +68,8 @@ pub type OpenFpsCapCb = WindowCallback;
 /// Mode for an embedded [`button_map_panel`] view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonMapMode {
+    Devices,
+    Navigation,
     Overview,
     Games,
     Test,
@@ -96,6 +101,8 @@ pub enum FrameGenDot {
 /// Opaque handle to an OptiScaler panel instance.
 #[derive(Clone)]
 pub struct OptiscalerHandle {
+    pub has_unsaved_changes: AppPredicate,
+    pub discard_pending_changes: WindowCallback,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
@@ -113,18 +120,23 @@ pub struct OptiscalerHandle {
 /// Opaque handle to a ReShade panel instance.
 #[derive(Clone)]
 pub struct ReshadeHandle {
+    pub is_installed: AppPredicate,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
     pub enable_from_sibling: WindowCallback,
     pub is_active: AppPredicate,
     pub overlay_key_label: AppStringQuery,
+    pub effects_key_label: AppStringQuery,
     pub observe: ObserveAppFn,
 }
 
 /// Opaque handle to a RenoDX panel instance.
 #[derive(Clone)]
 pub struct RenodxHandle {
+    pub is_installed: AppPredicate,
+    pub is_active: AppPredicate,
+    pub observe: ObserveAppFn,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub refresh: WindowCallback,
@@ -143,6 +155,8 @@ pub struct FrameGenHandle {
 /// Opaque handle to a vkBasalt panel instance.
 #[derive(Clone)]
 pub struct VkBasaltHandle {
+    pub is_active: AppPredicate,
+    pub available: AppAvailability,
     pub view: AnyView,
     pub activate: WindowCallback,
     pub set_toggle_key: StaticStrWindowSetter,
@@ -175,6 +189,10 @@ pub fn hud_panel(
 
 pub fn controllers_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
     Some(hook(cx, |h| &h.controllers_panel)?(window, cx))
+}
+
+pub fn steam_guide_overlay_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    Some(hook(cx, |h| &h.steam_guide_overlay_panel)?(window, cx))
 }
 
 pub fn button_map_panel(mode: ButtonMapMode, window: &mut Window, cx: &mut App) -> Option<AnyView> {
@@ -316,3 +334,14 @@ pub fn emu_panel(
     let f = cx.try_global::<EmuPanelHook>()?.0.clone();
     Some(f(kind, id, window, cx))
 }
+
+/// Host integration shared by the global and per-game HUD editors.
+pub trait FrameRateHost {
+    fn gamescope(&self, cx: &App) -> bool;
+    fn cap(&self, cx: &App) -> Option<u32>;
+    fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement;
+    fn open_gamescope(&self, cx: &mut App);
+    fn observe(&self, notify: AppCallback, cx: &mut App) -> Option<Subscription>;
+}
+pub type FrameRateBinding = Rc<dyn FrameRateHost>;
+pub type BindFrameRate = Rc<dyn Fn(FrameRateBinding, &mut App)>;

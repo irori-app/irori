@@ -7,10 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+steam-controller = [
+    "dep:irori-steam-controller",
+    "irori-services-media-tuning/steam-controller",
+]
+
 [dependencies]
 irori-core.workspace = true
 irori-services.workspace = true
 irori-services-media-tuning.workspace = true
+irori-steam-controller = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-runtime.workspace = true
 gpui-kit.workspace = true

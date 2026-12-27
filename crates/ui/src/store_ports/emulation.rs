@@ -212,8 +212,29 @@ pub trait EmulationPort: Send + Sync {
     fn has_games(&self) -> bool;
     fn scan_report(&self) -> Vec<FolderScanSummary>;
     fn scan_folder_preview(&self, folder: &Path) -> Vec<RomEntry>;
-    fn scan_folder_preview_report(&self, folder: &Path)
-    -> (Vec<(RomEntry, Option<String>)>, usize);
+    fn scan_folder_preview_report(
+        &self,
+        folder: &Path,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        self.scan_folder_preview_report_for_system(folder, None)
+    }
+    fn preview_for_system(
+        &self,
+        folder: &Path,
+        _system: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        self.scan_folder_preview_report(folder)
+    }
+    fn scan_folder_preview_report_for_system(
+        &self,
+        folder: &Path,
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize);
+    fn scan_files_preview_report_for_system(
+        &self,
+        files: &[PathBuf],
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize);
     fn parse_rom_title(&self, raw: &str) -> String;
     fn has_dos_program(&self, folder: &Path) -> bool;
 

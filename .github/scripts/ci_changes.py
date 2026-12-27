@@ -87,6 +87,7 @@ NIX_INPUT_EXACT = frozenset({
     "packaging/app.irori.Irori.svg",
     "packaging/app.irori.Irori-symbolic.svg",
     "packaging/linux/app.irori.Irori.metainfo.xml",
+    "packaging/linux/discard-eh-frame.ld",
     ".github/workflows/release.yml",
 })
 

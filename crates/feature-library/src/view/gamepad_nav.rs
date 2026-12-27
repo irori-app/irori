@@ -240,8 +240,10 @@ impl LibraryView {
         let saved = views::saved_views(cx).read(cx).views().clone();
         let user = models(cx).library.read(cx).user.clone();
         let col_tabs = views::all_collection_tabs(&user);
+        let filter = self.filters.read(cx).filter().clone();
+        let include_emulated = self.has_emulated_tab(&filter);
         let tabs: Vec<TabKey> = saved
-            .visible_tabs_all(&col_tabs)
+            .visible_tabs_with_emulated(&col_tabs, include_emulated)
             .into_iter()
             .filter(|tab| match tab {
                 TabKey::Collection(id) => user.smart_categories.contains_key(id),
@@ -253,7 +255,6 @@ impl LibraryView {
         if tabs.len() <= 1 {
             return;
         }
-        let filter = self.filters.read(cx).filter().clone();
         let active =
             chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
         let idx = active

@@ -14,11 +14,12 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
+    AnyElement, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
@@ -223,9 +224,6 @@ impl LogsHubView {
             .map(|s| s.title.clone())
             .unwrap_or_else(|| t("settings.logs.source.app_current"));
         let active_sub = active.and_then(|s| s.subtitle.clone());
-        let active_badge = active
-            .and_then(|s| severity_badge(&s.summary, c.danger, c.danger_fg, c.warning, c.warn_fg));
-
         let hub = cx.entity().clone();
         h_flex()
             .w_full()
@@ -239,6 +237,7 @@ impl LogsHubView {
                     .outline()
                     .rounded(CAPSULE_RADIUS)
                     .max_w_full()
+                    .tooltip(t("settings.logs.logging_button"))
                     .accessibility_label(active_title.clone())
                     .child(
                         h_flex()
@@ -268,7 +267,6 @@ impl LogsHubView {
                                         .child(sub),
                                 )
                             })
-                            .when_some(active_badge, |row, b| row.child(severity_pill(b)))
                             .child(
                                 Icon::new(IconName::ChevronDown)
                                     .xsmall()
@@ -302,65 +300,101 @@ impl LogsHubView {
             .into_any_element()
     }
 
-    fn render_log_settings_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let logs_enabled = !models(cx).settings.read(cx).app.disable_logs;
+    fn render_logging_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::component::switch::Switch;
         let c = UiColors::of(cx);
-        let label = t("settings.logs.logging_button");
-        Button::new("hub-log-settings")
-            .debug_selector(|| "hub-log-settings".into())
-            .small()
-            .outline()
-            .rounded(CAPSULE_RADIUS)
-            .accessibility_label(label.clone())
-            .tooltip(t("settings.group.logging"))
-            .when(!logs_enabled, |b| b.border_color(c.warning.opacity(0.55)))
+        let app = &models(cx).settings.read(cx).app;
+        let enabled = !app.disable_logs;
+        let on_launch = enabled && app.show_log_on_launch;
+        let record = t("settings.logs.write_diagnostic");
+        let launch = t("settings.field.show_log_on_launch.label");
+        let hint = t("settings.logs.write_diagnostic_tip");
+        let explanation = t("settings.logs.show_on_launch_disabled");
+        h_flex()
+            .w_full()
+            .flex_none()
+            .flex_wrap()
+            .gap_3()
+            .items_center()
+            .justify_between()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(c.hairline)
+            .bg(if enabled {
+                c.primary.opacity(0.07)
+            } else {
+                c.warning.opacity(0.06)
+            })
             .child(
                 h_flex()
                     .items_center()
-                    .gap_1p5()
-                    .child(Icon::new(IconName::SlidersHorizontal).xsmall())
-                    .child(div().text_xs().font_medium().child(label))
-                    .when(!logs_enabled, |r| {
-                        r.child(div().flex_none().size_1p5().rounded_full().bg(c.warning))
-                    })
+                    .gap_2()
                     .child(
-                        Icon::new(IconName::ChevronDown)
-                            .xsmall()
-                            .text_color(c.muted),
+                        Icon::new(IconName::Activity)
+                            .small()
+                            .text_color(if enabled { c.primary } else { c.warning }),
+                    )
+                    .child(
+                        div()
+                            .id("hub-record-label")
+                            .text_sm()
+                            .font_semibold()
+                            .child(record.clone())
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "hub-record-switch".into()).child(
+                            Switch::new("log-record")
+                                .accessibility_label(record)
+                                .checked(enabled)
+                                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                    this.viewer.update(cx, |v, cx| v.toggle_write_logs(*on, cx));
+                                })),
+                        ),
                     ),
             )
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                let (logs_enabled, show_on_launch) = {
-                    let app = &models(cx).settings.read(cx).app;
-                    (!app.disable_logs, app.show_log_on_launch)
-                };
-                let launch_label = if logs_enabled {
-                    t("settings.field.show_log_on_launch.label")
-                } else {
-                    t("settings.logs.show_on_launch_disabled")
-                };
-                menu.item(
-                    PopupMenuItem::new(t("settings.logs.write_diagnostic"))
-                        .checked(logs_enabled)
-                        .on_click(|_, _, cx| {
-                            backend(cx)
-                                .settings
-                                .update_app(|s| s.disable_logs = !s.disable_logs);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(launch_label)
-                        .checked(logs_enabled && show_on_launch)
-                        .disabled(!logs_enabled)
-                        .on_click(|_, _, cx| {
-                            backend(cx).settings.update_app(|s| {
-                                if !s.disable_logs {
-                                    s.show_log_on_launch = !s.show_log_on_launch;
-                                }
-                            });
-                        }),
-                )
-            })
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("hub-launch-label")
+                            .text_sm()
+                            .when(!enabled, |d| {
+                                d.text_color(c.muted).tooltip(move |w, cx| {
+                                    irori_ui::tooltip::plain(explanation.clone(), w, cx)
+                                })
+                            })
+                            .child(launch.clone()),
+                    )
+                    .child(
+                        div().debug_selector(|| "hub-launch-switch".into()).child(
+                            Switch::new("log-launch")
+                                .accessibility_label(launch)
+                                .disabled(!enabled)
+                                .checked(on_launch)
+                                .on_change(|on, _, cx| {
+                                    backend(cx).settings.update_app(|s| {
+                                        if !s.disable_logs {
+                                            s.show_log_on_launch = *on;
+                                        }
+                                    })
+                                }),
+                        ),
+                    ),
+            )
+            .child(
+                Button::new("hub-log-folder")
+                    .small()
+                    .outline()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::FolderOpen)
+                    .label(t("settings.logs.logs_folder"))
+                    .on_click(|_, w, cx| LogViewer::open_logs_folder(w, cx)),
+            )
             .into_any_element()
     }
 
@@ -368,9 +402,7 @@ impl LogsHubView {
         let actions = self
             .viewer
             .update(cx, |v, cx| v.render_header_actions("hub", cx));
-        PageHeader::new(t("settings.page.logs"))
-            .action(self.render_log_settings_menu(cx))
-            .action(actions)
+        PageHeader::new(t("settings.page.logs")).action(actions)
     }
 
     fn render_sources_rail(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -444,13 +476,19 @@ impl LogsHubView {
                             ),
                     )
                     .children(items.into_iter().map(|(ix, src)| {
-                        let badge = severity_badge(
-                            &src.summary,
-                            c.danger,
-                            c.danger_fg,
-                            c.warning,
-                            c.warn_fg,
-                        );
+                        // The selected source has a live verdict in the viewer.
+                        // A scan-time badge can go stale as new lines arrive.
+                        let badge = if ix == self.active {
+                            None
+                        } else {
+                            severity_badge(
+                                &src.summary,
+                                c.danger,
+                                c.danger_fg,
+                                c.warning,
+                                c.warn_fg,
+                            )
+                        };
                         h_flex()
                             .id(ElementId::Name(format!("log-src-{}", src.id).into()))
                             .w_full()
@@ -565,6 +603,7 @@ impl Render for LogsHubView {
             .min_w_0()
             .gap_3()
             .child(self.render_header(cx))
+            .child(self.render_logging_controls(cx))
             .children(picker)
             .child(
                 h_flex()
@@ -597,20 +636,4 @@ impl Render for LogsHubView {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui_kit::px;
-
-    use super::*;
-
-    #[test]
-    fn rail_collapses_on_steam_deck_and_expands_on_desktop_widescreen() {
-        let rem = px(18.);
-        // Steam Deck 1280x800 (with and without 40px CSD shadow): usable panel < 58 rem.
-        assert!(!should_show_sources_rail(px(1240.), rem));
-        assert!(!should_show_sources_rail(px(1280.), rem));
-        // Standard 1440x900, 16:9 1920x1080, and 21:9 2560x1080: usable panel >= 58 rem.
-        assert!(should_show_sources_rail(px(1400.), rem));
-        assert!(should_show_sources_rail(px(1880.), rem));
-        assert!(should_show_sources_rail(px(2520.), rem));
-    }
-}
+mod tests;

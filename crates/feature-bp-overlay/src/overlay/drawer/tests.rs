@@ -66,6 +66,32 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
 }
 
 #[gpui_kit::test]
+fn windows_navigation_can_open_use_and_leave_the_osk_repeatedly(cx: &mut TestAppContext) {
+    let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |view, _, cx| {
+            let key = |name| gpui_kit::Keystroke::parse(name).unwrap();
+            assert!(!view.navigate_by_key(&key("ctrl-shift-o"), cx));
+            assert!(view.navigate_by_key(&key("down"), cx));
+            for _ in 0..2 {
+                assert!(view.navigate_by_key(&key("enter"), cx));
+                assert!(view.stack.current().is_keyboard());
+                assert!(view.navigate_by_key(&key("right"), cx));
+                assert_eq!(view.osk.col, 1);
+                view.set_physical_keyboard(true, cx);
+                assert!(!view.navigate_by_key(&key("enter"), cx));
+                view.set_physical_keyboard(false, cx);
+                assert!(view.navigate_by_key(&key("escape"), cx));
+                assert!(!view.stack.current().is_keyboard());
+                assert!(!closed.get());
+            }
+            assert!(view.navigate_by_key(&key("escape"), cx));
+            assert!(closed.get());
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
 fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppContext) {
     let TestDrawerHarness {
         handle,
@@ -323,11 +349,36 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
                 side: OverlaySide::Right,
                 physical_keyboard: false,
                 x11_window: None,
+                metrics: metrics::DisplayMetrics::initial(cx),
             },
             cx,
         );
         assert!(is_open(cx));
     });
+
+    #[cfg(target_os = "linux")]
+    {
+        handle
+            .update(cx, |drawer, _, _| {
+                drawer.stack.move_focus(1, 3);
+                drawer.osk_text = "draft".into();
+            })
+            .unwrap();
+        cx.simulate_display_added(2.into(), None);
+        cx.simulate_window_scale_factor_change(handle.into(), 1.5);
+        cx.simulate_display_removed(2.into());
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let open = cx.global::<DrawerGlobal>().open.as_ref().unwrap();
+            assert_eq!(open.window, handle.into());
+            assert_eq!(open.meta.metrics.scale_factor, 1.5);
+            assert_eq!(open.meta.side, OverlaySide::Right);
+            assert_eq!(open.view.read(cx).stack.focused_row(), 1);
+            assert_eq!(open.view.read(cx).osk_text, "draft");
+            assert!(Rc::ptr_eq(&open.lease, &lease));
+            assert!(router.is_active());
+        });
+    }
 
     // Simulate compositor closing the LayerShell surface externally.
     cx.update_window(handle.into(), |_, window, _| {
@@ -353,9 +404,12 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
 fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut TestAppContext) {
     use gpui_kit::WindowKind;
     use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer};
-    let opts = cx
-        .read(|cx| wayland_drawer_options(OverlaySide::Right, false, cx))
-        .expect("options built");
+    let metrics = metrics::DisplayMetrics {
+        id: Some(2.into()),
+        ..cx.read(metrics::DisplayMetrics::initial)
+    };
+    let opts = wayland_drawer_options(OverlaySide::Right, false, metrics);
+    assert_eq!(opts.display_id, metrics.id);
     assert!(!opts.focus, "must not steal focus by default");
     match opts.kind {
         WindowKind::LayerShell(ls) => {
@@ -367,9 +421,7 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         other => panic!("expected LayerShell, got {other:?}"),
     }
 
-    let on_demand = cx
-        .read(|cx| wayland_drawer_options(OverlaySide::Left, true, cx))
-        .expect("on-demand options built");
+    let on_demand = wayland_drawer_options(OverlaySide::Left, true, metrics);
     assert!(on_demand.focus);
     match on_demand.kind {
         WindowKind::LayerShell(ls) => {
@@ -380,9 +432,8 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         other => panic!("expected LayerShell, got {other:?}"),
     }
 
-    let x11_opts = cx
-        .read(|cx| surface::x11_drawer_options(OverlaySide::Right, false, cx))
-        .expect("X11 options built");
+    let x11_opts = surface::x11_drawer_options(OverlaySide::Right, false, metrics);
+    assert_eq!(x11_opts.display_id, None);
     assert!(!x11_opts.focus);
     assert!(matches!(x11_opts.kind, WindowKind::PopUp));
 }
@@ -407,4 +458,190 @@ fn compositor_eligibility_supports_wayland_x11_and_gamescope_integration_only() 
     assert!(!surface::can_open_drawer_in_compositor(
         "Unknown", false, false
     ));
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+    use irori_services::game_window::WindowRect;
+
+    let TestDrawerHarness {
+        handle,
+        lease_events,
+        ..
+    } = open_drawer_test(cx);
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    handle
+        .update(cx, |view, window, cx| {
+            view.game_title = "A long localized title with multiple words ".repeat(8);
+            view.set_status(
+                "A long localized message for the player ".repeat(3).into(),
+                false,
+                cx,
+            );
+            view.stack.set_focused_row(view.menu_root_items().len() - 1);
+            view.focus.focus(window, cx);
+        })
+        .unwrap();
+
+    for keyboard in [false, true] {
+        if keyboard {
+            handle
+                .update(cx, |view, _, cx| {
+                    view.activate_row(DrawerRow::OpenKeyboard, cx);
+                    view.osk_text = "a long keyboard draft ".repeat(10);
+                    view.osk.row = 3;
+                    view.osk.col = 3;
+                    view.set_physical_keyboard(true, cx);
+                })
+                .unwrap();
+        }
+        for (height, dpi, inset) in [
+            (2160, 1., 0.),
+            (1440, 1., 0.),
+            (1440, 1.25, 0.),
+            (1080, 1., 0.),
+            (800, 1., 0.),
+            (720, 1.5, 0.),
+            // A Linux client frame uses a 20 px shadow and 1 px border per edge.
+            (720, 1.5, 42.),
+        ] {
+            let display = metrics::DisplayMetrics::native(
+                WindowRect {
+                    x: 0,
+                    y: 0,
+                    width: 3840,
+                    height,
+                },
+                dpi,
+                px(16.),
+            );
+            let rem = display.rem();
+            let size = display
+                .drawer(OverlaySide::Right)
+                .size
+                .map(|v| v.round() - px(inset));
+            cx.simulate_window_scale_factor_change(handle.into(), dpi);
+            cx.simulate_window_resize(handle.into(), size);
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.set_rem_size(px(24.));
+                window.refresh();
+                window.draw(cx).clear(cx);
+                window.simulate_next_frame(cx);
+                window.set_rem_size(px(24.));
+                window.draw(cx).clear(cx);
+                assert_eq!(window.rem_size(), rem);
+            })
+            .unwrap();
+            let panel = visual.debug_bounds("overlay-panel").unwrap();
+            let close = visual.debug_bounds("overlay-close").unwrap();
+            let footer = visual.debug_bounds("overlay-footer").unwrap();
+            assert!((panel.size.width - size.width).abs() <= px(1.));
+            assert!((close.size.height - rem * 2.).abs() <= px(1.));
+            assert!(close.right() <= panel.right() && close.top() >= panel.top());
+            assert!(footer.bottom() <= panel.bottom() && footer.size.height >= rem);
+            handle
+                .update(cx, |view, window, _| {
+                    assert!(view.focus.is_focused(window));
+                    if keyboard {
+                        assert!(view.physical_keyboard);
+                        assert_eq!(view.osk_text, "a long keyboard draft ".repeat(10));
+                        assert_eq!(view.osk.row, 3);
+                    } else {
+                        let row = view.stack.focused_row();
+                        assert_eq!(row, view.menu_root_items().len() - 1);
+                        let bounds = view.scroll.bounds_for_item(row).unwrap();
+                        let offset = view.scroll.offset().y;
+                        assert!(bounds.top() + offset >= view.scroll.bounds().top() - px(1.));
+                        assert!(bounds.bottom() + offset <= view.scroll.bounds().bottom() + px(1.));
+                        assert!(view.scroll.bounds().bottom() <= footer.top());
+                    }
+                })
+                .unwrap();
+            if keyboard {
+                let first = visual.debug_bounds("overlay-osk-first").unwrap();
+                let done = visual.debug_bounds("overlay-osk-done").unwrap();
+                assert!(first.top() >= close.bottom() && first.left() >= panel.left());
+                assert!(first.size.height >= rem * 2. && done.size.height >= rem * 2.);
+                let status = visual.debug_bounds("overlay-status").unwrap();
+                assert!(
+                    done.bottom() <= status.top() - rem * 0.75,
+                    "{done:?} {status:?} {height:?}"
+                );
+                assert!(done.right() <= panel.right());
+            }
+        }
+    }
+    assert_eq!(*lease_events.borrow(), vec![InputOwner::LiveOsk]);
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn installed_popup_rescales_in_place_without_a_randr_event(cx: &mut TestAppContext) {
+    use irori_core::settings::UiPrefs;
+    use irori_services::game_window::WindowRect;
+
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    let view = handle.entity(cx).unwrap();
+    let output = WindowRect {
+        x: -2560,
+        y: 40,
+        width: 2560,
+        height: 1440,
+    };
+    cx.simulate_window_scale_factor_change(handle.into(), 1.);
+    cx.update(|cx| {
+        install_open_drawer(
+            handle.into(),
+            view.clone(),
+            Rc::new(RefCell::new(None)),
+            DrawerSurfaceMeta {
+                game_id: view.read(cx).game_id.clone(),
+                side: OverlaySide::Left,
+                physical_keyboard: false,
+                // The isolated backend skips the real X11 watcher.
+                x11_window: Some(1),
+                metrics: metrics::DisplayMetrics::native(output, 1., px(16.)),
+            },
+            cx,
+        );
+    });
+    cx.simulate_window_scale_factor_change(handle.into(), 1.5);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let open = tracking::current(handle.into(), cx).unwrap();
+        assert_eq!(open.meta.metrics.native_bounds(), output);
+        assert_eq!(open.meta.metrics.rem(), px(16.));
+        assert_eq!(open.meta.metrics.native_drawer(open.meta.side).width, 720);
+    });
+
+    cx.update(|cx| {
+        let prefs = UiPrefs {
+            font_size: 20.,
+            ..UiPrefs::default()
+        };
+        irori_ui::theme::apply(&prefs, None, cx);
+        irori_ui::theme::set_zoom(Some(2.), cx);
+    });
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let open = tracking::current(handle.into(), cx).unwrap();
+        assert_eq!(open.view, view);
+        assert_eq!(open.meta.side, OverlaySide::Left);
+        assert_eq!(open.meta.metrics.native_bounds(), output);
+        assert_eq!(
+            open.meta.metrics.base_rem,
+            irori_ui::theme::unzoomed_font_size(cx).unwrap()
+        );
+        assert_eq!(window.rem_size(), open.meta.metrics.rem());
+        assert_eq!(
+            open.meta.metrics.drawer(open.meta.side).size.width,
+            window.rem_size() * 30.
+        );
+    })
+    .unwrap();
+    cx.update(close);
 }

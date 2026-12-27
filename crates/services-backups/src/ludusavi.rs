@@ -469,14 +469,14 @@ impl Svc {
             .await
             .ok()
             .flatten();
-        let remote_backups = self.remote_ludusavi_backups(&title);
+        self.ensure_gdrive_account_cached().await;
         Ok(GameBackups {
+            remote_backups: self.remote_ludusavi_backups(&title),
             title: Some(title),
             chosen,
             wine_prefix,
             folder,
             backups,
-            remote_backups,
             undo,
         })
     }

@@ -28,7 +28,7 @@ flate2.workspace = true
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
 parking_lot.workspace = true
-zip = { workspace = true, features = ["deflate"] }
+zip.workspace = true
 
 [lints]
 workspace = true

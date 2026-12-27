@@ -23,6 +23,7 @@ fn supports_all_eight_families_and_ps5_to_playstation_to_generic_inheritance() {
         ("playstation4", GlyphFamily::PlayStation4),
         ("playstation5", GlyphFamily::PlayStation5),
         ("nintendo", GlyphFamily::Nintendo),
+        ("steam_controller", GlyphFamily::SteamController),
         ("steam_deck", GlyphFamily::SteamDeck),
         ("generic", GlyphFamily::Generic),
         ("keyboard", GlyphFamily::Keyboard),
@@ -30,6 +31,14 @@ fn supports_all_eight_families_and_ps5_to_playstation_to_generic_inheritance() {
         assert_eq!(GlyphFamily::parse(name), Some(expected));
         assert_eq!(expected.id(), name);
     }
+    assert_eq!(
+        GlyphFamily::from_controller_kind(ControllerKind::SteamController),
+        GlyphFamily::SteamController
+    );
+    assert_eq!(
+        GlyphFamily::SteamController.default_parent(),
+        Some(GlyphFamily::Xbox)
+    );
 
     let mut cache = GlyphPackCache::new("community.glyphs");
     // PS5 overrides Select ("create"), PlayStation provides South ("cross"),

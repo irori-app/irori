@@ -166,8 +166,16 @@ impl SideloadPort for TestSideload {
         to_app(app.clone()).normalized_synced().map(|_| ())
     }
 
+    fn validate_uninstalled_app(&self, app: &SideloadApp) -> Result<()> {
+        to_app(app.clone()).normalized_uninstalled().map(|_| ())
+    }
+
     async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         self.0.add_app(to_app(app)).await
+    }
+
+    async fn add_uninstalled_app(&self, app: SideloadApp) -> Result<GameId> {
+        self.0.add_uninstalled_app(to_app(app)).await
     }
 
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
@@ -176,6 +184,10 @@ impl SideloadPort for TestSideload {
 
     async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
         self.0.edit_synced_app(app_name, to_app(app)).await
+    }
+
+    async fn edit_uninstalled_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
+        self.0.edit_uninstalled_app(app_name, to_app(app)).await
     }
 
     async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()> {
@@ -291,7 +303,37 @@ impl EmulationPort for TestEmulation {
         &self,
         folder: &Path,
     ) -> (Vec<(RomEntry, Option<String>)>, usize) {
-        let (entries, unrecognized) = self.0.scan_folder_preview_report(folder);
+        self.scan_folder_preview_report_for_system(folder, None)
+    }
+
+    fn scan_folder_preview_report_for_system(
+        &self,
+        folder: &Path,
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        let (entries, unrecognized) = self
+            .0
+            .scan_folder_preview_report_for_system(folder, system_override);
+        (
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let cover = self.0.preview_cover(&entry);
+                    (from_rom(entry), cover)
+                })
+                .collect(),
+            unrecognized,
+        )
+    }
+
+    fn scan_files_preview_report_for_system(
+        &self,
+        files: &[PathBuf],
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        let (entries, unrecognized) = self
+            .0
+            .scan_files_preview_report_for_system(files, system_override);
         (
             entries
                 .into_iter()

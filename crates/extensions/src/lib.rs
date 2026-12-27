@@ -9,11 +9,14 @@ pub mod boot_sentinel;
 pub mod consent;
 pub mod dx;
 pub mod ext_host;
+pub mod hooks;
 pub mod host_api;
+pub mod inventory;
 pub mod packs;
 pub mod sandbox;
 pub mod sign_in;
 pub mod ui_slot;
+pub mod ui_slot_runner;
 
 pub use boot_sentinel::{BootDecision, BootGuard, BootSentinel};
 pub use consent::{
@@ -23,8 +26,8 @@ pub use consent::{
 };
 pub use dx::{
     EXTENSION_SCHEMA_URL, ExtCliOutput, ExtDiagnostic, ExtDiagnosticSeverity, ExtValidationReport,
-    ExtensionKind, IRORI_D_TS, handle_ext_build, handle_ext_build_to, handle_ext_check,
-    handle_ext_new, validate_extension_dir, validate_extension_zip,
+    ExtensionKind, handle_ext_build, handle_ext_build_to, handle_ext_check, handle_ext_new,
+    irori_d_ts, validate_extension_dir, validate_extension_zip,
 };
 pub use ext_host::{
     CallCancelledError, DEFAULT_IDLE_TTL, DEFAULT_SLOT_ID, ExtHostConfig, ExtHostManager,
@@ -32,11 +35,20 @@ pub use ext_host::{
     MAX_CONCURRENT_SPAWNS, MAX_MEDIATED_BODY_BYTES, MediatedFetchError, ReverseRpcContext,
     ReverseRpcFuture, ReverseRpcHandler, UI_ONLY_IDLE_TTL, WorkerKey,
 };
+pub use hooks::{
+    ArtworkSearchRequest, CollectionFilterInput, ExtensionArtworkHit, ExtensionCollectionResult,
+    ExtensionMetadataResult, FeedItemRecord, LaunchBeforeDecision, LaunchBeforeRequest,
+    MetadataResolveRequest,
+};
 pub use host_api::{
     ConfinedFsCapability, ConfinedFsPolicy, ExtensionStorageLayout, FsDirEntry, FsReadResult,
     FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES,
     MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse, SecretsStore, UninstallSummary,
     build_mediated_http_client, mediated_fetch, sanitize_error_message,
+};
+pub use inventory::{
+    ExtensionStatus, InstalledExtensionInfo, StagedExtensionCandidate, extract_extension_zip,
+    inspect_local_extension, list_installed_extensions,
 };
 pub use packs::{
     InstalledPack, PackManifest, PackTarget, PacksService, composite_over, contrast_ratio,
@@ -53,5 +65,13 @@ pub use sign_in::{
     sweep_orphaned_signin_dirs,
 };
 pub use ui_slot::{
-    MAX_SLOT_DEPTH, MAX_SLOT_NODES, UiSlotKind, UiSlotNode, UiSlotShelfEntry, validate_slot_tree,
+    GamePageSlotPayload, MAX_SLOT_DEPTH, MAX_SLOT_NODES, UiActionOutcome, UiActionPayload,
+    UiSlotKind, UiSlotNode, UiSlotShelfEntry, validate_action_outcome, validate_https_href,
+    validate_slot_tree,
+};
+pub use ui_slot_runner::{
+    GAME_PAGE_SLOT_TIMEOUT_MS, GamePageSlotState, RenderedSlotSection, UI_ACTION_TIMEOUT_MS,
+    current_os_name, discover_ui_slot_extensions, fetch_game_page_sections, game_page_slot_payload,
+    has_potential_ui_slot_extensions, invoke_game_page_action, invoke_slot_action,
+    load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots, load_slots_for_kind,
 };

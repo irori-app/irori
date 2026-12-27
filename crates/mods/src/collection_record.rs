@@ -1,6 +1,7 @@
 //! Which mods each installed collection holds (`collections.json` beside
 //! `mods.json`), and what removing one would take away from the others.
 
+mod recovery;
 use std::collections::HashSet;
 use std::path::PathBuf;
 

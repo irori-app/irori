@@ -1,4 +1,5 @@
-//! Sync transport lookup and credential persistence (Folder, WebDAV, rclone).
+//! Sync transport lookup and credential persistence (Folder, WebDAV, rclone,
+//! Google Drive).
 
 use std::path::PathBuf;
 
@@ -101,6 +102,7 @@ impl Svc {
                     .unwrap_or_default();
                 Some(Target::WebDav { url, login })
             }
+            SyncMode::GoogleDrive => Some(self.build_gdrive_target()?),
         })
     }
 }

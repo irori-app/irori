@@ -42,7 +42,7 @@ pub fn is_picture(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         matches!(
             e.to_ascii_lowercase().as_str(),
-            "png" | "jpg" | "jpeg" | "webp"
+            "png" | "jpg" | "jpeg" | "webp" | "gif"
         )
     })
 }
@@ -146,7 +146,14 @@ pub fn field_block(
             h_flex()
                 .items_center()
                 .gap_1()
-                .child(div().text_xs().font_semibold().text_color(fg).child(label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(label),
+                )
                 .when_some(tip, |row, (id, tip_text)| {
                     row.child(info_tip(id, tip_text, cx))
                 }),
@@ -427,4 +434,26 @@ pub fn inline_rename_row(
                 .child(cancel),
         )
         .when_some(error, |d, e| d.child(error_xs(e, cx)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_picture_accepts_static_and_animated_gif_webp_formats() {
+        for ok in [
+            "cover.png",
+            "cover.jpg",
+            "cover.JPEG",
+            "anim.webp",
+            "anim.gif",
+            "HERO.GIF",
+        ] {
+            assert!(is_picture(Path::new(ok)), "expected picture: {ok}");
+        }
+        for bad in ["game.exe", "notes.txt", "clip.mp4", "noext"] {
+            assert!(!is_picture(Path::new(bad)), "unexpected picture: {bad}");
+        }
+    }
 }

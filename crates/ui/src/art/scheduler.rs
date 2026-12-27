@@ -75,18 +75,20 @@ enum FailureEntry {
 }
 
 /// Tracks permanent failures and temporary cooldowns for transient errors.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct FailureTracker<K> {
     entries: HashMap<K, FailureEntry>,
 }
 
-impl<K: Eq + Hash> FailureTracker<K> {
-    pub(crate) fn new() -> Self {
+impl<K> Default for FailureTracker<K> {
+    fn default() -> Self {
         Self {
             entries: HashMap::new(),
         }
     }
+}
 
+impl<K: Eq + Hash> FailureTracker<K> {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -106,7 +108,11 @@ impl<K: Eq + Hash> FailureTracker<K> {
 
     /// Whether `key` should currently be treated as missing (permanent error,
     /// exhausted transient retries, or active transient cooldown).
-    pub(crate) fn is_blocked(&self, key: &K, now: Instant) -> bool {
+    pub(crate) fn is_blocked<Q>(&self, key: &Q, now: Instant) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
         match self.entries.get(key) {
             None => false,
             Some(FailureEntry::Permanent) => true,
@@ -174,10 +180,24 @@ struct SchedulerState {
     waiters: Vec<Waiter>,
 }
 
+impl SchedulerState {
+    fn maybe_shrink(&mut self) {
+        if self.active == 0 && self.registered.is_empty() && self.waiters.is_empty() {
+            shrink_if_empty!(self.registered, self.by_key, self.waiters);
+        }
+    }
+}
+
 /// Bounded LIFO priority concurrency limiter for network art downloads.
 #[derive(Clone)]
 pub(crate) struct ArtScheduler {
     state: Arc<Mutex<SchedulerState>>,
+}
+
+impl Default for ArtScheduler {
+    fn default() -> Self {
+        Self::new(super::MAX_DOWNLOADS)
+    }
 }
 
 /// RAII permit representing one active download slot in [`ArtScheduler`].
@@ -260,6 +280,7 @@ impl ArtScheduler {
             s.by_key.remove(&reg.key);
         }
         s.waiters.retain(|w| w.id != id);
+        s.maybe_shrink();
     }
 
     /// Prune all unstarted `Visible` jobs whose `last_seen_gen < current_gen`
@@ -293,6 +314,7 @@ impl ArtScheduler {
         // Dropping matching `Waiter` entries drops their `oneshot::Sender`,
         // immediately waking any awaiting `acquire()` call with `None`.
         s.waiters.retain(|w| !stale_ids.contains(&w.id));
+        s.maybe_shrink();
         pruned_keys
     }
 
@@ -341,6 +363,7 @@ impl ArtScheduler {
                 .map(|(ix, _)| ix);
             let Some(ix) = best_ix else {
                 s.active = s.active.saturating_sub(1);
+                s.maybe_shrink();
                 return;
             };
             let waiter = s.waiters.swap_remove(ix);

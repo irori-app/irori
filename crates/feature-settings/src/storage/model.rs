@@ -397,6 +397,7 @@ pub(super) struct CleanupPlan {
     pub(super) rows: Vec<(SharedString, u64)>,
     pub(super) bytes: u64,
     pub(super) trash: bool,
+    pub(super) deletes: bool,
     pub(super) reloads_library: bool,
     pub(super) clears_art: bool,
     pub(super) single_kind: Option<CleanupKind>,

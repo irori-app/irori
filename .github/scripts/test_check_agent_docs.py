@@ -143,6 +143,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
         root / "docs/BENCHMARKS.md",
         "# Benchmarks\n\nSee [Benchmarks](#benchmarks).\n",
     )
+    _write(
+        root / "docs/UI_REVAMP.md",
+        "# UI Revamp\n\nSee [Architecture](ARCHITECTURE.md) and `crates/alpha/src/lib.rs`.\n",
+    )
 
 
 class CheckAgentDocsTests(unittest.TestCase):

@@ -8,6 +8,8 @@ pub(crate) mod details;
 mod empty;
 mod frame;
 mod gamepad_nav;
+mod group_heading;
+mod list_columns;
 pub(crate) mod look;
 mod menu_header;
 mod menus;
@@ -50,6 +52,7 @@ use irori_core::settings::{
 };
 use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
 use irori_ui::components::EmptyState;
+use irori_ui::focus_zones as fz;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -87,7 +90,11 @@ pub struct LibraryView {
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
+    pub(super) add_open: bool,
+    shape_preview: Option<CoverShape>,
+    shape_timer: Option<gpui_kit::Task<()>>,
     look_tab: look::LookTab,
+    look_undo: Option<look::DisplayUndo>,
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
@@ -141,7 +148,8 @@ pub struct LibraryView {
     /// a filter hides it.
     focused_ix: Option<usize>,
     /// The grid's drawer and the views of selected games.
-    panels: panel::Panels,
+    pub(crate) panels: panel::Panels,
+    backdrop_history: irori_ui::components::BackdropHistory,
     /// Scroll the selected game into view once the items are rebuilt (the
     /// view changed).
     scroll_pending: bool,
@@ -153,6 +161,7 @@ pub struct LibraryView {
     bulk: bulk::BulkCache,
     /// The toolbar held over the list, measured.
     toolbar: toolbar::ListToolbar,
+    rom_setup: quick::RomSetup,
     /// Whether the top header sits over scrolled list content (when there is
     /// no top Hero section) so it transitions from seamless transparent to
     /// frosted glass + hairline.
@@ -171,12 +180,6 @@ pub struct LibraryView {
     compat_tasks: HashMap<GameId, gpui_kit::Task<()>>,
     /// Last observed offline state for compatibility badge lookups.
     compat_was_offline: bool,
-    /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
-    score_fetch: Option<score_fetch::ScoreFetchGuard>,
-    /// Games already attempted for a provider in this session.
-    score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
-    /// In-flight disk-only local score cache harvest task.
-    score_harvest_task: Option<gpui_kit::Task<()>>,
     /// Highest `ArtworkFillSummary::revision` already toasted by this view.
     last_artwork_fill_toast_rev: u64,
     /// Cached shortcut presence checks (populated on hover/focus).
@@ -196,10 +199,24 @@ impl Focusable for LibraryView {
 }
 
 impl LibraryView {
+    fn tile_size_slider(tile_rem: f32, cx: &mut Context<Self>) -> Entity<SliderState> {
+        cx.new(|_| {
+            SliderState::new()
+                .min(grid::MIN_TILE_REM)
+                .max(grid::MAX_TILE_REM)
+                .step(0.5)
+                .default_value(tile_rem)
+        })
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
         let m = models(cx).clone();
         let ui = m.settings.read(cx).app.ui.clone();
+        #[cfg(all(windows, not(test)))]
+        if window.is_window_active() {
+            helpers::warm_surprise_me(cx);
+        }
 
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("library.search.placeholder")));
@@ -214,6 +231,7 @@ impl LibraryView {
         }
         let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
         let art = irori_ui::art::art_store(cx);
+        let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
         let (active_tab, initial_prefs) = {
             let saved = saved_views.read(cx).views();
@@ -248,17 +266,10 @@ impl LibraryView {
             .focus_sidebar_mode
             .unwrap_or(ui.library_focus_sidebar_mode);
         let focus_list_rem = ui.library_focus_list_width;
-        let tile_slider = cx.new(|_| {
-            SliderState::new()
-                .min(grid::MIN_TILE_REM)
-                .max(grid::MAX_TILE_REM)
-                .step(0.5)
-                .default_value(tile_rem)
-        });
-
+        let tile_slider = Self::tile_size_slider(tile_rem, cx);
         let grid_focus = cx.focus_handle().tab_stop(true);
         let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&m.library, |this: &mut Self, library, cx| {
                 // A smart category deleted here or on another computer
                 // leaves the filter, and the saved view state, at once.
@@ -319,9 +330,12 @@ impl LibraryView {
                 },
             ),
         ];
+        if let Some(ext) = ext_collections {
+            subscriptions.push(cx.observe(&ext, |_, _, cx| cx.notify()));
+        }
 
         let ambient = Self::init_ambient(window, cx);
-        let mut view = Self {
+        Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
@@ -332,7 +346,11 @@ impl LibraryView {
             filters_panel,
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
+            add_open: false,
+            shape_preview: None,
+            shape_timer: None,
             look_tab: look::LookTab::Layout,
+            look_undo: None,
             tabs_scroll: ScrollHandle::new(),
             tabs_overflow: (false, false),
             tile_slider,
@@ -365,8 +383,10 @@ impl LibraryView {
             focused: None,
             focused_ix: None,
             panels: panel::Panels::new(ui.library_drawer_width),
+            backdrop_history: Default::default(),
             scroll_pending: false,
             toolbar: Default::default(),
+            rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
             menu_open: None,
@@ -380,18 +400,13 @@ impl LibraryView {
             compat: crate::compat_badges::CompatQueue::default(),
             compat_tasks: HashMap::new(),
             compat_was_offline: false,
-            score_fetch: None,
-            score_fetch_attempted: HashSet::new(),
-            score_harvest_task: None,
             last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
             prefetch: Default::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
-        };
-        view.on_score_sort_changed(cx);
-        view
+        }
     }
 
     /// Current view criteria.
@@ -679,16 +694,21 @@ impl LibraryView {
         self.compat_tasks.clear();
     }
 
-    /// A file or folder dropped on the library: the Add game dialog filled in
-    /// from the file, or the games found in the folder. Only the first of
-    /// several dropped paths is added.
+    /// Files or folders dropped on the library: a single file opens the Add
+    /// game dialog, a single folder opens the folder scanner, and multiple
+    /// dropped paths open the batch import dialog.
     fn on_paths_dropped(
         &mut self,
         paths: &ExternalPaths,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = paths.paths().first().cloned() else {
+        let dropped = paths.paths();
+        if dropped.len() > 1 {
+            irori_ui::import_dialogs::open_add_dropped_files_dialog(dropped.to_vec(), window, cx);
+            return;
+        }
+        let Some(path) = dropped.first().cloned() else {
             return;
         };
         let bundle = cfg!(target_os = "macos")
@@ -696,7 +716,7 @@ impl LibraryView {
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("app"));
         if path.is_dir() && !bundle {
-            crate::dialogs::folder::open_add_dropped_folder_dialog(path, window, cx);
+            irori_ui::import_dialogs::open_add_dropped_folder_dialog(path, window, cx);
         } else {
             irori_ui::import_dialogs::open_add_dropped_file_dialog(path, window, cx);
         }
@@ -831,6 +851,21 @@ impl LibraryView {
         )
     }
 
+    fn loading_library(cx: &Context<Self>) -> AnyElement {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(Spinner::new().large())
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("library.body.loading")),
+            )
+            .into_any_element()
+    }
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (total, refreshing) = {
             let lib = models(cx).library.read(cx);
@@ -838,19 +873,7 @@ impl LibraryView {
         };
         if total == 0 {
             if refreshing {
-                return v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(Spinner::new().large())
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t("library.body.loading")),
-                    )
-                    .into_any_element();
+                return Self::loading_library(cx);
             }
             let empty = self.render_empty(window, cx);
             return self.wrap_empty_body(empty, cx);
@@ -949,7 +972,9 @@ impl LibraryView {
                     this.search_help_open = false;
                     notify = true;
                 }
-                if !this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus {
+                if this.layout == LibraryLayout::List
+                    || (!this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus)
+                {
                     notify = true;
                 }
                 if notify {
@@ -1061,6 +1086,7 @@ impl LibraryView {
                     .min_h_0()
                     .w_full()
                     .child(content)
+                    .children(self.sticky_columns(cx))
                     .children(list_toolbar),
             );
         let focus_handle = (layout == LibraryLayout::Focus).then(|| self.render_focus_handle(cx));
@@ -1096,7 +1122,8 @@ impl LibraryView {
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.panels.clear_views();
+        self.panels.clear_views(Some(window), cx);
+        self.backdrop_history.clear_previous();
     }
 }
 
@@ -1111,15 +1138,22 @@ impl Render for LibraryView {
         self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(window, cx);
-        let focus_backdrop = self.render_focus_backdrop(cx);
+        let focus_url = self.focus_backdrop_url(cx);
         let backdrop_url = (self.layout != LibraryLayout::Focus)
             .then(|| self.backdrop_url(cx))
             .flatten();
-        self.frame.muted_ink = backdrop_url
-            .as_deref()
-            .map(|url| irori_ui::components::BackdropInk::of_panel_backed(Some(url), cx).muted);
+        let active_backdrop = focus_url.as_deref().or(backdrop_url.as_deref());
+        let prev_backdrop = self.backdrop_history.sync(active_backdrop, cx, |this, cx| {
+            this.backdrop_history.clear_previous();
+            cx.notify();
+        });
+        let focus_backdrop = self.render_focus_backdrop(focus_url, prev_backdrop.clone());
+        self.frame.muted_ink = backdrop_url.as_deref().map(|url| {
+            irori_ui::components::BackdropInk::of_library(&self.ui_prefs, Some(url), cx).muted
+        });
         let backdrop = backdrop_url.map(|url| {
             let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
+                .previous(prev_backdrop)
                 .image_cache(&self.images);
             if self.layout == LibraryLayout::List {
                 let list_dim =
@@ -1149,9 +1183,8 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &NextLibraryView, w, cx| {
                 this.on_show_layout(layouts::next_layout(this.layout), w, cx)
             }))
-            .on_action(
-                cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &FocusSearch, w, cx| this.focus_search(w, cx)))
+            .on_action(cx.listener(|this, _: &fz::FocusSearch, w, cx| this.focus_search(w, cx)))
             .on_action(
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
@@ -1164,13 +1197,13 @@ impl Render for LibraryView {
             }))
             .when(self.ui_prefs.library_quick_controls, |el| {
                 el.on_action(
-                    cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
-                        this.step_view_tab(-1, w, cx)
-                    }),
+                    cx.listener(|this, _: &fz::PrevTab, w, cx| this.step_view_tab(-1, w, cx)),
                 )
-                .on_action(cx.listener(
-                    |this, _: &irori_ui::focus_zones::NextTab, w, cx| this.step_view_tab(1, w, cx),
-                ))
+                .on_action(cx.listener(|this, _: &fz::NextTab, w, cx| this.step_view_tab(1, w, cx)))
+            })
+            .when(cfg!(all(windows, not(test))), |el| {
+                el.on_mouse_move(|_, _, cx| helpers::warm_surprise_me(cx))
+                    .capture_key_down(|_, _, cx| helpers::warm_surprise_me(cx))
             })
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()

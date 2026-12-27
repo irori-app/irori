@@ -266,7 +266,8 @@ impl Svc {
             .await?
     }
 
-    /// Restore every backed-up file for this game in one click.
+    /// Restore only the files still matching the recorded edits. A store update
+    /// is never a request to install an earlier build of the game.
     pub async fn hex_patch_restore_all(&self, id: &GameId) -> Result<usize> {
         self.ensure_not_running(id)?;
         let _busy = Busy::take(id)?;
@@ -274,10 +275,13 @@ impl Svc {
         let backup_dir = backup_dir_for(id);
         irori_core::task::spawn_blocking(move || -> Result<usize> {
             let manifest = load_manifest(&backup_dir)?;
-            let targets: Vec<PathBuf> = manifest.entries.into_iter().map(|e| e.abs_path).collect();
             let mut restored = 0usize;
-            for target in targets {
-                restore_file_in(&backup_dir, &game_root, &target)?;
+            for entry in manifest.entries {
+                let live = compute_entry_status(&backup_dir, entry);
+                if live.state != HexBackupState::BackedUp || !live.backup_exists {
+                    continue;
+                }
+                restore_file_in(&backup_dir, &game_root, &live.entry.abs_path)?;
                 restored += 1;
             }
             Ok(restored)
@@ -314,8 +318,12 @@ impl Svc {
                 .position(|e| e.rel_path == rel || e.abs_path == canon)
             {
                 let removed = manifest.entries.remove(ix);
+                let live = compute_entry_status(&backup_dir, removed);
+                if live.state != HexBackupState::ModifiedExternally {
+                    bail!("This file no longer has an external update");
+                }
                 save_manifest(&backup_dir, &manifest)?;
-                let _ = fs::remove_file(backup_dir.join(&removed.backup_file));
+                journal::remove_unused_backup(&backup_dir, &manifest, &live.entry.backup_file);
             }
             Ok(())
         })
@@ -437,5 +445,34 @@ mod tests {
         );
         assert_eq!(preview_offset_len(&bin, 17, "   ").unwrap(), 3);
         assert_eq!(preview_offset_len(&bin, 0, "39 8E E3 3F").unwrap(), 4);
+    }
+    #[test]
+    fn hex_review_unmatched_reapply_preserves_history() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("backups");
+        let game = root.path().join("game");
+        fs::create_dir(&game).unwrap();
+        let target = game.join("Sample.exe");
+        fs::write(&target, [0x11, 0x22, 0x33]).unwrap();
+        let req = HexApplyRequest {
+            target: target.clone(),
+            label: "Sample".into(),
+            selected_offsets: vec![0],
+            mode: HexPatchMode::FindReplace {
+                find: "11 22".into(),
+                replace: "33 44".into(),
+            },
+        };
+        let old = apply_patch_in(&dir, &game, &req).unwrap();
+        fs::write(&target, b"store update").unwrap();
+        let summary = reapply_file_in(&dir, &game, &target).unwrap();
+        assert_eq!(summary.applied, 0);
+        assert_eq!(summary.skipped.len(), 1);
+        assert_eq!(fs::read(&target).unwrap(), b"store update");
+        assert_eq!(
+            load_manifest(&dir).unwrap().entries,
+            vec![old.entry.clone()]
+        );
+        assert!(dir.join(old.entry.backup_file).is_file());
     }
 }

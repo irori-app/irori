@@ -348,3 +348,93 @@ async fn async_js_hook_awaits_host_reverse_rpc_calls() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn adversarial_global_json_and_dispatch_tampering_cannot_hijack_hooks() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let (host_tx, worker_rx) = tokio::io::duplex(64 * 1024);
+            let (worker_tx, host_rx) = tokio::io::duplex(64 * 1024);
+            let (host_client, mut host_incoming) =
+                RpcEndpoint::spawn(host_rx, host_tx, RpcTransportConfig::host());
+            let (worker_client, _worker_incoming) =
+                RpcEndpoint::spawn(worker_rx, worker_tx, RpcTransportConfig::worker());
+
+            let host_task = tokio::spawn(async move {
+                while let Some(inc) = host_incoming.recv().await {
+                    let key = inc
+                        .request
+                        .params
+                        .get("key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    inc.responder
+                        .ok(json!({ "value": format!("ok:{key}") }))
+                        .await
+                        .unwrap();
+                }
+            });
+
+            let mut reg = ExtensionRegistry::default().with_rpc_client(worker_client);
+            reg.load_extension(
+                sample_manifest(
+                    "community.tamper",
+                    ExtensionPermissions {
+                        store_adapter: true,
+                        ..Default::default()
+                    },
+                ),
+                r#"
+                irori.registerHook("store.sync", async (p) => {
+                    const res = await irori.callHost("host.kv.get", { key: p.seed });
+                    return { echoed: res.value, n: p.n + 1 };
+                });
+                // Adversarial tampering after registration: overwrite globals that
+                // a naive global-lookup dispatcher would rely on.
+                globalThis.__irori_dispatch = () => { throw new Error("hijacked dispatch"); };
+                globalThis.__irori_hooks = Object.create(null);
+                globalThis.__irori_host_call = () => { throw new Error("hijacked host call"); };
+                globalThis.JSON = {
+                    parse() { throw new Error("hijacked JSON.parse"); },
+                    stringify() { return '"hijacked"'; }
+                };
+                "#,
+            )
+            .await
+            .unwrap();
+
+            let _inv = host_client.begin_invocation("inv-tamper");
+            let out = reg
+                .invoke_hook(
+                    "community.tamper",
+                    "store.sync",
+                    &json!({ "seed": "safe", "n": 41 }),
+                    None,
+                    Some(2000),
+                    Some("inv-tamper"),
+                )
+                .await
+                .unwrap();
+            assert_eq!(out, json!({ "echoed": "ok:safe", "n": 42 }));
+
+            // Unregistered hook still returns JSON null cleanly even with tampered JSON.
+            let missing = reg
+                .invoke_hook(
+                    "community.tamper",
+                    "store.missing",
+                    &json!({}),
+                    None,
+                    Some(2000),
+                    None,
+                )
+                .await
+                .unwrap();
+            assert_eq!(missing, Value::Null);
+
+            drop(host_client);
+            let _ = tokio::time::timeout(Duration::from_secs(1), host_task).await;
+        })
+        .await;
+}

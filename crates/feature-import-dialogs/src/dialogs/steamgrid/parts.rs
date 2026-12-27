@@ -2,7 +2,42 @@
 //! inline SteamGridDB API key card, LaunchBox setup card, game disambiguation
 //! rows, source sub-filter pills, and virtualized image tiles.
 
+use gpui_kit::AppContext as _;
 use gpui_kit::assets::IconName;
+
+struct ArtworkZoom {
+    url: String,
+    alpha: bool,
+    dims: Option<SharedString>,
+    ratio: f32,
+}
+impl gpui_kit::Render for ArtworkZoom {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = (18. * self.ratio).min(24.);
+        let height = width / self.ratio;
+        let image = art_img(
+            &self.url,
+            physical_width(rems(width), window),
+            self.alpha,
+            cx,
+        );
+        v_flex()
+            .rounded_lg()
+            .shadow_lg()
+            .bg(cx.theme().popover)
+            .p_2()
+            .gap_1()
+            .items_center()
+            .children(image.map(|img| {
+                img.w(rems(width))
+                    .h(rems(height))
+                    .object_fit(ObjectFit::Contain)
+                    .rounded_md()
+            }))
+            .text_xs()
+            .children(self.dims.clone())
+    }
+}
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
@@ -24,8 +59,8 @@ use super::super::{
     CapsuleBtnExt as _, error_xs, muted_xs, outline_btn, primary_btn, selectable_pill,
 };
 use super::{
-    API_KEY_PAGE, ArtKind, ArtKindExt as _, ArtPicker, ArtPickerEvent, ArtSource,
-    ArtSourceExt as _, Found, source_counts,
+    API_KEY_PAGE, ArtAnimationFilter, ArtKind, ArtKindExt as _, ArtPicker, ArtPickerEvent,
+    ArtSource, ArtSourceExt as _, Found, source_counts,
 };
 
 /// Cap a tile caption in characters so it fits under a thumbnail without
@@ -56,7 +91,7 @@ pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElemen
         ArtSource::SteamGridDb => IconName::LayoutGrid,
         ArtSource::Igdb => IconName::DatabaseBackup,
         ArtSource::Vndb => IconName::BookOpen,
-        ArtSource::Web => IconName::Globe,
+        ArtSource::ScreenScraper | ArtSource::Web => IconName::Globe,
     };
     Icon::new(icon)
         .xsmall()
@@ -258,6 +293,32 @@ impl ArtPicker {
             .into_any_element()
     }
 
+    /// Compact pills to filter SteamGridDB results by All / Static / Animated.
+    pub(super) fn render_animation_filter(
+        &self,
+        found: &[Found],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let has_sgdb = self.source == ArtSource::SteamGridDb
+            || found.iter().any(|f| f.source == ArtSource::SteamGridDb);
+        if !has_sgdb {
+            return None;
+        }
+        let row = h_flex()
+            .gap_1()
+            .flex_wrap()
+            .children(ArtAnimationFilter::ALL.into_iter().map(|mode| {
+                selectable_pill(
+                    SharedString::from(format!("art-anim-{}", mode.slug())),
+                    mode.label(),
+                    self.anim_filter == mode,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_anim_filter(mode, cx)))
+            }));
+        Some(row.into_any_element())
+    }
+
     /// Compact tonal pills that filter results to one source when several found matches.
     pub(super) fn render_source_filter(
         &self,
@@ -330,6 +391,12 @@ impl ArtPicker {
                 &[("width", &w.to_string()), ("height", &h.to_string())],
             )
         });
+        let zoom_url = image.thumb.clone();
+        let zoom_size = size.clone();
+        let ratio = dims
+            .filter(|&(x, y)| x > 0 && y > 0)
+            .map_or(w / h, |(x, y)| x as f32 / y as f32)
+            .clamp(0.4, 4.);
         let hd = dims.is_some_and(|(w, h)| is_hd_art(self.kind, w, h));
         let caption = self.captions.get(&image.url).cloned();
         let label = match &caption {
@@ -343,32 +410,21 @@ impl ArtPicker {
             ),
         };
         let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
-        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
+        let is_animated = f.source == ArtSource::SteamGridDb && image.is_animated();
+        let tile_active = cursor == Some(ix) || self.hovered_tile == Some(ix);
         let url = image.url.clone();
-        // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
-        // `cover_bounds` doesn't leak off-screen rows below the dialog.
-        let frame = div()
-            .w(width)
-            .h(rems(h))
-            .rounded(radius)
-            .border_1()
-            .border_color(c.hairline)
-            .bg(c.muted_bg)
-            .map(|el| match thumb {
-                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if keep_alpha {
-                    ObjectFit::Contain
-                } else {
-                    ObjectFit::Cover
-                })),
-                None => el.child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(c.muted)
-                        .child(Icon::new(IconName::Image)),
-                ),
-            });
+        let selected = self
+            .selection
+            .as_ref()
+            .is_some_and(|v| v.read(cx).value().trim() == url);
+        let frame = Self::render_tile_frame(
+            image,
+            (width, rems(h), pixels, radius),
+            keep_alpha,
+            is_animated,
+            tile_active,
+            cx,
+        );
         let tile = gpui_kit::base::Button::new(ElementId::Name(format!("sgdb-image-{ix}").into()))
             .cursor_pointer()
             .rounded(rems(0.68))
@@ -410,22 +466,131 @@ impl ArtPicker {
                                     .whitespace_nowrap()
                                     .children(size),
                             )
-                            .when(hd, |row| {
-                                row.child(Pill::tonal("HD".into(), PillTone::Success).mono())
-                            }),
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .items_center()
+                                    .when(is_animated, |row| {
+                                        row.child(
+                                            Pill::tonal(
+                                                t("library.art.animated_badge"),
+                                                PillTone::Primary,
+                                            )
+                                            .mono(),
+                                        )
+                                    })
+                                    .when(hd, |row| {
+                                        row.child(
+                                            Pill::tonal("HD".into(), PillTone::Success).mono(),
+                                        )
+                                    }),
+                            ),
                     ),
             )
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.hovered_tile = Some(ix);
+                } else if this.hovered_tile == Some(ix) {
+                    this.hovered_tile = None;
+                } else {
+                    return;
+                }
+                cx.notify();
+            }))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(ArtPickerEvent::Picked(url.clone()))));
         div()
             .rounded(rems(0.75))
             .border_2()
-            .border_color(if cursor == Some(ix) {
+            .relative()
+            .border_color(if selected {
+                c.primary
+            } else if cursor == Some(ix) {
                 ring
             } else {
                 gpui_kit::transparent_black()
             })
+            .id(("art-zoom", ix))
+            .debug_selector(move || format!("art-result-{ix}"))
+            .tooltip(move |_, cx| {
+                cx.new(|_| ArtworkZoom {
+                    url: zoom_url.clone(),
+                    alpha: keep_alpha,
+                    dims: zoom_size.clone(),
+                    ratio,
+                })
+                .into()
+            })
             .child(tile)
+            .when(selected, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .right_2()
+                        .rounded_full()
+                        .bg(c.primary)
+                        .text_color(c.bg)
+                        .p_1()
+                        .child(Icon::new(IconName::Check).small()),
+                )
+            })
             .into_any_element()
+    }
+
+    fn render_tile_frame(
+        image: &irori_extras::steamgrid::SgdbImage,
+        geom: (Rems, Rems, u32, gpui_kit::Pixels),
+        keep_alpha: bool,
+        is_animated: bool,
+        tile_active: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let (width, height, pixels, radius) = geom;
+        let c = UiColors::of(cx);
+        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
+        let fit = || {
+            if keep_alpha {
+                ObjectFit::Contain
+            } else {
+                ObjectFit::Cover
+            }
+        };
+        let anim_overlay = is_animated
+            .then(|| {
+                irori_ui::animated_backdrop::animated_art_overlay(
+                    &image.url,
+                    (pixels, pixels.saturating_mul(2)),
+                    tile_active,
+                    radius,
+                    fit(),
+                    1.0,
+                    cx,
+                )
+            })
+            .flatten();
+        // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
+        // `cover_bounds` doesn't leak off-screen rows below the dialog.
+        div()
+            .relative()
+            .w(width)
+            .h(height)
+            .rounded(radius)
+            .border_1()
+            .border_color(c.hairline)
+            .bg(c.muted_bg)
+            .map(|el| match thumb {
+                Some(img) => el
+                    .child(img.size_full().rounded(radius).object_fit(fit()))
+                    .children(anim_overlay),
+                None => el.child(
+                    v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .text_color(c.muted)
+                        .child(Icon::new(IconName::Image)),
+                ),
+            })
     }
 
     /// Where the pictures come from, for the compact attribution pill.

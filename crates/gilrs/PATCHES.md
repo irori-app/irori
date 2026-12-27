@@ -50,6 +50,11 @@ Now:
   queued pre-start messages (such as `SetListenerPosition`) after `Message::Open`,
   and spawns the `"gilrs-ff"` worker thread on first rumble use.
 
+### Linux evdev ownership (`src/gamepad.rs`)
+
+Forward the patched `gilrs-core` Linux extension's borrowed evdev descriptor
+and dropped-report count. Irori can grab the same queue that saw Guide down.
+
 ### Cross-thread `Waker` re-export (`src/gamepad.rs`, `src/lib.rs`)
 
 - Exposed `Gilrs::waker(&self) -> Waker` (re-exporting `gilrs_core::Waker`) so
@@ -66,7 +71,8 @@ Now:
 
 - `build.rs` compresses the platform-filtered `gamecontrollerdb.txt` with `zstd`
   (level 19 in release, level 3 otherwise) into `OUT_DIR/gamecontrollerdb.txt.zst`
-  (~11.4 KiB on Linux).
+  (~11.4 KiB on Linux), using `default-features = false` on `zstd` to exclude
+  unused legacy v0.1-v0.7 decoders and dictionary-builder C sources.
 - `MappingDb::add_included_mappings` sets a flag instead of populating
   `self.mappings`, keeping `self.mappings` solely for explicit `insert()` and
   `SDL_GAMECONTROLLERCONFIG` overrides.

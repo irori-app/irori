@@ -3,9 +3,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Window, canvas, div, list, px, rems,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, list, px,
+    rems,
 };
 
 use super::{LoadState, LogViewer};
@@ -15,6 +15,7 @@ use crate::game_log::{
     module_color_bucket,
 };
 use crate::i18n::{t, t_args};
+use crate::style::{highlighted_text, row_ink};
 
 impl LogViewer {
     pub(super) fn render_log_card(
@@ -246,30 +247,16 @@ impl LogViewer {
         let src_label = friendly_source(&line.module);
         let src_color = p.mod_colors[module_color_bucket(&src_label)];
         let raw_mod_tip = line.module.clone();
-        let src_w = if self.options.compact {
-            rems(5.5)
-        } else {
-            rems(6.5)
-        };
+        let src_w = rems(if self.options.compact { 5.5 } else { 6.5 });
 
-        let msg_text = self.redact(&line.message);
-        let msg_el: AnyElement = if !query.trim().is_empty() {
-            let ranges = find_highlight_ranges(&msg_text, query);
-            if ranges.is_empty() {
-                SharedString::from(msg_text).into_any_element()
-            } else {
-                let style = HighlightStyle {
-                    background_color: Some(p.highlight_bg),
-                    font_weight: Some(FontWeight::SEMIBOLD),
-                    ..Default::default()
-                };
-                StyledText::new(msg_text)
-                    .with_highlights(ranges.into_iter().map(|r| (r, style)))
-                    .into_any_element()
-            }
-        } else {
-            SharedString::from(msg_text).into_any_element()
-        };
+        let text = self.redact(&line.message);
+        let ranges = find_highlight_ranges(&text, query);
+        let highlight = (!ranges.is_empty()).then_some(p.highlight_bg);
+        let msg_el = highlighted_text(text, ranges, p.highlight_bg);
+        let msg_color = row_ink(msg_color, bg, highlight, cx);
+        let src_bg = src_color.opacity(0.12);
+        let src_ink = row_ink(src_color, bg, Some(src_bg), cx);
+        let time_ink = row_ink(p.muted, bg, None, cx);
 
         let header = h_flex()
             .w_full()
@@ -281,7 +268,7 @@ impl LogViewer {
                         .id(("log-ts", row_idx))
                         .w(rems(4.5))
                         .flex_shrink_0()
-                        .text_color(p.muted)
+                        .text_color(time_ink)
                         .when_some(time_tip, |d, tip| {
                             d.tooltip(move |window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(tip.clone())
@@ -301,9 +288,9 @@ impl LogViewer {
                             .max_w_full()
                             .px_1p5()
                             .rounded_full()
-                            .bg(src_color.opacity(0.12))
+                            .bg(src_bg)
                             .font_semibold()
-                            .text_color(src_color)
+                            .text_color(src_ink)
                             .truncate()
                             .child(src_label),
                     )
@@ -465,7 +452,7 @@ impl LogViewer {
                         .xsmall()
                         .ghost()
                         .rounded(px(999.))
-                        .label(t("ui.logs.clear"))
+                        .label(t("ui.logs.reset_filters"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.reset_filters(window, cx);
                         })),
@@ -494,4 +481,52 @@ struct RowPalette {
     warning: Hsla,
     highlight_bg: Hsla,
     mod_colors: [Hsla; 6],
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::{TEXT_CONTRAST, contrast};
+    use irori_core::settings::{ThemePreference, UiPrefs};
+
+    #[gpui_kit::test]
+    fn sources_and_messages_remain_legible_on_tinted_rows(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::install(cx);
+            for theme in [ThemePreference::Light, ThemePreference::Dark] {
+                crate::theme::apply(
+                    &UiPrefs {
+                        theme,
+                        ..Default::default()
+                    },
+                    None,
+                    cx,
+                );
+                let t = cx.theme();
+                for row in [
+                    t.danger.opacity(0.16),
+                    t.warning.opacity(0.06),
+                    t.list_active,
+                    t.list_hover,
+                ] {
+                    for tone in [t.warning, t.danger, t.info, t.primary, t.muted_foreground] {
+                        for overlay in [
+                            None,
+                            Some(tone.opacity(0.12)),
+                            Some(t.warning.opacity(0.32)),
+                        ] {
+                            let ink = row_ink(tone, Some(row), overlay, cx);
+                            for base in [t.background, t.secondary] {
+                                let bg = base.blend(row);
+                                let ratio =
+                                    contrast(ink, overlay.map_or(bg, |tint| bg.blend(tint)));
+                                assert!(ratio >= TEXT_CONTRAST, "{theme:?} {tone:?}: {ratio:.2}");
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
 }

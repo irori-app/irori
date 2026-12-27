@@ -5,10 +5,14 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
+use super::paths::write_atomic;
+
 /// Maximum file size eligible for zero-decode thumbnail passthrough on small buckets.
 const MAX_PASSTHROUGH_BYTES: u64 = 512 * 1024;
 /// Maximum file size eligible for zero-decode passthrough on large hero buckets (`>= 1920`).
 const MAX_PASSTHROUGH_LARGE_BYTES: u64 = 2 * 1024 * 1024;
+/// JPEG quality for resized disk thumbnails.
+const THUMB_JPEG_QUALITY: u8 = 90;
 
 /// Maximum thumbnail height allowed for a given physical width bucket.
 pub fn max_thumb_height(width: u32) -> u32 {
@@ -30,10 +34,7 @@ pub fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) 
     if meta.len() == 0 || meta.len() > limit {
         return Ok(false);
     }
-    let Ok(reader) = image::ImageReader::open(source) else {
-        return Ok(false);
-    };
-    let Ok(reader) = reader.with_guessed_format() else {
+    let Ok(reader) = image::ImageReader::open(source).and_then(|r| r.with_guessed_format()) else {
         return Ok(false);
     };
     let expected = if keep_alpha {
@@ -50,19 +51,12 @@ pub fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) 
     if src_w == 0 || src_h == 0 || src_w > width || src_h > max_thumb_height(width) {
         return Ok(false);
     }
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    if let Err(e) = std::fs::remove_file(&tmp)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::debug!("removing stale passthrough tmp {}: {e}", tmp.display());
-    }
-    if std::fs::hard_link(source, &tmp).is_err() {
-        std::fs::copy(source, &tmp)?;
-    }
-    std::fs::rename(&tmp, out)?;
+    write_atomic(out, |tmp| {
+        if std::fs::hard_link(source, tmp).is_err() {
+            std::fs::copy(source, tmp)?;
+        }
+        Ok(())
+    })?;
     Ok(true)
 }
 
@@ -78,18 +72,15 @@ pub fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result
     } else {
         img
     };
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    if keep_alpha {
-        img.save_with_format(&tmp, image::ImageFormat::Png)?;
-    } else {
-        let rgb = img.into_rgb8();
-        let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(file, 90);
-        enc.encode_image(&rgb)?;
-    }
-    std::fs::rename(&tmp, out)?;
-    Ok(())
+    write_atomic(out, |tmp| {
+        if keep_alpha {
+            img.save_with_format(tmp, image::ImageFormat::Png)?;
+        } else {
+            let rgb = img.into_rgb8();
+            let file = std::io::BufWriter::new(std::fs::File::create(tmp)?);
+            image::codecs::jpeg::JpegEncoder::new_with_quality(file, THUMB_JPEG_QUALITY)
+                .encode_image(&rgb)?;
+        }
+        Ok(())
+    })
 }

@@ -157,7 +157,36 @@ pub struct ExtensionGrant {
     pub version: String,
     pub bundle_sha256: String,
     pub granted_permissions: ExtensionPermissions,
+    /// Subset of `granted_permissions.hosts` explicitly revoked by the user.
+    /// Revoked hosts are stripped before worker spawn and sign-in validation
+    /// while preserving escalation detection on future upgrades.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_hosts: Vec<String>,
     pub granted_at_unix: u64,
+}
+
+impl ExtensionGrant {
+    /// Allowed `https://` hosts after removing any user-revoked hosts.
+    pub fn effective_hosts(&self) -> Vec<String> {
+        self.granted_permissions
+            .hosts
+            .iter()
+            .filter(|host| {
+                !self
+                    .revoked_hosts
+                    .iter()
+                    .any(|rev| rev.eq_ignore_ascii_case(host))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// True if `host` is currently revoked by the user.
+    pub fn is_host_revoked(&self, host: &str) -> bool {
+        self.revoked_hosts
+            .iter()
+            .any(|rev| rev.eq_ignore_ascii_case(host))
+    }
 }
 
 /// Result of staging an extension upgrade via [`ConsentStore::stage_upgrade`].
@@ -222,6 +251,7 @@ impl ConsentStore {
             version: manifest.version.clone(),
             bundle_sha256,
             granted_permissions: manifest.permissions.clone(),
+            revoked_hosts: Vec::new(),
             granted_at_unix: now_unix_secs(),
         };
         let path = self.layout.grants_path(&manifest.id);
@@ -230,24 +260,22 @@ impl ConsentStore {
         Ok(grant)
     }
 
-    /// Verify that `bundle_bytes` matches the recorded SHA-256 in `grants.json`
-    /// and that `manifest.permissions` does not exceed the granted permissions.
-    /// Must run before every `irori-ext-host` worker spawn.
-    pub fn verify_bundle_before_spawn(
-        &self,
+    /// Verify that `actual_sha` matches `grant.bundle_sha256` and that
+    /// `manifest.permissions` does not exceed `grant.granted_permissions`.
+    pub(crate) fn verify_bundle_with_grant(
         manifest: &ExtensionManifest,
-        bundle_bytes: &[u8],
-    ) -> Result<ExtensionGrant> {
-        let Some(grant) = self.read_grant(&manifest.id)? else {
+        actual_sha: &str,
+        grant: Option<&ExtensionGrant>,
+    ) -> Result<()> {
+        let Some(grant) = grant else {
             bail!(
                 "extension `{}` has no approved grant in grants.json",
                 manifest.id
             );
         };
-        let actual = sha256_hex(bundle_bytes);
-        if !actual.eq_ignore_ascii_case(&grant.bundle_sha256) {
+        if !actual_sha.eq_ignore_ascii_case(&grant.bundle_sha256) {
             bail!(
-                "extension `{}` bundle SHA-256 mismatch (expected {}, got {actual})",
+                "extension `{}` bundle SHA-256 mismatch (expected {}, got {actual_sha})",
                 manifest.id,
                 grant.bundle_sha256
             );
@@ -259,7 +287,26 @@ impl ConsentStore {
                 manifest.id
             );
         }
-        Ok(grant)
+        Ok(())
+    }
+
+    /// Verify that `bundle_bytes` matches the recorded SHA-256 in `grants.json`
+    /// and that `manifest.permissions` does not exceed the granted permissions.
+    /// Must run before every `irori-ext-host` worker spawn.
+    pub fn verify_bundle_before_spawn(
+        &self,
+        manifest: &ExtensionManifest,
+        bundle_bytes: &[u8],
+    ) -> Result<ExtensionGrant> {
+        let grant = self.read_grant(&manifest.id)?;
+        let actual = sha256_hex(bundle_bytes);
+        Self::verify_bundle_with_grant(manifest, &actual, grant.as_ref())?;
+        grant.with_context(|| {
+            format!(
+                "extension `{}` has no approved grant in grants.json",
+                manifest.id
+            )
+        })
     }
 
     /// Verify an installed extension directory on disk before spawning.
@@ -359,20 +406,68 @@ impl ConsentStore {
         Ok(true)
     }
 
-    /// Inspect a pending upgrade if one is staged for `ext_id`.
-    pub fn pending_upgrade_report(&self, ext_id: &str) -> Result<Option<ExtensionConsentReport>> {
+    /// Revoke a single granted `https://` host for `ext_id` in `grants.json`.
+    pub fn revoke_host(&self, ext_id: &str, host: &str) -> Result<ExtensionGrant> {
+        let mut grant = self
+            .read_grant(ext_id)?
+            .with_context(|| format!("extension `{ext_id}` has no approved grant"))?;
+        if !grant
+            .granted_permissions
+            .hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host))
+        {
+            bail!("host `{host}` is not in granted permissions for `{ext_id}`");
+        }
+        if !grant.is_host_revoked(host) {
+            grant.revoked_hosts.push(host.to_string());
+        }
+        let path = self.layout.grants_path(ext_id);
+        json_store::write(&path, &grant)
+            .with_context(|| format!("write extension grant {}", path.display()))?;
+        Ok(grant)
+    }
+
+    /// Restore a previously revoked `https://` host for `ext_id` in `grants.json`.
+    pub fn restore_host(&self, ext_id: &str, host: &str) -> Result<ExtensionGrant> {
+        let mut grant = self
+            .read_grant(ext_id)?
+            .with_context(|| format!("extension `{ext_id}` has no approved grant"))?;
+        grant
+            .revoked_hosts
+            .retain(|rev| !rev.eq_ignore_ascii_case(host));
+        let path = self.layout.grants_path(ext_id);
+        json_store::write(&path, &grant)
+            .with_context(|| format!("write extension grant {}", path.display()))?;
+        Ok(grant)
+    }
+
+    /// Inspect a pending upgrade if one is staged for `ext_id`, reusing an
+    /// already-loaded `existing` grant to avoid re-reading `grants.json`.
+    pub(crate) fn pending_upgrade_report_with_grant(
+        &self,
+        ext_id: &str,
+        existing: Option<&ExtensionGrant>,
+    ) -> Result<Option<ExtensionConsentReport>> {
         let pending_dir = self.layout.pending_upgrade_dir(ext_id);
         if !pending_dir.is_dir() {
             return Ok(None);
         }
         let (manifest, bundle) = load_extension_dir(&pending_dir)?;
         let sha = sha256_hex(bundle.as_bytes());
-        let existing = self.read_grant(ext_id)?;
         Ok(Some(ExtensionConsentReport::build(
-            &manifest,
-            sha,
-            existing.as_ref(),
+            &manifest, sha, existing,
         )))
+    }
+
+    /// Inspect a pending upgrade if one is staged for `ext_id`.
+    pub fn pending_upgrade_report(&self, ext_id: &str) -> Result<Option<ExtensionConsentReport>> {
+        let pending_dir = self.layout.pending_upgrade_dir(ext_id);
+        if !pending_dir.is_dir() {
+            return Ok(None);
+        }
+        let existing = self.read_grant(ext_id)?;
+        self.pending_upgrade_report_with_grant(ext_id, existing.as_ref())
     }
 }
 
@@ -437,6 +532,7 @@ impl DevSessionConsent {
                 version: manifest.version.clone(),
                 bundle_sha256: sha,
                 granted_permissions: manifest.permissions.clone(),
+                revoked_hosts: Vec::new(),
                 granted_at_unix: now_unix_secs(),
             },
         );

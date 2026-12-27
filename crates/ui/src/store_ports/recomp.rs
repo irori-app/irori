@@ -6,10 +6,62 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::{GameInfo, Runner};
+use irori_core::{GameInfo, InstallPlatform, Runner};
 
 /// Default catalog URL for PC recompilations.
 pub const DEFAULT_CATALOG_URL: &str = "https://recomplauncher.com/pc-catalog.json";
+
+/// Community catalog feed providing a recompilation entry or build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CatalogSource {
+    RecompLauncher,
+    Quiver,
+}
+
+impl CatalogSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RecompLauncher => "RecompLauncher",
+            Self::Quiver => "Quiver",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogWarning {
+    pub source: CatalogSource,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogBuildOption {
+    pub source: CatalogSource,
+    pub platform: InstallPlatform,
+    pub version: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalRecomp {
+    pub key: String,
+    pub launcher: CatalogSource,
+    pub title: String,
+    pub version: String,
+    pub folder: PathBuf,
+    pub played_secs: u64,
+    pub dismissed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedExternalRecomp {
+    pub app_name: String,
+    pub title: String,
+    pub platform: InstallPlatform,
+    pub prefix: Option<PathBuf>,
+    pub played_secs: u64,
+    pub last_played: i64,
+    pub sessions: Vec<(i64, u64)>,
+}
 
 /// Format a host filesystem path for either native execution or Wine (`Z:\...`).
 pub fn format_path_for_target(path: &Path, uses_wine: bool) -> String {
@@ -109,19 +161,15 @@ pub struct InstalledPcGame {
 
 impl InstalledPcGame {
     pub fn from_game_info(game: &GameInfo) -> Option<Self> {
-        if !game.is_installed || game.is_dlc {
-            return None;
-        }
         let runner = game.runner();
-        if matches!(runner, Runner::Recomp | Runner::Emulation | Runner::Psn) {
-            return None;
-        }
         let install = game.install.as_ref()?;
-        if install.is_dlc {
-            return None;
-        }
         let raw_path = install.install_path.trim();
-        if raw_path.is_empty() {
+        if !game.is_installed
+            || game.is_dlc
+            || install.is_dlc
+            || raw_path.is_empty()
+            || matches!(runner, Runner::Recomp | Runner::Emulation | Runner::Psn)
+        {
             return None;
         }
         Some(Self {
@@ -137,7 +185,7 @@ impl InstalledPcGame {
     ) -> Vec<Self> {
         games
             .into_iter()
-            .filter_map(|g| Self::from_game_info(g.as_ref()))
+            .filter_map(|g| Self::from_game_info(g))
             .collect()
     }
 }
@@ -153,14 +201,9 @@ pub enum DetectedSource {
 impl DetectedSource {
     pub fn short_label(&self) -> String {
         match self {
-            Self::RomFile(ext) => {
-                if ext.is_empty() {
-                    "ROM".to_owned()
-                } else {
-                    ext.to_ascii_uppercase()
-                }
-            }
-            Self::RomDump => "Dump".to_owned(),
+            Self::RomFile(e) if e.is_empty() => "ROM".into(),
+            Self::RomFile(e) => e.to_ascii_uppercase(),
+            Self::RomDump => "Dump".into(),
             Self::StoreInstall(runner) => match runner {
                 Runner::Steam => "Steam".to_owned(),
                 Runner::Gog => "GOG".to_owned(),
@@ -170,6 +213,7 @@ impl DetectedSource {
                 Runner::Itch => "itch.io".to_owned(),
                 Runner::GameJolt => "Game Jolt".to_owned(),
                 Runner::Xbox => "Xbox".to_owned(),
+                Runner::BattleNet => "Battle.net".to_owned(),
                 Runner::Sideload
                 | Runner::Launchers
                 | Runner::Emulation
@@ -263,6 +307,7 @@ pub struct CatalogEntry {
     pub requirement_text: Option<String>,
     pub player_note: Option<String>,
     pub repo_url: Option<String>,
+    pub builds: Vec<CatalogBuildOption>,
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
@@ -362,6 +407,7 @@ pub struct Catalog {
     pub origins: Vec<Origin>,
     pub grouped_games: Vec<GroupedEntry>,
     pub coming_soon: Vec<GroupedEntry>,
+    pub warnings: Vec<CatalogWarning>,
 }
 
 impl Catalog {
@@ -381,6 +427,7 @@ pub trait RecompPort: Send + Sync {
     fn catalog_snapshot(&self) -> Option<Arc<Catalog>>;
     fn clear_catalog_cache(&self);
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>>;
+    fn set_preferred_source(&self, app: &str, source: CatalogSource);
 
     fn recomp_status(&self, app: &str) -> Option<RecompStatus>;
     fn pending_setup_apps(&self) -> HashSet<String>;
@@ -398,86 +445,11 @@ pub trait RecompPort: Send + Sync {
         queries: Vec<CopyScanQuery>,
         pc_games: Vec<InstalledPcGame>,
     ) -> HashMap<String, DetectedCopy>;
+    async fn discover_external_recomps(&self) -> Vec<ExternalRecomp>;
+    async fn import_external_recomp(&self, key: &str) -> Result<ImportedExternalRecomp>;
+    async fn dismiss_external_recomps(&self, keys: Vec<String>) -> Result<()>;
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn repo_url_matches_recomp_api_precedence_and_empty_host_guard() {
-        let gh = CatalogEntry {
-            repo: Some("owner/project".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            gh.repo_url().as_deref(),
-            Some("https://github.com/owner/project")
-        );
-
-        let gl = CatalogEntry {
-            gitlab: Some("/group/proj".into()),
-            repo: Some("ignored/repo".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            gl.repo_url().as_deref(),
-            Some("https://gitlab.com/group/proj")
-        );
-
-        let custom = CatalogEntry {
-            server: Some("https://codeberg.org/".into()),
-            repo: Some("/owner/proj".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            custom.repo_url().as_deref(),
-            Some("https://codeberg.org/owner/proj")
-        );
-
-        // Regression test: an empty gitlab/server must not fabricate a GitHub URL.
-        let empty_gitlab = CatalogEntry {
-            gitlab: Some("   ".into()),
-            repo: Some("owner/project".into()),
-            ..Default::default()
-        };
-        assert_eq!(empty_gitlab.repo_url(), None);
-
-        let empty_server = CatalogEntry {
-            server: Some(String::new()),
-            repo: Some("owner/project".into()),
-            ..Default::default()
-        };
-        assert_eq!(empty_server.repo_url(), None);
-
-        // Regression test: whitespace-only precomputed `repo_url` must fall through cleanly.
-        let blank_precomputed = CatalogEntry {
-            repo_url: Some("   ".into()),
-            repo: Some("owner/project".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            blank_precomputed.repo_url().as_deref(),
-            Some("https://github.com/owner/project")
-        );
-    }
-
-    #[test]
-    fn format_path_for_target_and_source_badges() {
-        let p = Path::new("/games/mario.z64");
-        assert_eq!(format_path_for_target(p, false), "/games/mario.z64");
-        if cfg!(windows) {
-            assert_eq!(format_path_for_target(p, true), "/games/mario.z64");
-        } else {
-            assert_eq!(format_path_for_target(p, true), r"Z:\games\mario.z64");
-        }
-
-        assert_eq!(DetectedSource::RomFile("z64".into()).short_label(), "Z64");
-        assert_eq!(DetectedSource::RomFile(String::new()).short_label(), "ROM");
-        assert_eq!(DetectedSource::RomDump.short_label(), "Dump");
-        assert_eq!(
-            DetectedSource::StoreInstall(Runner::Steam).short_label(),
-            "Steam"
-        );
-    }
-}
+#[path = "recomp_tests.rs"]
+mod tests;

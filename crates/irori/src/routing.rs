@@ -6,6 +6,7 @@ use gpui_kit::{AnyView, App, AppContext as _, Entity, Window};
 use irori_core::GameId;
 use irori_game::{GamePage, GamePageEvent};
 use irori_library::LibraryEvent;
+use irori_ui::art::LruImageCache;
 use irori_ui::hooks::{CloseFn, GamePanel};
 
 pub fn library_event(event: &LibraryEvent, window: &mut Window, cx: &mut App) {
@@ -56,8 +57,14 @@ pub fn game_event(
 
 /// The game page shaped for the library's Focus view or grid drawer, with its
 /// requests routed like the page's own.
-pub fn game_panel(id: GameId, panel: GamePanel, window: &mut Window, cx: &mut App) -> AnyView {
-    let page = cx.new(|cx| GamePage::embedded(id, panel, window, cx));
+pub fn game_panel(
+    id: GameId,
+    panel: GamePanel,
+    cache: Option<Entity<LruImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let page = cx.new(|cx| GamePage::embedded_with_cache(id, panel, cache, window, cx));
     // Dropped with the page.
     window
         .subscribe(&page, cx, |page, event, window, cx| {

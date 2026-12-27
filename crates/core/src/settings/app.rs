@@ -26,6 +26,13 @@ pub use types::{
     NotificationTime, TrayIconMode, folder_name, library_folder_of, same_folder,
 };
 
+/// Default Battle.net Ribbit region before the user picks one (`iroriBattlenetRegion`).
+pub const DEFAULT_BATTLENET_REGION: &str = "us";
+
+fn default_battlenet_region() -> String {
+    DEFAULT_BATTLENET_REGION.into()
+}
+
 serde_flat::define_app_settings! {
     pub add_desktop_shortcuts: bool,
     pub add_start_menu_shortcuts: bool,
@@ -155,6 +162,20 @@ serde_flat::define_app_settings! {
     /// Irori-only.
     #[serde(rename = "iroriPsn", default)]
     pub psn: bool,
+    /// Native Battle.net store integration (off until turned on). Irori-only.
+    #[serde(rename = "iroriBattlenet", default)]
+    pub battlenet: bool,
+    /// Preferred Battle.net Ribbit region (`us`, `eu`, `kr`, `tw`). Irori-only.
+    #[serde(rename = "iroriBattlenetRegion", default = "default_battlenet_region")]
+    pub battlenet_region: String,
+    /// Opt-in Battle.net login services for on-demand game auto-login tokens
+    /// (off by default). Irori-only.
+    #[serde(rename = "iroriBattlenetServices", default)]
+    pub battlenet_services: bool,
+    /// Opt-in Battle.net Friends list and online presence (off by default).
+    /// Irori-only.
+    #[serde(default, rename = "iroriBattlenetFriends")]
+    pub battlenet_friends: bool,
     /// The Microsoft Store market (two-letter region) the Xbox store's
     /// library, catalog and licences use; empty follows the interface
     /// language's region, else `US`. Irori-only.
@@ -400,6 +421,8 @@ serde_flat::define_app_settings! {
     /// Fill visual novel gaps from VNDB (public API, no account). Off by default.
     #[serde(rename = "iroriVndb")]
     pub vndb: bool,
+    #[serde(rename = "iroriMetadataOrder", default)]
+    pub metadata_order: Vec<String>,
     /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
@@ -522,6 +545,30 @@ serde_flat::define_app_settings! {
     pub enabled_extensions: Vec<String>,
 }
 
+pub const METADATA_SOURCES: [&str; 10] = [
+    "Store",
+    "Steam",
+    "IGDB",
+    "GameDB",
+    "LaunchBox",
+    "Lutris",
+    "VNDB",
+    "ScreenScraper",
+    "Wikipedia",
+    "SteamGridDB",
+];
+impl AppSettings {
+    pub fn ordered_sources(&self) -> Vec<&'static str> {
+        let mut order = METADATA_SOURCES.to_vec();
+        order.sort_by_key(|s| {
+            self.metadata_order
+                .iter()
+                .position(|k| k == s)
+                .unwrap_or(usize::MAX)
+        });
+        order
+    }
+}
 impl Default for AppSettings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
@@ -569,6 +616,7 @@ impl Default for AppSettings {
             file_achievements: false,
             igdb: false,
             vndb: false,
+            metadata_order: Vec::new(),
             launchbox: false,
             physical_media_logos: true,
             gamedb: true,
@@ -660,6 +708,10 @@ impl Default for AppSettings {
             game_jolt_show_browser_only: false,
             xbox: false,
             psn: false,
+            battlenet: false,
+            battlenet_region: default_battlenet_region(),
+            battlenet_services: false,
+            battlenet_friends: false,
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,

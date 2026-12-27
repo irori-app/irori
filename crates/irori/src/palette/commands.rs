@@ -112,19 +112,19 @@ impl Palette {
                 P::SaveClip,
             );
         }
-        if let Some((game, current, actions)) = open {
+        if let Some(open) = open {
             b.push(
                 arg_cmd(
                     "shell.palette.game_actions",
-                    ("title", &game.title),
+                    ("title", &open.game.title),
                     "shell.palette.actions",
                     I::ChevronRight,
                 )
                 .kind(EntryKind::CurrentGame)
                 .show_when_empty(true),
-                P::GameActions(game.id()),
+                P::GameActions(open.game.id()),
             );
-            for (item, target) in game::rows(&game, current, &actions) {
+            for (item, target) in game::rows(&open.game, open.status, &open.actions, open.caps) {
                 b.push(item, target);
             }
         }
@@ -325,8 +325,10 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
             keywords.extend(kw("shell.nav.updates"));
         } else if route == Route::Stores {
             keywords.push(
-                "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
+                "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch gamejolt battlenet blizzard xbox steam friends turn off region market country microsoft store launchers deals".into(),
             );
+        } else if route == Route::BigPicture {
+            keywords.push("big picture console tv couch gamepad".into());
         }
         b.push(
             Entry::new()
@@ -349,6 +351,24 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
         .keywords(kw("shell.nav.stats"))
         .kind(EntryKind::Page),
         P::Route(Route::YearInReview(None)),
+    );
+    b.push(
+        cmd(
+            "shell.palette.packs_appearance",
+            "shell.palette.packs_appearance_keywords",
+            I::Palette,
+        )
+        .kind(EntryKind::Page),
+        P::Route(Route::Settings("appearance".into())),
+    );
+    b.push(
+        cmd(
+            "shell.palette.extensions_catalog",
+            "shell.palette.extensions_catalog_keywords",
+            I::Puzzle,
+        )
+        .kind(EntryKind::Page),
+        P::OpenAddons,
     );
 }
 

@@ -51,7 +51,13 @@ impl Backend {
         if !supported_tp && let Some(launcher) = &info.third_party_managed_app {
             bail!("{} is installed through {launcher}", game.title);
         }
-        let dir = irori_core::paths::expand_home(&self.settings.app().install_folder(&id.runner));
+        let dir = info
+            .default_install_dir
+            .clone()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| {
+                irori_core::paths::expand_home(&self.settings.app().install_folder(&id.runner))
+            });
         let request = irori_core::InstallRequest::with_defaults(&info, &dir, platform);
         self.enqueue_install(id.clone(), game.title.clone(), request, info.download_size);
         Ok(())
@@ -160,7 +166,7 @@ impl Backend {
         // entry that was never downloaded (a RomM game): the store forgets it
         // and excludes it from future syncs without touching any files.
         let game = match id.runner {
-            Runner::Sideload => self
+            Runner::Sideload | Runner::Recomp => self
                 .game(id)
                 .with_context(|| format!("{} is not in the library", id.app_name))?,
             Runner::Emulation if !args.delete_files => self
@@ -181,6 +187,13 @@ impl Backend {
             anyhow::ensure!(
                 !irori_runtime::prefix_is_shared(&app, &game, &prefix),
                 "{} is shared by other games. Keep the prefix when uninstalling.",
+                prefix.display()
+            );
+            anyhow::ensure!(
+                !self
+                    .extension::<crate::extensions::PrefixHooks>()
+                    .is_some_and(|h| (h.is_managed)(&prefix)),
+                "{} is a managed prefix. Keep the prefix when uninstalling.",
                 prefix.display()
             );
             let sharing = self.games_sharing_prefix(id, &prefix);
@@ -231,13 +244,22 @@ impl Backend {
         Ok(())
     }
 
-    /// Move an installed game to another directory (`new_base/<folder>`).
+    /// Verify and repair installed game files.
     pub async fn repair(&self, id: &GameId) -> Result<()> {
+        self.repair_with_cancel(id, CancellationToken::new()).await
+    }
+
+    pub(crate) async fn repair_with_cancel(
+        &self,
+        id: &GameId,
+        cancel: CancellationToken,
+    ) -> Result<()> {
         self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
         let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);
-        let ctx = self.op_context(id, CancellationToken::new());
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         match store.repair(&id.app_name, ctx).await? {
             Outcome::Done => {
                 self.bus.emit(Event::LibraryChanged(id.runner.clone()));

@@ -72,6 +72,12 @@ package_irori() {
   cd "$pkgbase-$pkgver"
   install -Dm755 target/release/irori "$pkgdir/usr/bin/irori"
   install -Dm755 target/release/irori-ext-host "$pkgdir/usr/bin/irori-ext-host"
+  # Optional Windows helper for Battle.net auto-login inside Wine/Proton;
+  # offline Linux source builds skip it unless supplied in target/release/.
+  if [ -f target/release/irori-bnet-gamelogin.exe ]; then
+    install -Dm644 target/release/irori-bnet-gamelogin.exe \
+      "$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"
+  fi
   install -Dm644 packaging/app.irori.Irori.desktop "$pkgdir/usr/share/applications/app.irori.Irori.desktop"
   install -Dm644 packaging/app.irori.Irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
   install -Dm644 packaging/app.irori.Irori-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg"

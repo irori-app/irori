@@ -142,20 +142,6 @@ fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
             if item.download_speed > 0 {
                 parts.push(format::rate(Some(item.download_speed)));
             }
-            if item.kind.is_bittorrent()
-                && !item.transport.is_debrid()
-                && let Some(peers) = item.peers
-            {
-                let count = peers.to_string();
-                parts.push(
-                    if peers == 1 {
-                        t_args("manage.downloads.web.peers_one", &[("count", &count)])
-                    } else {
-                        t_args("manage.downloads.web.peers_other", &[("count", &count)])
-                    }
-                    .to_string(),
-                );
-            }
             if let Some(eta) = item.eta_secs.filter(|&s| s > 0) {
                 parts.push(
                     t_args(
@@ -189,10 +175,25 @@ fn progress_bytes(item: &WebDownload) -> Option<String> {
     }
 }
 
+fn can_pause_transfer(item: &WebDownload) -> bool {
+    matches!(
+        item.state,
+        WebDownloadState::Queued
+            | WebDownloadState::FetchingMetadata
+            | WebDownloadState::CloudResolving
+            | WebDownloadState::CloudCaching
+            | WebDownloadState::Running
+            | WebDownloadState::Paused
+    )
+}
+
 impl DownloadsView {
     /// Active `Links & torrents` section: only active/queued/fetching/paused/extracting/installing items.
-    pub(super) fn render_web_active(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let web = models(cx).downloads.read(cx).web.clone();
+    pub(super) fn render_web_active(
+        &self,
+        web: &irori_services::WebDownloadSnapshot,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if web.active.is_empty() {
             return None;
         }
@@ -206,9 +207,13 @@ impl DownloadsView {
         let rows: Vec<AnyElement> = web
             .active
             .iter()
+            .filter(|w| Some(&w.id) != self.featured_link.as_ref())
             .enumerate()
             .map(|(ix, item)| self.render_active_web_row(item, ix, globally_paused, cx))
             .collect();
+        if rows.is_empty() {
+            return None;
+        }
         let active_slots = web
             .active
             .iter()
@@ -244,7 +249,7 @@ impl DownloadsView {
         )
     }
 
-    fn render_active_web_row(
+    pub(super) fn render_active_web_row(
         &self,
         item: &WebDownload,
         ix: usize,
@@ -256,27 +261,21 @@ impl DownloadsView {
         let id = item.id.clone();
         let key = id.as_str().to_string();
         let paused = is_row_paused(item, globally_paused);
-        let pausable = matches!(
-            item.state,
-            WebDownloadState::Queued
-                | WebDownloadState::FetchingMetadata
-                | WebDownloadState::CloudResolving
-                | WebDownloadState::CloudCaching
-                | WebDownloadState::Running
-                | WebDownloadState::Paused
-        );
-        let installing = item.state == WebDownloadState::Installing;
-        let show_bar = !matches!(item.state, WebDownloadState::Queued) || item.bytes_done > 0;
-        let progress_pct = match item.state {
-            WebDownloadState::FetchingMetadata
-            | WebDownloadState::CloudResolving
-            | WebDownloadState::Extracting
-            | WebDownloadState::Installing => None,
-            WebDownloadState::CloudCaching => item.cloud_progress,
-            _ => item.progress_percent(),
+        let pausable = can_pause_transfer(item);
+        let featured = self.featured_link.as_ref() == Some(&id);
+        let extra = if featured {
+            transfer_details(item)
+        } else {
+            String::new()
         };
+        let show_details = featured && self.detail_open && !extra.is_empty();
+        let pick_id = id.clone();
+
+        let extracting = item.state == WebDownloadState::Extracting;
+        let show_bar = !matches!(item.state, WebDownloadState::Queued) || item.bytes_done > 0;
+        let progress_pct = transfer_progress(item);
         let status_right = active_status_right(item, globally_paused);
-        let meta = active_meta_line(item, globally_paused);
+        let meta = row_meta(item, paused, globally_paused);
         let phase_pill = active_phase_pill(item, paused);
         let (icon_bg, icon_fg) = if item.transport.is_debrid() {
             let tone = match item.state {
@@ -292,24 +291,30 @@ impl DownloadsView {
             (c.muted_bg, c.muted)
         };
         let toggle_id = id.clone();
-        let cancel_install_id = id.clone();
-        let cancel_install_key = key.clone();
-        let menu_id = id.clone();
+
         let title = item.title.clone();
 
         list_row(ElementId::Name(format!("web-active-{key}").into()), ix, &c)
             .debug_selector(move || format!("web-active-{key}"))
             .py_3p5()
+            .when(featured, |d| {
+                d.py_6().rounded(radius_lg).bg(c.primary.opacity(0.055))
+            })
             .child(
                 div()
                     .size(rems(2.25))
                     .flex_shrink_0()
                     .rounded(radius_lg)
                     .bg(icon_bg)
+                    .when(featured, |d| d.size(rems(3.25)).bg(c.primary.opacity(0.14)))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(web_icon(item)).small().text_color(icon_fg)),
+                    .child(Icon::new(web_icon(item)).small().text_color(if featured {
+                        c.primary
+                    } else {
+                        icon_fg
+                    })),
             )
             .child(
                 v_flex()
@@ -327,7 +332,14 @@ impl DownloadsView {
                                     .min_w_0()
                                     .items_center()
                                     .gap_2()
-                                    .child(div().text_sm().font_semibold().truncate().child(title))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .when(featured, |d| d.text_xl())
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(title),
+                                    )
                                     .children(phase_pill),
                             )
                             .child(
@@ -346,30 +358,75 @@ impl DownloadsView {
                         );
                         col.child(div().w_full().when(paused, |d| d.opacity(0.45)).child(bar))
                     })
-                    .child(div().text_xs().text_color(c.muted).truncate().child(meta)),
+                    .child(
+                        div()
+                            .text_xs()
+                            .when(featured, |d| d.text_sm())
+                            .text_color(c.muted)
+                            .truncate()
+                            .child(meta),
+                    )
+                    .when(show_details, |d| {
+                        d.child(div().text_xs().text_color(c.muted).child(extra.clone()))
+                            .child(super::store_menus::folder_controls(
+                                item.destination.clone(),
+                                true,
+                            ))
+                    }),
             )
             .child(
                 h_flex()
                     .gap_1()
                     .flex_shrink_0()
                     .items_center()
-                    .when(installing, |row| {
-                        let cancel_id = cancel_install_id.clone();
-                        let sel: SharedString =
-                            format!("web-cancel-install-{cancel_install_key}").into();
-                        row.child(CapsuleBtn {
-                            debug_id: Some(sel.clone()),
-                            icon: Some(IconName::X),
-                            label: Some(t("manage.downloads.cancel")),
-                            on_click: Some(Box::new(move |_, _, cx| {
-                                let id = cancel_id.clone();
-                                backend_op(cx, move |b| b.cancel_web_download(&id, false));
-                            })),
-                            ..CapsuleBtn::new(ElementId::Name(sel), CapsuleBtnVariant::Outline)
-                        })
+                    .when(featured && extra.is_empty(), |r| {
+                        r.child(super::store_menus::folder_controls(
+                            item.destination.clone(),
+                            false,
+                        ))
+                    })
+                    .when(!featured || !extra.is_empty(), |r| {
+                        r.child(
+                            Button::new(ElementId::Name(
+                                format!("focus-web-{}", id.as_str()).into(),
+                            ))
+                            .ghost()
+                            .small()
+                            .icon(if !featured {
+                                IconName::ArrowUp
+                            } else if show_details {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .when(featured, |b| b.label(t("manage.downloads.details")))
+                            .tooltip(if featured {
+                                t("manage.downloads.details")
+                            } else {
+                                t("manage.downloads.feature")
+                            })
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if featured {
+                                        this.detail_open = !this.detail_open;
+                                    } else {
+                                        this.featured_link = Some(pick_id.clone());
+                                        this.detail_open = false;
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
                     })
                     .when(pausable, |row| {
                         row.child(CapsuleBtn {
+                            label: featured.then(|| {
+                                if paused {
+                                    t("manage.downloads.web.resume_one")
+                                } else {
+                                    t("manage.downloads.web.pause_one")
+                                }
+                            }),
                             icon: Some(if paused {
                                 IconName::Play
                             } else {
@@ -390,74 +447,167 @@ impl DownloadsView {
                             })),
                             ..CapsuleBtn::new(
                                 ElementId::Name(format!("web-toggle-{}", id.as_str()).into()),
-                                CapsuleBtnVariant::Ghost,
+                                if featured {
+                                    CapsuleBtnVariant::Primary
+                                } else {
+                                    CapsuleBtnVariant::Ghost
+                                },
                             )
                         })
                     })
-                    .child(
-                        Button::new(ElementId::Name(
-                            format!("web-active-menu-{}", id.as_str()).into(),
-                        ))
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::EllipsisVertical)
-                        .tooltip(t("manage.downloads.web.more"))
-                        .dropdown_menu(move |mut menu, _, _| {
-                            if pausable {
-                                let toggle = menu_id.clone();
-                                menu = menu
-                                    .item(
-                                        PopupMenuItem::new(if paused {
-                                            t("manage.downloads.web.resume_one")
-                                        } else {
-                                            t("manage.downloads.web.pause_one")
-                                        })
-                                        .icon(if paused {
-                                            IconName::Play
-                                        } else {
-                                            IconName::Pause
-                                        })
-                                        .on_click(
-                                            move |_, _, cx| {
-                                                let id = toggle.clone();
-                                                if paused {
-                                                    backend_op(cx, move |b| {
-                                                        b.resume_web_download(&id)
-                                                    });
-                                                } else {
-                                                    backend_op(cx, move |b| {
-                                                        b.pause_web_download(&id)
-                                                    });
-                                                }
-                                            },
-                                        ),
-                                    )
-                                    .separator();
-                            }
-                            let keep_id = menu_id.clone();
-                            let delete_id = menu_id.clone();
-                            menu.item(
-                                PopupMenuItem::new(t("manage.downloads.web.cancel_keep"))
-                                    .icon(IconName::X)
-                                    .on_click(move |_, _, cx| {
-                                        let id = keep_id.clone();
-                                        backend_op(cx, move |b| b.cancel_web_download(&id, false));
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(t("manage.downloads.web.cancel_delete"))
-                                    .icon(IconName::Trash)
-                                    .on_click(move |_, _, cx| {
-                                        let id = delete_id.clone();
-                                        backend_op(cx, move |b| b.cancel_web_download(&id, true));
-                                    }),
-                            )
-                        }),
-                    ),
+                    .when(!extracting, |row| {
+                        row.child(active_menu(item, pausable, paused))
+                    }),
             )
             .into_any_element()
     }
+}
+
+fn row_meta(item: &WebDownload, paused: bool, globally_paused: bool) -> String {
+    if paused {
+        progress_bytes(item)
+            .unwrap_or_else(|| t("manage.downloads.web.meta.paused_saved").to_string())
+    } else {
+        active_meta_line(item, globally_paused)
+    }
+}
+
+fn transfer_progress(item: &WebDownload) -> Option<f32> {
+    match item.state {
+        WebDownloadState::FetchingMetadata
+        | WebDownloadState::CloudResolving
+        | WebDownloadState::Extracting
+        | WebDownloadState::Installing => None,
+        WebDownloadState::CloudCaching => item.cloud_progress,
+        _ => item.progress_percent(),
+    }
+}
+
+fn transfer_details(item: &WebDownload) -> String {
+    let mut parts = Vec::new();
+    if !item.kind.is_bittorrent()
+        && let Ok(url) = url::Url::parse(&item.source)
+        && matches!(url.scheme(), "http" | "https")
+        && let Some(host) = url.host_str()
+    {
+        parts.push(host.to_string());
+    }
+    if item.kind.is_bittorrent()
+        && !item.transport.is_debrid()
+        && let Some(count) = item.seeders
+    {
+        parts.push(
+            t_args(
+                "manage.downloads.web.seeders",
+                &[("count", &count.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if item.kind.is_bittorrent()
+        && !item.transport.is_debrid()
+        && let Some(peers) = item.peers
+    {
+        let count = peers.to_string();
+        parts.push(
+            if peers == 1 {
+                t_args("manage.downloads.web.peers_one", &[("count", &count)])
+            } else {
+                t_args("manage.downloads.web.peers_other", &[("count", &count)])
+            }
+            .to_string(),
+        );
+    }
+
+    parts.join(" · ")
+}
+
+fn active_menu(item: &WebDownload, pausable: bool, paused: bool) -> impl IntoElement + use<> {
+    let id = item.id.clone();
+    let menu_id = id.clone();
+    let selector = format!("web-active-menu-{}", id.as_str());
+    let folder = super::store_menus::folder_url(&item.destination);
+    let mut description = item.title.clone();
+    if item.bytes_done > 0 {
+        description.push_str(&format!(
+            " · {} {}",
+            format_bytes(item.bytes_done),
+            t("game.extras.done")
+        ));
+    }
+    description.push_str(&format!("\n{}", t("manage.downloads.removal.body")));
+    Button::new(ElementId::Name(
+        format!("web-active-menu-{}", id.as_str()).into(),
+    ))
+    .ghost()
+    .small()
+    .rounded_full()
+    .debug_selector(move || selector.clone())
+    .icon(IconName::EllipsisVertical)
+    .tooltip(t("manage.downloads.web.more"))
+    .dropdown_menu(move |mut menu, _, _| {
+        if pausable {
+            let toggle = menu_id.clone();
+            menu = menu
+                .item(
+                    PopupMenuItem::new(if paused {
+                        t("manage.downloads.web.resume_one")
+                    } else {
+                        t("manage.downloads.web.pause_one")
+                    })
+                    .icon(if paused {
+                        IconName::Play
+                    } else {
+                        IconName::Pause
+                    })
+                    .on_click(move |_, _, cx| {
+                        let id = toggle.clone();
+                        if paused {
+                            backend_op(cx, move |b| b.resume_web_download(&id));
+                        } else {
+                            backend_op(cx, move |b| b.pause_web_download(&id));
+                        }
+                    }),
+                )
+                .separator();
+        }
+        if let Some(url) = folder.clone() {
+            menu = menu
+                .item(super::store_menus::folder_action(url))
+                .separator();
+        }
+        let description = description.clone();
+        let keep_id = menu_id.clone();
+        let delete_id = menu_id.clone();
+        menu.item(
+            PopupMenuItem::new(t("manage.downloads.web.cancel_keep"))
+                .icon(IconName::Ban)
+                .on_click(move |_, _, cx| {
+                    let id = keep_id.clone();
+                    backend_op(cx, move |b| b.cancel_web_download(&id, false));
+                }),
+        )
+        .item(
+            irori_ui::style::danger_menu_item(
+                t("manage.downloads.web.cancel_delete"),
+                IconName::Trash,
+                false,
+            )
+            .on_click(move |_, window, cx| {
+                let id = delete_id.clone();
+                super::confirm_file_removal(
+                    "manage.downloads.web.cancel_delete",
+                    description.clone(),
+                    move |_, cx| {
+                        let id = id.clone();
+                        backend_op(cx, move |b| b.cancel_web_download(&id, true));
+                    },
+                    window,
+                    cx,
+                );
+            }),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -469,6 +619,15 @@ mod tests {
             state,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn details_do_not_expose_signed_urls_or_credentials() {
+        let mut item = sample(WebDownloadState::Paused);
+        item.source = "https://person:secret@example.org/private?token=secret".into();
+        assert_eq!(transfer_details(&item), "example.org");
+        item.source = "magnet:?xt=example".into();
+        assert!(transfer_details(&item).is_empty());
     }
 
     #[test]

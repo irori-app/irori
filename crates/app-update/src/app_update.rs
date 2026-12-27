@@ -16,13 +16,15 @@
 mod star_prompt;
 pub mod terminal;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use irori_core::github_releases::{self, CheckKind, GuardedFetch};
 use irori_core::{json_store, util};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 /// GitHub's newest published release: never a draft or a pre-release.
@@ -86,52 +88,119 @@ pub enum InstallKind {
     Manual,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DetectCacheKey {
+    exe: Option<PathBuf>,
+    flatpak_id: Option<OsString>,
+    explanation: Option<OsString>,
+    appimage: Option<OsString>,
+    appdir: Option<OsString>,
+    portable: bool,
+}
+
+impl DetectCacheKey {
+    fn current() -> Self {
+        Self {
+            exe: std::env::current_exe().ok(),
+            flatpak_id: std::env::var_os("FLATPAK_ID"),
+            explanation: std::env::var_os("IRORI_UPDATE_EXPLANATION"),
+            appimage: std::env::var_os("APPIMAGE"),
+            appdir: std::env::var_os("APPDIR"),
+            portable: irori_core::paths::is_portable(),
+        }
+    }
+}
+
+type CachedDetect = (
+    DetectCacheKey,
+    InstallKind,
+    Option<crate::self_update::Layout>,
+);
+
+static DETECT_CACHE: LazyLock<Mutex<Option<CachedDetect>>> = LazyLock::new(|| Mutex::new(None));
+
+fn detect_cached_with<F>(
+    cache: &Mutex<Option<CachedDetect>>,
+    key: DetectCacheKey,
+    compute: F,
+) -> (InstallKind, Option<crate::self_update::Layout>)
+where
+    F: FnOnce() -> (InstallKind, Option<crate::self_update::Layout>),
+{
+    if let Some((cached_key, kind, layout)) = cache.lock().as_ref()
+        && *cached_key == key
+    {
+        return (kind.clone(), layout.clone());
+    }
+    let (kind, layout) = compute();
+    *cache.lock() = Some((key, kind.clone(), layout.clone()));
+    (kind, layout)
+}
+
+fn detect_install_kind_uncached() -> InstallKind {
+    let exe = std::env::current_exe()
+        .ok()
+        .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
+        .unwrap_or_default();
+    let is_system_usr = exe.starts_with("/usr") && !exe.starts_with("/usr/local");
+    let system_pkg_manager = if cfg!(target_os = "linux") && is_system_usr {
+        if Path::new("/run/ostree-booted").exists() {
+            None
+        } else {
+            let os_release = std::fs::read_to_string("/etc/os-release").ok();
+            detect_system_package_manager(os_release.as_deref(), has_system_binary)
+        }
+    } else {
+        None
+    };
+    let flatpak = std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists();
+    // Default Flatpak installs to `InstallKind::Flatpak` synchronously;
+    // `AppUpdater::refine_environment` refines standalone bundles off the main thread.
+    let probe = Probe {
+        explanation: option_env!("IRORI_UPDATE_EXPLANATION")
+            .map(str::to_string)
+            .or_else(|| std::env::var("IRORI_UPDATE_EXPLANATION").ok())
+            .filter(|s| !s.trim().is_empty()),
+        flatpak,
+        flatpak_bundle: false,
+        source_build: exe.ancestors().any(|a| {
+            a.file_name().is_some_and(|n| n == "target")
+                && a.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
+        }),
+        homebrew_cask: cfg!(target_os = "macos")
+            && ["/opt/homebrew/Caskroom/irori", "/usr/local/Caskroom/irori"]
+                .iter()
+                .any(|p| Path::new(p).is_dir()),
+        install_ini: exe
+            .parent()
+            .and_then(|dir| std::fs::read_to_string(dir.join("install.ini")).ok()),
+        scoop_files: exe.parent().is_some_and(|dir| {
+            dir.join("manifest.json").is_file() && dir.join("install.json").is_file()
+        }),
+        system_pkg_manager,
+    };
+    classify(&exe, &probe)
+}
+
+/// Detect both [`InstallKind`] and any manual self-update [`crate::self_update::Layout`],
+/// cached by the active process executable and relevant environment variables so
+/// startup (`AppUpdater::load` + `DiagnosticEnv::current`) probes once while
+/// tests mutating `FLATPAK_ID` / `APPIMAGE` / `IRORI_UPDATE_EXPLANATION` observe
+/// fresh results immediately.
+pub(crate) fn detect_install_and_layout() -> (InstallKind, Option<crate::self_update::Layout>) {
+    detect_cached_with(&DETECT_CACHE, DetectCacheKey::current(), || {
+        let kind = detect_install_kind_uncached();
+        let layout = (kind == InstallKind::Manual)
+            .then(crate::self_update::detect)
+            .flatten();
+        (kind, layout)
+    })
+}
+
 impl InstallKind {
     /// Look at this process.
     pub fn detect() -> Self {
-        let exe = std::env::current_exe()
-            .ok()
-            .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
-            .unwrap_or_default();
-        let is_system_usr = exe.starts_with("/usr") && !exe.starts_with("/usr/local");
-        let system_pkg_manager = if cfg!(target_os = "linux") && is_system_usr {
-            if Path::new("/run/ostree-booted").exists() {
-                None
-            } else {
-                let os_release = std::fs::read_to_string("/etc/os-release").ok();
-                detect_system_package_manager(os_release.as_deref(), has_system_binary)
-            }
-        } else {
-            None
-        };
-        let flatpak =
-            std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists();
-        // Default Flatpak installs to `InstallKind::Flatpak` synchronously;
-        // `AppUpdater::refine_environment` refines standalone bundles off the main thread.
-        let probe = Probe {
-            explanation: option_env!("IRORI_UPDATE_EXPLANATION")
-                .map(str::to_string)
-                .or_else(|| std::env::var("IRORI_UPDATE_EXPLANATION").ok())
-                .filter(|s| !s.trim().is_empty()),
-            flatpak,
-            flatpak_bundle: false,
-            source_build: exe.ancestors().any(|a| {
-                a.file_name().is_some_and(|n| n == "target")
-                    && a.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
-            }),
-            homebrew_cask: cfg!(target_os = "macos")
-                && ["/opt/homebrew/Caskroom/irori", "/usr/local/Caskroom/irori"]
-                    .iter()
-                    .any(|p| Path::new(p).is_dir()),
-            install_ini: exe
-                .parent()
-                .and_then(|dir| std::fs::read_to_string(dir.join("install.ini")).ok()),
-            scoop_files: exe.parent().is_some_and(|dir| {
-                dir.join("manifest.json").is_file() && dir.join("install.json").is_file()
-            }),
-            system_pkg_manager,
-        };
-        classify(&exe, &probe)
+        detect_install_and_layout().0
     }
 
     /// Whether Irori checks GitHub automatically and pops up update notices.
@@ -396,6 +465,9 @@ pub struct Release {
     pub version: String,
     /// The release's page.
     pub url: String,
+    /// Plain-text excerpt of this version's published notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// Where installing an update by Irori itself stands.
@@ -425,6 +497,8 @@ pub enum SelfInstall {
 /// What the UI shows about Irori's own updates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppUpdateStatus {
+    /// Only populated when the cached release matches the running build.
+    pub current_summary: Option<String>,
     /// The running version.
     pub current: String,
     pub kind: InstallKind,
@@ -491,10 +565,7 @@ impl AppUpdater {
     /// `app` is true for the app window: only it records the version that
     /// ran, so a command without a window doesn't swallow the "updated" note.
     pub fn load(app: bool) -> Self {
-        let kind = InstallKind::detect();
-        let layout = (kind == InstallKind::Manual)
-            .then(crate::self_update::detect)
-            .flatten();
+        let (kind, layout) = detect_install_and_layout();
         let mut updater = Self::with(
             RELEASES_API,
             irori_core::Paths::get().state_dir().join("app-update.json"),
@@ -651,6 +722,11 @@ impl AppUpdater {
             .is_some_and(|r| saved.dismissed.as_deref() == Some(r.version.as_str()));
         let terminal_available = self.terminal_available.load(Ordering::Relaxed);
         AppUpdateStatus {
+            current_summary: saved
+                .latest
+                .as_ref()
+                .filter(|r| r.version == self.current)
+                .and_then(|r| r.summary.clone()),
             current: self.current.clone(),
             self_update_channel: self
                 .layout
@@ -713,6 +789,7 @@ impl AppUpdater {
 
 #[derive(Deserialize)]
 struct GhRelease {
+    body: Option<String>,
     tag_name: String,
     #[serde(default)]
     html_url: Option<String>,
@@ -849,6 +926,31 @@ async fn fetch(
     Ok(Some(parse(release)))
 }
 
+fn notes_excerpt(body: &str) -> Option<String> {
+    let excerpt = body
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with(['#', '<', '!'])
+                && !l.contains("://")
+                && !l.starts_with("```")
+        })
+        .map(|l| l.trim_start_matches(['-', '*', ' ']).replace("**", ""))
+        .filter(|l| !l.is_empty())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" • ");
+    if excerpt.is_empty() {
+        return None;
+    }
+    let mut text: String = excerpt.chars().take(240).collect();
+    if text.len() < excerpt.len() {
+        text.push('…');
+    }
+    Some(text)
+}
+
 fn parse(release: GhRelease) -> Option<Release> {
     if release.draft || release.prerelease {
         return None;
@@ -856,6 +958,7 @@ fn parse(release: GhRelease) -> Option<Release> {
     let version = release.tag_name.strip_prefix('v')?;
     parse_version(version)?;
     Some(Release {
+        summary: release.body.as_deref().and_then(notes_excerpt),
         version: version.to_string(),
         url: release
             .html_url

@@ -871,3 +871,19 @@ async fn sealed_unreadable_session_still_lists_cached_and_installed_games() {
     f.store.init().await.unwrap();
     assert!(f.store.games().is_empty());
 }
+
+#[tokio::test]
+async fn logged_out_init_emits_no_library_changed_and_skips_stale_library() {
+    let f = fixture().await;
+    let mut rx = f.store.bus.subscribe();
+    // Write a corrupt library.json without session.json: init must skip reading it.
+    std::fs::create_dir_all(&f.store.layout.config).unwrap();
+    std::fs::write(f.store.layout.library_json(), b"{corrupt").unwrap();
+
+    f.store.init().await.unwrap();
+    assert!(f.store.games().is_empty());
+    assert!(
+        rx.try_recv().is_err(),
+        "empty logged-out Epic init must not emit LibraryChanged"
+    );
+}

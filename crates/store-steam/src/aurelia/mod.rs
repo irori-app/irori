@@ -7,6 +7,7 @@
 pub mod client;
 pub mod download;
 pub mod launch;
+pub(crate) mod libraries;
 pub mod ops;
 mod parse;
 pub mod types;

@@ -39,6 +39,10 @@ use serde_json::Value;
 
 use crate::follow::Proc;
 
+#[cfg(any(windows, test))]
+mod cue_mix;
+#[cfg(any(windows, test))]
+mod cue_queue;
 pub mod sfx;
 
 /// Sample rate requested from ffmpeg when streaming raw PCM on Windows.
@@ -67,6 +71,12 @@ impl GainControl {
     }
 }
 
+#[cfg(windows)]
+pub use cue_mix::CueGroup;
+#[cfg(windows)]
+pub use cue_queue::CueRequest;
+#[cfg(windows)]
+pub use platform::cue_output::{begin_cue, stop_cues, warm_cues};
 #[cfg(windows)]
 pub use platform::wasapi_sink::{PcmSink, PipeSink, drain_stdout_pcm, spawn_pipe_sink};
 

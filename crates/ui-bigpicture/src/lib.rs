@@ -9,8 +9,11 @@
 #![forbid(unsafe_code)]
 
 pub mod ach_cache;
+pub mod animated_art;
+pub mod backdrop_style;
 pub mod colors;
 pub mod display_modes;
+pub mod editor_draft;
 pub mod emu_cheats;
 pub mod emu_textures;
 pub mod gamepad_ext;
@@ -20,6 +23,8 @@ pub mod hooks;
 pub mod intro;
 pub mod launch_splash;
 pub mod layout;
+pub mod look;
+pub mod manage_rows;
 pub mod media;
 pub mod model;
 pub mod nav_sound;
@@ -29,6 +34,7 @@ pub mod osk;
 pub mod osk_deck;
 pub mod overlay_state;
 pub mod pack_ambient;
+pub mod pack_runtime;
 pub mod page_helpers;
 pub mod power_menu;
 pub mod quick_types;
@@ -46,6 +52,12 @@ use irori_ui::Route;
 use irori_ui::gamepad;
 use irori_ui::nav::{self, navigator};
 
+pub use backdrop_style::{
+    ART_OPACITY, BACKDROP_OPACITY_PRESETS, BackdropArtInputs, BackdropArtSource, BackdropBlur,
+    BackdropViewKind, REDUCE_TRANSPARENCY_VEIL, ResolvedBackdropArt, VEIL, art_opacity,
+    backdrop_opacity_label, pack_dim_to_opacity_pct, pack_game_art_params, resolve_backdrop_art,
+    resolve_backdrop_source,
+};
 pub use colors::Colors;
 pub use glyphs::{GlyphAssetFormat, GlyphFamily, GlyphPackCache};
 pub use grid::{FocusGrid, GridMove};

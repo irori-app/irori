@@ -12,7 +12,7 @@ use irori_reshade::Manifest;
 use irori_reshade::renodx::{MODS_PAGE, RenodxMod};
 use irori_services_media_tuning::{RenodxChoice, RenodxMatchKind, RenodxStatus};
 use irori_ui::UiColors;
-use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, RowClickFn, divided_stack};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone, RowClickFn, SectionCard, SettingRow};
 use irori_ui::i18n::{t, t_args};
 
 use super::{EnableReshadeRequested, RenodxPanel};
@@ -20,6 +20,7 @@ use crate::graphics_mods::{
     CapsuleBtnExt as _, InstalledActionsSpec, ModBusy, ModStateLabels, anticheat_pill, hero_badges,
     installed_mod_actions, render_mod_state, tonal_strip,
 };
+use crate::reshade::card;
 use irori_ui::settings_widgets::{capsule_input_shell, muted};
 
 fn stability_label(m: &RenodxMod) -> Option<SharedString> {
@@ -47,23 +48,79 @@ fn renodx_card(
     bands: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    HeroStatusCard {
-        debug_id: Some("renodx-panel-card".into()),
-        tone,
-        badge: Some(badge),
-        subtitle: Some(subtitle),
-        actions,
-        footer: Some(divided_stack(bands, cx)),
-        ..HeroStatusCard::new(IconName::Sun, t("settings.renodx.title"))
-    }
-    .into_any_element()
+    let c = UiColors::of(cx);
+    let accent = match tone {
+        PillTone::Custom(color) => color,
+        _ => c.warning,
+    };
+    let mut header_actions = vec![badge];
+    header_actions.extend(actions);
+    SectionCard::new()
+        .debug_selector("renodx-panel-card".into())
+        .row(card::header(
+            IconName::Sun,
+            accent,
+            t("settings.renodx.title"),
+            header_actions,
+            cx,
+        ))
+        .row(
+            div()
+                .w_full()
+                .px_4()
+                .py_3()
+                .text_sm()
+                .text_color(c.muted)
+                .child(subtitle)
+                .into_any_element(),
+        )
+        .rows(bands)
+        .into_any_element()
 }
 
 impl RenodxPanel {
+    fn dependency_row(&self, status: &RenodxStatus, cx: &mut Context<Self>) -> AnyElement {
+        let m = status.reshade.as_ref();
+        let present = m.is_some_and(|m| m.complete);
+        let on = m.is_some_and(|m| m.enabled && m.complete);
+        let label = if on {
+            t("settings.reshade.label")
+        } else {
+            t("settings.renodx.reshade_required")
+        };
+        let ctrl = if on {
+            Pill::tonal(t("settings.optiscaler.status.active"), PillTone::Success)
+                .into_any_element()
+        } else if m.is_some() && !present {
+            Pill::tonal(t("settings.renodx.badge.incomplete"), PillTone::Danger).into_any_element()
+        } else {
+            CapsuleBtn::outline(
+                "renodx-turn-on-reshade",
+                if present {
+                    t("settings.renodx.turn_on_reshade")
+                } else {
+                    t("settings.reshade.install_button")
+                },
+            )
+            .with_disabled(self.state.busy.is_some())
+            .on_click_fn(cx.listener(|_, _, _, cx| cx.emit(EnableReshadeRequested)))
+            .into_any_element()
+        };
+        let mut row = SettingRow::new(label, ctrl);
+        if present && !on {
+            row = row.help(t("settings.renodx.reshade_off_short"));
+        } else if !present && m.is_some() {
+            row = row.help(t("settings.reshade.incomplete"));
+        } else if m.is_some_and(|m| !m.addon) {
+            row = row.help(t("settings.renodx.switch_note"));
+        }
+        div().py_1().child(row).into_any_element()
+    }
+
     fn render_picker_band(&self, manual: bool, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let select = div()
             .flex_1()
-            .min_w_0()
+            .min_w(gpui_kit::rems(11.))
             .when(manual, |d| d.max_w_80())
             .debug_selector(|| "renodx-select-wrap".into())
             .child(
@@ -94,11 +151,27 @@ impl RenodxPanel {
             .px_4()
             .py_3()
             .gap_2()
-            .when(manual, |r| r.flex_wrap())
+            .flex_wrap()
             .items_center()
             .child(select)
             .child(btn)
             .into_any_element()
+    }
+
+    fn catalog_retry(&self, status: &RenodxStatus, cx: &Context<Self>) -> Option<AnyElement> {
+        status.catalog_error.as_ref().map(|_| {
+            let label = if status.manifest.is_some() {
+                t("settings.mods_quick.check_updates")
+            } else {
+                t("settings.common.retry")
+            };
+            CapsuleBtn::outline("renodx-retry-catalog", label)
+                .xs()
+                .with_icon(IconName::RefreshCw)
+                .with_disabled(self.state.busy.is_some())
+                .on_click_fn(cx.listener(|this, _, w, cx| this.reload(w, cx)))
+                .into_any_element()
+        })
     }
 
     fn render_actions_footer(
@@ -193,38 +266,17 @@ impl RenodxPanel {
             "settings.renodx.overlay_chip",
             &[("key", self.overlay_key.as_ref())],
         ));
-        let mut bands = vec![
-            tonal_strip(cx)
+        let bands = vec![
+            self.dependency_row(status, cx),
+            card::row()
                 .justify_start()
                 .gap_1p5()
                 .child(Pill::neutral(manifest.dll.clone().into()))
                 .children(date_chip)
                 .child(overlay_chip)
+                .children(self.catalog_retry(status, cx))
                 .into_any_element(),
         ];
-        if status.reshade.as_ref().is_some_and(|r| !r.enabled) {
-            bands.push(
-                tonal_strip(cx)
-                    .bg(c.secondary.opacity(0.45))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(c.warn_fg)
-                            .child(t("settings.renodx.reshade_off_short")),
-                    )
-                    .child(
-                        CapsuleBtn::outline(
-                            "renodx-turn-on-reshade",
-                            t("settings.renodx.turn_on_reshade"),
-                        )
-                        .xs()
-                        .on_click_fn(cx.listener(|_, _, _, cx| cx.emit(EnableReshadeRequested))),
-                    )
-                    .into_any_element(),
-            );
-        }
 
         renodx_card(
             if manifest.enabled {
@@ -290,7 +342,10 @@ impl RenodxPanel {
         }))
         .into_any_element();
 
-        let mut bands = vec![self.render_actions_footer(Some(toggle_picker), busy, cx)];
+        let mut bands = vec![
+            self.dependency_row(status, cx),
+            self.render_actions_footer(Some(toggle_picker), busy, cx),
+        ];
         if self.show_picker {
             bands.push(self.render_picker_band(false, busy, cx));
         }
@@ -335,17 +390,19 @@ impl RenodxPanel {
         let c = UiColors::of(cx);
         let busy = self.state.busy.is_some();
         let subtitle: SharedString = match &status.catalog_error {
-            Some(error) => t_args("settings.renodx.catalog_failed", &[("error", error)]),
+            Some(_) if status.limited_until.is_some() => t("settings.renodx.choose_prompt"),
+            Some(_) => t("settings.renodx.catalog_failed"),
             None => t("settings.renodx.no_match_short"),
         };
         let mut badges = vec![Pill::neutral(t("settings.renodx.badge.manual")).into_any_element()];
         badges.extend(anticheat_pill(&status.anticheat));
 
-        let mut bands: Vec<AnyElement> = Vec::new();
+        let mut bands = vec![self.dependency_row(status, cx)];
         if status.catalog.is_some() {
             bands.push(self.render_picker_band(true, busy, cx));
         }
-        bands.push(self.render_actions_footer(None, busy, cx));
+        let retry = self.catalog_retry(status, cx);
+        bands.push(self.render_actions_footer(retry, busy, cx));
 
         renodx_card(
             PillTone::Custom(c.muted),
@@ -386,9 +443,26 @@ impl Render for RenodxPanel {
             &self.state,
             on_cancel,
             on_retry,
-            |s, cx| match &s.manifest {
-                Some(m) => self.render_installed(s, m, cx),
-                None => self.render_not_installed(s, cx),
+            |s, cx| {
+                let body = match &s.manifest {
+                    Some(m) => self.render_installed(s, m, cx),
+                    None => self.render_not_installed(s, cx),
+                };
+                if let Some(banner) = irori_ui::manage_common::github_rate_limit_banner_for_reset(
+                    "renodx-catalog-limit",
+                    s.limited_until,
+                    None,
+                    cx,
+                ) {
+                    gpui_kit::component::v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(banner)
+                        .child(body)
+                        .into_any_element()
+                } else {
+                    body
+                }
             },
             cx,
         )

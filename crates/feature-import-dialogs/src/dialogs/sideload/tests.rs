@@ -1136,3 +1136,529 @@ fn sideload_ms_store_picker_populates_fields_hides_sandbox_and_collects_aumid(
         );
     });
 }
+
+#[gpui_kit::test]
+fn platform_drafts_and_art_apply_are_independent(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            let first = d.platform;
+            let other = if first == SideloadPlatform::Windows {
+                SideloadPlatform::Linux
+            } else {
+                SideloadPlatform::Windows
+            };
+            set_input(&d.arguments, "-original".into(), w, cx);
+            d.switch_launch_fields((other, false, false, false), w, cx);
+            d.platform = other;
+            assert!(d.arguments.read(cx).value().is_empty());
+            set_input(&d.arguments, "-other".into(), w, cx);
+            d.switch_launch_fields((first, false, false, false), w, cx);
+            d.platform = first;
+            assert_eq!(d.arguments.read(cx).value().as_str(), "-original");
+            use crate::dialogs::steamgrid::ArtKind;
+            d.s.preview_audio = Some("original.ogg".into());
+            d.find_art(ArtKind::Cover, w, cx);
+            set_input(&d.draft_images[0], "a".into(), w, cx);
+            d.find_art(ArtKind::Background, w, cx);
+            set_input(&d.draft_images[1], "b".into(), w, cx);
+            d.s.preview_audio = None;
+            d.s.preview_video = Some("new.mp4".into());
+            assert_eq!(text(&d.draft_images[0], cx), "a");
+            d.finish_art(false, w, cx);
+            assert_eq!(d.s.preview_audio.as_deref(), Some("original.ogg"));
+            assert!(d.s.preview_video.is_none());
+            assert!(d.cover.read(cx).value().is_empty());
+            assert!(d.background.read(cx).value().is_empty());
+            d.find_art(ArtKind::Cover, w, cx);
+            assert!(text(&d.draft_images[0], cx).is_empty());
+            set_input(&d.draft_images[0], "a".into(), w, cx);
+            set_input(&d.draft_images[1], "b".into(), w, cx);
+            set_input(&d.icon, "automatic.png".into(), w, cx);
+            d.s.preview_audio = None;
+            d.finish_art(true, w, cx);
+            assert_eq!(text(&d.icon, cx), "automatic.png");
+            assert_eq!(d.cover.read(cx).value().as_str(), "a");
+            assert_eq!(d.background.read(cx).value().as_str(), "b");
+            assert!(d.s.preview_audio.is_none());
+            assert!(d.picker.is_none());
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn sideload_web_icon_survives_apply_and_cancel(cx: &mut gpui_kit::TestAppContext) {
+    use crate::dialogs::steamgrid::{ArtKind, ArtSource, Found};
+    use gpui_kit::{AppContext as _, WindowOptions};
+    use irori_extras::steamgrid::SgdbImage;
+    struct Studio(
+        Entity<SideloadDialog>,
+        Entity<super::openers::SideloadFooter>,
+    );
+    impl Render for Studio {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .w_full()
+                .child(self.0.clone())
+                .child(self.1.clone())
+        }
+    }
+    let _backend = crate::ui_tests::start(cx);
+    let (window, root) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+                let dialog = cx.new(|cx| SideloadDialog::with_app(None, None, w, cx));
+                let footer = super::openers::make_footer(&dialog, cx);
+                cx.new(|_| Studio(dialog, footer))
+            })
+        })
+        .unwrap();
+    let dialog = cx.read(|cx| root.read(cx).0.clone());
+    let source = "/missing/tibia.png";
+    let thumbnail = "/missing/thumb.png";
+    cx.update_window(window, |_, w, cx| {
+        let picker = dialog.update(cx, |d, cx| {
+            set_input(&d.cover, "cover.png".into(), w, cx);
+            set_input(&d.background, "background.png".into(), w, cx);
+            d.find_art(ArtKind::Icon, w, cx);
+            d.picker.clone().unwrap()
+        });
+        picker.update(cx, |p, cx| {
+            p.show_for_test(
+                vec![Found {
+                    source: ArtSource::Web,
+                    image: SgdbImage {
+                        id: 1,
+                        url: source.into(),
+                        thumb: thumbnail.into(),
+                        width: Some(183),
+                        height: Some(177),
+                        mime: None,
+                    },
+                }],
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    for id in ["art-result-0", "art-apply"] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        let mut v = gpui_kit::VisualTestContext::from_window(window, cx);
+        let bounds = v.debug_bounds(id).expect(id);
+        v.simulate_click(bounds.center(), Default::default());
+    }
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            assert_eq!(text(&d.draft_images[2], cx), source);
+            assert!(d.picker.is_none());
+            assert_eq!(d.collect(cx).icon_art.as_deref(), Some(source));
+            assert_eq!(d.current_art_count(cx), 3);
+            assert_eq!(d.icon_preview.as_ref().unwrap().1, thumbnail);
+            d.find_art(ArtKind::Icon, w, cx);
+            set_input(&d.draft_images[2], String::new(), w, cx);
+            d.finish_art(false, w, cx);
+            assert_eq!(d.collect(cx).icon_art.as_deref(), Some(source));
+        })
+    })
+    .unwrap();
+}
+
+fn wait_for_sideload_save(
+    cx: &mut gpui_kit::TestAppContext,
+    dialog: &gpui_kit::Entity<SideloadDialog>,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        let (saving, saved, error) = cx.read(|cx| {
+            let d = dialog.read(cx);
+            (d.s.saving, d.s.saved, d.error.clone())
+        });
+        if !saving {
+            assert!(error.is_none(), "sideload save failed: {error:?}");
+            assert!(saved, "sideload save did not complete");
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for sideload save"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[gpui_kit::test]
+fn sideload_dialog_adds_and_edits_uninstalled_manual_game_without_executable(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::Store as _;
+    use irori_sideload::SideloadStore;
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+        }
+    }
+
+    let backend = crate::ui_tests::start(cx);
+    let root = std::env::temp_dir().join(format!(
+        "irori-sideload-uninstalled-test-{}",
+        std::process::id()
+    ));
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let tmp = TempDirGuard(root);
+    let settings = backend.settings.clone();
+    let store = SideloadStore::with_config_dir(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        tmp.0.join("sideload"),
+    );
+    backend.runtime().block_on(store.init()).unwrap();
+    cx.update(|cx| {
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx)
+    });
+
+    let make_opts = || WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(960.), px(720.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(make_opts(), cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    // Without executable and with not_installed off, dialog is not ready.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Silksong", w, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(!d.readiness_hint(cx).1);
+    });
+
+    // Toggling not_installed on makes it ready without an executable and hides sandbox card.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.s.not_installed = true;
+            d.set_art_for_test(Some("https://example.invalid/silksong.png"), None, w, cx);
+            d.save_for_test(w, cx);
+        });
+    })
+    .unwrap();
+    wait_for_sideload_save(cx, &dialog);
+
+    let games = store.games();
+    assert_eq!(games.len(), 1);
+    let added = &games[0];
+    assert_eq!(added.title, "Silksong");
+    assert!(!added.is_installed);
+    assert_eq!(
+        added.art_cover.as_deref(),
+        Some("https://example.invalid/silksong.png")
+    );
+
+    // Reopening in Edit mode initializes `not_installed = true` and allows saving edits.
+    let app_name = added.app_name.clone();
+    let (edit_window, edit_dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(make_opts(), cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(app_name.clone()), None, w, cx))
+            })
+        })
+        .unwrap();
+    cx.read(|cx| {
+        let d = edit_dialog.read(cx);
+        assert!(d.s.not_installed);
+        assert!(!d.shows_sandbox_card());
+        assert!(d.readiness_hint(cx).1);
+    });
+
+    // Toggling `not_installed` off and choosing an existing exe links it as installed.
+    let exe = tmp.0.join("games/silksong/Silksong.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"MZ").unwrap();
+    cx.update_window(edit_window, |_, w, cx| {
+        edit_dialog.update(cx, |d, cx| {
+            d.s.not_installed = false;
+            d.browse_executable_for_test(exe.clone(), w, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(edit_window, |_, w, cx| {
+        edit_dialog.update(cx, |d, cx| d.save_for_test(w, cx));
+    })
+    .unwrap();
+    wait_for_sideload_save(cx, &edit_dialog);
+
+    let linked = store.game(&app_name).unwrap();
+    assert!(linked.is_installed);
+    assert_eq!(
+        linked.install.as_ref().map(|i| i.executable.as_str()),
+        Some(exe.to_string_lossy().as_ref())
+    );
+    let _ = (window, edit_window);
+}
+
+#[gpui_kit::test]
+fn editing_kept_uninstalled_sideload_preserves_launch_settings(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{SandboxSettings, SessionTrackMode, Store as _};
+    use irori_sideload::SideloadStore;
+
+    let backend = crate::ui_tests::start(cx);
+    let tmp = TestDir::new("kept-launch-settings");
+    let settings = backend.settings.clone();
+    let store = SideloadStore::with_config_dir(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        tmp.path().join("sideload"),
+    );
+    backend.runtime().block_on(store.init()).unwrap();
+
+    // Add an installed manual game, set launch overrides, then uninstall while keeping it in library.
+    let exe = tmp.path().join("games/kept/run.sh");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"#!/bin/sh\n").unwrap();
+    let id = backend
+        .runtime()
+        .block_on(store.add_app(irori_sideload::SideloadApp {
+            title: "Kept Game".into(),
+            executable: Some(exe),
+            platform: irori_sideload::SideloadPlatform::Linux,
+            ..Default::default()
+        }))
+        .unwrap();
+
+    let expected_env = vec![EnvVar {
+        key: "MANGOHUD".into(),
+        value: "1".into(),
+    }];
+    let expected_sandbox = SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    backend.settings.set_game_value(
+        &id,
+        "enviromentOptions",
+        Some(serde_json::to_value(&expected_env).unwrap()),
+    );
+    backend.settings.set_game_value(
+        &id,
+        "iroriSessionTrackMode",
+        Some(serde_json::Value::String(
+            SessionTrackMode::Process.as_str().into(),
+        )),
+    );
+    backend.settings.set_game_value(
+        &id,
+        "iroriSessionTrackProcess",
+        Some(serde_json::Value::String("kept-bin".into())),
+    );
+    backend.settings.set_game_value(
+        &id,
+        "iroriSessionTrackFolder",
+        Some(serde_json::Value::String("/games/kept".into())),
+    );
+    backend.settings.set_game_value(
+        &id,
+        "iroriWorkingDir",
+        Some(serde_json::Value::String("/games/kept/work".into())),
+    );
+    backend.settings.set_game_value(
+        &id,
+        "iroriSandbox",
+        Some(serde_json::to_value(expected_sandbox).unwrap()),
+    );
+
+    backend
+        .runtime()
+        .block_on(store.unlink_app(&id.app_name, false))
+        .unwrap();
+    cx.update(|cx| {
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx)
+    });
+
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(960.), px(720.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(id.app_name.to_string()), None, w, cx))
+            })
+        })
+        .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(d.s.not_installed);
+        assert!(d.had_env_override);
+        assert!(d.had_sandbox_override);
+    });
+
+    // Edit metadata/artwork only and save while still uninstalled.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Kept Game Renamed", w, cx);
+            d.set_art_for_test(Some("https://example.invalid/kept.png"), None, w, cx);
+            d.save_for_test(w, cx);
+        });
+    })
+    .unwrap();
+    wait_for_sideload_save(cx, &dialog);
+
+    let updated = store.game(&id.app_name).unwrap();
+    assert_eq!(updated.title, "Kept Game Renamed");
+    assert!(!updated.is_installed);
+    assert_eq!(
+        updated.art_cover.as_deref(),
+        Some("https://example.invalid/kept.png")
+    );
+
+    // Preserved launch settings must remain intact.
+    let ov = backend.settings.overrides(&id);
+    assert!(ov.is_overridden("enviromentOptions"));
+    assert!(ov.is_overridden("iroriSessionTrackMode"));
+    assert!(ov.is_overridden("iroriSessionTrackProcess"));
+    assert!(ov.is_overridden("iroriSessionTrackFolder"));
+    assert!(ov.is_overridden("iroriWorkingDir"));
+    assert!(ov.is_overridden("iroriSandbox"));
+
+    let eff = backend.settings.game(&id);
+    assert_eq!(eff.environment_options, expected_env);
+    assert_eq!(eff.session_track_mode, SessionTrackMode::Process);
+    assert_eq!(eff.session_track_process, "kept-bin");
+    assert_eq!(eff.session_track_folder, "/games/kept");
+    assert_eq!(eff.working_dir, "/games/kept/work");
+    assert_eq!(eff.sandbox, expected_sandbox);
+    let _ = window;
+}
+
+#[gpui_kit::test]
+fn browsing_rom_or_ambiguous_disc_switches_to_emulator_and_cleans_region_tags(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{Paths, Store as _};
+
+    let backend = crate::ui_tests::start(cx);
+    let root = Paths::get().cache.join("ui-sideload-rom-clean");
+    let downloads = root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let snes_rom = downloads.join("Super Mario World (USA) (Rev 1).sfc");
+    let chd_disc = downloads.join("God of War (USA).chd");
+    std::fs::write(&snes_rom, b"snes").unwrap();
+    std::fs::write(&chd_disc, b"disc").unwrap();
+
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        root.join("config"),
+        root.join("cache"),
+    );
+    backend.runtime().block_on(emu_store.init()).unwrap();
+    cx.update(|cx| {
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store.clone()), cx);
+    });
+
+    // 1. Known ROM extension -> switches to Emulator, selects SNES, and strips "(USA) (Rev 1)".
+    let (win1, dlg1) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| SideloadDialog::with_app(None, None, w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(win1, |_, w, cx| {
+        dlg1.update(cx, |d, cx| {
+            d.browse_executable_for_test(snes_rom.clone(), w, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let d = dlg1.read(cx);
+        assert!(d.s.emulated, "SNES ROM should switch dialog to Emulator");
+        assert_eq!(d.selected_rom_system(cx).as_deref(), Some("snes"));
+        assert_eq!(text(&d.title, cx), "Super Mario World");
+    });
+
+    // 2. Ambiguous .chd in generic Downloads folder -> still switches to Emulator and cleans title.
+    let (win2, dlg2) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| SideloadDialog::with_app(None, None, w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(win2, |_, w, cx| {
+        dlg2.update(cx, |d, cx| {
+            d.browse_executable_for_test(chd_disc.clone(), w, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let d = dlg2.read(cx);
+        assert!(
+            d.s.emulated,
+            "ambiguous .chd disc should switch dialog to Emulator mode"
+        );
+        assert_eq!(text(&d.title, cx), "God of War");
+    });
+}

@@ -6,25 +6,25 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use irori_core::Runner;
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope, merge_into_steam_line,
 };
 use irori_ui::components::StoreLogo;
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::steam_launch::SteamLaunchSaved;
 use crate::steam_launch_bar::{
-    compose_for_ui_with_extras, flush_sidecars, save_to_steam_with_callback,
+    compose_for_ui_with_extras, flush_sidecars, save_to_steam_with_compat, steam_copy_button,
+    steam_sync_status_label,
 };
 use crate::widgets::CAPSULE_RADIUS;
 
@@ -56,14 +56,12 @@ impl SteamSyncState {
     }
 
     fn update_extras(&mut self, mut next: SteamGameLaunchExtras) {
-        for dll in &next.active_dll_overrides {
-            self.seen_dll_overrides.insert(dll.to_ascii_lowercase());
-        }
         let active: BTreeSet<String> = next
             .active_dll_overrides
             .iter()
             .map(|d| d.to_ascii_lowercase())
             .collect();
+        self.seen_dll_overrides.extend(active.iter().cloned());
         for prev in &self.seen_dll_overrides {
             if !active.contains(prev)
                 && !next
@@ -182,12 +180,11 @@ impl GameSettingsView {
 }
 
 struct SteamControlData {
-    scope: SteamLaunchScope,
     comp: SteamLaunchComposition,
     merged: Option<String>,
     is_ready: bool,
-    dirty: bool,
-    synced: bool,
+    launch_dirty: bool,
+    proton_pending: Option<Option<String>>,
     status_label: SharedString,
     copy_cmd: Option<String>,
 }
@@ -207,114 +204,91 @@ impl GameSettingsView {
             .map(str::to_string);
         let merged = merge_into_steam_line(saved_norm.as_deref(), &comp, &self.steam_sync.extras);
         let is_ready = matches!(self.steam_sync.load, SteamLoadState::Ready(_));
-        let dirty = is_ready && merged != saved_norm;
-        let synced = is_ready && !dirty;
+        let launch_dirty = is_ready && merged != saved_norm;
+        let proton_pending = self.proton.pending_choice();
+        let dirty = launch_dirty || proton_pending.is_some();
         if comp.command.is_none() && !dirty {
             return None;
         }
-        let count = comp.features.len();
-        let status_label: SharedString = if dirty {
-            if merged.is_none() || count == 0 {
-                t("settings.steam_bar.sidebar_unsaved")
-            } else {
-                t_args(
-                    "settings.steam_bar.sidebar_unsaved_count",
-                    &[("count", &count.to_string())],
-                )
-            }
-        } else if synced {
-            t("settings.steam_bar.sidebar_synced")
+        let status_label = steam_sync_status_label(
+            launch_dirty,
+            comp.features.len(),
+            merged.is_some(),
+            proton_pending.is_some(),
+            is_ready && !dirty,
+        );
+        let copy_cmd = if launch_dirty {
+            merged.clone()
         } else {
-            t("settings.steam_bar.header_options")
+            saved_norm
         };
-        let copy_cmd = if dirty { merged.clone() } else { saved_norm };
         Some(SteamControlData {
-            scope,
             comp,
             merged,
             is_ready,
-            dirty,
-            synced,
+            launch_dirty,
+            proton_pending,
             status_label,
             copy_cmd,
         })
     }
 
-    fn steam_copy_btn(id: &'static str, data: &SteamControlData) -> Option<Button> {
-        let cmd = data.copy_cmd.clone()?;
-        let (comp, scope) = (data.comp.clone(), data.scope.clone());
-        Some(
-            Button::new(id)
-                .ghost()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::Copy)
-                .tooltip(t("settings.hud.steam.copy"))
-                .on_click(move |_, window, cx| {
-                    flush_sidecars(&comp, &scope, cx);
-                    cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
-                    window.push_notification(
-                        Notification::success(t("settings.hud.steam.copied")),
-                        cx,
-                    );
-                }),
-        )
-    }
-
-    fn steam_save_btn(
-        &self,
-        id: &'static str,
-        data: &SteamControlData,
-        compact_full: bool,
-        cx: &Context<Self>,
-    ) -> Option<Button> {
-        if !(data.dirty || (!data.is_ready && data.merged.is_some())) {
+    fn steam_save_btn(&self, data: &SteamControlData, cx: &Context<Self>) -> Option<Button> {
+        let save_launch = data.launch_dirty || (!data.is_ready && data.merged.is_some());
+        let proton_pending = data.proton_pending.clone();
+        if !(save_launch || proton_pending.is_some()) {
             return None;
         }
-        let (comp, scope, id_save, target_line) = (
-            data.comp.clone(),
-            data.scope.clone(),
-            self.id.clone(),
-            data.merged.clone(),
-        );
+        let (comp, id_save, target_line) =
+            (data.comp.clone(), self.id.clone(), data.merged.clone());
         let weak = cx.entity().downgrade();
-        let label = t(if target_line.is_some() {
-            "settings.steam_bar.save_to_steam"
-        } else {
-            "settings.steam_bar.clear_irori"
-        });
-        let btn = Button::new(id)
+        let label = t(
+            if !save_launch || target_line.is_some() || proton_pending.is_some() {
+                "settings.steam_bar.save_to_steam"
+            } else {
+                "settings.steam_bar.clear_irori"
+            },
+        );
+        let btn = Button::new("header-steam-save")
             .primary()
+            .small()
             .rounded(CAPSULE_RADIUS)
             .icon(IconName::Check)
             .label(label)
             .on_click(move |_, window, cx| {
-                flush_sidecars(&comp, &scope, cx);
+                if save_launch {
+                    flush_sidecars(&comp, &SteamLaunchScope::PerGame(id_save.clone()), cx);
+                }
                 let weak_cb = weak.clone();
+                let had_proton = proton_pending.is_some();
                 let on_saved = Arc::new(
                     move |saved: Option<String>, window: &mut Window, cx: &mut gpui_kit::App| {
                         let _ = weak_cb.update(cx, |this, cx| {
-                            this.steam_sync.load = SteamLoadState::Ready(saved.clone());
-                            if let Some(panel) = this.form.read(cx).steam_launch_panel() {
-                                panel.update(cx, |p, cx| p.sync_saved_line(saved, window, cx));
+                            if save_launch {
+                                this.steam_sync.load = SteamLoadState::Ready(saved.clone());
+                                if let Some(panel) = this.form.read(cx).steam_launch_panel() {
+                                    panel.update(cx, |p, cx| p.sync_saved_line(saved, window, cx));
+                                }
+                            }
+                            if had_proton {
+                                this.clear_proton_pending(cx);
+                                this.refresh_proton(false, false, window, cx);
                             }
                             cx.notify();
                         });
                     },
                 );
-                save_to_steam_with_callback(
+                save_to_steam_with_compat(
                     id_save.clone(),
+                    save_launch,
                     target_line.clone(),
+                    proton_pending.clone(),
                     Some(on_saved),
                     window,
                     cx,
                 );
             });
-        Some(if compact_full {
-            btn.xsmall().w_full()
-        } else {
-            btn.small()
-        })
+        Some(btn)
     }
 
     fn open_steam_launch_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -331,12 +305,18 @@ impl GameSettingsView {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.section == GameSection::Launch
+            && self.query.trim().is_empty()
+            && self.proton.pending_choice().is_none()
+        {
+            return None;
+        }
         let data = self.steam_control_data(cx)?;
+        let dirty = data.launch_dirty || data.proton_pending.is_some();
         let c = UiColors::of(cx);
-        let dot_color = data
-            .dirty
+        let dot_color = dirty
             .then_some(c.warning)
-            .or_else(|| data.synced.then_some(c.success));
+            .or_else(|| (data.is_ready && !dirty).then_some(c.success));
         let open_tip = t("settings.steam_bar.open_launch_tip");
         let status_pill = h_flex()
             .items_center()
@@ -345,13 +325,13 @@ impl GameSettingsView {
             .pr_1()
             .py_0p5()
             .rounded_full()
-            .bg(if data.dirty {
+            .bg(if dirty {
                 c.warning.opacity(0.12)
             } else {
                 c.bg.opacity(0.55)
             })
             .border_1()
-            .border_color(if data.dirty {
+            .border_color(if dirty {
                 c.warning.opacity(0.45)
             } else {
                 c.hairline
@@ -376,7 +356,7 @@ impl GameSettingsView {
                         StoreLogo::Steam
                             .icon()
                             .small()
-                            .text_color(if data.dirty { c.warning } else { c.muted })
+                            .text_color(if dirty { c.warning } else { c.muted })
                             .flex_shrink_0(),
                     )
                     .when_some(dot_color, |row, color| {
@@ -387,11 +367,18 @@ impl GameSettingsView {
                             .text_xs()
                             .font_medium()
                             .whitespace_nowrap()
-                            .text_color(if data.dirty { c.fg } else { c.muted })
+                            .text_color(if dirty { c.fg } else { c.muted })
                             .child(data.status_label.clone()),
                     ),
             )
-            .children(Self::steam_copy_btn("header-steam-copy", &data));
+            .children(data.copy_cmd.clone().map(|cmd| {
+                steam_copy_button(
+                    "header-steam-copy",
+                    cmd,
+                    data.comp.clone(),
+                    SteamLaunchScope::PerGame(self.id.clone()),
+                )
+            }));
 
         Some(
             h_flex()
@@ -399,90 +386,7 @@ impl GameSettingsView {
                 .items_center()
                 .gap_1p5()
                 .child(status_pill)
-                .children(self.steam_save_btn("header-steam-save", &data, false, cx))
-                .into_any_element(),
-        )
-    }
-
-    /// Compact Steam Launch Options block pinned at the bottom of the left
-    /// sidebar, mirroring the top-header sync state so it stays reachable from
-    /// both regions.
-    pub(super) fn render_sidebar_steam_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let data = self.steam_control_data(cx)?;
-        let c = UiColors::of(cx);
-        let dot_color = data
-            .dirty
-            .then_some(c.warning)
-            .or_else(|| data.synced.then_some(c.success));
-        let open_tip = t("settings.steam_bar.open_launch_tip");
-        let header_row = h_flex()
-            .w_full()
-            .min_w_0()
-            .items_center()
-            .justify_between()
-            .gap_1()
-            .child(
-                h_flex()
-                    .id("sidebar-steam-open")
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_lg()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(c.secondary.opacity(0.65)))
-                    .tooltip(move |window, cx| {
-                        irori_ui::tooltip::plain(open_tip.clone(), window, cx)
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_steam_launch_options(window, cx);
-                    }))
-                    .child(
-                        StoreLogo::Steam
-                            .icon()
-                            .small()
-                            .text_color(if data.dirty { c.warning } else { c.muted })
-                            .flex_shrink_0(),
-                    )
-                    .when_some(dot_color, |row, color| {
-                        row.child(div().size(px(7.)).rounded_full().flex_shrink_0().bg(color))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(if data.dirty { c.fg } else { c.muted })
-                            .child(data.status_label.clone()),
-                    ),
-            )
-            .children(Self::steam_copy_btn("sidebar-steam-copy", &data));
-
-        Some(
-            v_flex()
-                .w_full()
-                .flex_shrink_0()
-                .mt_1()
-                .p_2()
-                .gap_1p5()
-                .rounded_xl()
-                .bg(if data.dirty {
-                    c.warning.opacity(0.10)
-                } else {
-                    c.bg.opacity(0.55)
-                })
-                .border_1()
-                .border_color(if data.dirty {
-                    c.warning.opacity(0.45)
-                } else {
-                    c.hairline
-                })
-                .child(header_row)
-                .children(self.steam_save_btn("sidebar-steam-save", &data, true, cx))
+                .children(self.steam_save_btn(&data, cx))
                 .into_any_element(),
         )
     }

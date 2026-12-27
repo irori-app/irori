@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use irori_core::json_store;
 use irori_core::store_helpers::{StoreLayout, load_json, save_json};
 use irori_core::{
     GameInfo, InstallPlatform, InstalledInfo, LoginFlow, Runner, StoreCapabilities, UserInfo,
@@ -420,7 +421,8 @@ pub(crate) fn load_library(layout: &StoreLayout) -> LibraryCache {
 }
 
 pub(crate) fn save_library(layout: &StoreLayout, cache: &LibraryCache) -> Result<()> {
-    save_json(&layout.library_file(), cache, "extension store library")
+    json_store::write_compact(&layout.library_file(), cache)
+        .context("Could not save extension store library")
 }
 
 pub(crate) fn load_descriptor(layout: &StoreLayout) -> DescriptorCache {
@@ -428,9 +430,6 @@ pub(crate) fn load_descriptor(layout: &StoreLayout) -> DescriptorCache {
 }
 
 pub(crate) fn save_descriptor(layout: &StoreLayout, cache: &DescriptorCache) -> Result<()> {
-    save_json(
-        &descriptor_file(layout),
-        cache,
-        "extension store descriptor",
-    )
+    json_store::write_compact(&descriptor_file(layout), cache)
+        .context("Could not save extension store descriptor")
 }

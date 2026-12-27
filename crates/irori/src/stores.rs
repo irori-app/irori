@@ -25,33 +25,38 @@ struct StoreBuilder {
     feature = "store-amazon",
     feature = "store-zoom",
     feature = "store-itch",
-    feature = "store-gamejolt"
+    feature = "store-gamejolt",
+    feature = "store-battlenet"
 ))]
-impl StoreBuilder {
-    fn multi<S: Store>(
-        &mut self,
-        new: StoreNew<S>,
-        for_account: fn(EventBus, SettingsFn, std::path::PathBuf, std::path::PathBuf) -> Arc<S>,
-        cell: Option<&OnceCell<Arc<irori_services::MultiAccountStore<S>>>>,
-    ) {
-        let (slot_bus, slot_settings) = (self.bus.clone(), self.settings.clone());
-        let store = irori_services::MultiAccountStore::new(
-            new(self.bus.clone(), self.settings.clone()),
-            self.bus.clone(),
-            Arc::new(move |dirs: &irori_services::SlotDirs| {
-                for_account(
-                    slot_bus.clone(),
-                    slot_settings.clone(),
-                    dirs.config.clone(),
-                    dirs.cache.clone(),
-                )
-            }),
-        )
-        .with_settings(self.settings.clone());
-        if let Some(cell) = cell {
-            let _ = cell.set(store.clone());
+mod multi_store {
+    use super::*;
+    pub(super) type MultiCell<S> = OnceCell<Arc<irori_services::MultiAccountStore<S>>>;
+    impl StoreBuilder {
+        pub(super) fn multi<S: Store>(
+            &mut self,
+            new: StoreNew<S>,
+            for_account: fn(EventBus, SettingsFn, std::path::PathBuf, std::path::PathBuf) -> Arc<S>,
+            cell: Option<&MultiCell<S>>,
+        ) {
+            let (slot_bus, slot_settings) = (self.bus.clone(), self.settings.clone());
+            let store = irori_services::MultiAccountStore::new(
+                new(self.bus.clone(), self.settings.clone()),
+                self.bus.clone(),
+                Arc::new(move |dirs: &irori_services::SlotDirs| {
+                    for_account(
+                        slot_bus.clone(),
+                        slot_settings.clone(),
+                        dirs.config.clone(),
+                        dirs.cache.clone(),
+                    )
+                }),
+            )
+            .with_settings(self.settings.clone());
+            if let Some(cell) = cell {
+                let _ = cell.set(store.clone());
+            }
+            self.stores.push(store);
         }
-        self.stores.push(store);
     }
 }
 
@@ -63,35 +68,52 @@ impl StoreBuilder {
         }
         self.stores.push(store);
     }
+}
 
-    fn extension(&mut self, ctx: irori_store_extension::ExtensionStoreContext) {
-        let multi = ctx.is_multi_account();
-        let main = irori_store_extension::ExtensionStoreAdapter::new(
-            ctx.clone(),
-            self.bus.clone(),
-            self.settings.clone(),
-        );
-        if multi {
-            let (slot_bus, slot_settings) = (self.bus.clone(), self.settings.clone());
-            let store = irori_services::MultiAccountStore::new(
-                main,
-                self.bus.clone(),
-                Arc::new(move |dirs: &irori_services::SlotDirs| {
-                    irori_store_extension::ExtensionStoreAdapter::for_account(
-                        ctx.clone(),
-                        slot_bus.clone(),
-                        slot_settings.clone(),
-                        dirs.config.clone(),
-                        dirs.cache.clone(),
-                    )
-                }),
-            )
-            .with_settings(self.settings.clone());
-            self.stores.push(store);
-        } else {
-            self.stores.push(main);
-        }
+fn wrap_extension_store(
+    ctx: irori_store_extension::ExtensionStoreContext,
+    bus: EventBus,
+    settings: SettingsFn,
+) -> DynStore {
+    use irori_store_extension::ExtensionStoreAdapter as Ext;
+    let main = Ext::new(ctx.clone(), bus.clone(), settings.clone());
+    if !ctx.is_multi_account() {
+        return main;
     }
+    let (sb, ss) = (bus.clone(), settings.clone());
+    irori_services::MultiAccountStore::new(
+        main,
+        bus,
+        Arc::new(move |d: &irori_services::SlotDirs| {
+            Ext::for_account(
+                ctx.clone(),
+                sb.clone(),
+                ss.clone(),
+                d.config.clone(),
+                d.cache.clone(),
+            )
+        }),
+    )
+    .with_settings(settings)
+}
+
+pub(crate) fn build_extension_store(
+    src: irori_ui::store_ports::ExtStoreSource,
+    b: &irori_services::Backend,
+) -> anyhow::Result<DynStore> {
+    let (id, dir) = match &src {
+        irori_ui::store_ports::ExtStoreSource::Installed(i) => (Some(i.as_str()), None),
+        irori_ui::store_ports::ExtStoreSource::DevDir(d) => (None, Some(d.as_path())),
+    };
+    let sup = Some(Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|c| c())) as _);
+    let ctx =
+        irori_store_extension::build_extension_store_context_for(id, dir, b.ext_host.clone(), sup)?;
+    let s = b.settings.clone();
+    Ok(wrap_extension_store(
+        ctx,
+        b.bus.clone(),
+        Arc::new(move || s.app()),
+    ))
 }
 
 /// Every store backend, in sidebar order. Stores with accounts take several.
@@ -138,6 +160,12 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         irori_gamejolt::GameJoltStore::for_account,
         None,
     );
+    #[cfg(feature = "store-battlenet")]
+    b.multi(
+        irori_battlenet::BattleNetStore::new,
+        irori_battlenet::BattleNetStore::for_account,
+        Some(&BATTLENET),
+    );
     // Microsoft Store games play only on Linux here; Windows has the Xbox app.
     #[cfg(all(target_os = "linux", feature = "store-xbox"))]
     b.single(irori_xbox::XboxStore::new, Some(&XBOX));
@@ -164,24 +192,23 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         ext_host,
         Some(suppressed),
     ) {
-        b.extension(ctx);
+        b.stores
+            .push(wrap_extension_store(ctx, b.bus.clone(), b.settings.clone()));
     }
     let _ = SETTINGS.set(settings);
     b.stores
 }
 
 #[cfg(feature = "store-epic")]
-pub static EPIC: OnceCell<Arc<irori_services::MultiAccountStore<irori_epic::EpicStore>>> =
-    OnceCell::new();
+pub static EPIC: multi_store::MultiCell<irori_epic::EpicStore> = OnceCell::new();
 #[cfg(feature = "store-gog")]
-pub static GOG: OnceCell<Arc<irori_services::MultiAccountStore<irori_gog::GogStore>>> =
-    OnceCell::new();
+pub static GOG: multi_store::MultiCell<irori_gog::GogStore> = OnceCell::new();
 #[cfg(feature = "store-amazon")]
-pub static AMAZON: OnceCell<Arc<irori_services::MultiAccountStore<irori_amazon::AmazonStore>>> =
-    OnceCell::new();
+pub static AMAZON: multi_store::MultiCell<irori_amazon::AmazonStore> = OnceCell::new();
 #[cfg(feature = "store-zoom")]
-pub static ZOOM: OnceCell<Arc<irori_services::MultiAccountStore<irori_zoom::ZoomStore>>> =
-    OnceCell::new();
+pub static ZOOM: multi_store::MultiCell<irori_zoom::ZoomStore> = OnceCell::new();
+#[cfg(feature = "store-battlenet")]
+pub static BATTLENET: multi_store::MultiCell<irori_battlenet::BattleNetStore> = OnceCell::new();
 #[cfg(all(target_os = "linux", feature = "store-xbox"))]
 pub static XBOX: OnceCell<Arc<irori_xbox::XboxStore>> = OnceCell::new();
 #[cfg(feature = "store-steam")]
@@ -287,35 +314,27 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
     ) -> anyhow::Result<irori_core::GameId> {
         let want_exe = canonical_key(&candidate.executable);
         let want_dir = candidate.install_folder.as_deref().map(canonical_key);
-        if let Some(existing) = self.store.games().into_iter().find(|g| {
-            let Some(inst) = &g.install else {
-                return false;
-            };
-            if !inst.executable.is_empty()
-                && canonical_key(std::path::Path::new(&inst.executable)) == want_exe
-            {
-                return true;
-            }
-            if let Some(dir) = &want_dir
-                && !inst.install_path.is_empty()
-                && canonical_key(std::path::Path::new(&inst.install_path)) == *dir
-            {
-                return true;
-            }
-            false
-        }) {
+        let matches_inst = |g: &Arc<irori_core::GameInfo>| {
+            g.install.as_ref().is_some_and(|i| {
+                (!i.executable.is_empty() && canonical_key(i.executable.as_ref()) == want_exe)
+                    || want_dir.as_ref().is_some_and(|d| {
+                        !i.install_path.is_empty() && canonical_key(i.install_path.as_ref()) == *d
+                    })
+            })
+        };
+        if let Some(existing) = self.store.games().into_iter().find(matches_inst) {
             return Ok(existing.id());
         }
-        let (allow_network, ui_language) = match self.settings.as_ref() {
-            Some(f) => {
+        let (allow_network, ui_language) = self.settings.as_ref().map_or_else(
+            || (true, "en".to_string()),
+            |f| {
                 let app = f();
                 (
                     app.network_mode != irori_core::net::NetworkMode::Offline,
                     app.ui_language.clone(),
                 )
-            }
-            None => (true, "en".to_string()),
-        };
+            },
+        );
         if candidate.cover_art.is_none()
             && allow_network
             && let Some((cover, hero)) =
@@ -516,8 +535,7 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
         .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
         tracing::info!("importing from Heroic's folder {}", dir.display());
         let mut summary = ImportSummary::default();
-        let imports = HEROIC_IMPORTS;
-        for &(name, import) in imports {
+        for &(name, import) in HEROIC_IMPORTS {
             let d = dir.clone();
             match irori_core::task::spawn_blocking(move || import(&d)).await? {
                 Ok(()) => summary.stores.push(name.to_string()),
@@ -529,12 +547,8 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
                 tracing::warn!("re-initialising {}: {e:#}", store.runner().store_name());
             }
         }
-        Box::pin(irori_import_dialogs::heroic_import::apply_launcher_data(
-            &backend,
-            &dir,
-            &mut summary,
-        ))
-        .await?;
+        use irori_import_dialogs::heroic_import::apply_launcher_data;
+        Box::pin(apply_launcher_data(&backend, &dir, &mut summary)).await?;
         backend.refresh_all(false).await;
         Ok(summary)
     })
@@ -581,8 +595,16 @@ mod extension_store_wiring_tests {
             bus: EventBus::new(),
             settings: Arc::new(move || Arc::clone(&app)),
         };
-        b.extension(make_ctx("mock.multi", true));
-        b.extension(make_ctx("mock.single", false));
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.multi", true),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
+        b.stores.push(wrap_extension_store(
+            make_ctx("mock.single", false),
+            b.bus.clone(),
+            b.settings.clone(),
+        ));
         assert_eq!(b.stores.len(), 2);
         assert!(b.stores[0].can_add_account());
         assert!(b.stores[0].descriptor().capabilities.multi_account);

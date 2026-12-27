@@ -13,6 +13,7 @@
 //!    how many decoded images stay in GPU/CPU memory.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,6 +25,22 @@ use gpui_kit::{
 use irori_services::art_cache::paths::{BUCKETS, bucket, digest};
 use irori_services::art_cache::pipeline;
 pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
+pub use irori_services_media_tuning::logo_art::LogoTone;
+
+/// Capacity threshold above which drained transient sets/maps release heap buffers.
+const TRANSIENT_SHRINK_CAP: usize = 32;
+
+macro_rules! clear_and_shrink {
+    ($($col:expr),+ $(,)?) => {
+        $($col.clear(); $col.shrink_to_fit();)+
+    };
+}
+
+macro_rules! shrink_if_empty {
+    ($($col:expr),+ $(,)?) => {
+        $(if $col.is_empty() && $col.capacity() > crate::art::TRANSIENT_SHRINK_CAP { $col.shrink_to_fit(); })+
+    };
+}
 
 mod cache;
 mod cover;
@@ -56,13 +73,71 @@ const FRESH_FOR: Duration = Duration::from_millis(500);
 /// simultaneous thumbnails do not trigger dozens of full view redraws.
 const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(16);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ArtKey {
-    url: SharedString,
-    width: u32,
-    /// PNG with transparency (logos) vs JPEG; both may exist for one URL.
-    alpha: bool,
+/// Owned `(url, extra)` lookup key supporting zero-allocation `HashMap`/`HashSet`
+/// probes from `(&str, extra)` via [`UrlKeyLookup`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct UrlKey<T> {
+    pub(super) url: SharedString,
+    pub(super) extra: T,
 }
+
+impl<T> UrlKey<T> {
+    pub(super) fn new(url: SharedString, extra: T) -> Self {
+        Self { url, extra }
+    }
+}
+
+impl<T: Hash> Hash for UrlKey<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.url.as_ref().hash(state);
+        self.extra.hash(state);
+    }
+}
+
+pub(super) trait UrlKeyLookup<T> {
+    fn parts(&self) -> (&str, &T);
+}
+
+impl<T: PartialEq> PartialEq for dyn UrlKeyLookup<T> + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl<T: Eq> Eq for dyn UrlKeyLookup<T> + '_ {}
+
+impl<T: Hash> Hash for dyn UrlKeyLookup<T> + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let (url, extra) = self.parts();
+        url.hash(state);
+        extra.hash(state);
+    }
+}
+
+impl<T> UrlKeyLookup<T> for UrlKey<T> {
+    fn parts(&self) -> (&str, &T) {
+        (self.url.as_ref(), &self.extra)
+    }
+}
+
+impl<'a, T: 'a> std::borrow::Borrow<dyn UrlKeyLookup<T> + 'a> for UrlKey<T> {
+    fn borrow(&self) -> &(dyn UrlKeyLookup<T> + 'a) {
+        self
+    }
+}
+
+pub(super) struct UrlKeyRef<'a, T>(pub(super) &'a str, pub(super) T);
+
+impl<T> UrlKeyLookup<T> for UrlKeyRef<'_, T> {
+    fn parts(&self) -> (&str, &T) {
+        (self.0, &self.1)
+    }
+}
+
+type ArtKey = UrlKey<(u32, bool)>;
+type AmbientKey = UrlKey<AmbientBlur>;
+type CoverKey = UrlKey<bool>;
+type UrlWidthKey = UrlKey<u32>;
 
 /// Availability of a piece of art.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,24 +147,19 @@ pub enum Art {
     Missing,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct AmbientKey {
-    url: SharedString,
-    blur: AmbientBlur,
-}
-
+#[derive(Default)]
 pub struct ArtStore {
     ready: HashMap<ArtKey, Arc<Path>>,
     pending: HashSet<ArtKey>,
     failed: FailureTracker<ArtKey>,
     /// Pending thumbnails shown meanwhile at another width; they replace it without a fade.
     stood_in: HashSet<ArtKey>,
-    cover_pending: HashSet<(SharedString, bool)>,
-    cover_failed: FailureTracker<(SharedString, bool)>,
-    cover_stood_in: HashSet<(SharedString, bool)>,
-    physical_ready: HashMap<(SharedString, u32), Arc<Path>>,
-    physical_pending: HashSet<(SharedString, u32)>,
-    physical_rejected: HashSet<(SharedString, u32)>,
+    cover_pending: HashSet<CoverKey>,
+    cover_failed: FailureTracker<CoverKey>,
+    cover_stood_in: HashSet<CoverKey>,
+    physical_ready: HashMap<UrlWidthKey, Arc<Path>>,
+    physical_pending: HashSet<UrlWidthKey>,
+    physical_rejected: HashSet<UrlWidthKey>,
     logo: logo::LogoCache,
     /// When thumbnails freshly produced in this session became ready (art
     /// already on disk is not listed: it shows without a fade).
@@ -105,8 +175,6 @@ pub struct ArtStore {
     aspect_pending: HashSet<SharedString>,
     /// URLs whose shape a view asked for; only theirs is read.
     aspect_wanted: HashSet<SharedString>,
-    /// The last thumbnail made ready per URL, to read a shape from.
-    shown: HashMap<SharedString, Arc<Path>>,
     ambient_pending: HashSet<AmbientKey>,
     scheduler: ArtScheduler,
     render_gen: u64,
@@ -143,14 +211,11 @@ pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {
     if url.is_empty() {
         return None;
     }
-    let key = AmbientKey {
-        url: SharedString::from(url.to_string()),
-        blur: AmbientBlur::Standard,
-    };
+    let lookup = UrlKeyRef(url, AmbientBlur::Standard);
     art_store(cx)
         .read(cx)
         .ambient
-        .get(&key)
+        .get(&lookup as &dyn UrlKeyLookup<_>)
         .and_then(Clone::clone)
 }
 
@@ -182,37 +247,11 @@ pub fn clear_art_store_cache(cx: &mut App) {
     if let Some(store) = cx.try_global::<ArtStoreHandle>().map(|h| h.0.clone()) {
         store.update(cx, |s, _| s.clear_volatile());
     }
+    crate::animated_backdrop::clear_cache(cx);
 }
 
 pub(crate) fn install(cx: &mut App) {
-    let store = cx.new(|_| ArtStore {
-        ready: HashMap::new(),
-        pending: HashSet::new(),
-        failed: FailureTracker::new(),
-        stood_in: HashSet::new(),
-        cover_pending: HashSet::new(),
-        cover_failed: FailureTracker::new(),
-        cover_stood_in: HashSet::new(),
-        physical_ready: HashMap::new(),
-        physical_pending: HashSet::new(),
-        physical_rejected: HashSet::new(),
-        logo: logo::LogoCache::default(),
-        arrived: HashMap::new(),
-        ambient: HashMap::new(),
-        aspects: HashMap::new(),
-        aspects_by_digest: HashMap::new(),
-        aspects_save_task: None,
-        aspect_pending: HashSet::new(),
-        aspect_wanted: HashSet::new(),
-        shown: HashMap::new(),
-        ambient_pending: HashSet::new(),
-        scheduler: ArtScheduler::new(MAX_DOWNLOADS),
-        render_gen: 0,
-        in_render_pass: false,
-        last_notify: None,
-        notify_scheduled: false,
-        notify_dirty: false,
-    });
+    let store = cx.new(|_| ArtStore::default());
     if let Some(b) = crate::state::try_backend(cx) {
         let weak = store.downgrade();
         let job = b.spawn_blocking(irori_services::art_cache::aspects::load_aspects);
@@ -242,31 +281,32 @@ impl ArtStore {
     /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
     /// the tray frees their hash maps while keeping disk thumbnails intact.
     pub fn clear_volatile(&mut self) {
-        self.ready.clear();
-        self.ready.shrink_to_fit();
-        self.failed.clear();
-        self.failed.shrink_to_fit();
-        self.stood_in.clear();
-        self.stood_in.shrink_to_fit();
-        self.cover_failed.clear();
-        self.cover_failed.shrink_to_fit();
-        self.cover_stood_in.clear();
-        self.cover_stood_in.shrink_to_fit();
-        self.physical_ready.clear();
-        self.physical_ready.shrink_to_fit();
-        self.physical_rejected.clear();
-        self.physical_rejected.shrink_to_fit();
+        clear_and_shrink!(
+            self.ready,
+            self.failed,
+            self.stood_in,
+            self.cover_failed,
+            self.cover_stood_in,
+            self.physical_ready,
+            self.physical_rejected,
+            self.arrived,
+            self.ambient,
+            self.aspects,
+            self.aspect_wanted
+        );
         self.logo.clear_volatile();
-        self.arrived.clear();
-        self.arrived.shrink_to_fit();
-        self.ambient.clear();
-        self.ambient.shrink_to_fit();
-        self.aspects.clear();
-        self.aspects.shrink_to_fit();
-        self.aspect_wanted.clear();
-        self.aspect_wanted.shrink_to_fit();
-        self.shown.clear();
-        self.shown.shrink_to_fit();
+    }
+
+    pub(super) fn shrink_transient(&mut self) {
+        shrink_if_empty!(
+            self.pending,
+            self.stood_in,
+            self.cover_pending,
+            self.cover_stood_in,
+            self.arrived,
+            self.aspect_pending,
+            self.ambient_pending
+        );
     }
 
     /// Art for `url` at least `width` physical pixels wide. Probes disk and
@@ -288,16 +328,14 @@ impl ArtStore {
         if url.is_empty() {
             return Art::Missing;
         }
-        let key = ArtKey {
-            url: SharedString::from(url.to_string()),
-            width: bucket(width),
-            alpha: keep_alpha,
-        };
-        if let Some(p) = self.ready.get(&key) {
+        let width = bucket(width);
+        let lookup = UrlKeyRef(url, (width, keep_alpha));
+        let lookup_ref: &dyn UrlKeyLookup<_> = &lookup;
+        if let Some(p) = self.ready.get(lookup_ref) {
             return Art::Ready(p.clone());
         }
         let now = Instant::now();
-        if self.failed.is_blocked(&key, now) {
+        if self.failed.is_blocked(lookup_ref, now) {
             return Art::Missing;
         }
         let render_gen = if priority == ArtPriority::Visible {
@@ -305,26 +343,31 @@ impl ArtStore {
         } else {
             self.render_gen
         };
+        if let Some(existing) = self.pending.get(lookup_ref) {
+            let job_key = JobKey::Thumb {
+                url: existing.url.clone(),
+                width,
+                alpha: keep_alpha,
+            };
+            self.scheduler.touch(&job_key, priority, render_gen);
+            return self.stand_in_or_loading(url, width, keep_alpha, Some(existing.url.clone()));
+        }
+        let key = ArtKey::new(SharedString::from(url.to_string()), (width, keep_alpha));
         let job_key = JobKey::Thumb {
             url: key.url.clone(),
-            width: key.width,
+            width,
             alpha: keep_alpha,
         };
-        if self.pending.contains(&key) {
-            self.scheduler.touch(&job_key, priority, render_gen);
-            return self.stand_in_or_loading(&key);
-        }
         irori_services::art_cache::note_used(&digest(url));
         self.pending.insert(key.clone());
-        let shown = self.stand_in_or_loading(&key);
+        let shown = self.stand_in_or_loading(url, width, keep_alpha, Some(key.url.clone()));
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(job_key, priority, render_gen);
-        let url = key.url.to_string();
-        let width = key.width;
+        let url_owned = key.url.clone();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
-            let res = pipeline::resolve_thumb(&url, width, keep_alpha, move || async move {
+            let res = pipeline::resolve_thumb(&url_owned, width, keep_alpha, move || async move {
                 acquire_download(&sched_dl, job_id).await
             })
             .await;
@@ -367,6 +410,19 @@ impl ArtStore {
         shown
     }
 
+    /// Find any already-ready thumbnail path for `url` in `self.ready`.
+    fn ready_thumb(&self, url: &str) -> Option<Arc<Path>> {
+        [false, true].into_iter().find_map(|alpha| {
+            BUCKETS
+                .iter()
+                .find_map(|&w| {
+                    self.ready
+                        .get(&UrlKeyRef(url, (w, alpha)) as &dyn UrlKeyLookup<_>)
+                })
+                .cloned()
+        })
+    }
+
     /// Height over width of `url`'s picture, once one of its thumbnails is
     /// ready ([`Self::get`]) and its header was read; `None` until then or
     /// when it can't be. Asking starts the reading; observers are notified
@@ -378,19 +434,23 @@ impl ArtStore {
         if let Some(known) = self.aspects.get(url) {
             return *known;
         }
-        let url = SharedString::from(url.to_string());
-        if self.aspect_wanted.insert(url.clone())
-            && let Some(thumb) = self.shown.get(&url).cloned()
+        if let Some(&a) = self.aspects_by_digest.get(&digest(url)) {
+            self.aspects
+                .insert(SharedString::from(url.to_string()), Some(a));
+            return Some(a);
+        }
+        let url_key = SharedString::from(url.to_string());
+        if self.aspect_wanted.insert(url_key.clone())
+            && let Some(thumb) = self.ready_thumb(url)
         {
-            self.learn_aspect(&url, &thumb, cx);
+            self.learn_aspect(&url_key, &thumb, cx);
         }
         None
     }
 
     /// A thumbnail of `url` is ready: read its shape if a view wants it.
     fn note_shown(&mut self, url: &SharedString, thumb: &Arc<Path>, cx: &mut Context<Self>) {
-        self.shown.insert(url.clone(), thumb.clone());
-        if self.aspect_wanted.contains(url) {
+        if !self.aspects.contains_key(url) && self.aspect_wanted.contains(url) {
             self.learn_aspect(url, thumb, cx);
         }
     }
@@ -419,29 +479,38 @@ impl ArtStore {
     /// While `key` is produced, the same art at the nearest width already in
     /// memory, so a tile that changes size keeps its picture instead of
     /// flashing a placeholder.
-    fn stand_in_or_loading(&mut self, key: &ArtKey) -> Art {
+    fn stand_in_or_loading(
+        &mut self,
+        url: &str,
+        target_width: u32,
+        alpha: bool,
+        owned_url: Option<SharedString>,
+    ) -> Art {
         let at = |width: u32| {
-            self.ready.get(&ArtKey {
-                width,
-                ..key.clone()
-            })
+            let lookup = UrlKeyRef(url, (width, alpha));
+            self.ready.get(&lookup as &dyn UrlKeyLookup<_>)
         };
         let larger = BUCKETS
             .iter()
-            .filter(|w| **w > key.width)
+            .filter(|w| **w > target_width)
             .find_map(|w| at(*w));
         let stand_in = larger
             .or_else(|| {
                 BUCKETS
                     .iter()
                     .rev()
-                    .filter(|w| **w < key.width)
+                    .filter(|w| **w < target_width)
                     .find_map(|w| at(*w))
             })
             .cloned();
         match stand_in {
             Some(path) => {
-                self.stood_in.insert(key.clone());
+                let lookup = UrlKeyRef(url, (target_width, alpha));
+                if !self.stood_in.contains(&lookup as &dyn UrlKeyLookup<_>) {
+                    let key_url = owned_url.unwrap_or_else(|| SharedString::from(url.to_string()));
+                    self.stood_in
+                        .insert(ArtKey::new(key_url, (target_width, alpha)));
+                }
                 Art::Ready(path)
             }
             None => Art::Loading,
@@ -451,15 +520,18 @@ impl ArtStore {
     /// Whether the thumbnail for these arguments was produced moments ago, so
     /// a view can fade it in rather than have it pop.
     pub fn is_fresh(&mut self, url: &str, width: u32, keep_alpha: bool) -> bool {
-        let key = ArtKey {
-            url: SharedString::from(url.to_string()),
-            width: bucket(width),
-            alpha: keep_alpha,
-        };
+        if self.arrived.is_empty() {
+            return false;
+        }
         let now = Instant::now();
         self.arrived
             .retain(|_, at| now.duration_since(*at) < FRESH_FOR);
-        self.arrived.contains_key(&key)
+        if self.arrived.is_empty() {
+            shrink_if_empty!(self.arrived);
+            return false;
+        }
+        let lookup = UrlKeyRef(url, (bucket(width), keep_alpha));
+        self.arrived.contains_key(&lookup as &dyn UrlKeyLookup<_>)
     }
 
     /// The blurred backdrop and colour of `url` at the standard blur radius.
@@ -478,21 +550,20 @@ impl ArtStore {
         if url.is_empty() {
             return None;
         }
-        let key = AmbientKey {
-            url: SharedString::from(url.to_string()),
-            blur,
-        };
-        if let Some(known) = self.ambient.get(&key) {
+        let lookup = UrlKeyRef(url, blur);
+        let lookup_ref: &dyn UrlKeyLookup<_> = &lookup;
+        if let Some(known) = self.ambient.get(lookup_ref) {
             return known.clone();
         }
-        if self.ambient_pending.contains(&key) {
+        if self.ambient_pending.contains(lookup_ref) {
             return None;
         }
+        let key = AmbientKey::new(SharedString::from(url.to_string()), blur);
         irori_services::art_cache::note_used(&digest(url));
         self.ambient_pending.insert(key.clone());
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
-        let source = key.url.to_string();
+        let source = key.url.clone();
         let job = backend(cx).spawn(async move {
             let sched_dl = scheduler.clone();
             let res = irori_services::art_cache::ambient::resolve_ambient(
@@ -530,6 +601,7 @@ impl ArtStore {
             return;
         }
         let url_list: Vec<String> = urls.iter().cloned().collect();
+        crate::animated_backdrop::forget_urls(&url_list, cx);
         let job = backend(cx).spawn_blocking(move || {
             irori_services::art_cache::paths::forget_files(&url_list);
             irori_services_media_tuning::logo_art::forget_logo_files(&url_list);
@@ -542,10 +614,10 @@ impl ArtStore {
                 let known = |url: &SharedString| urls.contains(url.as_ref());
                 store.ready.retain(|k, _| !known(&k.url));
                 store.failed.retain(|k| !known(&k.url));
-                store.cover_failed.retain(|k| !known(&k.0));
-                store.cover_stood_in.retain(|k| !known(&k.0));
-                store.physical_ready.retain(|k, _| !known(&k.0));
-                store.physical_rejected.retain(|k| !known(&k.0));
+                store.cover_failed.retain(|k| !known(&k.url));
+                store.cover_stood_in.retain(|k| !known(&k.url));
+                store.physical_ready.retain(|k, _| !known(&k.url));
+                store.physical_rejected.retain(|k| !known(&k.url));
                 store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
                 store.logo.forget(&urls);
@@ -555,7 +627,6 @@ impl ArtStore {
                         .aspects_by_digest
                         .remove(&irori_services_media_tuning::logo_art::logo_aspect_key(u));
                 }
-                store.shown.retain(|k, _| !known(k));
                 cx.notify();
             }));
         })
@@ -583,25 +654,18 @@ impl ArtStore {
     /// Drop every cached entry in memory after the on-disk art cache is
     /// cleared in Storage so subsequent renders re-download and cut art fresh.
     pub fn clear_memory_cache(&mut self, cx: &mut Context<Self>) {
-        self.ready.clear();
-        self.failed.clear();
-        self.stood_in.clear();
-        self.cover_failed.clear();
-        self.cover_stood_in.clear();
-        self.physical_ready.clear();
-        self.physical_rejected.clear();
-        self.logo.clear_memory();
-        self.arrived.clear();
-        self.ambient.clear();
-        self.aspects.clear();
-        self.aspects_by_digest.clear();
-        self.shown.clear();
+        self.clear_volatile();
+        clear_and_shrink!(self.aspects_by_digest);
+        crate::animated_backdrop::clear_cache(cx);
         cx.notify();
     }
 
     /// Notify observers immediately when idle or at the end of a batch, and
     /// coalesce rapid intermediate arrivals within [`NOTIFY_BATCH_WINDOW`].
     fn notify_batched(&mut self, flush_now: bool, cx: &mut Context<Self>) {
+        if flush_now {
+            self.shrink_transient();
+        }
         let now = Instant::now();
         let due_now = flush_now
             || self

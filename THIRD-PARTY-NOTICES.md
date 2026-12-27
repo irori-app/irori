@@ -34,6 +34,8 @@ Clean-room Rust protocol implementations ported from open-source store clients:
 | `crates/amazon` | [imLinguin/nile](https://github.com/imLinguin/nile) | GPL-3.0 | Amazon Games authentication, signed manifests, and SDK handling |
 | `crates/msixvc` | [domsvoboda/nexus-launcher](https://github.com/domsvoboda/nexus-launcher) (Xodus) | MIT | MSIXVC package parsing, AES-XTS decryption, and streaming installation |
 | `crates/msstore` | [domsvoboda/nexus-launcher](https://github.com/domsvoboda/nexus-launcher) (Xodus) | MIT | Microsoft Store and Xbox Live device auth, tokens, licensing, and catalog APIs |
+| `crates/tact` | [GloriousEggroll/openbnet](https://github.com/GloriousEggroll/openbnet) | GPL-3.0-or-later | TACT/BLTE/CASC/NGDP binary parsers, BPSV tables, install/download manifests, and local CASC data store |
+| `crates/battlenet` | [GloriousEggroll/openbnet](https://github.com/GloriousEggroll/openbnet) | GPL-3.0-or-later | Battle.net Ribbit version service, public catalog, product configs, web account library, and TACT/BLTE/CASC installer |
 | `crates/core` (`src/fs_part.rs`) | [agalwood/Motrix](https://github.com/agalwood/Motrix) (`packages/finalize-fs`) | MIT | Resilient `.irori-part` finalization with Windows lock retry backoff and filename sanitization |
 
 ## Vendored and Patched Crates
@@ -47,8 +49,8 @@ These crates live inside the repository with their upstream licenses preserved i
 | `crates/gpui-pre-windows` | Patched `gpui-pre-windows` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-windows/LICENSE-APACHE`](crates/gpui-pre-windows/LICENSE-APACHE) |
 | `crates/gpui-pre-linux` | Patched `gpui-pre-linux` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-linux/LICENSE-APACHE`](crates/gpui-pre-linux/LICENSE-APACHE) |
 | `crates/gpui-pre-wgpu` | Patched `gpui-pre-wgpu` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-wgpu/LICENSE-APACHE`](crates/gpui-pre-wgpu/LICENSE-APACHE) |
-| `crates/gilrs` | Patched `gilrs` 0.11.2 (with bundled `SDL_GameControllerDB`) | Apache-2.0 OR MIT (`gilrs`), Zlib (`SDL_GameControllerDB`) | [`crates/gilrs/Cargo.toml`](crates/gilrs/Cargo.toml), [`crates/gilrs/LICENSE-MIT`](crates/gilrs/LICENSE-MIT), [`crates/gilrs/SDL_GameControllerDB/LICENSE`](crates/gilrs/SDL_GameControllerDB/LICENSE) |
-| `crates/gilrs-core` | Patched `gilrs-core` 0.6.8 | Apache-2.0 OR MIT | [`crates/gilrs-core/Cargo.toml`](crates/gilrs-core/Cargo.toml), [`crates/gilrs-core/LICENSE-MIT`](crates/gilrs-core/LICENSE-MIT) |
+| `crates/gilrs` | [Patched `gilrs` 0.11.2](crates/gilrs/PATCHES.md) (with bundled `SDL_GameControllerDB`) | Apache-2.0 OR MIT (`gilrs`), Zlib (`SDL_GameControllerDB`) | [`crates/gilrs/Cargo.toml`](crates/gilrs/Cargo.toml), [`crates/gilrs/LICENSE-MIT`](crates/gilrs/LICENSE-MIT), [`crates/gilrs/SDL_GameControllerDB/LICENSE`](crates/gilrs/SDL_GameControllerDB/LICENSE) |
+| `crates/gilrs-core` | [Patched `gilrs-core` 0.6.8](crates/gilrs-core/PATCHES.md) | Apache-2.0 OR MIT | [`crates/gilrs-core/Cargo.toml`](crates/gilrs-core/Cargo.toml), [`crates/gilrs-core/LICENSE-MIT`](crates/gilrs-core/LICENSE-MIT) |
 
 ## Bundled Fonts, Themes, and Brand Assets
 

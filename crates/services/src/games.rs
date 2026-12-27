@@ -12,6 +12,8 @@ use irori_core::{GameId, GameInfo, InstallPlatform, LaunchOption, Paths};
 use crate::Backend;
 
 mod executables;
+mod ext_launch_hook;
+pub(crate) use ext_launch_hook::ExtensionLaunchHook;
 pub(crate) mod launch;
 mod launch_hooks;
 mod lifecycle;
@@ -33,7 +35,7 @@ use lifecycle::titles_in_prefix;
 pub use log::append_log;
 pub(crate) use log::write_log_header;
 pub use move_install::free_space;
-pub use prefix_tools::TrackedToolHost;
+pub use prefix_tools::{ComponentPlan, PrefixComponents, SnapshotFailure, TrackedToolHost};
 pub use prepare::FirstLaunchOffer;
 pub use stream::StreamClient;
 #[cfg(windows)]
@@ -43,6 +45,8 @@ pub(crate) use windows_elevate::run_windows_command_spec;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrefixChoice {
     pub path: PathBuf,
+    /// Optional managed display name from `prefixes.json`.
+    pub name: Option<String>,
     /// Titles of the installed games playing in it, sorted.
     pub games: Vec<String>,
 }
@@ -392,8 +396,7 @@ impl Backend {
                     game: id.key(),
                     started: started.to_rfc3339(),
                     seconds: elapsed.as_secs(),
-                    crashed: false,
-                    exit_code: None,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -571,10 +574,13 @@ impl Backend {
 
     fn prefix_choices_excluding(&self, exclude: Option<&GameId>) -> Vec<PrefixChoice> {
         let app = self.settings.app();
+        let hooks = self.extension::<crate::extensions::PrefixHooks>();
+        let lookup = |p: &Path| hooks.as_ref().and_then(|h| (h.choice_name)(p));
         let mut choices: Vec<PrefixChoice> =
             irori_runtime::prefixes_in(&irori_runtime::prefixes_root(&app))
                 .into_iter()
                 .map(|path| PrefixChoice {
+                    name: lookup(&path),
                     path,
                     games: Vec::new(),
                 })
@@ -593,6 +599,7 @@ impl Backend {
             match choices.iter_mut().find(|c| c.path == prefix) {
                 Some(choice) => choice.games.push(game.title.clone()),
                 None if irori_runtime::is_prefix(&prefix) => choices.push(PrefixChoice {
+                    name: lookup(&prefix),
                     path: prefix,
                     games: vec![game.title.clone()],
                 }),
@@ -626,10 +633,10 @@ impl Backend {
                 let settings = self.settings.game(&g.id());
                 (
                     g.title.clone(),
-                    irori_runtime::prefix_path(&app, &settings, g),
+                    crate::storage::resolve(&irori_runtime::prefix_path(&app, &settings, g)),
                 )
             });
-        titles_in_prefix(others, prefix)
+        titles_in_prefix(others, &crate::storage::resolve(prefix))
     }
 
     /// The umu database id `id` runs with when umu starts it, and where it

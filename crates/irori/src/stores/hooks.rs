@@ -13,7 +13,7 @@ use super::{SIDELOAD, import_from_heroic};
 #[cfg(feature = "store-steam")]
 use super::{apply_steam_launch_hook, steam_store};
 
-pub fn hooks() -> Hooks {
+pub fn hooks(backend: &irori_services::Backend) -> Hooks {
     let viewer_guard = |f: fn(irori_core::GameId, &mut gpui_kit::Window, &mut App)| {
         Some(
             Arc::new(move |id, window: &mut gpui_kit::Window, cx: &mut App| {
@@ -27,6 +27,20 @@ pub fn hooks() -> Hooks {
         import_from_heroic: Some(Arc::new(import_from_heroic)),
         download_launchbox: Some(Arc::new(irori_library::download_launchbox)),
         open_library_look: Some(Arc::new(|_, cx| irori_library::open_look(cx))),
+        active_library_look: Some(|cx| {
+            let tabs = irori_library::saved_views(cx);
+            cx.new(|cx| {
+                cx.observe(&tabs, |look, tabs, cx| {
+                    let next = tabs.read(cx).active_look(cx);
+                    if *look != next {
+                        *look = next;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                tabs.read(cx).active_look(cx)
+            })
+        }),
         open_getting_started: Some(Arc::new(irori_onboarding::open_getting_started)),
         import_from_lutris: Some(Arc::new(|cx| {
             let b = irori_ui::backend(cx);
@@ -80,6 +94,8 @@ pub fn hooks() -> Hooks {
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
+        #[cfg(feature = "feature-stats")]
+        open_playtime_dialog: Some(Arc::new(irori_stats::open_playtime_dialog)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
         #[cfg(feature = "feature-mods")]
         open_mod_store: Some(Arc::new(irori_manage::open_mod_store)),
@@ -159,16 +175,18 @@ pub fn hooks() -> Hooks {
                 crate::steam_collections::import(&backend, &steam, false).await
             })
         })),
-        ..tuning_hooks()
+        ..tuning_hooks(backend)
     }
 }
 
-fn tuning_hooks() -> Hooks {
+fn tuning_hooks(backend: &irori_services::Backend) -> Hooks {
     Hooks {
         #[cfg(feature = "feature-hud")]
         hud_panel: Some(Arc::new(irori_hud::hud_panel_handle)),
         #[cfg(feature = "feature-controller")]
         controllers_panel: Some(Arc::new(irori_controller::controllers_panel_view)),
+        #[cfg(feature = "feature-controller")]
+        steam_guide_overlay_panel: Some(Arc::new(irori_controller::steam_guide_overlay_panel_view)),
         #[cfg(feature = "feature-controller")]
         button_map_panel: Some(Arc::new(irori_controller::button_map_panel_view)),
         #[cfg(feature = "feature-controller")]
@@ -193,27 +211,58 @@ fn tuning_hooks() -> Hooks {
         drop_frame_gen_cached_logos: Some(Arc::new(
             irori_graphics_tuning::drop_frame_gen_cached_logos,
         )),
-        ..manage_hooks()
+        ..manage_hooks(backend)
     }
 }
 
-fn manage_hooks() -> Hooks {
+fn manage_hooks(_backend: &irori_services::Backend) -> Hooks {
+    use irori_import_dialogs::open_add_game_in_prefix_dialog as add_in_pfx;
     let hooks = Hooks {
         #[cfg(feature = "feature-wine")]
         wine_manager_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_wine::WineManagerView::new(w, cx)).into()
         })),
         #[cfg(feature = "feature-wine")]
-        set_wine_manager_tab: Some(Arc::new(|view, tab, window, cx| {
+        set_wine_manager_tab: Some(Arc::new(|view, tab, w, cx| {
             if let Ok(wine) = view.clone().downcast::<irori_wine::WineManagerView>() {
-                wine.update(cx, |v, cx| v.set_tab_by_id(tab, window, cx));
+                wine.update(cx, |v, cx| v.set_tab_by_id(tab, w, cx));
             }
         })),
+        #[cfg(feature = "feature-wine")]
+        prefix_detail_view: Some(Arc::new(|p, w, cx| {
+            cx.new(|cx| irori_wine::PrefixDetailView::new(p, w, cx))
+                .into()
+        })),
+        #[cfg(feature = "feature-wine")]
+        open_move_to_prefix: Some(Arc::new(irori_wine::open_move_to_prefix_modal)),
+        open_add_game_in_prefix: Some(Arc::new(add_in_pfx)),
         #[cfg(feature = "feature-emulators")]
         emulators_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_emulators::EmulatorsView::new(w, cx))
                 .into()
         })),
+        #[cfg(feature = "feature-extensions")]
+        addons_view: Some(Arc::new(irori_extensions_ui::addons_view)),
+        #[cfg(feature = "feature-emulators")]
+        import_folder: Some(Arc::new(irori_import_dialogs::open_platform_folder)),
+        #[cfg(feature = "feature-emulators")]
+        install_for_import: Some(Arc::new(|choice, installed, cx| {
+            use irori_emulators::{InstallTarget, start_install};
+            if !installed {
+                start_install(
+                    InstallTarget::Engine {
+                        id: choice.engine,
+                        release: None,
+                        make_default: false,
+                    },
+                    cx,
+                );
+            }
+            if let Some(id) = choice.core {
+                start_install(InstallTarget::Core { id }, cx);
+            }
+        })),
+        open_play_with: Some(Arc::new(irori_game::open_play_with_dialog)),
         #[cfg(feature = "feature-emulators")]
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
         #[cfg(feature = "feature-emulators")]
@@ -241,12 +290,52 @@ fn manage_hooks() -> Hooks {
         open_steam_library_dialog: Some(Arc::new(irori_manage::open_steam_library_dialog)),
         open_login_dialog: Some(Arc::new(irori_manage::open_login_dialog)),
         backups: irori_backups_ui::hooks(),
+        #[cfg(feature = "feature-extensions")]
+        addons: addons_hooks(_backend),
         ..Hooks::default()
     };
     #[cfg(feature = "feature-mods")]
-    let hooks =
-        irori_feature_mods::with_hooks(hooks, Arc::new(irori_manage::open_mod_store_collection));
+    let hooks = irori_feature_mods::with_hooks(
+        hooks,
+        Arc::new(irori_manage::open_mod_store_collection),
+        Arc::new(irori_manage::open_mod_configs),
+    );
     hooks
+}
+
+#[cfg(feature = "feature-extensions")]
+fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHooks {
+    let arm_b = backend.clone();
+    let clear_b = backend.clone();
+    #[cfg(feature = "services-media-tuning")]
+    let invalidate_sound_pack_cache: Option<irori_ui::hooks::InvalidateSoundPackFn> = Some(
+        Arc::new(irori_services_media_tuning::invalidate_sound_pack_cache),
+    );
+    #[cfg(not(feature = "services-media-tuning"))]
+    let invalidate_sound_pack_cache = None;
+    irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
+        swap_icon_overlay: Some(Arc::new(|pack_dir, cx| {
+            let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() else {
+                return;
+            };
+            let evicted = match pack_dir {
+                Some(dir) => {
+                    let discovered =
+                        irori_packs::DiscoveredAssets::discover_dir(&dir).unwrap_or_default();
+                    let store =
+                        crate::icons::IconOverlayStore::load_from_pack_dir(&dir, &discovered);
+                    overlay.swap(store, cx)
+                }
+                None => overlay.clear(cx),
+            };
+            tracing::debug!(evicted, "swapped pack icon overlay");
+        })),
+        invalidate_sound_pack_cache,
+        arm_trial_sentinel: Some(Arc::new(move |trial_id| {
+            arm_b.boot_guard.arm_trial(trial_id)
+        })),
+        clear_trial_sentinel: Some(Arc::new(move || clear_b.boot_guard.clear_trial())),
+    })
 }
 
 pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHooks {
@@ -309,8 +398,11 @@ pub fn import_dialog_hooks() -> irori_ui::import_dialogs::ImportDialogHooks {
         open_edit_app: Some(Arc::new(irori_import_dialogs::open_edit_app_dialog)),
         open_play_as_pc_game: Some(Arc::new(irori_import_dialogs::open_play_as_pc_game_dialog)),
         open_metadata_fetch: Some(Arc::new(irori_import_dialogs::open_metadata_fetch_dialog)),
-        open_add_folder: Some(Arc::new(irori_library::open_add_folder_dialog)),
-        open_add_dropped_folder: Some(Arc::new(irori_library::open_add_dropped_folder_dialog)),
+        open_add_folder: Some(Arc::new(irori_import_dialogs::open_add_folder_dialog)),
+        open_add_dropped_folder: Some(Arc::new(irori_import_dialogs::open_rom_folder_dialog)),
+        open_add_dropped_files: Some(Arc::new(
+            irori_import_dialogs::open_add_dropped_files_dialog,
+        )),
         embed_art_picker: Some(Arc::new(irori_import_dialogs::embed_art_picker_view)),
         embed_metadata_fetcher: Some(Arc::new(irori_import_dialogs::embed_metadata_fetcher_view)),
     }

@@ -1,11 +1,7 @@
 //! Notices about Irori's own versions: a newer release is out, a background
 //! download finished or failed, a restart rolled back, or Irori was just
-//! updated. Closing an "available" notice by hand dismisses that version
-//! (Settings > About still shows it), while clicking "Install" never dismisses
-//! the version before installation succeeds.
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+//! updated. Closing only hides the notice for this session. Only the explicit
+//! skip action persists the chosen version.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -28,10 +24,6 @@ use crate::shell::with_dismiss_action;
 #[derive(Default)]
 struct Announced {
     available: Option<String>,
-    /// Guards the currently open `AvailableNote` so dismissing it when an
-    /// install begins elsewhere (Settings > About, Updates, palette) never
-    /// persists a user dismissal for that version.
-    available_installing: Option<Arc<AtomicBool>>,
     ready: Option<String>,
     failed: bool,
     rolled_back: Option<String>,
@@ -148,6 +140,47 @@ impl Announced {
     }
 }
 
+fn show_updated(version: String, summary: Option<String>, window: &mut Window, cx: &mut App) {
+    let url = release_page(&version);
+    let show_star = !irori_ui::backend(cx).github_star_clicked();
+    let mut toast = if show_star {
+        Toast::success(t("shell.app_update.updated_star_prompt"))
+            .title(t_args("shell.app_update.updated", &[("version", &version)]))
+    } else {
+        Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
+    }
+    .details(t("manage.downloads.details"), summary)
+    .id::<UpdatedNote>()
+    .autohide(false);
+    if show_star {
+        toast = toast.action(|_, _, cx| {
+            Button::new("app-update-star")
+                .small()
+                .primary()
+                .icon(IconName::Star)
+                .label(t("shell.app_update.star_github"))
+                .on_click(cx.listener(|note, _, window, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(GITHUB_REPOSITORY_URL);
+                    let b = irori_ui::backend(cx);
+                    irori_ui::state::run_infallible(cx, async move {
+                        b.mark_github_star_clicked();
+                    })
+                    .detach();
+                    note.dismiss(window, cx);
+                }))
+        });
+    }
+    with_dismiss_action(
+        toast,
+        "app-update-notes",
+        t("shell.app_update.release_notes"),
+        false,
+        move |_, cx| cx.open_url(&url),
+    )
+    .push(window, cx);
+}
+
 pub(crate) fn show(window: &mut Window, cx: &mut App) {
     let status = models(cx).app_update.read(cx).status.clone();
     let remove_available = matches!(
@@ -163,17 +196,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
             | SelfInstall::Ready { .. }
             | SelfInstall::RolledBack { .. }
     );
-    let (available_installing, events) = {
-        let announced = cx.default_global::<Announced>();
-        let available_installing = remove_available
-            .then(|| announced.available_installing.take())
-            .flatten();
-        let events = announced.next_events(&status);
-        (available_installing, events)
-    };
-    if let Some(flag) = available_installing {
-        flag.store(true, Ordering::Relaxed);
-    }
+    let events = cx.default_global::<Announced>().next_events(&status);
     if remove_available {
         window.remove_notification::<AvailableNote>(cx);
     }
@@ -183,43 +206,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
     for event in events {
         match event {
             Announcement::Updated { version } => {
-                let url = release_page(&version);
-                let show_star = !irori_ui::backend(cx).github_star_clicked();
-                let mut toast = if show_star {
-                    Toast::success(t("shell.app_update.updated_star_prompt"))
-                        .title(t_args("shell.app_update.updated", &[("version", &version)]))
-                } else {
-                    Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
-                }
-                .id::<UpdatedNote>()
-                .autohide(false);
-                if show_star {
-                    toast = toast.action(|_, _, cx| {
-                        Button::new("app-update-star")
-                            .small()
-                            .primary()
-                            .icon(IconName::Star)
-                            .label(t("shell.app_update.star_github"))
-                            .on_click(cx.listener(|note, _, window, cx| {
-                                cx.stop_propagation();
-                                cx.open_url(GITHUB_REPOSITORY_URL);
-                                let b = irori_ui::backend(cx);
-                                irori_ui::state::run_infallible(cx, async move {
-                                    b.mark_github_star_clicked();
-                                })
-                                .detach();
-                                note.dismiss(window, cx);
-                            }))
-                    });
-                }
-                with_dismiss_action(
-                    toast,
-                    "app-update-notes",
-                    t("shell.app_update.release_notes"),
-                    false,
-                    move |_, cx| cx.open_url(&url),
-                )
-                .push(window, cx);
+                show_updated(version, status.current_summary.clone(), window, cx);
             }
             Announcement::Available {
                 release,
@@ -243,25 +230,41 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     ),
                 };
                 let (url, version) = (release.url.clone(), release.version.clone());
-                // Starting an install or terminal must not permanently dismiss this version.
-                let installing = Arc::new(AtomicBool::new(false));
-                cx.default_global::<Announced>().available_installing = Some(installing.clone());
-                let installing_click = installing.clone();
+                let notes_url = url.clone();
                 let toast = Toast::info(message)
                     .title(title)
+                    .details(t("manage.downloads.details"), release.summary.clone())
                     .id::<AvailableNote>()
                     .autohide(false)
-                    .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx))
-                    .on_close(move |_, cx| {
-                        if installing.load(Ordering::Relaxed) {
-                            return;
-                        }
+                    .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx));
+                let toast = with_dismiss_action(
+                    toast,
+                    "skip-version",
+                    t("shell.app_update.skip_version"),
+                    false,
+                    move |_, cx| {
                         let (b, version) = (irori_ui::backend(cx), version.clone());
                         irori_ui::state::run_infallible(cx, async move {
                             b.dismiss_app_update(&version)
                         })
                         .detach();
-                    });
+                    },
+                );
+                let toast = if installable || command.is_some() {
+                    toast.action(move |_, _, cx| {
+                        let notes_url = notes_url.clone();
+                        Button::new("available-notes")
+                            .small()
+                            .outline()
+                            .label(t("shell.app_update.release_notes"))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.open_url(&notes_url);
+                            }))
+                    })
+                } else {
+                    toast
+                };
                 let label = match command {
                     Some(_) if can_run_in_terminal => t("shell.app_update.update_in_terminal"),
                     Some(_) => t("shell.app_update.copy_command"),
@@ -271,14 +274,12 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                 with_dismiss_action(toast, "app-update-get", label, true, move |window, cx| {
                     match command {
                         Some(_) if can_run_in_terminal => {
-                            installing_click.store(true, Ordering::Relaxed);
                             run_update_in_terminal(window, cx);
                         }
                         Some(cmd) => {
                             cx.write_to_clipboard(ClipboardItem::new_string(cmd.into()));
                         }
                         None if installable => {
-                            installing_click.store(true, Ordering::Relaxed);
                             install_update(cx);
                             irori_ui::navigate(irori_ui::Route::Downloads, cx);
                         }
@@ -319,8 +320,8 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     ),
                     None => t("shell.app_update.failed_title"),
                 };
-                let toast = Toast::error(error)
-                    .title(title)
+                let toast = Toast::error(title)
+                    .details(t("manage.downloads.details"), Some(error.to_string()))
                     .id::<FailedNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx));
@@ -366,10 +367,12 @@ mod tests {
 
     fn base_status(install: SelfInstall) -> AppUpdateStatus {
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::AppImage),
             available: Some(Release {
+                summary: None,
                 version: "1.3.0".into(),
                 url: "https://github.com/irori-app/irori/releases/tag/v1.3.0".into(),
             }),
@@ -621,6 +624,7 @@ mod tests {
             let model = irori_ui::models::models(cx).app_update.clone();
             model.update(cx, |m, cx| {
                 m.status = AppUpdateStatus {
+                    current_summary: None,
                     current: "1.5.0".into(),
                     kind: InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
                     self_update_channel: None,

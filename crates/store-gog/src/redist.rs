@@ -68,7 +68,14 @@ impl GogStore {
         if !missing_redist(&m, &required).is_empty() {
             return true;
         }
-        match self.content.repository_build().await {
+        let client = match self.content_client() {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!("checking GOG redistributables: {e:#}");
+                return false;
+            }
+        };
+        match client.repository_build().await {
             Ok(b) => !b.is_empty() && b != m.build_id,
             Err(e) => {
                 tracing::warn!("checking GOG redistributables: {e:#}");

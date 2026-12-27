@@ -40,6 +40,30 @@ pub fn open_add_emulated_game(system_id: String, window: &mut Window, cx: &mut A
     }
 }
 
+pub fn open_add_game_in_prefix(
+    prefix: PathBuf,
+    wine: Option<irori_core::WineInstallation>,
+    as_tool: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_add_game_in_prefix.clone())
+    {
+        open(prefix, wine, as_tool, window, cx);
+    }
+}
+
+pub fn open_move_to_prefix(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_move_to_prefix.clone())
+    {
+        open(id, window, cx);
+    }
+}
+
 /// Open the "Getting started" checklist modal when the hook is installed.
 pub fn open_getting_started(window: &mut Window, cx: &mut App) {
     if let Some(open) = cx
@@ -53,13 +77,9 @@ pub fn open_getting_started(window: &mut Window, cx: &mut App) {
 /// Show `unlocks` of the running game `id` over it; false without the hook
 /// or when nothing can show over the game.
 pub fn show_unlocks(id: GameId, unlocks: Vec<irori_core::Achievement>, cx: &mut App) -> bool {
-    match cx
-        .try_global::<Hooks>()
+    cx.try_global::<Hooks>()
         .and_then(|h| h.show_unlocks.clone())
-    {
-        Some(show) => show(id, unlocks, cx),
-        None => false,
-    }
+        .is_some_and(|show| show(id, unlocks, cx))
 }
 
 /// Play `id`, as its page does; without the hook, open the page, where
@@ -137,6 +157,16 @@ pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Open the "Edit time played…" dialog for `id`, when the stats feature hook is installed.
+pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_playtime_dialog.clone())
+    {
+        open(id, window, cx);
+    }
+}
+
 /// Run first-launch / prefix preparation for `id`, when the game feature hook is installed.
 pub fn prepare_game(id: GameId, window: &mut Window, cx: &mut App) {
     if let Some(run) = cx
@@ -200,4 +230,25 @@ pub fn open_nexus_window(
         .try_global::<Hooks>()
         .and_then(|h| h.open_nexus_window.clone())?;
     f(url, job, on_event, window, cx)
+}
+
+pub fn import_folder(system: Option<String>, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.import_folder.clone())
+    {
+        open(system, window, cx)
+    } else {
+        open_emulation_setup(window, cx);
+    }
+}
+
+/// Choose an emulator for one ROM without leaving its settings.
+pub fn open_play_with(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_play_with.clone())
+    {
+        open(id, window, cx);
+    }
 }

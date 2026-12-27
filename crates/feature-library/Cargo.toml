@@ -8,14 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+futures.workspace = true
 irori-core.workspace = true
 irori-services.workspace = true
+irori-services-backups.workspace = true
+irori-services-prefixes.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
 irori-extras.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-futures.workspace = true
 parking_lot.workspace = true
 dirs.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -29,7 +31,6 @@ regex.workspace = true
 # the optional GPUI Fast crates into the lockfile, which conflict with gpui-pre.
 # Enabling GPUI's own test support exposes `TestAppContext` through `gpui_kit::*`.
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
-irori-emulation.workspace = true
 
 [lints]
 workspace = true

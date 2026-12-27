@@ -134,6 +134,9 @@ impl Render for AchievementDetailsPanel {
                 h_flex()
                     .id(ElementId::Name(id.into()))
                     .debug_selector(move || id.into())
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(t(chip.label_key))
+                    .aria_toggled(on.into())
                     .keyboard_focusable(cx)
                     .cursor_pointer()
                     .items_center()
@@ -164,15 +167,21 @@ impl Render for AchievementDetailsPanel {
                     })
             }));
 
-        let wire_bar = |w: f32, h: f32, color| {
-            div()
-                .w(rems(w))
-                .max_w_full()
-                .h(rems(h))
-                .rounded_full()
-                .bg(color)
-        };
+        let detail = [
+            prefs.show_game.then_some("Blood West"),
+            prefs
+                .show_description
+                .then(|| t("settings.pref.example_detail"))
+                .as_deref(),
+            prefs.show_progress.then_some("4 / 12"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         let preview = h_flex()
+            .id("achievement-sample")
+            .debug_selector(|| "achievement-sample".into())
             .w_full()
             .max_w(rems(22.))
             .px_3()
@@ -200,32 +209,15 @@ impl Render for AchievementDetailsPanel {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
                     .gap_1()
-                    .when(prefs.show_game, |col| {
-                        col.child(wire_bar(5.5, 0.22, c.muted.opacity(0.35)))
-                    })
-                    .child(wire_bar(9.5, 0.32, c.fg.opacity(0.75)))
-                    .when(prefs.show_description, |col| {
-                        col.child(wire_bar(12., 0.22, c.muted.opacity(0.28)))
-                    })
-                    .when(prefs.show_progress, |col| {
-                        col.child(
-                            div()
-                                .w_full()
-                                .h(rems(0.18))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(c.muted.opacity(0.2))
-                                .child(
-                                    div()
-                                        .w(rems(8.))
-                                        .max_w_full()
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(c.primary.opacity(0.8)),
-                                ),
-                        )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(t("settings.pref.example_achievement")),
+                    )
+                    .when(!detail.is_empty(), |d| {
+                        d.child(div().text_xs().text_color(c.muted).child(detail))
                     }),
             )
             .when(prefs.show_rarity || prefs.show_points, |row| {
@@ -260,4 +252,28 @@ impl Render for AchievementDetailsPanel {
             .child(preview)
             .child(retro_link)
     }
+}
+
+/// The confirmation names the service before removing locally saved access.
+pub(crate) fn confirm_forget(
+    id: &'static str,
+    service: &'static str,
+    action: SharedString,
+    on_confirm: impl Fn(&mut Window, &mut gpui_kit::App) + 'static,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    crate::widgets::open_confirm_dialog(
+        crate::widgets::ConfirmDialogSpec {
+            id_prefix: id,
+            icon: IconName::KeyRound,
+            title: format!("{service} · {action}").into(),
+            description: t("settings.pref.forget_access"),
+            confirm_label: action,
+            danger: true,
+        },
+        on_confirm,
+        window,
+        cx,
+    );
 }

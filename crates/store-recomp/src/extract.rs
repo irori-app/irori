@@ -1,5 +1,6 @@
 //! Safe archive extraction, executable detection, and release file indexing.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,9 @@ use irori_depot::archive::{
     self, ArchiveFormat, Compression, DmgCopyMode, DmgOptions, ExtractOptions, ExtractOutcome,
 };
 use irori_recomp_api::AssetKind;
+use sha2::{Digest as _, Sha256};
+
+use crate::records::ReleaseManifest;
 
 /// Windows installer type detected from file headers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +233,187 @@ pub(crate) fn apply_detection(rec: &mut crate::records::InstalledRecord, det: &D
         rec.executable_ambiguous = false;
     }
     rec.executable_user_chosen = false;
+}
+
+/// Compute lowercase hex SHA-256 of a regular file in bounded 64 KiB chunks.
+pub fn hash_file_sha256(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Fingerprint one unpacked file or symlink so later updates/uninstalls can
+/// tell whether the player or game modified it.
+pub fn file_fingerprint(path: &Path) -> std::io::Result<String> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Ok(format!("-> {}", std::fs::read_link(path)?.display()));
+    }
+    if !meta.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a file or symlink",
+        ));
+    }
+    hash_file_sha256(path)
+}
+
+/// Collect all relative paths and per-file SHA-256 fingerprints under `root`.
+pub fn collect_release_manifest(root: &Path) -> ReleaseManifest {
+    let files = collect_relative_files(root);
+    let mut file_hashes = BTreeMap::new();
+    for rel in &files {
+        if let Ok(fp) = file_fingerprint(&root.join(rel)) {
+            file_hashes.insert(rel.clone(), fp);
+        }
+    }
+    ReleaseManifest { files, file_hashes }
+}
+
+/// Build a baseline [`ReleaseManifest`] for an installation imported from an
+/// external launcher: files still untouched (`mtime <= installed_at`) get their
+/// current SHA-256 so updates replace them, while files written later get an
+/// empty sentinel hash so they are preserved as player-modified data.
+pub fn manifest_for_external_takeover(
+    root: &Path,
+    files: &[String],
+    installed_at: i64,
+) -> ReleaseManifest {
+    let mut clean_files = Vec::new();
+    let mut file_hashes = BTreeMap::new();
+    for rel in files {
+        let Ok(safe) = irori_recomp_api::safe_rel_path(rel) else {
+            continue;
+        };
+        if safe.as_os_str().is_empty() {
+            continue;
+        }
+        let norm = safe.to_string_lossy().replace('\\', "/");
+        let full = root.join(&safe);
+        let unmodified = installed_at > 0
+            && std::fs::symlink_metadata(&full)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .is_some_and(|d| (d.as_secs() as i64) <= installed_at);
+        let fp = if unmodified {
+            file_fingerprint(&full).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        file_hashes.insert(norm.clone(), fp);
+        clean_files.push(norm);
+    }
+    clean_files.sort();
+    ReleaseManifest {
+        files: clean_files,
+        file_hashes,
+    }
+}
+
+/// If `target` contains no detectable executable for `platform` and holds
+/// exactly one nested archive (e.g. a `.zip` wrapping a `.tar.gz`), extract
+/// that inner archive safely into `target` and remove the inner archive file.
+pub fn unpack_nested_archive_if_needed(
+    target: &Path,
+    platform: InstallPlatform,
+    title: &str,
+    preferred: &[String],
+    cancel: &CancellationToken,
+) -> Result<bool> {
+    if detect_result(target, platform, title, preferred)
+        .best
+        .is_some()
+    {
+        return Ok(false);
+    }
+    let files = collect_relative_files(target);
+    let archives: Vec<&String> = files
+        .iter()
+        .filter(|rel| {
+            matches!(
+                irori_recomp_api::classify_asset(rel, None),
+                AssetKind::Zip
+                    | AssetKind::Tar
+                    | AssetKind::TarGz
+                    | AssetKind::TarXz
+                    | AssetKind::TarZst
+                    | AssetKind::TarBz2
+            )
+        })
+        .collect();
+    let [only_rel] = archives.as_slice() else {
+        return Ok(false);
+    };
+    let inner_path = target.join(only_rel);
+    let inner_kind = irori_recomp_api::classify_asset(only_rel, None);
+    let inner_name = inner_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let inner_dest = target.join(".irori-nested-unpack");
+    if inner_dest.exists()
+        && let Err(e) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+    {
+        tracing::warn!("cleaning nested unpack dir {}: {e:#}", inner_dest.display());
+    }
+    let res = unpack_sync(&inner_path, &inner_name, inner_kind, &inner_dest, cancel);
+    if let Err(e) = res {
+        if inner_dest.exists()
+            && let Err(rm_err) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+        {
+            tracing::warn!(
+                "cleaning failed nested unpack dir {}: {rm_err:#}",
+                inner_dest.display()
+            );
+        }
+        return Err(e);
+    }
+    irori_core::store_helpers::remove_file_quietly(&inner_path);
+    merge_dir_contents(&inner_dest, target)?;
+    if inner_dest.exists()
+        && let Err(e) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+    {
+        tracing::warn!("removing nested unpack dir {}: {e:#}", inner_dest.display());
+    }
+    unwrap_single_top_dir(target)?;
+    Ok(true)
+}
+
+fn merge_dir_contents(src: &Path, dst: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let meta = std::fs::symlink_metadata(&from)?;
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            std::fs::create_dir_all(&to)?;
+            merge_dir_contents(&from, &to)?;
+        } else {
+            if let Ok(dst_meta) = std::fs::symlink_metadata(&to) {
+                if dst_meta.is_dir() && !dst_meta.file_type().is_symlink() {
+                    if let Err(e) = irori_core::fs_guard::remove_dir_all(&to) {
+                        tracing::warn!("replacing nested dir {}: {e:#}", to.display());
+                    }
+                } else {
+                    irori_core::store_helpers::remove_file_quietly(&to);
+                }
+            }
+            if std::fs::rename(&from, &to).is_err() {
+                std::fs::copy(&from, &to)?;
+                irori_core::store_helpers::remove_file_quietly(&from);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Collect all non-symlink file paths relative to `root` (stored in the release manifest).

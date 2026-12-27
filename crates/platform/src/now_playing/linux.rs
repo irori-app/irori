@@ -15,6 +15,8 @@ use ashpd::zbus::zvariant::{OwnedValue, Value};
 use ashpd::zbus::{Connection, MatchRule, MessageStream};
 use futures::{FutureExt as _, StreamExt as _};
 use irori_core::{Event, EventBus};
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
 
 use super::{MediaPlayerInfo, NowPlayingService, volume_to_percent};
 
@@ -24,6 +26,44 @@ const MPRIS_ROOT_IFACE: &str = "org.mpris.MediaPlayer2";
 const MPRIS_PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
 const PLASMA_BROWSER_ID: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
 const DBUS_PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
+const MAX_IDENTITY_CACHE_ENTRIES: usize = 64;
+
+/// Cached immutable MPRIS `Identity` strings keyed by D-Bus well-known name.
+/// Pruned on every `refresh_all` pass so vanished players never leak memory.
+static IDENTITY_CACHE: Lazy<Mutex<HashMap<String, String>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Shared session D-Bus connection reused by playback controls (`play_pause`,
+/// `next`, `previous`, `set_volume`). Invalidated automatically on RPC error.
+static CONTROL_CONN: Lazy<Mutex<Option<Connection>>> = Lazy::new(|| Mutex::new(None));
+
+fn prune_identity_cache(active_names: &[String]) {
+    let active: HashSet<&str> = active_names.iter().map(String::as_str).collect();
+    IDENTITY_CACHE
+        .lock()
+        .retain(|bus_name, _| active.contains(bus_name.as_str()));
+}
+
+fn cache_identity(bus_name: &str, identity: &str) {
+    let mut cache = IDENTITY_CACHE.lock();
+    if cache.len() >= MAX_IDENTITY_CACHE_ENTRIES && !cache.contains_key(bus_name) {
+        cache.clear();
+    }
+    cache.insert(bus_name.to_string(), identity.to_string());
+}
+
+async fn session_control_conn() -> Result<Connection> {
+    if let Some(conn) = CONTROL_CONN.lock().clone() {
+        return Ok(conn);
+    }
+    let conn = Connection::session().await?;
+    *CONTROL_CONN.lock() = Some(conn.clone());
+    Ok(conn)
+}
+
+fn invalidate_control_conn() {
+    *CONTROL_CONN.lock() = None;
+}
 
 struct RawPlayer {
     info: MediaPlayerInfo,
@@ -147,22 +187,6 @@ async fn read_player(conn: &Connection, bus_name: &str) -> Option<RawPlayer> {
         .ok()?;
     let props: HashMap<String, OwnedValue> = props_reply.body().deserialize().ok()?;
 
-    let identity = conn
-        .call_method(
-            Some(bus_name),
-            MPRIS_PATH,
-            Some(DBUS_PROPS_IFACE),
-            "Get",
-            &(MPRIS_ROOT_IFACE, "Identity"),
-        )
-        .await
-        .ok()
-        .and_then(|r| r.body().deserialize::<OwnedValue>().ok())
-        .and_then(|v| String::try_from(v).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| fallback_identity(bus_name));
-
     let status = props
         .get("PlaybackStatus")
         .and_then(|v| <&str>::try_from(v).ok())
@@ -171,6 +195,31 @@ async fn read_player(conn: &Connection, bus_name: &str) -> Option<RawPlayer> {
         return None;
     }
     let playing = status == "Playing";
+
+    let cached_identity = IDENTITY_CACHE.lock().get(bus_name).cloned();
+    let identity = match cached_identity {
+        Some(cached) => cached,
+        None => {
+            let fetched = conn
+                .call_method(
+                    Some(bus_name),
+                    MPRIS_PATH,
+                    Some(DBUS_PROPS_IFACE),
+                    "Get",
+                    &(MPRIS_ROOT_IFACE, "Identity"),
+                )
+                .await
+                .ok()
+                .and_then(|r| r.body().deserialize::<OwnedValue>().ok())
+                .and_then(|v| String::try_from(v).ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if let Some(ref name) = fetched {
+                cache_identity(bus_name, name);
+            }
+            fetched.unwrap_or_else(|| fallback_identity(bus_name))
+        }
+    };
 
     let volume_percent = props
         .get("Volume")
@@ -291,15 +340,18 @@ async fn refresh_all(conn: &Connection, service: &Arc<NowPlayingService>, bus: &
     let Ok(names) = reply.body().deserialize::<Vec<String>>() else {
         return;
     };
-    let mut raw = Vec::new();
-    for s in names {
-        if s.starts_with(MPRIS_PREFIX)
-            && let Some(entry) = read_player(conn, &s).await
-            && (!entry.info.title.is_empty() || entry.info.playing)
-        {
-            raw.push(entry);
-        }
-    }
+    let mpris_names: Vec<String> = names
+        .into_iter()
+        .filter(|s| s.starts_with(MPRIS_PREFIX))
+        .collect();
+    prune_identity_cache(&mpris_names);
+    let raw: Vec<RawPlayer> =
+        futures::future::join_all(mpris_names.iter().map(|s| read_player(conn, s)))
+            .await
+            .into_iter()
+            .flatten()
+            .filter(|entry| !entry.info.title.is_empty() || entry.info.playing)
+            .collect();
     let mut players = dedup_browser_players(raw);
     players.sort_by(|a, b| a.id.cmp(&b.id));
 
@@ -358,6 +410,7 @@ pub(super) async fn watch(service: Arc<NowPlayingService>, bus: EventBus) {
     let Ok(query_conn) = Connection::session().await else {
         return;
     };
+    *CONTROL_CONN.lock() = Some(query_conn.clone());
     refresh_all(&query_conn, &service, &bus).await;
 
     let Ok(name_rule) = MatchRule::builder()
@@ -405,9 +458,14 @@ async fn call_player_method(
     service: &Arc<NowPlayingService>,
     bus: &EventBus,
 ) -> Result<()> {
-    let conn = Connection::session().await?;
-    conn.call_method(Some(id), MPRIS_PATH, Some(MPRIS_PLAYER_IFACE), method, &())
-        .await?;
+    let conn = session_control_conn().await?;
+    if let Err(err) = conn
+        .call_method(Some(id), MPRIS_PATH, Some(MPRIS_PLAYER_IFACE), method, &())
+        .await
+    {
+        invalidate_control_conn();
+        return Err(err.into());
+    }
     // Follow up immediately so players with delayed PropertiesChanged still
     // flip their play/pause icon and metadata right away.
     tokio::time::sleep(Duration::from_millis(60)).await;
@@ -441,15 +499,20 @@ pub(super) async fn set_volume(
     service: &Arc<NowPlayingService>,
     bus: &EventBus,
 ) -> Result<()> {
-    let conn = Connection::session().await?;
-    conn.call_method(
-        Some(id),
-        MPRIS_PATH,
-        Some(DBUS_PROPS_IFACE),
-        "Set",
-        &(MPRIS_PLAYER_IFACE, "Volume", Value::F64(volume)),
-    )
-    .await?;
+    let conn = session_control_conn().await?;
+    if let Err(err) = conn
+        .call_method(
+            Some(id),
+            MPRIS_PATH,
+            Some(DBUS_PROPS_IFACE),
+            "Set",
+            &(MPRIS_PLAYER_IFACE, "Volume", Value::F64(volume)),
+        )
+        .await
+    {
+        invalidate_control_conn();
+        return Err(err.into());
+    }
     tokio::time::sleep(Duration::from_millis(60)).await;
     refresh_all(&conn, service, bus).await;
     Ok(())
@@ -535,5 +598,17 @@ mod tests {
         let rev2 = local_file_revision(Some(&url));
         assert_ne!(rev1, rev2);
         assert_eq!(local_file_revision(Some("https://example.com/a.jpg")), 0);
+    }
+
+    #[test]
+    fn identity_cache_prunes_vanished_players() {
+        let keep = "org.mpris.MediaPlayer2.spotify.test_keep";
+        let gone = "org.mpris.MediaPlayer2.vlc.test_gone";
+        cache_identity(keep, "Spotify");
+        cache_identity(gone, "VLC");
+        prune_identity_cache(&[keep.to_string()]);
+        let cache = IDENTITY_CACHE.lock();
+        assert_eq!(cache.get(keep).map(String::as_str), Some("Spotify"));
+        assert!(!cache.contains_key(gone));
     }
 }

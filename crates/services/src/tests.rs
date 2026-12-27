@@ -148,6 +148,7 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
         Runner::Zoom,
         Runner::Itch,
         Runner::Xbox,
+        Runner::BattleNet,
     ] {
         assert!(
             !irori_core::StoreDescriptor::native(
@@ -1762,9 +1763,8 @@ fn uninstall_cleans_up_past_a_prefix_it_cannot_delete() {
     let mut rx = b.subscribe();
     let args = RemoveArgs {
         remove_prefix: true,
-        delete_files: false,
         remove_settings: true,
-        remove_user_data: false,
+        ..Default::default()
     };
     let result = b.runtime().block_on(b.uninstall(&id, args));
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3432,6 +3432,8 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
     });
     let b = Backend::start_for_tests(move |_, _| vec![store]).unwrap();
     let rt = b.runtime();
+    // Let the startup snapshot finish before testing consecutive overrides.
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
 
     let initial = b.game(&id).unwrap();
     assert_eq!(initial.art_icon.as_deref(), Some("https://store/icon.png"));
@@ -3629,6 +3631,194 @@ fn removes_an_emulation_game_that_was_never_downloaded() {
     );
 }
 
+#[test]
+fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removing_kept_recomp() {
+    isolate_paths();
+    struct KeepStore {
+        runner: Runner,
+        game: parking_lot::Mutex<Option<Arc<GameInfo>>>,
+    }
+    #[irori_core::async_trait]
+    impl irori_core::Store for KeepStore {
+        fn runner(&self) -> Runner {
+            self.runner.clone()
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<irori_core::UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> irori_core::LoginFlow {
+            irori_core::LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.game.lock().iter().cloned().collect()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.game
+                .lock()
+                .as_ref()
+                .filter(|g| g.app_name == app_name)
+                .cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(Default::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &irori_core::InstallInfoQuery,
+        ) -> anyhow::Result<irori_core::InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> anyhow::Result<()> {
+            let mut slot = self.game.lock();
+            if args.keep_in_library {
+                if let Some(g) = slot.as_mut()
+                    && g.app_name == app_name
+                {
+                    let mut next = (**g).clone();
+                    next.is_installed = false;
+                    next.install = None;
+                    *g = Arc::new(next);
+                }
+            } else {
+                *slot = None;
+            }
+            Ok(())
+        }
+        async fn import(
+            &self,
+            _: &str,
+            _: &std::path::Path,
+            _: InstallPlatform,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    let make = |runner: Runner, app: &str, title: &str| {
+        Arc::new(KeepStore {
+            runner: runner.clone(),
+            game: parking_lot::Mutex::new(Some(Arc::new(
+                GameInfo {
+                    runner: Some(runner),
+                    app_name: app.into(),
+                    title: title.into(),
+                    is_installed: true,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            ))),
+        })
+    };
+    let sideload = make(Runner::Sideload, "man1", "Manual Game");
+    let recomp = make(Runner::Recomp, "shipwright", "Ship of Harkinian");
+    let stores: Vec<irori_core::DynStore> = vec![sideload.clone(), recomp.clone()];
+    let b = Backend::start_headless(move |_, _| stores).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let sid = irori_core::GameId::new(Runner::Sideload, "man1");
+    let rid = irori_core::GameId::new(Runner::Recomp, "shipwright");
+    b.userdata.record_launch(&sid, 10);
+    b.userdata.record_launch(&rid, 10);
+    b.userdata.record_session(&sid, 3600);
+    b.userdata.record_session(&rid, 7200);
+    b.userdata.set_favourite(&sid, true);
+    b.userdata.set_favourite(&rid, true);
+
+    let keep_args = RemoveArgs {
+        delete_files: true,
+        keep_in_library: true,
+        ..Default::default()
+    };
+    rt.block_on(b.uninstall(&sid, keep_args)).unwrap();
+    rt.block_on(b.uninstall(&rid, keep_args)).unwrap();
+    b.rebuild_library();
+
+    // Both remain in library as uninstalled, with playtime & favourites intact,
+    // while recent list forgets them.
+    assert!(!b.game(&sid).unwrap().is_installed);
+    assert!(!b.game(&rid).unwrap().is_installed);
+    let snap = b.userdata.snapshot();
+    assert_eq!(
+        snap.playtime.get(&sid.key()).map(|p| p.total_minutes),
+        Some(60)
+    );
+    assert_eq!(
+        snap.playtime.get(&rid.key()).map(|p| p.total_minutes),
+        Some(120)
+    );
+    assert!(snap.favourites.contains(&sid.key()));
+    assert!(snap.favourites.contains(&rid.key()));
+    assert!(!snap.recent.contains(&sid.key()));
+    assert!(!snap.recent.contains(&rid.key()));
+
+    // Removing the already-uninstalled kept Recomp entry succeeds through Backend::uninstall.
+    let drop_args = RemoveArgs {
+        delete_files: false,
+        keep_in_library: false,
+        ..Default::default()
+    };
+    rt.block_on(b.uninstall(&rid, drop_args)).unwrap();
+    b.rebuild_library();
+    assert!(b.game(&rid).is_none());
+    assert_eq!(
+        b.userdata
+            .snapshot()
+            .playtime
+            .get(&rid.key())
+            .map(|p| p.total_minutes),
+        Some(120)
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves() {
@@ -3766,4 +3956,143 @@ fn apply_extra_component_update_errors_when_unhandled() {
         err.to_string().contains("anr-fg:unknown:game"),
         "unexpected error: {err}"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scenario_execution_preview_uses_selected_environment_platform_and_inactive_gamescope() {
+    use irori_core::{GameId, InstalledInfo};
+    use serde_json::json;
+    isolate_paths();
+    let folder = tempfile::tempdir().unwrap();
+    let cwd = folder.path().join("working folder");
+    std::fs::create_dir(&cwd).unwrap();
+    let make = |name: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: name.into(),
+                title: name.into(),
+                is_installed: true,
+                flatpak_app_id: (name == "preview-flatpak").then(|| "org.example.Sample".into()),
+                ms_store_aumid: (name == "preview-store").then(|| "Example_000!App".into()),
+                install: Some(InstalledInfo {
+                    platform: if name == "preview-store" {
+                        InstallPlatform::Windows
+                    } else {
+                        InstallPlatform::Linux
+                    },
+                    install_path: folder.path().display().to_string(),
+                    executable: "game with spaces".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let store = ListStore {
+        runner: Runner::Sideload,
+        games: vec![
+            make("preview-local"),
+            make("preview-flatpak"),
+            make("preview-store"),
+        ],
+    };
+    let steam = ListStore::store(Runner::Steam, &[("882329", "Steam example")]);
+    let b = Backend::start_for_tests(move |_, _| vec![Arc::new(store), steam]).unwrap();
+    b.set_working_offline(true);
+    let steam_id = GameId::new(Runner::Steam, "882329");
+    let local = GameId::new(Runner::Sideload, "preview-local");
+    let fp = GameId::new(Runner::Sideload, "preview-flatpak");
+    let ms = GameId::new(Runner::Sideload, "preview-store");
+    let rt = b.runtime();
+    let preview = |id: &GameId| rt.block_on(b.how_it_starts(id));
+    let timeout = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while (b.game(&ms).is_none() || b.game(&steam_id).is_none())
+        && std::time::Instant::now() < timeout
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for id in [&local, &fp, &ms, &steam_id] {
+        for (key, value) in [
+            (
+                "enviromentOptions",
+                json!([{"key":"EXAMPLE_TOKEN","value":"fixture-value"},{"key":"NORMAL","value":"visible"}]),
+            ),
+            ("launcherArgs", json!(r#"--lang "pt BR""#)),
+            ("iroriWorkingDir", json!(cwd)),
+            ("nvidiaPrime", true.into()),
+            ("useGameMode", true.into()),
+        ] {
+            b.settings.set_game_value(id, key, Some(value));
+        }
+    }
+    let how = preview(&local).unwrap();
+    assert!(
+        how.env
+            .iter()
+            .any(|(k, v)| k == "EXAMPLE_TOKEN" && v == crate::how_it_starts::MASK)
+    );
+    assert!(how.env.iter().any(|(k, v)| k == "NORMAL" && v == "visible"));
+    assert!(how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
+    assert!(!how.as_command().contains("fixture-value"));
+    assert!(how.command.ends_with(&[
+        folder.path().join("game with spaces").display().to_string(),
+        "--lang".into(),
+        "pt BR".into()
+    ]));
+    assert_eq!(
+        how.command.iter().any(|s| s.ends_with("gamemoderun")),
+        irori_runtime::has_gamemode_bin()
+    );
+    let flatpak = preview(&fp).unwrap();
+    assert!(flatpak.command.ends_with(&[
+        "run".into(),
+        format!("--cwd={}", cwd.display()),
+        "org.example.Sample".into(),
+        "--lang".into(),
+        "pt BR".into()
+    ]));
+    assert!(!flatpak.sandboxed);
+    assert!(!flatpak.as_command().contains("fixture-value"));
+    let steam = preview(&steam_id).unwrap();
+    assert!(steam.handed_over && steam.command.is_empty() && steam.env.is_empty());
+    let delegated = preview(&ms).unwrap();
+    assert!(delegated.handed_over && delegated.without_wine);
+    assert_eq!(
+        delegated.command.last().unwrap(),
+        r"shell:AppsFolder\Example_000!App"
+    );
+    assert!(delegated.env.is_empty());
+    for key in ["nvidiaPrime", "useGameMode"] {
+        b.settings.set_game_value(&local, key, Some(false.into()));
+    }
+    for enabled in [false, true, false] {
+        b.settings.set_game_value(&local,"gamescope",Some(json!({
+            "iroriEnabled":enabled,"enableUpscaling":true,"upscaleWidth":"1600","upscaleHeight":"900"
+        })));
+        let saved = b.settings.game(&local);
+        assert_eq!(saved.gamescope.upscale_width, "1600");
+        assert_eq!(saved.gamescope.upscale_height, "900");
+        let expected = enabled && !irori_runtime::locations::is_gamescope_session();
+        let result = preview(&local);
+        if expected && which::which("gamescope").is_err() {
+            assert!(result.unwrap_err().to_string().contains("gamescope"));
+            continue;
+        }
+        let how = result.unwrap();
+        assert_eq!(
+            how.command.iter().any(|s| s.ends_with("gamescope")),
+            expected
+        );
+        assert_eq!(
+            how.command
+                .windows(4)
+                .any(|a| a == ["-W", "1600", "-H", "900"]),
+            expected
+        );
+        assert!(!how.command.iter().any(|s| s.ends_with("gamemoderun")));
+        assert!(!how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
+    }
 }

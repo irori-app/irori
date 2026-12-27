@@ -71,6 +71,7 @@ impl SideloadDialog {
     ) {
         if matches!(event, InputEvent::Change)
             && self.s.provisional.is_none()
+            && self.s.preset_prefix.is_none()
             && self.created_prefix.is_none()
             && !self.s.prefix_state.is_busy()
             && !self.installer.is_busy()
@@ -88,7 +89,17 @@ impl SideloadDialog {
         cx: &mut Context<Self>,
     ) {
         let start_dir = (!directories && std::ptr::eq(target(self), &self.executable))
-            .then(|| self.created_prefix.as_ref().map(|c| c.games_dir.clone()))
+            .then(|| {
+                self.created_prefix
+                    .as_ref()
+                    .map(|c| c.games_dir.clone())
+                    .or_else(|| {
+                        self.s.preset_prefix.as_ref().map(|p| {
+                            let drive_c = p.join("drive_c");
+                            if drive_c.is_dir() { drive_c } else { p.clone() }
+                        })
+                    })
+            })
             .flatten();
         let prompt = t("library.sideload.picker.select");
         if let Some(dir) = start_dir {
@@ -109,10 +120,14 @@ impl SideloadDialog {
     ) where
         F: Future<Output = Option<PathBuf>> + 'static,
     {
+        let session = self.picker.clone();
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
             let is_icon = this
-                .read_with(cx, |this, _| std::ptr::eq(target(this), &this.icon))
+                .read_with(cx, |this, _| {
+                    std::ptr::eq(target(this), &this.icon)
+                        || std::ptr::eq(target(this), &this.draft_images[2])
+                })
                 .unwrap_or(false);
             let value = if is_icon
                 && path
@@ -145,14 +160,38 @@ impl SideloadDialog {
                 path_str(&path)
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                if session.is_some() && this.picker != session {
+                    return;
+                }
                 let input = target(this).clone();
                 set_input(&input, value, window, cx);
                 if std::ptr::eq(target(this), &this.icon) {
                     this.s.icon_from_exe = false;
                 }
                 if std::ptr::eq(target(this), &this.executable) {
+                    if this.editing.is_none()
+                        && this.s.replaces.is_none()
+                        && !this.s.emulated
+                        && !this.s.flatpak_mode
+                        && !this.s.ms_store_mode
+                        && this.created_prefix.is_none()
+                    {
+                        use super::SideloadPlatform;
+                        let ext = path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or_default()
+                            .to_ascii_lowercase();
+                        let platform = match ext.as_str() {
+                            "exe" => SideloadPlatform::Windows,
+                            "appimage" | "x86_64" => SideloadPlatform::Linux,
+                            _ => this.platform,
+                        };
+                        if super::PLATFORMS.contains(&platform) {
+                            this.platform = platform;
+                        }
+                    }
                     this.fill_title_from_path(&path, window, cx);
-                    this.maybe_extract_exe_icon(&path, window, cx);
                     if this.editing.is_none()
                         && this.created_prefix.is_none()
                         && let Some(wine) = &this.wine
@@ -180,6 +219,8 @@ impl SideloadDialog {
     }
 
     pub(super) fn browse_rom_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let system = self.selected_rom_system(cx);
+        let hint = system.clone();
         let picked = pick_path(true, t("library.sideload.picker.select"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
@@ -198,9 +239,9 @@ impl SideloadDialog {
                     {
                         return (Some(sys), false);
                     }
-                    let has_roms = emulation
-                        .as_ref()
-                        .is_some_and(|e| !e.scan_folder_preview(&check).is_empty());
+                    let has_roms = emulation.as_ref().is_some_and(|e| {
+                        !e.preview_for_system(&check, hint.as_deref()).0.is_empty()
+                    });
                     let has_pc = sideload
                         .as_ref()
                         .is_some_and(|s| !s.scan_folder(&check).is_empty());
@@ -214,7 +255,7 @@ impl SideloadDialog {
                     window.close_dialog(cx);
                     cx.defer(move |cx| {
                         let _ = handle.update(cx, |_, w, cx| {
-                            irori_ui::import_dialogs::open_add_dropped_folder_dialog(path, w, cx);
+                            irori_ui::import_dialogs::open_rom_folder_dialog(path, system, w, cx);
                         });
                     });
                     return;

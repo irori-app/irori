@@ -1,6 +1,7 @@
 //! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods).
 mod config;
 
+mod profile_actions;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,7 +32,7 @@ pub use irori_mods::{
 };
 
 use crate::mods::{
-    InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, new_entry, supports_mods,
+    InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, new_entry, recomp, supports_mods,
 };
 use crate::{NexusArchiveImport, Svc};
 
@@ -289,11 +290,7 @@ impl Svc<'_> {
             }
             let gb_id = match list.gamebanana_game_id {
                 Some(gid) => Some(gid),
-                None => gamebanana::search_game(gamebanana::API_BASE, &game.title)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|g| g.id),
+                None => recomp::resolve_gb_id(id.runner.clone(), &game).await,
             };
             let Some(gid) = gb_id else {
                 return (None, None, None);
@@ -715,20 +712,18 @@ impl Svc<'_> {
     ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
         let detail = gamebanana::mod_details(gamebanana::API_BASE, mod_id).await?;
+        let loader = self.recomp_mod_hint(id).await.map(|h| h.loader);
         let file = match file_id {
             Some(fid) => detail.files.iter().find(|f| f.id == fid),
-            None => detail.files.first(),
+            None => recomp::pick_gamebanana_file(&detail.files, loader),
         }
         .context("this GameBanana mod has no downloadable archive")?;
 
         let lib = ModLibrary::for_game(id);
         let staging = lib.staging()?;
-        let safe_name = irori_core::paths::sanitize(&file.file_name);
-        let archive_path = staging.path().join(if safe_name.is_empty() {
-            "gamebanana.zip".to_string()
-        } else {
-            safe_name
-        });
+        let archive_path = staging
+            .path()
+            .join(recomp::staged_gamebanana_filename(&file.file_name));
         let cancel = CancellationToken::new();
         irori_mods::download_to(
             &file.download_url,
@@ -898,95 +893,26 @@ impl Svc<'_> {
         let lib = ModLibrary::for_game(&undo.game_id);
         let mut list = lib.load()?;
         let dst_dir = lib.mod_dir(&undo.entry.id)?;
-        if undo.trash_dir.exists() && !dst_dir.exists() {
+        if list.get(&undo.entry.id).is_some() || dst_dir.try_exists()? {
+            bail!("The mod has already been restored or reinstalled");
+        }
+        let staged = undo.trash_dir.try_exists()?;
+        if staged {
             std::fs::rename(&undo.trash_dir, &dst_dir)
                 .with_context(|| format!("restoring {}", dst_dir.display()))?;
         }
         let insert_at = undo.index.min(list.mods.len());
         list.mods.insert(insert_at, undo.entry);
         profiles::sync_active_profile(&mut list);
-        lib.save(&list)?;
+        if let Err(error) = lib.save(&list) {
+            if staged {
+                std::fs::rename(&dst_dir, &undo.trash_dir)
+                    .context("rolling back mod restoration")?;
+            }
+            return Err(error);
+        }
         self.mods_changed(&undo.game_id);
         Ok(())
-    }
-
-    // ---- Profiles & Play Vanilla ----
-
-    pub async fn create_mod_profile(&self, id: &GameId, name: String) -> Result<ModProfile> {
-        let mut created = None;
-        self.edit_mods(id, |list| match profiles::create_profile(list, &name) {
-            Ok(p) => {
-                created = Some(p);
-                true
-            }
-            Err(_) => false,
-        })
-        .await?;
-        created.context("profile name cannot be empty")
-    }
-
-    pub async fn switch_mod_profile(&self, id: &GameId, profile_id: String) -> Result<()> {
-        let mut err = None;
-        self.edit_mods(id, |list| {
-            match profiles::switch_profile(list, &profile_id) {
-                Ok(()) => true,
-                Err(e) => {
-                    err = Some(e);
-                    false
-                }
-            }
-        })
-        .await?;
-        if let Some(e) = err {
-            return Err(e);
-        }
-        Ok(())
-    }
-
-    pub async fn delete_mod_profile(&self, id: &GameId, profile_id: String) -> Result<()> {
-        let mut err = None;
-        self.edit_mods(id, |list| {
-            match profiles::delete_profile(list, &profile_id) {
-                Ok(()) => true,
-                Err(e) => {
-                    err = Some(e);
-                    false
-                }
-            }
-        })
-        .await?;
-        if let Some(e) = err {
-            return Err(e);
-        }
-        Ok(())
-    }
-
-    pub async fn export_mod_profile(&self, id: &GameId) -> Result<String> {
-        let lib = ModLibrary::for_game(id);
-        let list = lib.load()?;
-        profiles::export_profile_json(&list, list.active_profile.as_deref())
-    }
-
-    pub async fn import_mod_profile(&self, id: &GameId, json: String) -> Result<ModProfile> {
-        let mut result = None;
-        let mut err = None;
-        self.edit_mods(id, |list| {
-            match profiles::import_profile_json(list, &json) {
-                Ok(p) => {
-                    result = Some(p);
-                    true
-                }
-                Err(e) => {
-                    err = Some(e);
-                    false
-                }
-            }
-        })
-        .await?;
-        if let Some(e) = err {
-            return Err(e);
-        }
-        result.context("failed to import profile")
     }
 
     pub async fn set_mod_file_excluded(

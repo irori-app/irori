@@ -343,15 +343,18 @@ fn is_app_manifest_filename(name: &str) -> bool {
     lower.starts_with("appmanifest_") && lower.ends_with(".acf")
 }
 
-/// Every game installed in the Steam libraries of `installs`, sorted by app
-/// ID. An app installed in two libraries is listed once: from the first
-/// library whose copy has its folder (a move to another drive that stopped
-/// half way leaves a manifest behind), else the first.
-pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
-    installed_apps_for(installs, HostPlatform::current())
+/// Every game installed in `libs` (resolved Steam and custom library roots),
+/// sorted by app ID. Uses `installs` for `config/config.vdf` compat-tool
+/// mappings and primary `compatdata` roots.
+pub(crate) fn installed_apps_in(installs: &[PathBuf], libs: &[PathBuf]) -> Vec<InstalledApp> {
+    installed_apps_in_for(installs, libs, HostPlatform::current())
 }
 
-fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<InstalledApp> {
+fn installed_apps_in_for(
+    installs: &[PathBuf],
+    libs: &[PathBuf],
+    host: HostPlatform,
+) -> Vec<InstalledApp> {
     let mut compat_tools: HashMap<String, String> = HashMap::new();
     if host == HostPlatform::Linux {
         for steam_dir in installs {
@@ -363,7 +366,7 @@ fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<Installed
             }
         }
     }
-    scan_libraries(&libraries(installs), false, host, &compat_tools, installs)
+    scan_libraries(libs, false, host, &compat_tools, installs)
 }
 
 /// Every game installed inside a macOS Windows Steam bottle (`bottle_prefix`),

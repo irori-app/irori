@@ -19,17 +19,19 @@ use gpui_kit::{
 };
 
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryBackground, UiPrefs};
+use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 
 use crate::art::{Ambient, AmbientBlur, LruImageCache, ambient, ambient_with_blur};
 use crate::glass::over;
 use crate::motion::fade_in;
 use crate::style::{TEXT_CONTRAST, contrast, legible};
 
-/// The most the art shows at the top of the page, in dark and light themes.
-/// Light themes take less: dark art over a light page reads as dirt sooner
-/// than light art over a dark one reads as glare.
+/// The most open-backdrop art shows at the top of the page, in dark and light themes.
 const MAX_WEIGHT: [f32; 2] = [0.72, 0.42];
+/// The most panel-backed art shows at the top of the page, in dark and light themes.
+/// Light themes allow stronger art here while `strongest_legible_weight` still holds
+/// foreground text to WCAG AA and `BackdropInk` lifts panel secondary text.
+const PANEL_MAX_WEIGHT: [f32; 2] = [0.76, 0.62];
 /// Step between the weights tried, from the most down to none.
 const WEIGHT_STEP: f32 = 0.02;
 /// How much of the top weight remains at the bottom of the page.
@@ -70,6 +72,14 @@ impl BackdropInk {
         Self::for_ambient(art.as_ref(), true, cx)
     }
 
+    /// Panel-backed ink matched to the library's active [`LibraryBackgroundBlur`]
+    /// so sharp/soft library backdrops reuse the same cached ambient entry.
+    pub fn of_library(prefs: &UiPrefs, url: Option<&str>, cx: &mut App) -> Self {
+        let blur = ambient_blur_for(prefs.library_background_blur);
+        let art = url.and_then(|u| ambient_with_blur(u, blur, cx));
+        Self::for_ambient(art.as_ref(), true, cx)
+    }
+
     fn for_ambient(art: Option<&Ambient>, panel_backed: bool, cx: &App) -> Self {
         let theme = cx.theme();
         let (bg, fg, muted) = (theme.background, theme.foreground, theme.muted_foreground);
@@ -99,7 +109,12 @@ impl BackdropInk {
 /// open-backdrop weight.
 fn weight_for(art: &Ambient, strength: f32, panel_backed: bool, cx: &App) -> f32 {
     let theme = cx.theme();
-    let max = MAX_WEIGHT[usize::from(!theme.mode.is_dark())];
+    let mode_ix = usize::from(!theme.mode.is_dark());
+    let max = if panel_backed {
+        PANEL_MAX_WEIGHT[mode_ix]
+    } else {
+        MAX_WEIGHT[mode_ix]
+    };
     let tones = [art.darkest, art.lightest];
     if panel_backed {
         legible_weight_at(theme.background, &[theme.foreground], tones, max, strength)
@@ -176,13 +191,23 @@ pub fn library_backdrop_url(prefs: &UiPrefs, game: Option<&GameInfo>, cx: &App) 
     }
 }
 
-/// The library's [`ArtBackdrop`] of `url`, at the strength and dim in `prefs`.
-/// Uses panel-backed legibility weight so bright game art stays recognizable on
-/// dark themes while callers pair it with [`BackdropInk::of_panel_backed`] for
+/// Map the user's [`LibraryBackgroundBlur`] preference to an [`AmbientBlur`].
+pub fn ambient_blur_for(pref: LibraryBackgroundBlur) -> AmbientBlur {
+    match pref {
+        LibraryBackgroundBlur::Soft => AmbientBlur::Soft,
+        LibraryBackgroundBlur::Standard => AmbientBlur::Standard,
+        LibraryBackgroundBlur::Sharp => AmbientBlur::Sharp,
+    }
+}
+
+/// The library's [`ArtBackdrop`] of `url`, at the blur, strength, and dim in
+/// `prefs`. Uses panel-backed legibility weight so game art stays crisp and
+/// recognizable while callers pair it with [`BackdropInk::of_library`] for
 /// legible secondary text.
 pub fn library_backdrop(prefs: &UiPrefs, url: Option<String>) -> ArtBackdrop {
     ArtBackdrop::new(url)
         .panel_backed()
+        .blur(ambient_blur_for(prefs.library_background_blur))
         .strength(prefs.library_background_strength.min(100) as f32 / 100.)
         .dim(prefs.library_background_dim.min(100) as f32 / 100.)
 }
@@ -196,6 +221,7 @@ pub fn library_backdrop(prefs: &UiPrefs, url: Option<String>) -> ArtBackdrop {
 #[derive(IntoElement)]
 pub struct ArtBackdrop {
     url: Option<SharedString>,
+    previous_url: Option<SharedString>,
     cache: Option<Entity<LruImageCache>>,
     strength: f32,
     dim: f32,
@@ -203,6 +229,7 @@ pub struct ArtBackdrop {
     blur: AmbientBlur,
     radius: Option<AbsoluteLength>,
     radius_right: Option<AbsoluteLength>,
+    no_fade: bool,
 }
 
 impl ArtBackdrop {
@@ -210,6 +237,7 @@ impl ArtBackdrop {
     pub fn new(url: Option<impl Into<SharedString>>) -> Self {
         Self {
             url: url.map(Into::into),
+            previous_url: None,
             cache: None,
             strength: 1.,
             dim: 0.,
@@ -217,7 +245,22 @@ impl ArtBackdrop {
             blur: AmbientBlur::Standard,
             radius: None,
             radius_right: None,
+            no_fade: false,
         }
+    }
+
+    /// Previous backdrop URL to hold underneath while `url` fades in, so
+    /// switching games crossfades art-to-art instead of dipping through `bg`.
+    pub fn previous(mut self, url: Option<impl Into<SharedString>>) -> Self {
+        self.previous_url = url.map(Into::into);
+        self
+    }
+
+    /// Skip the internal `fade_in` animation when a parent container already
+    /// crossfades this surface (such as the library drawer).
+    pub fn no_fade(mut self) -> Self {
+        self.no_fade = true;
+        self
     }
 
     /// Clip the backdrop's layers to `radius` on all four corners so it never
@@ -239,6 +282,12 @@ impl ArtBackdrop {
     /// Use the softer blur radius (`4.0` sigma) suited to dense forms such as Game Settings.
     pub fn soft_blur(mut self) -> Self {
         self.blur = AmbientBlur::Soft;
+        self
+    }
+
+    /// Select the ambient blur preset (`Soft`, `Standard`, or `Sharp`).
+    pub fn blur(mut self, blur: AmbientBlur) -> Self {
+        self.blur = blur;
         self
     }
 
@@ -275,6 +324,10 @@ impl RenderOnce for ArtBackdrop {
             .url
             .as_deref()
             .and_then(|u| ambient_with_blur(u, self.blur, cx));
+        let prev_art = self
+            .previous_url
+            .as_deref()
+            .and_then(|u| ambient_with_blur(u, self.blur, cx));
         let bg = cx.theme().background;
         let radius = self.radius;
         let radius_right = self.radius_right;
@@ -291,7 +344,58 @@ impl RenderOnce for ArtBackdrop {
             .when_some(radius_right, |el, r| el.rounded_r(r))
             .when_some(radius_tl, |el, r| el.rounded_tl(r))
             .bg(bg);
+        let cache = crate::surface::backdrop_cache(cx).or(self.cache);
+        let build_layer = |ambient: &Ambient, weight: f32, opaque_bg: bool| {
+            let image = img(ambient.backdrop.clone())
+                .absolute()
+                .inset_0()
+                .size_full()
+                .when_some(radius, |el, r| el.rounded(r))
+                .when_some(radius_right, |el, r| el.rounded_r(r))
+                .when_some(radius_tl, |el, r| el.rounded_tl(r))
+                .object_fit(ObjectFit::Cover)
+                .opacity(weight)
+                .when_some(cache.clone(), |i, cache| i.image_cache(&cache));
+            // Fade the art out down the page, so long content ends on the theme's
+            // own background rather than on the bottom of the picture.
+            let scrim = div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .when_some(radius, |el, r| el.rounded(r))
+                .when_some(radius_right, |el, r| el.rounded_r(r))
+                .when_some(radius_tl, |el, r| el.rounded_tl(r))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(bg.opacity(0.), 0.2),
+                    linear_color_stop(bg.opacity(1. - BOTTOM_SHARE), 1.),
+                ));
+            div()
+                .absolute()
+                .inset_0()
+                .size_full()
+                .when(opaque_bg, |d| {
+                    d.when_some(radius, |el, r| el.rounded(r))
+                        .when_some(radius_right, |el, r| el.rounded_r(r))
+                        .when_some(radius_tl, |el, r| el.rounded_tl(r))
+                        .bg(bg)
+                })
+                .child(image)
+                .child(scrim)
+        };
+        let prev_layer = prev_art.as_ref().and_then(|prev| {
+            let w = shown_weight(
+                weight_for(prev, self.strength, self.panel_backed, cx),
+                self.dim,
+            );
+            (w > 0.).then_some((prev, w))
+        });
         let Some(art) = art else {
+            if let Some((prev, w)) = prev_layer {
+                crate::surface::set_backdrop_path(Some(prev.backdrop.clone()), cx);
+                return base.child(build_layer(prev, w, false));
+            }
             crate::surface::set_backdrop_path(None, cx);
             return base;
         };
@@ -304,35 +408,18 @@ impl RenderOnce for ArtBackdrop {
             return base;
         }
         crate::surface::set_backdrop_path(Some(art.backdrop.clone()), cx);
-        let cache = crate::surface::backdrop_cache(cx).or(self.cache);
-        let image = img(art.backdrop.clone())
-            .absolute()
-            .inset_0()
-            .size_full()
-            .when_some(radius, |el, r| el.rounded(r))
-            .when_some(radius_right, |el, r| el.rounded_r(r))
-            .when_some(radius_tl, |el, r| el.rounded_tl(r))
-            .object_fit(ObjectFit::Cover)
-            .opacity(weight)
-            .when_some(cache, |i, cache| i.image_cache(&cache));
-        // Fade the art out down the page, so long content ends on the theme's
-        // own background rather than on the bottom of the picture.
-        let scrim = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .when_some(radius, |el, r| el.rounded(r))
-            .when_some(radius_right, |el, r| el.rounded_r(r))
-            .when_some(radius_tl, |el, r| el.rounded_tl(r))
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(bg.opacity(0.), 0.2),
-                linear_color_stop(bg.opacity(1. - BOTTOM_SHARE), 1.),
-            ));
-        let layers = div().size_full().child(image).child(scrim);
+        let skip_fade = self.no_fade || crate::style::reduce_motion(cx);
+        let prev_underlay = (!skip_fade)
+            .then(|| {
+                prev_layer
+                    .filter(|(prev, _)| prev.backdrop != art.backdrop)
+                    .map(|(prev, w)| build_layer(prev, w, false))
+            })
+            .flatten();
+        let has_underlay = prev_underlay.is_some();
+        let layers = build_layer(&art, weight, has_underlay);
         let key = SharedString::from(format!("art-backdrop-{}", art.backdrop.display()));
-        base.child(if crate::style::reduce_motion(cx) {
+        base.children(prev_underlay).child(if skip_fade {
             layers.into_any_element()
         } else {
             fade_in(key, layers)
@@ -341,97 +428,5 @@ impl RenderOnce for ArtBackdrop {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn grey(v: u8) -> Hsla {
-        srgb([v, v, v])
-    }
-
-    #[test]
-    fn dark_art_on_a_dark_theme_shows_fully() {
-        let w = strongest_legible_weight(
-            grey(15),
-            &[grey(250), grey(161)],
-            [[0, 0, 0], [40, 30, 50]],
-            0.5,
-        );
-        assert_eq!(w, 0.5);
-    }
-
-    #[test]
-    fn bright_art_is_held_back_until_muted_text_reads() {
-        let (bg, inks) = (grey(15), [grey(250), grey(161)]);
-        let tones = [[10, 10, 10], [255, 255, 255]];
-        let w = strongest_legible_weight(bg, &inks, tones, 0.5);
-        assert!(w > 0. && w < 0.5, "{w}");
-        let surface = over(srgb(tones[1]).opacity(w), bg);
-        assert!(contrast(inks[1], surface) >= TEXT_CONTRAST);
-        let stronger = over(srgb(tones[1]).opacity(w + WEIGHT_STEP), bg);
-        assert!(contrast(inks[1], stronger) < TEXT_CONTRAST);
-    }
-
-    /// Every channel of `a` laid over `bg` at `w` lies between the two: an
-    /// opacity blend never brightens, saturates or adds contrast beyond its
-    /// inputs.
-    fn between(art: [u8; 3], bg: Hsla, w: f32) -> bool {
-        let (a, b, s) = (
-            srgb(art).to_rgb(),
-            bg.to_rgb(),
-            over(srgb(art).opacity(w), bg).to_rgb(),
-        );
-        [(a.r, b.r, s.r), (a.g, b.g, s.g), (a.b, b.b, s.b)]
-            .iter()
-            .all(|(a, b, s)| *s >= a.min(*b) - 1e-3 && *s <= a.max(*b) + 1e-3)
-    }
-
-    #[test]
-    fn strength_and_dim_only_weaken_light_art() {
-        // White art over Irori Night's page: strength and dim take weight
-        // away, and nothing shows light art brighter than the art itself.
-        let (bg, inks) = (grey(15), [grey(250), grey(161)]);
-        let tones = [[200, 200, 200], [255, 255, 255]];
-        let full = legible_weight_at(bg, &inks, tones, MAX_WEIGHT[0], 1.);
-        let mut last = full;
-        for strength in [1., 0.9, 0.75, 0.6, 0.5, 0.25, 0.1, 0.] {
-            let legible = legible_weight_at(bg, &inks, tones, MAX_WEIGHT[0], strength);
-            assert!(legible <= last + 1e-6, "strength {strength}");
-            last = legible;
-            let mut dimmed = legible;
-            for dim in [0., 0.25, 0.5, 1.] {
-                let w = shown_weight(legible, dim);
-                assert!(w <= dimmed + 1e-6 && w <= full, "dim {dim}");
-                assert!(between(tones[1], bg, w));
-                for ink in inks {
-                    let surface = over(srgb(tones[1]).opacity(w), bg);
-                    assert!(contrast(ink, surface) >= TEXT_CONTRAST, "{strength} {dim}");
-                }
-                dimmed = w;
-            }
-        }
-        assert_eq!(shown_weight(0.5, 1.), 0.);
-        assert_eq!(shown_weight(0.5, 2.), 0., "dim past 100 % clamps");
-        assert_eq!(shown_weight(0.5, -1.), 0.5, "no dim never adds");
-    }
-
-    #[test]
-    fn art_that_no_weight_keeps_legible_is_left_out() {
-        // Muted text barely reads on the bare page; any black over it fails.
-        let w = strongest_legible_weight(grey(255), &[grey(118)], [[0, 0, 0], [0, 0, 0]], 0.36);
-        assert_eq!(w, 0.);
-    }
-
-    #[test]
-    fn panel_backed_allows_stronger_bright_art_while_keeping_foreground_legible() {
-        let (bg, fg, muted) = (grey(15), grey(250), grey(161));
-        let tones = [[10, 10, 10], [255, 255, 255]];
-        let open = strongest_legible_weight(bg, &[fg, muted], tones, MAX_WEIGHT[0]);
-        let panel_backed = strongest_legible_weight(bg, &[fg], tones, MAX_WEIGHT[0]);
-        assert!(
-            panel_backed > open,
-            "panel_backed ({panel_backed}) should show bright art more strongly than open ({open})"
-        );
-        let brightest = over(srgb(tones[1]).opacity(panel_backed), bg);
-        assert!(contrast(fg, brightest) >= TEXT_CONTRAST);
-    }
-}
+#[path = "backdrop_tests.rs"]
+mod tests;

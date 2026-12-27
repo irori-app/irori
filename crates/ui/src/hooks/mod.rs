@@ -4,6 +4,7 @@
 
 use gpui_kit::{App, Global};
 
+pub mod addons;
 pub mod backups;
 mod dialogs;
 pub mod fomod;
@@ -16,12 +17,25 @@ pub mod tuning;
 mod types;
 mod views;
 
+pub(super) fn get<T: Clone>(cx: &App, f: impl FnOnce(&Hooks) -> Option<T>) -> Option<T> {
+    cx.try_global::<Hooks>().and_then(f)
+}
+
+pub use addons::{
+    AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, AddonsHooks, ArmTrialSentinelFn,
+    BpExtensionShelvesFn, BpPacksPanelFn, ClearTrialSentinelFn, ExtensionsManageTabFn,
+    GameCardBadgesFn, InvalidateSoundPackFn, PackApplyCallbacks, PacksSettingsPanelFn,
+    RenderSidebarPageFn, SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn, bp_extension_shelves,
+    bp_packs_panel, extensions_manage_tab, game_card_badges, has_addons, pack_apply_callbacks,
+    packs_settings_panel, sidebar_pages, trial_bar_view,
+};
 pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
-    add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
-    open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
-    open_getting_started, open_nexus_window, open_steam_library_hint, play_game, prepare_game,
-    resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
+    add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, import_folder,
+    install_game, open_add_emulated_game, open_add_game_in_prefix, open_aurelia_login,
+    open_diagnostics, open_emulation_setup, open_getting_started, open_move_to_prefix,
+    open_nexus_window, open_play_with, open_playtime_dialog, open_steam_library_hint, play_game,
+    prepare_game, resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
 };
 pub use fomod::{
     FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
@@ -48,7 +62,8 @@ pub use tuning::{
     SettingsWriteFn, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
     drop_frame_gen_cached_logos, emu_panel, frame_gen_panel, hex_patches_panel, hud_panel,
     mods_quick_panel, optiscaler_panel, render_bp_appearance_field, renodx_panel, replay_panel,
-    reshade_panel, set_bp_appearance_field, set_emu_panel, vkbasalt_panel,
+    reshade_panel, set_bp_appearance_field, set_emu_panel, steam_guide_overlay_panel,
+    vkbasalt_panel,
 };
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
@@ -56,26 +71,31 @@ pub use types::{
     SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
 };
 pub use views::{
-    downloads_view, emulators_view, found_sources, game_panel, game_settings, game_setup,
-    global_settings_view, open_emulated_library, open_library_look, open_library_with_status,
-    open_mod_store, open_steam_store, open_store_page, set_wine_manager_tab, stats_view,
+    ActiveLibraryLook, active_library_look, addons_view, downloads_view, emulators_view,
+    found_sources, game_panel, game_settings, game_setup, global_settings_view,
+    open_emulated_library, open_library_look, open_library_with_status, open_mod_store,
+    open_steam_store, open_store_page, prefix_detail_view, set_wine_manager_tab, stats_view,
     stores_view, wine_manager_view,
 };
 
 use types::{
-    ActivatablePanelFn, AddEmulatedGameFn, AppCallbackFn, ApplySteamLaunchFn, BeforeLaunchFn,
-    ButtonMapPanelFn, CacheableTabFn, ControllerTestPanelFn, DealsTabFn, EmulatedLibraryFn,
-    FrameGenPanelFn, FriendsDialogFn, GameFn, GamePanelFn, GameSettingsFn, GameViewFn, GamesFn,
-    HudPanelFn, ImportFn, LauncherKindAppFn, LutrisFn, ModStoreTabFn, OpenFn,
-    OpenLibraryWithStatusFn, OpenNexusWindowFn, OptiscalerPanelFn, PathFn, RenodxPanelFn,
-    ReplayPanelFn, ReshadePanelFn, ResolveLaunchErrorFn, RommConfiguredFn, RunnerAppFn,
-    RunnerWindowFn, ScummvmDialogFn, ScummvmToastFn, SectionViewFn, StaticStrAppFn,
-    SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn,
-    ViewTabFn, VkBasaltPanelFn,
+    ActivatablePanelFn, AddEmulatedGameFn, AddGameInPrefixFn, AppCallbackFn, ApplySteamLaunchFn,
+    BeforeLaunchFn, ButtonMapPanelFn, CacheableTabFn, ControllerTestPanelFn, DealsTabFn,
+    EmulatedLibraryFn, FolderImport, FrameGenPanelFn, FriendsDialogFn, GameFn, GamePanelFn,
+    GameSettingsFn, GameViewFn, GamesFn, HudPanelFn, ImportFn, InstallForImport, LauncherKindAppFn,
+    LutrisFn, ModStoreTabFn, OpenFn, OpenLibraryWithStatusFn, OpenNexusWindowFn, OptiscalerPanelFn,
+    PathFn, PrefixDetailViewFn, RenodxPanelFn, ReplayPanelFn, ReshadePanelFn, ResolveLaunchErrorFn,
+    RommConfiguredFn, RunnerAppFn, RunnerWindowFn, ScummvmDialogFn, ScummvmToastFn, SectionViewFn,
+    StaticStrAppFn, SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn,
+    UnlocksFn, ViewFn, ViewTabFn, VkBasaltPanelFn,
 };
 
 #[derive(Clone, Default)]
 pub struct Hooks {
+    pub import_folder: Option<FolderImport>,
+    pub install_for_import: Option<InstallForImport>,
+    /// Open the game-specific emulator and core selector.
+    pub open_play_with: Option<GameFn>,
     pub import_from_heroic: Option<ImportFn>,
     /// Open the "Set up emulation" guide.
     pub open_emulation_setup: Option<OpenFn>,
@@ -83,6 +103,8 @@ pub struct Hooks {
     pub download_launchbox: Option<OpenFn>,
     /// Navigate to the Library screen with the Look popover already open.
     pub open_library_look: Option<OpenFn>,
+    /// Observe the active library tab without depending on the library feature.
+    pub active_library_look: Option<fn(&mut App) -> gpui_kit::Entity<ActiveLibraryLook>>,
     /// Open the "Getting started" checklist modal.
     pub open_getting_started: Option<OpenFn>,
     pub import_from_lutris: Option<LutrisFn>,
@@ -110,6 +132,8 @@ pub struct Hooks {
     pub set_wine_manager_tab: Option<ViewTabFn>,
     /// Make the Emulators view shown inside Settings.
     pub emulators_view: Option<ViewFn>,
+    /// Make the unified Addons view shown inside Settings.
+    pub addons_view: Option<ViewFn>,
     /// Embedded desktop parity panels hosted inside Big Picture fullscreen.
     pub downloads_view: Option<ViewFn>,
     pub stores_view: Option<ViewFn>,
@@ -129,6 +153,8 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the unified Diagnostics sheet for one game (the game feature).
     pub open_diagnostics: Option<GameFn>,
+    /// Open "Edit time played…" (total adjustment + dated/monthly manual log, owned by `feature-stats`).
+    pub open_playtime_dialog: Option<GameFn>,
     /// Run first-launch/prefix preparation for an installed Windows game.
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
@@ -172,6 +198,7 @@ pub struct Hooks {
     /// `feature-graphics-tuning`, `feature-controller`).
     pub hud_panel: Option<HudPanelFn>,
     pub controllers_panel: Option<ViewFn>,
+    pub steam_guide_overlay_panel: Option<ViewFn>,
     pub button_map_panel: Option<ButtonMapPanelFn>,
     pub controller_test_panel: Option<ControllerTestPanelFn>,
     pub replay_panel: Option<ReplayPanelFn>,
@@ -204,7 +231,12 @@ pub struct Hooks {
     /// Phase 4B backups UI hooks (`feature-backups-ui`) and FOMOD wizard hook
     /// (`feature-mods`), decoupling `irori-ui` from all `services-*` crates.
     pub backups: BackupsHooks,
+    /// Declarative packs, catalog, trial bar, and UI slot hooks (`feature-extensions`).
+    pub addons: AddonsHooks,
     pub open_fomod_dialog: Option<OpenFomodDialogFn>,
+    pub prefix_detail_view: Option<PrefixDetailViewFn>,
+    pub open_add_game_in_prefix: Option<AddGameInPrefixFn>,
+    pub open_move_to_prefix: Option<GameFn>,
 }
 
 impl Global for Hooks {}

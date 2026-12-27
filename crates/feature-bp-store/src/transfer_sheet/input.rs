@@ -554,6 +554,7 @@ impl BpStoreView {
                         } else {
                             Vec::new()
                         },
+                        recreate_external_symlinks: Vec::new(),
                     },
                     window,
                     cx,

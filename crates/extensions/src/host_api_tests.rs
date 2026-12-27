@@ -106,9 +106,13 @@ fn http_fetch_enforces_4mib_cap_and_sanitizes_urls_from_errors() {
     assert!(!clean.contains("super_secret_123"));
     assert!(clean.contains("<redacted-url>"));
 
-    // Also test global-IP client construction succeeds without live network.
+    // Also test global-IP client construction succeeds without live network
+    // and the shared mediated client reuses a single cached instance.
     let client = build_mediated_http_client(std::time::Duration::from_secs(5));
     assert!(client.is_ok());
+    let shared_a = http::shared_mediated_http_client().unwrap();
+    let shared_b = http::shared_mediated_http_client().unwrap();
+    assert!(std::ptr::eq(shared_a, shared_b));
 }
 
 #[tokio::test]

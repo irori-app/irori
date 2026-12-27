@@ -1,15 +1,13 @@
-//! Compact uniform 1:1 grid cards and single-column list rows for the Mod Store catalog.
+//! Art-led uniform grid cards and single-column list rows for the Mod Store catalog.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, rems,
+    IntoElement as _, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_services_mods::{ModStoreAction, ModStoreCard};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
@@ -25,7 +23,7 @@ use super::super::{ModStoreSection, ui};
 use super::bulk_bar::skip_reason_label;
 
 /// Uniform height for every compact catalog grid card (`uniform_list`).
-pub(super) const MOD_CARD_HEIGHT_REM: f32 = 11.25;
+pub(super) const MOD_CARD_HEIGHT_REM: f32 = 20.5;
 /// Uniform height for every compact catalog list row (`uniform_list`).
 pub(super) const MOD_LIST_ROW_HEIGHT_REM: f32 = 4.65;
 
@@ -62,6 +60,37 @@ fn card_art(item: &ModStoreCard, rem: f32, max_px: u32, window: &Window, cx: &mu
         .as_deref()
         .and_then(|u| art_img(u, physical_width(rems(rem), window).min(max_px), false, cx));
     ui::sized_art_frame(art, rems(rem), rems(rem), IconName::Puzzle, Size::Small, cx)
+}
+
+fn catalog_art(item: &ModStoreCard, window: &Window, cx: &mut App) -> Div {
+    let c = UiColors::of(cx);
+    let radius = cx.theme().radius;
+    let art = item
+        .icon_url
+        .as_deref()
+        .and_then(|url| art_img(url, physical_width(rems(21.), window).min(512), false, cx));
+    let frame = div()
+        .relative()
+        .w_full()
+        .h(rems(8.))
+        .flex_shrink_0()
+        .rounded(radius)
+        .overflow_hidden()
+        .bg(c.primary.opacity(0.075))
+        .flex()
+        .items_center()
+        .justify_center();
+    match art {
+        Some(img) => {
+            let fit = if matches!(item.action, ModStoreAction::DirectThunderstore { .. }) {
+                ObjectFit::Contain
+            } else {
+                ObjectFit::Cover
+            };
+            frame.child(img.size_full().rounded(radius).object_fit(fit))
+        }
+        None => frame.child(Icon::new(IconName::Puzzle).large().text_color(c.primary)),
+    }
 }
 
 fn selection_indicator(picked: bool, cx: &App) -> Div {
@@ -176,7 +205,7 @@ impl ModStoreSection {
             disabled,
             ..cap_btn_xs(
                 ElementId::Name(format!("{id_prefix}-{id_part}-{ix}").into()),
-                CapsuleBtnVariant::Outline,
+                CapsuleBtnVariant::Primary,
                 Some(icon),
                 label,
                 cx.listener(move |this, _, w, cx| {
@@ -213,6 +242,7 @@ impl ModStoreSection {
 
         card(cx)
             .id(ElementId::Name(format!("mod-card-{ix}").into()))
+            .debug_selector(move || format!("mod-catalog-tile-{ix}"))
             .keyboard_focusable(cx)
             .w_full()
             .h(rems(MOD_CARD_HEIGHT_REM))
@@ -235,35 +265,44 @@ impl ModStoreSection {
                 this.handle_card_click(card_for_click.clone(), e.modifiers(), w, cx);
             }))
             .child(
-                h_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .items_start()
-                    .gap_2p5()
-                    .min_w_0()
-                    .child(card_art(item, 3.1, 192, window, cx))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                row_between()
-                                    .gap_1p5()
-                                    .min_w_0()
-                                    .child(
-                                        title_sm(item.name.clone())
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_color(c.fg),
-                                    )
-                                    .children(loader_or_cat_badge(item, &c, cx))
-                                    .when(selecting && !ineligible, |r| {
-                                        r.child(selection_indicator(picked, cx))
-                                    }),
+                catalog_art(item, window, cx).child(
+                    h_flex()
+                        .absolute()
+                        .top_2()
+                        .left_2()
+                        .right_2()
+                        .justify_between()
+                        .when(selecting && !ineligible, |r| {
+                            r.child(
+                                div()
+                                    .rounded_full()
+                                    .bg(c.bg)
+                                    .child(selection_indicator(picked, cx)),
                             )
-                            .child(muted_xs(by_author, cx).truncate())
-                            .child(stats_strip(item, cx)),
+                        }),
+                ),
+            )
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .w_full()
+                    .gap_0p5()
+                    .flex_shrink_0()
+                    .child(
+                        title_sm(item.name.clone())
+                            .w_full()
+                            .truncate()
+                            .text_color(c.fg),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .child(muted_xs(by_author, cx).min_w_0().truncate())
+                            .child(
+                                muted_xs(format!("· {}", item.provider.label()), cx)
+                                    .flex_shrink_0(),
+                            ),
                     ),
             )
             .child(
@@ -282,13 +321,20 @@ impl ModStoreSection {
                 .line_clamp(2),
             )
             .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .h(rems(1.4))
+                    .overflow_hidden()
+                    .children(loader_or_cat_badge(item, &c, cx)),
+            )
+            .child(
                 row_between()
                     .flex_shrink_0()
                     .gap_2()
                     .pt_2()
                     .border_t_1()
                     .border_color(c.hairline)
-                    .child(muted_xs(item.provider.label(), cx).font_medium())
+                    .child(stats_strip(item, cx))
                     .children(footer_control),
             )
             .into_any_element()

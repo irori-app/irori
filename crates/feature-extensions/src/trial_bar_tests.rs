@@ -1,0 +1,150 @@
+use gpui_kit::{
+    AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px,
+    size,
+};
+use irori_packs::TrialCompareView;
+use irori_ui::hooks::PackApplyCallbacks;
+
+use super::*;
+use crate::state::catalog_state::{TrialBarSnapshot, TrialBarState};
+
+#[gpui_kit::test]
+fn trial_bar_view_returns_none_when_idle_and_renders_when_active(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(640.), px(160.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |_, cx| {
+            let snap = TrialBarSnapshot::from_compare_view(
+                "community.ember-dusk".into(),
+                "Ember Dusk".into(),
+                TrialCompareView::Trial,
+            );
+            cx.new(|_| TrialBarView::new(snap, PackApplyCallbacks::default()))
+        })
+        .expect("open trial bar test window")
+    });
+
+    cx.update_window(handle, |_, window, cx| {
+        assert!(trial_bar_view(PackApplyCallbacks::default(), window, cx).is_none());
+    })
+    .expect("window alive");
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    for selector in [
+        "addons-trial-bar",
+        "trial-bar-compare",
+        "trial-bar-keep",
+        "trial-bar-discard",
+    ] {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("expected {selector} to render"));
+        assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    }
+}
+
+#[gpui_kit::test]
+fn seed_peek_hides_compare_and_keep_buttons(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let mut state = TrialBarState::default();
+    state.enter_seed_peek(
+        "community.ember-dusk".into(),
+        "Ember Dusk".into(),
+        "1.0.0".into(),
+    );
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(640.), px(160.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |_, cx| {
+            cx.new(|_| TrialBarView::from_state(state, PackApplyCallbacks::default()))
+        })
+        .expect("open seed peek bar test window")
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("addons-trial-bar").is_some());
+    assert!(vcx.debug_bounds("trial-bar-discard").is_some());
+    assert!(vcx.debug_bounds("trial-bar-compare").is_none());
+    assert!(vcx.debug_bounds("trial-bar-keep").is_none());
+}
+
+#[gpui_kit::test]
+fn clear_idle_catalog_cache_drops_when_idle_and_keeps_during_active_trial(cx: &mut TestAppContext) {
+    use std::sync::OnceLock;
+
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let _dir = ROOT.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+        tmp
+    });
+
+    let catalog = Arc::new(irori_packs::VerifiedCatalog {
+        envelope: irori_packs::CatalogEnvelope {
+            key_id: "test-key".into(),
+            signature: String::new(),
+            payload: String::new(),
+        },
+        payload: irori_packs::CatalogPayload {
+            seq: 42,
+            issued_at: 0,
+            expires_at: i64::MAX,
+            key_id: "test-key".into(),
+            packs: Vec::new(),
+            revoked: Vec::new(),
+        },
+        verified_at: 100,
+    });
+
+    cx.update(|cx| {
+        set_cached_verified_catalog(Arc::clone(&catalog), None, cx);
+        assert!(cached_verified_catalog(cx).is_some());
+
+        // Active SeedPeek must keep verified_catalog intact across eviction.
+        ensure_runtime(cx).state.enter_seed_peek(
+            "community.ember-dusk".into(),
+            "Ember Dusk".into(),
+            "1.0.0".into(),
+        );
+        clear_idle_catalog_cache(cx);
+        assert!(
+            cached_verified_catalog(cx).is_some(),
+            "active Quick Peek must not lose verified_catalog"
+        );
+
+        // Once back to idle, clear_idle_catalog_cache drops verified_catalog.
+        ensure_runtime(cx).state = TrialBarState::default();
+        clear_idle_catalog_cache(cx);
+        assert!(
+            cached_verified_catalog(cx).is_none(),
+            "idle tray/route eviction must release cached verified_catalog"
+        );
+    });
+}

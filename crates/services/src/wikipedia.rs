@@ -66,6 +66,18 @@ impl Backend {
 
     /// Resolve a localized Wikipedia lead summary by title when `iroriWikipedia`
     /// is enabled (used as a last-resort description fallback in `Download metadata`).
+    pub async fn search_wikipedia(
+        &self,
+        title: &str,
+        year: Option<u32>,
+    ) -> anyhow::Result<Vec<wikipedia::WikiSummary>> {
+        let Some(client) = self.wikipedia_client() else {
+            return Ok(Vec::new());
+        };
+        client
+            .candidates(title, year, &self.settings.app().ui_language)
+            .await
+    }
     pub async fn wikipedia_summary_for_title(
         &self,
         title: &str,
@@ -83,6 +95,20 @@ impl Backend {
     }
 
     /// Fill `info.description` from Wikipedia ONLY when no description exists yet.
+    pub(crate) async fn wikipedia_for_game(
+        &self,
+        game: &GameInfo,
+    ) -> anyhow::Result<Option<wikipedia::WikiSummary>> {
+        let Some(client) = self.wikipedia_client() else {
+            return Ok(None);
+        };
+        wikipedia::summary_for(
+            &client,
+            &wikipedia::cache_dir(),
+            &self.wikipedia_lookup(game),
+        )
+        .await
+    }
     pub(crate) async fn fill_from_wikipedia(&self, id: &GameId, info: &mut ExtraInfo) {
         let has_desc = info
             .description

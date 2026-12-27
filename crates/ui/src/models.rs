@@ -13,8 +13,8 @@ use irori_core::{
     AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
 };
 use irori_services::{
-    AppUpdateStatus, ArtworkFillState, CategoryIndex, ComponentReport, DownloadQueueSnapshot,
-    LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
+    DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -36,11 +36,15 @@ pub struct LibraryModel {
     pending_refresh: Option<bool>,
     /// Per-game counter bumped on `Event::GameChanged` so open pages reload `extra_info`.
     extra_revisions: HashMap<GameId, u64>,
+    achievement_revisions: HashMap<GameId, u64>,
 }
 
 impl LibraryModel {
     pub fn extra_revision(&self, id: &GameId) -> u64 {
         self.extra_revisions.get(id).copied().unwrap_or(0)
+    }
+    pub fn achievement_revision(&self, id: &GameId) -> u64 {
+        self.achievement_revisions.get(id).copied().unwrap_or(0)
     }
 
     pub fn is_favourite(&self, id: &GameId) -> bool {
@@ -77,22 +81,21 @@ impl LibraryModel {
 
     /// Manual preview video and theme music overrides for `id`, if configured.
     pub fn preview_media(&self, id: &GameId) -> (Option<&str>, Option<&str>) {
+        fn clean(s: &Option<String>) -> Option<&str> {
+            s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        }
         self.user
             .overrides
             .get(&id.key())
             .map_or((None, None), |o| {
-                let v = o
-                    .preview_video
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let a = o
-                    .preview_audio
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                (v, a)
+                (clean(&o.preview_video), clean(&o.preview_audio))
             })
+    }
+
+    /// Preferred main track filename for a game's theme music folder.
+    pub fn preview_audio_main_track(&self, id: &GameId) -> Option<&str> {
+        let o = self.user.overrides.get(&id.key())?;
+        irori_core::game::valid_track_filename(o.preview_audio_main_track.as_deref()?)
     }
 
     /// The categories of both kinds the game is in, as (name, colour),
@@ -328,6 +331,7 @@ pub fn models(cx: &App) -> &Models {
 /// to the system tray (art lookup maps, glass backdrop cache, tinted SVG asset
 /// caches, prepared rich-text caches, and derived library category index).
 pub fn clear_volatile_caches(cx: &mut App) {
+    crate::i18n::clear_thread_cache();
     crate::art::clear_art_store_cache(cx);
     crate::surface::clear_backdrop_cache(cx);
     crate::components::clear_wordmark_cache(cx);
@@ -339,6 +343,10 @@ pub fn clear_volatile_caches(cx: &mut App) {
             l.categories = Arc::new(CategoryIndex::default());
             l.categories_stale = true;
         });
+        m.now_playing.update(cx, |np, _| {
+            np.local_art_key = None;
+            np.local_art = None;
+        });
     }
 }
 
@@ -347,15 +355,16 @@ pub fn restore_volatile_caches(cx: &mut App) {
     let Some(m) = cx.try_global::<Models>().cloned() else {
         return;
     };
-    if !m.library.read(cx).categories_stale {
-        return;
+    let b = backend(cx);
+    if m.library.read(cx).categories_stale {
+        let inputs = b.category_inputs();
+        m.library.update(cx, |l, cx| {
+            l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
+            l.categories_stale = false;
+            cx.notify();
+        });
     }
-    let inputs = backend(cx).category_inputs();
-    m.library.update(cx, |l, cx| {
-        l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
-        l.categories_stale = false;
-        cx.notify();
-    });
+    sync_now_playing_local_art(&b, &m.now_playing, cx);
 }
 
 type AccountsNow = (
@@ -391,6 +400,7 @@ pub(crate) fn install(cx: &mut App) {
         refreshing: false,
         pending_refresh: None,
         extra_revisions: HashMap::new(),
+        achievement_revisions: HashMap::new(),
     });
     let statuses = cx.new(|_| StatusModel {
         statuses: b
@@ -566,12 +576,19 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
                     cx.notify();
                 });
             }
-            Event::WineVersionsChanged | Event::EnginesChanged => settings = true,
+            Event::WineVersionsChanged | Event::PrefixesChanged | Event::EnginesChanged => {
+                settings = true;
+            }
             // The mods tab listens on the bus itself.
             Event::ModsChanged(_) | Event::ModToolFinished { .. } => {}
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
             Event::AchievementsUnlocked(id) => {
+                m.library.update(cx, |l, cx| {
+                    let rev = l.achievement_revisions.entry(id.clone()).or_insert(0);
+                    *rev = rev.wrapping_add(1);
+                    cx.notify();
+                });
                 let unlocks = b.take_live_unlocks(&id);
                 if !unlocks.is_empty()
                     && !crate::hooks::show_unlocks(id.clone(), unlocks.clone(), cx)
@@ -736,13 +753,7 @@ pub fn refresh_library(full: bool, cx: &mut App) {
     .detach();
 }
 
-fn apply_status_updates(
-    b: &irori_services::Backend,
-    m: &Models,
-    resync: bool,
-    statuses: Vec<Event>,
-    cx: &mut App,
-) {
+fn apply_status_updates(b: &Backend, m: &Models, resync: bool, statuses: Vec<Event>, cx: &mut App) {
     if resync {
         let all = b.statuses.all();
         m.statuses.update(cx, |s, cx| {
@@ -767,12 +778,7 @@ fn apply_status_updates(
     }
 }
 
-fn apply_library_update(
-    b: &irori_services::Backend,
-    m: &Models,
-    changed_games: Vec<GameId>,
-    cx: &mut App,
-) {
+fn apply_library_update(b: &Backend, m: &Models, changed_games: Vec<GameId>, cx: &mut App) {
     let (snapshot, user, updates) = (b.library(), b.userdata.snapshot(), b.updates());
     let inputs = b.category_inputs();
     m.library.update(cx, |l, cx| {

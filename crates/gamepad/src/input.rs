@@ -6,7 +6,9 @@
 use std::time::{Duration, Instant};
 
 mod chords;
+mod scroll;
 pub use chords::*;
+pub use scroll::*;
 
 /// A normalized controller input, independent of the physical layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,6 +59,7 @@ pub enum ControllerKind {
     /// Switch Pro / Joy-Con: face buttons are labelled by position the other
     /// way round (A is east, B is south).
     Nintendo,
+    SteamController,
     SteamDeck,
     #[default]
     Generic,
@@ -65,11 +68,20 @@ pub enum ControllerKind {
 impl ControllerKind {
     /// Detect the family from USB ids and the device name. PlayStation 5
     /// controllers are matched before PlayStation 4 ones, so a DualSense is
-    /// never mistaken for a DualShock.
+    /// never mistaken for a DualShock. Valve Steam Controllers (`0x1102` wired,
+    /// `0x1142` wireless dongle, `0x1106` BLE) are matched before Steam Deck.
     pub fn detect(vendor: Option<u16>, product: Option<u16>, name: &str) -> Self {
         let name = name.to_ascii_lowercase();
         match vendor {
-            Some(0x28de) => return ControllerKind::SteamDeck,
+            Some(0x28de) => {
+                return if matches!(product, Some(0x1102 | 0x1142 | 0x1106))
+                    || name.contains("steam controller")
+                {
+                    ControllerKind::SteamController
+                } else {
+                    ControllerKind::SteamDeck
+                };
+            }
             Some(0x054c) => {
                 return if matches!(product, Some(0x0ce6 | 0x0df2)) || name.contains("dualsense") {
                     ControllerKind::PlayStation5
@@ -93,6 +105,8 @@ impl ControllerKind {
             ControllerKind::Xbox
         } else if name.contains("switch") || name.contains("joy-con") || name.contains("nintendo") {
             ControllerKind::Nintendo
+        } else if name.contains("steam controller") {
+            ControllerKind::SteamController
         } else if name.contains("steam") {
             ControllerKind::SteamDeck
         } else {
@@ -440,6 +454,19 @@ impl GuideTap {
             }
             None => false,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn held(&self, device: usize, now: Instant) -> bool {
+        self.deadline(device).is_some_and(|until| now <= until)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn deadline(&self, device: usize) -> Option<Instant> {
+        self.pressed
+            .iter()
+            .find(|h| h.device == device)
+            .map(|h| h.last + Self::STALE)
     }
 
     /// Forget Guide on a controller that went away.

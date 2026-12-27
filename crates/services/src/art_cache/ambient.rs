@@ -8,11 +8,13 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 
 use super::encode::max_thumb_height;
-use super::paths::ambient_paths;
+use super::paths::{BUCKETS, ambient_paths, digest, write_atomic};
 use super::pipeline::{DECODES, original};
 
 /// Width of blurred backdrops in physical pixels.
 pub const AMBIENT_WIDTH: u32 = 480;
+/// Width of sharp (unblurred) backdrops in physical pixels.
+pub const AMBIENT_SHARP_WIDTH: u32 = 1280;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`] (`1.1` at
 /// 480 px matches `2.2` at 960 px).
 pub const AMBIENT_BLUR: f32 = 1.1;
@@ -20,7 +22,7 @@ pub const AMBIENT_BLUR: f32 = 1.1;
 /// matches `8.0` at 960 px) for dense form views such as Game Settings.
 pub const AMBIENT_BLUR_SOFT: f32 = 4.0;
 
-/// Blur strength for pre-blurred ambient backdrops at [`AMBIENT_WIDTH`].
+/// Blur strength for pre-blurred ambient backdrops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AmbientBlur {
     /// Standard soft-focus (`1.1` sigma at 480 px) used by Game Page, Focus, and Library.
@@ -28,6 +30,8 @@ pub enum AmbientBlur {
     Standard,
     /// Softer blur (`4.0` sigma at 480 px) behind dense form views such as Game Settings.
     Soft,
+    /// Unblurred full-detail backdrop (`0.0` sigma at 1280 px) for crisp library art.
+    Sharp,
 }
 
 impl AmbientBlur {
@@ -36,6 +40,7 @@ impl AmbientBlur {
         match self {
             AmbientBlur::Standard => AMBIENT_BLUR,
             AmbientBlur::Soft => AMBIENT_BLUR_SOFT,
+            AmbientBlur::Sharp => 0.0,
         }
     }
 
@@ -44,6 +49,21 @@ impl AmbientBlur {
         match self {
             AmbientBlur::Standard => "ambient8",
             AmbientBlur::Soft => "ambient10-soft",
+            AmbientBlur::Sharp => "ambient11-sharp",
+        }
+    }
+
+    pub(crate) fn width(self) -> u32 {
+        match self {
+            AmbientBlur::Sharp => AMBIENT_SHARP_WIDTH,
+            AmbientBlur::Standard | AmbientBlur::Soft => AMBIENT_WIDTH,
+        }
+    }
+
+    pub(crate) fn jpeg_quality(self) -> u8 {
+        match self {
+            AmbientBlur::Standard | AmbientBlur::Soft => 80,
+            AmbientBlur::Sharp => 88,
         }
     }
 }
@@ -134,31 +154,62 @@ pub fn write_ambient(
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", source.display()))?;
-    // `thumbnail` downscales in a single pass directly into the small target
-    // buffer without allocating an intermediate `src_width * dst_height` image.
-    let small = img
-        .thumbnail(AMBIENT_WIDTH, max_thumb_height(AMBIENT_WIDTH))
-        .into_rgb8();
-    drop(img);
-    let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
-    let blurred = image::imageops::fast_blur(&small, blur.sigma());
-    let (darkest, lightest) = tonal_range(&blurred);
-    if let Some(dir) = image.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = image.with_extension("tmp");
-    {
-        let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 80).encode_image(&blurred)?;
-    }
-    std::fs::rename(&tmp, image)?;
-    std::fs::write(rgb_path, hex::encode([rgb, darkest, lightest].concat()))?;
+    // `thumbnail` downscales in a single pass directly into the target buffer
+    // without allocating an intermediate `src_width * dst_height` image; clamp
+    // to the source width so smaller artwork is never upscaled.
+    let target_w = blur.width().min(img.width().max(1));
+    let max_h = max_thumb_height(target_w);
+    let (rgb, output) = {
+        let small = if img.width() <= target_w && img.height() <= max_h {
+            img.into_rgb8()
+        } else {
+            img.thumbnail(target_w, max_h).into_rgb8()
+        };
+        let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
+        let output = if blur.sigma() > 0.0 {
+            image::imageops::fast_blur(&small, blur.sigma())
+        } else {
+            small
+        };
+        (rgb, output)
+    };
+    let (darkest, lightest) = tonal_range(&output);
+    write_atomic(image, |tmp| {
+        let file = std::io::BufWriter::new(std::fs::File::create(tmp)?);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, blur.jpeg_quality())
+            .encode_image(&output)?;
+        Ok(())
+    })?;
+    let palette = hex::encode([
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        darkest[0],
+        darkest[1],
+        darkest[2],
+        lightest[0],
+        lightest[1],
+        lightest[2],
+    ]);
+    write_atomic(rgb_path, |tmp| Ok(std::fs::write(tmp, &palette)?))?;
     Ok(Ambient {
         backdrop: image.into(),
         rgb,
         darkest,
         lightest,
     })
+}
+
+/// Find the smallest already-cached RGB8 JPEG thumbnail at least `min_width`
+/// wide in `thumbs_dir` so blurred ambient generation (`Standard`/`Soft`,
+/// 480 px) avoids decoding a multi-megapixel original.
+fn cached_ambient_thumb(thumbs_dir: &Path, key_digest: &str, min_width: u32) -> Option<PathBuf> {
+    BUCKETS
+        .iter()
+        .copied()
+        .filter(|&b| b >= min_width)
+        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.jpg")))
+        .find(|p| p.is_file())
 }
 
 /// Reads what [`write_ambient`] wrote. Files from before the tonal range was
@@ -177,9 +228,10 @@ pub fn read_ambient(image: &Path, rgb: &Path) -> Option<Ambient> {
     })
 }
 
-/// Probe the disk ambient cache in `spawn_blocking` first; on a miss, fetch or
-/// read the original (gated by `acquire_download`) and produce the blurred
-/// backdrop and colour palette off the UI thread.
+/// Probe the disk ambient cache in `spawn_blocking` first; on a miss, reuse an
+/// existing RGB8 thumbnail (`>= blur.width()`) for blurred presets or fetch
+/// the original (gated by `acquire_download`) and produce the backdrop off the
+/// UI thread.
 pub async fn resolve_ambient<F, Fut, G>(
     url: &str,
     blur: AmbientBlur,
@@ -192,10 +244,34 @@ where
     let (image, rgb): (PathBuf, PathBuf) = ambient_paths(url, blur);
     let probe_img = image.clone();
     let probe_rgb = rgb.clone();
-    if let Some(found) =
-        irori_core::task::spawn_blocking(move || read_ambient(&probe_img, &probe_rgb)).await?
-    {
-        return Ok(found);
+    let key_digest = digest(url);
+    let can_reuse_thumb = blur.sigma() > 0.0;
+    let min_w = blur.width();
+    let (found, thumb_source) = irori_core::task::spawn_blocking(move || {
+        if let Some(amb) = read_ambient(&probe_img, &probe_rgb) {
+            return (Some(amb), None);
+        }
+        let thumb = can_reuse_thumb
+            .then(|| probe_img.parent())
+            .flatten()
+            .and_then(|dir| cached_ambient_thumb(dir, &key_digest, min_w));
+        (None, thumb)
+    })
+    .await?;
+    if let Some(amb) = found {
+        return Ok(amb);
+    }
+    if let Some(thumb) = thumb_source {
+        let _decode = DECODES.clone().acquire_owned().await?;
+        let img_out = image.clone();
+        let rgb_out = rgb.clone();
+        let res = irori_core::task::spawn_blocking(move || {
+            write_ambient(&thumb, blur, &img_out, &rgb_out)
+        })
+        .await?;
+        if let Ok(amb) = res {
+            return Ok(amb);
+        }
     }
     let source = original(url, acquire_download).await?;
     let _decode = DECODES.clone().acquire_owned().await?;

@@ -350,6 +350,7 @@ fn idle_badge_counts_available_irori_update(cx: &mut gpui_kit::TestAppContext) {
         let app_update = models(cx).app_update.clone();
         app_update.update(cx, |m, cx| {
             m.status.available = Some(Release {
+                summary: None,
                 version: "9.9.9".into(),
                 url: "https://github.com/irori-app/irori/releases/tag/v9.9.9".into(),
             });
@@ -454,6 +455,7 @@ fn downloads_pill_shows_primary_dot_only_when_updates_are_pending(
         let app_update = models(cx).app_update.clone();
         app_update.update(cx, |m, cx| {
             m.status.available = Some(Release {
+                summary: None,
                 version: "9.9.9".into(),
                 url: "https://github.com/irori-app/irori/releases/tag/v9.9.9".into(),
             });

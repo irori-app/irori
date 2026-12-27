@@ -129,6 +129,7 @@ pub(super) fn path_pill(
     ids: (&'static str, &'static str),
     icon: IconName,
     path: &std::path::Path,
+    label_override: Option<SharedString>,
     pending_tip: Option<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -144,7 +145,7 @@ pub(super) fn path_pill(
         .flex_1()
         .min_w_0()
         .icon(Icon::new(icon).xsmall().text_color(c.primary))
-        .label(shorten_install_path(path))
+        .label(label_override.unwrap_or_else(|| shorten_install_path(path).into()))
         .tooltip(tip)
         .when(muted, |b| b.opacity(0.6))
         .on_click(on_click);
@@ -212,7 +213,8 @@ pub(super) fn mini_capsule(
     let mono = cx.theme().mono_font_family.clone();
     between_row()
         .flex_1()
-        .min_w_0()
+        .min_w(rems(8.5))
+        .max_w_full()
         .h(rems(CAPSULE_ROW_REM))
         .gap_1p5()
         .px_2p5()

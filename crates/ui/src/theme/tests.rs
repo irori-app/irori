@@ -690,3 +690,44 @@ fn apply_enforces_safe_mode_suppression_across_direct_calls_and_reapply(cx: &mut
 }
 
 mod desktop;
+
+#[gpui_kit::test]
+fn idle_switch_track_separates_thumb_from_settings_backgrounds(cx: &mut TestAppContext) {
+    setup(cx);
+    for (mode, name) in [
+        (ThemePreference::Dark, "Irori Night"),
+        (ThemePreference::Light, ""),
+        (ThemePreference::Dark, "Catppuccin Mocha"),
+        (ThemePreference::Light, "Catppuccin Latte"),
+    ] {
+        cx.update(|cx| apply(&prefs(mode, name), None, cx));
+        cx.read(|cx| {
+            let t = cx.theme();
+            let track: Hsla = t.tokens.switch.into();
+            let thumb: Hsla = t.tokens.switch_thumb.into();
+            for surface in [t.background, t.secondary, t.popover, thumb] {
+                let ratio = contrast(track, surface);
+                assert!(
+                    ratio >= ICON_CONTRAST,
+                    "{mode:?}/{name} {surface:?}: {ratio:.2}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn unzoomed_size_retains_text_preferences_across_desktop_and_big_picture(cx: &mut TestAppContext) {
+    setup(cx);
+    cx.update(|cx| {
+        let mut custom = prefs(ThemePreference::Dark, "");
+        custom.font_size = 20.;
+        apply(&custom, None, cx);
+        set_text_scale(1.25, cx);
+        assert_eq!(unzoomed_font_size(cx), Some(px(25.)));
+        assert_eq!(cx.theme().font_size, px(25. * DESKTOP_INTERFACE_SCALE));
+        set_zoom(Some(2.), cx);
+        assert_eq!(unzoomed_font_size(cx), Some(px(25.)));
+        assert_eq!(cx.theme().font_size, px(50.));
+    });
+}

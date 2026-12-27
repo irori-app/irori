@@ -133,3 +133,13 @@ Now:
 - `CosmicTextSystem` implements `PlatformTextSystem::clear_caches` to clear
   `pending_glyph_images` and reset `scratch` (`ShapeBuffer`) and
   `swash_scale_context` (`ScaleContext`) while keeping `fontdb` intact.
+
+### Drop unused `metal`/`webgpu` `wgpu` features on Linux and unused optional `image` codecs (`Cargo.toml`)
+
+- On Linux and FreeBSD, `wgpu` previously enabled `"metal"` and `"webgpu"`
+  (activating `naga/wgsl-out` even though native Vulkan/GLES only needs
+  `wgsl-in` plus SPIR-V/GLSL output). Removed `"metal"` and `"webgpu"` from
+  the `cfg(any(target_os = "linux", target_os = "freebsd"))` `wgpu` dependency.
+- Trimmed the optional `image` dependency features to match `gpui-pre`
+  (`bmp`, `gif`, `ico`, `jpeg`, `png`, `qoi`, `webp`), avoiding unused
+  `exr`/`tiff`/`rayon` codecs in test and bench builds.

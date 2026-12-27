@@ -170,8 +170,7 @@ impl LibraryView {
         let dot_idle = c.muted.opacity(0.4);
         let pill_bg = c.secondary.opacity(0.75);
 
-        let scale = self.density.row_scale().min(1.0);
-        let icon_rem = 2.65 * scale;
+        let icon_rem = 2.65 * self.density.row_scale().min(1.0);
         let icon_img = game
             .art_icon
             .as_deref()
@@ -193,6 +192,7 @@ impl LibraryView {
                 .shape(CoverShape::Square)
                 .width(rems(icon_rem))
                 .radius(icon_radius)
+                .animated_active(selected)
                 .into_any_element(),
         };
 

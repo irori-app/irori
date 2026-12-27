@@ -40,6 +40,8 @@ pub(super) fn slot_short_label(kind: ArtKind) -> SharedString {
 
 fn source_label(source: FetchSource) -> SharedString {
     match source {
+        FetchSource::Vndb => "VNDB".into(),
+        FetchSource::Wikipedia => "Wikipedia".into(),
         FetchSource::All => t("library.art.source_all"),
         FetchSource::Libretro => "Libretro".into(),
         FetchSource::LaunchBox => "LaunchBox".into(),
@@ -56,7 +58,7 @@ pub(super) fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
         FetchSource::Libretro | FetchSource::LaunchBox => PillTone::Custom(cx.theme().chart_5),
         FetchSource::Steam => PillTone::Info,
         FetchSource::GameDb | FetchSource::Igdb | FetchSource::SteamGridDb => PillTone::Primary,
-        FetchSource::Lutris => PillTone::Success,
+        FetchSource::Vndb | FetchSource::Wikipedia | FetchSource::Lutris => PillTone::Success,
         FetchSource::All => PillTone::Neutral,
     };
     Pill::tonal(source_label(source), tone).into_any_element()
@@ -302,7 +304,10 @@ impl MetadataFetcher {
                     .with_icon(IconName::Globe),
                 )
                 .into_any_element()
-        } else if self.candidates.is_empty() && self.searched_once {
+        } else if self.candidates.is_empty()
+            && self.searched_once
+            && self.source == FetchSource::All
+        {
             self.render_web_fallback(window, cx)
         } else if self.candidates.is_empty() {
             v_flex()
@@ -371,6 +376,30 @@ impl MetadataFetcher {
             .w_full()
             .gap_3()
             .child(search_bar)
+            .when(
+                self.source == FetchSource::Vndb && self.existing.game_id.is_some(),
+                |col| {
+                    let mut actions = h_flex().gap_2().child(muted_sm("VNDB".into(), cx));
+                    for (id, label, value) in [
+                        ("vn-auto", "game.ra_link.automatic_short", ""),
+                        ("vn-none", "settings.hud.mode.disabled", "none"),
+                    ] {
+                        actions = actions.child(ghost_btn(
+                            id,
+                            t(label),
+                            cx.listener(move |_, _, _, cx| {
+                                cx.emit(MetadataFetchEvent::Applied(Box::new(
+                                    super::FetchedMetadata {
+                                        vndb_id: Some(value.to_owned()),
+                                        ..Default::default()
+                                    },
+                                )));
+                            }),
+                        ));
+                    }
+                    col.child(actions)
+                },
+            )
             .child(body)
             .child(footer)
             .into_any_element()

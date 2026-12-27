@@ -46,6 +46,7 @@
   zenity,
   zstd,
   withWebLogin ? true, # Linux only: if false, Xbox login does not work
+  bnetGamelogin ? null, # Optional prebuilt irori-bnet-gamelogin.exe Windows helper
 }:
 
 let
@@ -68,6 +69,7 @@ rustPlatform.buildRustPackage {
       (root + "/Cargo.lock")
       (root + "/assets")
       (root + "/crates")
+      (root + "/examples")
       (root + "/packaging")
       (root + "/.github/workflows/release.yml")
     ];
@@ -82,9 +84,12 @@ rustPlatform.buildRustPackage {
   ++ lib.optionals (withWebLogin && isLinux) [ wrapGAppsHook3 ];
 
   # nixpkgs-unstable ships glibc >= 2.39 (DT_RELR safe); use Nix-wrapped lld
-  # with --icf=safe, pack-relative-relocs, and force-unwind-tables=no (stripped
-  # panic=abort release) to shrink .text, .eh_frame, and .rela.dyn.
-  RUSTFLAGS = lib.optionalString isLinux "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no";
+  # with --icf=safe, pack-relative-relocs, force-unwind-tables=no, and
+  # discard-eh-frame.ld (stripped panic=abort release) to shrink .text,
+  # .eh_frame, and .rela.dyn. Flake checks clear RUSTFLAGS for panic=unwind tests.
+  RUSTFLAGS = lib.optionalString isLinux "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no -C link-arg=-Wl,-T,${
+    root + "/packaging/linux/discard-eh-frame.ld"
+  }";
 
   buildInputs = [
     sqlite
@@ -116,11 +121,17 @@ rustPlatform.buildRustPackage {
       install -Dm644 packaging/app.irori.Irori-symbolic.svg -t $out/share/icons/hicolor/symbolic/apps
       install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml -t $out/share/metainfo
     ''
+    + lib.optionalString (isLinux && bnetGamelogin != null) ''
+      install -Dm644 ${bnetGamelogin} $out/libexec/irori/irori-bnet-gamelogin.exe
+    ''
     + lib.optionalString isDarwin ''
       app=$out/Applications/Irori.app
       mkdir -p $app/Contents/{MacOS,Resources}
       mv $out/bin/* $app/Contents/MacOS
       install -Dm644 packaging/irori.icns -t $app/Contents/Resources
+      ${lib.optionalString (bnetGamelogin != null) ''
+        install -Dm644 ${bnetGamelogin} $app/Contents/Resources/irori-bnet-gamelogin.exe
+      ''}
       # The same Info.plist as the release disk images
       python3 -c '
       import plistlib, sys

@@ -110,6 +110,9 @@ pub enum GameHudMode {
     /// Older settings saved as `systemDefault` load as this mode.
     #[serde(alias = "systemDefault")]
     Custom,
+    /// Linux: enable MangoHud using the user's own config files
+    /// (`~/.config/MangoHud/MangoHud.conf`, `<game>.conf`, `presets.conf`).
+    MangoHudUserConfig,
     /// Explicitly disable the HUD for this game (`DISABLE_MANGOHUD=1` / `MTL_HUD_ENABLED=0`).
     Disabled,
 }
@@ -448,6 +451,19 @@ pub struct CustomPresetSnapshot {
 #[serde(default, rename_all = "camelCase")]
 pub struct MangoHudProfile {
     pub preset: HudPreset,
+    /// Display order of GPU, CPU, frame pacing and runtime blocks.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub metric_order: Vec<u8>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub value_colors: std::collections::BTreeMap<String, String>,
+    pub ungrouped: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reading_order: Vec<u8>,
+    /// Stable Next metric IDs, including temporarily hidden sensors.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_order: Vec<u8>,
+    /// Flow horizontal Next groups onto additional rows at display width.
+    pub next_auto_wrap: bool,
 
     // GPU group
     pub gpu_stats: bool,
@@ -550,10 +566,76 @@ impl Default for MangoHudProfile {
 }
 
 impl MangoHudProfile {
-    /// Construct a fresh profile configured for `preset`.
+    /// Return each group once, including groups added after the saved profile.
+    pub fn ordered_groups(&self) -> [usize; 4] {
+        let mut order = [0; 4];
+        let mut count = 0;
+        for ix in self
+            .metric_order
+            .iter()
+            .copied()
+            .chain(0..4)
+            .map(usize::from)
+        {
+            if ix < 4 && !order[..count].contains(&ix) {
+                order[count] = ix;
+                count += 1;
+            }
+        }
+        order
+    }
+    /// Reading IDs 0..3 match group IDs. VRAM and RAM can move independently.
+    pub fn ordered_readings(&self) -> Vec<u8> {
+        let mut ids = Vec::with_capacity(6);
+        if self.ungrouped {
+            for &id in &self.reading_order {
+                if id < 6 && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        for g in self.ordered_groups() {
+            for id in [g as u8, g as u8 + 4] {
+                if id < 6 && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    }
+    pub fn move_reading(&mut self, from: u8, to: u8) {
+        let group = |id: u8| if id >= 4 { id - 4 } else { id };
+        let (mut order, from, to) = if self.ungrouped {
+            (self.ordered_readings(), from, to)
+        } else {
+            (
+                self.ordered_groups().map(|g| g as u8).to_vec(),
+                group(from),
+                group(to),
+            )
+        };
+        if let (Some(i), Some(j)) = (
+            order.iter().position(|v| *v == from),
+            order.iter().position(|v| *v == to),
+        ) {
+            order.remove(i);
+            order.insert(j, from);
+            if self.ungrouped {
+                self.reading_order = order;
+            } else {
+                self.metric_order = order;
+            }
+        }
+    }
     pub fn from_preset(preset: HudPreset) -> Self {
         let mut profile = Self {
             preset,
+            metric_order: Vec::new(),
+            value_colors: Default::default(),
+            ungrouped: false,
+            reading_order: Vec::new(),
+            next_order: Vec::new(),
+            next_auto_wrap: false,
             gpu_stats: false,
             gpu_temp: false,
             gpu_junction_temp: false,
@@ -1124,6 +1206,10 @@ pub struct MetalHudSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct GlobalHudSettings {
     pub mode: GlobalHudMode,
+    #[serde(default)]
+    pub last_source: GlobalHudMode,
+    #[serde(default)]
+    pub use_next: bool,
     pub mangohud: MangoHudProfile,
     pub metal: MetalHudSettings,
     /// Windows RTSS backend preferences (syncable; machine-local install state
@@ -1144,6 +1230,13 @@ pub struct GlobalHudSettings {
 }
 
 impl GlobalHudSettings {
+    pub fn restored_source(&self) -> GlobalHudMode {
+        if self.last_source == GlobalHudMode::MangoHudUserConfig {
+            self.last_source
+        } else {
+            GlobalHudMode::IroriProfile
+        }
+    }
     /// Shared vertical custom preset snapshot, falling back to legacy
     /// `mangohud.saved_custom` when `custom_preset` has not been written yet.
     fn effective_custom_preset(&self) -> Option<CustomPresetSnapshot> {
@@ -1190,6 +1283,10 @@ impl GlobalHudSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct GameHudSettings {
     pub mode: GameHudMode,
+    #[serde(default)]
+    pub last_mode: GameHudMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_next: Option<bool>,
     pub custom_mangohud: Option<MangoHudProfile>,
     pub custom_metal: Option<MetalHudSettings>,
 }
@@ -1247,6 +1344,10 @@ pub fn resolve_effective_hud(
     legacy_show_fps: bool,
     backend: HudBackend,
 ) -> ResolvedHud {
+    let hydrate = |mut profile: MangoHudProfile| {
+        global.hydrate_profile(&mut profile);
+        Box::new(profile)
+    };
     match backend {
         HudBackend::Unsupported => ResolvedHud::Off,
         HudBackend::MangoHud => match game.mode {
@@ -1256,34 +1357,26 @@ pub fn resolve_effective_hud(
                 if let Some(custom) = game.custom_mangohud.as_ref()
                     && (custom.fps_limit.is_some() || custom.vsync != HudVsync::Default)
                 {
-                    let mut profile = custom.clone();
-                    global.hydrate_profile(&mut profile);
+                    let mut profile = hydrate(custom.clone());
                     profile.no_display = true;
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(profile)
                 } else {
                     ResolvedHud::Disabled
                 }
             }
-            GameHudMode::Custom => {
-                let mut profile = game
-                    .custom_mangohud
+            GameHudMode::Custom => ResolvedHud::MangoHudProfile(hydrate(
+                game.custom_mangohud
                     .clone()
-                    .unwrap_or_else(|| global.mangohud.clone());
-                global.hydrate_profile(&mut profile);
-                ResolvedHud::MangoHudProfile(Box::new(profile))
-            }
+                    .unwrap_or_else(|| global.mangohud.clone()),
+            )),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::MangoHudUserConfig,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::MangoHudUserConfig => ResolvedHud::MangoHudUserConfig,
-                // The legacy `showMangohud` toggle counts as "On".
                 GlobalHudMode::Off if legacy_show_mangohud => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                    ResolvedHud::MangoHudProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::Off => ResolvedHud::Off,
             },
@@ -1295,9 +1388,9 @@ pub fn resolve_effective_hud(
                     .clone()
                     .unwrap_or_else(|| global.metal.clone()),
             ),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::Off,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => ResolvedHud::MetalHud(global.metal.clone()),
-                // The legacy `showFps` toggle counts as "On".
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_show_fps => {
                     ResolvedHud::MetalHud(global.metal.clone())
                 }
@@ -1311,27 +1404,22 @@ pub fn resolve_effective_hud(
                 if let Some(custom) = game.custom_mangohud.as_ref()
                     && custom.fps_limit.is_some()
                 {
-                    let mut profile = custom.clone();
-                    global.hydrate_profile(&mut profile);
+                    let mut profile = hydrate(custom.clone());
                     profile.no_display = true;
-                    ResolvedHud::RtssProfile(Box::new(profile))
+                    ResolvedHud::RtssProfile(profile)
                 } else {
                     ResolvedHud::Disabled
                 }
             }
-            GameHudMode::Custom => {
-                let mut profile = game
-                    .custom_mangohud
+            GameHudMode::Custom => ResolvedHud::RtssProfile(hydrate(
+                game.custom_mangohud
                     .clone()
-                    .unwrap_or_else(|| global.mangohud.clone());
-                global.hydrate_profile(&mut profile);
-                ResolvedHud::RtssProfile(Box::new(profile))
-            }
+                    .unwrap_or_else(|| global.mangohud.clone()),
+            )),
+            GameHudMode::MangoHudUserConfig => ResolvedHud::Off,
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => {
-                    let mut profile = global.mangohud.clone();
-                    global.hydrate_profile(&mut profile);
-                    ResolvedHud::RtssProfile(Box::new(profile))
+                    ResolvedHud::RtssProfile(hydrate(global.mangohud.clone()))
                 }
                 GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => ResolvedHud::Off,
             },

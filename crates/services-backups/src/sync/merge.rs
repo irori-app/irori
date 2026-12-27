@@ -82,7 +82,7 @@ pub use packs::{
     is_syncable_pack_id, is_syncable_pack_slot_key, merge_pack_slots, record_pack_slots,
     resolve_applied_pack_slots,
 };
-use playtime::merge_playtime;
+use playtime::{merge_playtime, union_sessions};
 pub use view::shared_overrides;
 use view::{View, adjust_view, differing, rules_from, rules_view, values};
 
@@ -92,6 +92,8 @@ use view::{View, adjust_view, differing, rules_from, rules_view, values};
 pub struct Registers {
     pub favourites: Lww<String, bool>,
     pub hidden: Lww<String, bool>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: Lww<String, Option<RemovedGame>>,
     pub ratings: Lww<String, Option<u8>>,
     pub play_status: Lww<String, Option<PlayStatusRecord>>,
     /// Whether each category exists (it may be empty).
@@ -122,6 +124,9 @@ pub struct Registers {
     /// key.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub playtime_adjust: Lww<String, Option<i64>>,
+    /// Manual session ids removed or replaced on any device, so sync never resurrects them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deleted_manual_sessions: Lww<String, bool>,
     /// The library's field rules, by `<field>:<value>`; the replacement,
     /// empty for "remove".
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -132,9 +137,6 @@ pub struct Registers {
     /// Games muted in the unified News feed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub news_muted: Lww<String, bool>,
-    /// Store games removed from the library, with their title, by game key.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub removed: Lww<String, Option<RemovedGame>>,
     /// Synced local-file artwork overrides, by game key (`LinksAndFiles` only).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub art_files: Lww<String, Option<SyncedArtSlots>>,
@@ -175,6 +177,7 @@ impl Registers {
         [
             max(&self.favourites),
             max(&self.hidden),
+            max(&self.removed),
             max(&self.ratings),
             max(&self.play_status),
             max(&self.categories),
@@ -188,10 +191,10 @@ impl Registers {
             max(&self.journal),
             max(&self.left_off),
             max(&self.playtime_adjust),
+            max(&self.deleted_manual_sessions),
             max(&self.field_rules),
             max(&self.news_followed),
             max(&self.news_muted),
-            max(&self.removed),
             max(&self.art_files),
             self.game_settings.values().map(max).max().unwrap_or(0),
             max(&self.pack_slots),
@@ -250,6 +253,7 @@ impl Scope {
                 registers: Registers {
                     playtime_removed: shared.registers.playtime_removed.clone(),
                     playtime_adjust: shared.registers.playtime_adjust.clone(),
+                    deleted_manual_sessions: shared.registers.deleted_manual_sessions.clone(),
                     ..Default::default()
                 },
                 playtime: shared.playtime.clone(),
@@ -403,6 +407,7 @@ fn record_with_view(
     let mut changed = 0;
     changed += note(&mut regs.favourites, &view.favourites, me, |_| plain);
     changed += note(&mut regs.hidden, &view.hidden, me, |_| plain);
+    changed += note(&mut regs.removed, &view.removed, me, |_| plain);
     changed += note(&mut regs.ratings, &view.ratings, me, |_| plain);
     changed += note(
         &mut regs.play_status,
@@ -451,7 +456,6 @@ fn record_with_view(
     changed += note(&mut regs.field_rules, &rules_view(data), me, |_| plain);
     changed += note(&mut regs.news_followed, &view.news_followed, me, |_| plain);
     changed += note(&mut regs.news_muted, &view.news_muted, me, |_| plain);
-    changed += note(&mut regs.removed, &view.removed, me, |_| plain);
     // Playtime removed here since the last sync, or back after a removal.
     for key in known_playtime {
         let removed = regs.playtime_removed.get(key).is_some_and(|r| r.value);
@@ -526,6 +530,7 @@ pub fn merge_with_artwork(
     }
     take_all!(favourites, ConflictField::Favourite);
     take_all!(hidden, ConflictField::Hidden);
+    take_all!(removed, ConflictField::Custom);
     take_all!(ratings, ConflictField::Rating);
     take_all!(play_status, ConflictField::PlayStatus);
     take_all!(categories, ConflictField::Category);
@@ -536,10 +541,10 @@ pub fn merge_with_artwork(
     take_all!(links, ConflictField::Custom);
     take_all!(left_off, ConflictField::Journal);
     take_all!(playtime_adjust, ConflictField::Playtime);
+    take_all!(deleted_manual_sessions, ConflictField::Playtime);
     take_all!(field_rules, ConflictField::Custom);
     take_all!(news_followed, ConflictField::Custom);
     take_all!(news_muted, ConflictField::Custom);
-    take_all!(removed, ConflictField::Custom);
     if artwork == SyncArtworkMode::LinksAndFiles {
         take_all!(art_files, ConflictField::Custom);
     }
@@ -603,7 +608,8 @@ pub fn merge_with_artwork(
     }
 
     // Sessions and playtime.
-    let (sessions, sessions_added) = union_sessions(local.sessions, remotes);
+    let (sessions, sessions_added) =
+        union_sessions(local.sessions, remotes, &regs.deleted_manual_sessions);
     let adjust: BTreeMap<String, i64> = values(&regs.playtime_adjust)
         .into_iter()
         .filter_map(|(key, seconds)| Some((key, seconds.filter(|s| *s != 0)?)))
@@ -734,52 +740,20 @@ pub(super) fn take<K: Ord + Clone, T: Clone + PartialEq>(
     }
 }
 
-/// A session's identity across devices.
-fn session_id(s: &Session) -> (&str, Millis, &str) {
-    // The same start written with another offset is the same session.
-    let at = parse_millis(&s.started).unwrap_or(Millis::MIN);
-    let raw = if at == Millis::MIN {
-        s.started.as_str()
-    } else {
-        ""
-    };
-    (s.game.as_str(), at, raw)
-}
-
-/// Every session of this device and the others, oldest first, and how many
-/// came from the others.
-fn union_sessions(local: &[Session], remotes: &[&Shared]) -> (Vec<Session>, usize) {
-    let mut seen: BTreeSet<(&str, Millis, &str)> = BTreeSet::new();
-    let mut all = Vec::with_capacity(local.len());
-    for s in local {
-        if seen.insert(session_id(s)) {
-            all.push(s.clone());
-        }
-    }
-    let mut added = 0;
-    for remote in remotes {
-        for s in &remote.sessions {
-            if seen.insert(session_id(s)) {
-                all.push(s.clone());
-                added += 1;
-            }
-        }
-    }
-    irori_core::util::sort_by(&mut all, |a, b| {
-        parse_millis(&a.started)
-            .unwrap_or(0)
-            .cmp(&parse_millis(&b.started).unwrap_or(0))
-            .then_with(|| a.game.cmp(&b.game))
-    });
-    (all, added)
-}
-
-fn seconds_by_game(sessions: &[Session]) -> BTreeMap<&str, u64> {
-    let mut out: BTreeMap<&str, u64> = BTreeMap::new();
-    for s in sessions {
-        *out.entry(s.game.as_str()).or_default() += s.seconds;
-    }
-    out
+/// Mark a manual session id as deleted so sync removes it everywhere.
+pub(crate) fn mark_deleted_manual_session(
+    regs: &mut Registers,
+    manual_id: &str,
+    at: Millis,
+    by: &str,
+) {
+    set(
+        &mut regs.deleted_manual_sessions,
+        &manual_id.to_string(),
+        true,
+        at,
+        by,
+    );
 }
 
 /// An RFC 3339 time in milliseconds.

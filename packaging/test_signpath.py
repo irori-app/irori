@@ -44,11 +44,22 @@ class SignPathTests(unittest.TestCase):
         on_disk = {path.stem for path in CONFIGS.glob("*.xml")}
         self.assertEqual(on_disk, slugs())
 
-    def test_executables_sign_both_programs(self):
+    def test_executables_sign_all_windows_programs(self):
         self.assertEqual(
             signed_paths("executables"),
-            ["irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"],
+            [
+                "irori.exe",
+                "irori-sign-in.exe",
+                "irori-ext-host.exe",
+                "irori-bnet-gamelogin.exe",
+            ],
         )
+
+    def test_workflow_uploads_and_verifies_every_signed_executable(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        for exe in signed_paths("executables"):
+            self.assertIn(f"target/release/{exe}", text)
+            self.assertIn(f"'{exe}'", text)
 
     def test_installer_matches_each_setup_and_nothing_else(self):
         (pattern,) = signed_paths("installer")

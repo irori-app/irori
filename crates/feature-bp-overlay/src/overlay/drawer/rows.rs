@@ -624,10 +624,17 @@ impl OverlayDrawerView {
     }
 
     fn display_summary_row_spec(&self, cx: &App) -> DrawerRowSpec {
-        let summary = cx
-            .primary_display()
-            .map(|d| {
-                let sz = d.bounds().size;
+        #[cfg(target_os = "linux")]
+        let output = cx
+            .try_global::<super::DrawerGlobal>()
+            .and_then(|g| g.open.as_ref())
+            .map(|open| open.meta.metrics.bounds);
+        #[cfg(not(target_os = "linux"))]
+        let output = None;
+        let summary = output
+            .or_else(|| cx.primary_display().map(|d| d.visible_bounds()))
+            .map(|bounds| {
+                let sz = bounds.size;
                 format!(
                     "{}x{} · {}",
                     f32::from(sz.width).round() as u32,

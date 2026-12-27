@@ -5,11 +5,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, Context, Decorations, Hsla, InteractiveElement,
-    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
-    SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
-    rems,
+    AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Decorations, Hsla,
+    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
+    PathBuilder, Rems, Render, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, point, px, rems,
 };
+use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::glass;
 use irori_ui::i18n::t;
 use irori_ui::models::models;
@@ -90,7 +91,10 @@ fn on_nav_action<A: gpui_kit::Action>(
     cx: &Context<AppShell>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     el.on_action(cx.listener(move |_, _: &A, _, cx| {
-        when_not_onboarding(cx, |cx| nav::navigate(route.clone(), cx));
+        when_not_onboarding(cx, |cx| {
+            sidebar::clear_active_addon_page(cx);
+            nav::navigate(route.clone(), cx);
+        });
     }))
 }
 
@@ -165,10 +169,17 @@ impl AppShell {
             .into_any_element()
     }
 
-    fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(
+        &self,
+        addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active_addon = sidebar::active_addon_page(cx);
         let section = navigator(cx).read(cx).current().section();
+        let no_addon = active_addon.is_none();
         let pinned_library_active =
-            section == "library" && irori_library::any_sidebar_pin_active(cx);
+            no_addon && section == "library" && irori_library::any_sidebar_pin_active(cx);
         let downloads = {
             let d = models(cx).downloads.read(cx);
             d.queue.active.len() + d.web.active.len()
@@ -223,7 +234,7 @@ impl AppShell {
                 "nav-library",
                 t("shell.nav.library"),
                 IconName::LibraryBig,
-                section == "library" && !pinned_library_active,
+                no_addon && section == "library" && !pinned_library_active,
                 Route::Library,
                 None,
             ),
@@ -231,7 +242,7 @@ impl AppShell {
                 "nav-downloads",
                 t("shell.nav.downloads"),
                 IconName::Download,
-                section == "downloads",
+                no_addon && section == "downloads",
                 Route::Downloads,
                 download_count,
             ),
@@ -239,7 +250,7 @@ impl AppShell {
                 "nav-stores",
                 t("shell.nav.stores"),
                 IconName::Store,
-                section == "stores",
+                no_addon && section == "stores",
                 Route::Stores,
                 stores_dot,
             ),
@@ -248,11 +259,18 @@ impl AppShell {
                 "nav-stats",
                 t("shell.nav.stats"),
                 IconName::ChartColumn,
-                section == "stats",
+                no_addon && section == "stats",
                 Route::Stats,
                 None,
             ),
         ];
+        let addon_rows: Vec<AnyElement> = addon_pages
+            .iter()
+            .map(|entry| {
+                let active = active_addon.as_deref() == Some(entry.ext_id.as_str());
+                sidebar::addon_nav_item(entry, active, collapsed, cx)
+            })
+            .collect();
 
         v_flex()
             .id("main-sidebar")
@@ -287,6 +305,10 @@ impl AppShell {
                             .id("sidebar-scroll")
                             .size_full()
                             .overflow_y_scroll()
+                            .when(!addon_rows.is_empty(), |d| {
+                                d.when(collapsed, |d| d.child(sidebar::collapsed_divider(cx)))
+                                    .child(v_flex().w_full().gap_1().children(addon_rows))
+                            })
                             .child(self.saved_views.clone())
                             .child(
                                 v_flex()
@@ -304,18 +326,49 @@ impl AppShell {
                 "nav-settings",
                 t("shell.nav.settings"),
                 IconName::Settings,
-                section == "settings",
+                no_addon && section == "settings",
                 Route::Settings("general".into()),
                 None,
                 cx,
             ))
             .child(sidebar::footer(collapsed, cx))
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+            .child(focus_zones::track_zone_bounds(ZoneSlot::Sidebar))
             .with_spring(
                 "sidebar-width-spring",
                 SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_width_px),
                 |el, w| el.w(px(w)),
             )
+    }
+
+    fn resolve_content(
+        &mut self,
+        route: &Route,
+        addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (SharedString, AnyView) {
+        if let Some(ext_id) = sidebar::active_addon_page(cx) {
+            if let Some(entry) = addon_pages.iter().find(|e| e.ext_id == ext_id) {
+                let view = self.pages.addon_view(entry, window, cx);
+                return (format!("page:addon:{ext_id}").into(), view);
+            }
+            #[cfg(feature = "feature-extensions")]
+            if irori_extensions_ui::slot_host::is_sidebar_page_loading(cx) {
+                irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
+                let view = self
+                    .pages
+                    .current_addon_view(&ext_id)
+                    .unwrap_or_else(|| cx.new(|_| gpui_kit::Empty).into());
+                return (format!("page:addon:{ext_id}").into(), view);
+            }
+            sidebar::clear_active_addon_page(cx);
+            self.pages.clear_addon_view();
+        }
+        (
+            page_transition_key(route),
+            self.pages.view(route, window, cx),
+        )
     }
 }
 
@@ -336,29 +389,32 @@ impl Render for AppShell {
             route,
             Route::BigPicture | Route::Onboarding | Route::YearInReview(_)
         );
-        // Clear any stale sub-navigation zone (e.g. Settings category rail)
-        // before the active page renders and registers its own zones.
-        irori_ui::focus_zones::clear_sub_nav(window, cx);
+        // Clear stale sub-nav/sidebar zones before the active page renders.
+        focus_zones::clear_sub_nav(window, cx);
         if show_sidebar {
-            irori_ui::focus_zones::register_zone(
-                irori_ui::focus_zones::ZoneSlot::Sidebar,
-                &self.sidebar_focus,
-                window,
-                cx,
-            );
+            focus_zones::register_zone(ZoneSlot::Sidebar, &self.sidebar_focus, window, cx);
+        } else {
+            focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
         }
-        irori_ui::focus_zones::register_zone(
-            irori_ui::focus_zones::ZoneSlot::Content,
-            &self.content_focus,
-            window,
-            cx,
-        );
+        focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
         let content_tl = show_sidebar.then_some(rems(0.95));
         irori_ui::surface::set_content_top_left_radius(content_tl, cx);
-        let content = self.pages.view(&route, window, cx);
+        self.sync_trial_bar(window, cx);
+        let trial_bar = (!fullscreen_mode && !onboarding)
+            .then(|| self.trial_bar.clone())
+            .flatten();
+        let addon_pages: Vec<_> = if show_sidebar || sidebar::active_addon_page(cx).is_some() {
+            irori_ui::hooks::addons::sidebar_pages(cx)
+                .into_iter()
+                .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         // Each new page settles in from just below; its id changes with the route.
         let content = irori_ui::motion::rise_in(
-            page_transition_key(&route),
+            transition_key,
             div().size_full().child(content),
             PAGE_RISE_PX,
         );
@@ -380,7 +436,15 @@ impl Render for AppShell {
                 this.bg(cx.theme().sidebar)
             })
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(|_, _: &GoBack, _, cx| when_not_onboarding(cx, nav::go_back)))
+            .on_action(cx.listener(|_, _: &GoBack, _, cx| {
+                when_not_onboarding(cx, |cx| {
+                    if sidebar::active_addon_page(cx).is_some() {
+                        sidebar::clear_active_addon_page(cx);
+                    } else {
+                        nav::go_back(cx);
+                    }
+                });
+            }))
             .on_action(cx.listener(|_, _: &GoForward, _, cx| {
                 when_not_onboarding(cx, nav::go_forward);
             }))
@@ -411,6 +475,7 @@ impl Render for AppShell {
             })
             .on_action(cx.listener(|_, _: &GoAccounts, _, cx| {
                 when_not_onboarding(cx, |cx| {
+                    sidebar::clear_active_addon_page(cx);
                     irori_manage::request_stores_tab("stores", cx);
                     nav::navigate(Route::Stores, cx);
                 });
@@ -440,7 +505,7 @@ impl Render for AppShell {
                     .min_h_0()
                     .items_stretch()
                     .when(show_sidebar, |this| {
-                        this.child(self.render_sidebar(window, cx))
+                        this.child(self.render_sidebar(&addon_pages, window, cx))
                     })
                     .child(
                         div()
@@ -456,6 +521,7 @@ impl Render for AppShell {
                             })
                             .child(
                                 div()
+                                    .relative()
                                     .track_focus(&self.content_focus)
                                     .size_full()
                                     .when_some(content_tl, |d, r| d.rounded_tl(r).overflow_hidden())
@@ -470,8 +536,25 @@ impl Render for AppShell {
                                             0.45,
                                         ),
                                     ))
-                                    .child(content),
-                            ),
+                                    .child(focus_zones::track_zone_bounds(ZoneSlot::Content))
+                                    .child(content)
+                                    .children(irori_ui::controller_hint::render_desktop_bar(
+                                        &route, cx,
+                                    )),
+                            )
+                            .when_some(trial_bar, |d, bar| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom_4()
+                                        .left_0()
+                                        .right_0()
+                                        .px_4()
+                                        .flex()
+                                        .justify_center()
+                                        .child(div().min_w_0().max_w(rems(46.0)).child(bar)),
+                                )
+                            }),
                     ),
             )
             .when_some(modal_dim, |this, dim| {
@@ -479,6 +562,10 @@ impl Render for AppShell {
             })
             .child(self.hold_hint.clone())
             .child(self.middle_scroll.element(middle_scroll))
+            .child(
+                self.pointer_activity
+                    .element(irori_ui::controller_hint::clear),
+            )
             .when(irori_ui::tour::running(cx), |this| {
                 this.child(irori_ui::tour::tour(cx))
             })

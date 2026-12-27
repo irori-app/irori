@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
+use irori_ui::components::hero_seam_fade;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::icon_halo;
@@ -34,6 +35,7 @@ use crate::i18n::playtime_label;
 use crate::load::{Load, format_day};
 use crate::state::{PrimaryAction, completion_percent};
 
+pub(super) const HERO_WIDTH: u32 = chrome::HERO_WIDTH;
 const SHOTS: usize = 4;
 const SHOT_WIDTH: u32 = 480;
 
@@ -63,6 +65,11 @@ impl GamePage {
         let footer = self.render_drawer_footer(game, cx);
         let viewer = self.render_viewer(window, cx);
 
+        let has_seam = game.hero_art().is_some()
+            && !irori_ui::theme::reduce_transparency(cx)
+            && !models(cx).settings.read(cx).app.ui.library_info_panel_solid;
+        let seam_fade = has_seam.then(|| hero_seam_fade(3.5, cx.theme().background));
+
         v_flex()
             .size_full()
             .relative()
@@ -80,26 +87,29 @@ impl GamePage {
                             .track_scroll(&self.scroll)
                             .child(hero)
                             .child(
-                                v_flex()
-                                    .w_full()
-                                    .px_4()
-                                    .pt_3()
-                                    .pb_5()
-                                    .gap_3p5()
-                                    .when(action != PrimaryAction::ReadOnly, |col| {
-                                        col.child(primary)
-                                    })
-                                    .children(status)
-                                    .child(h_flex().w_full().justify_center().child(tools))
-                                    .child(tiles)
-                                    .children(achievements)
-                                    .children(hltb)
-                                    .child(left_off)
-                                    .children(shots)
-                                    .children(overview)
-                                    .children(news)
-                                    .children(related)
-                                    .children(links),
+                                div().relative().w_full().children(seam_fade).child(
+                                    v_flex()
+                                        .relative()
+                                        .w_full()
+                                        .px_4()
+                                        .pt_3()
+                                        .pb_5()
+                                        .gap_3p5()
+                                        .when(action != PrimaryAction::ReadOnly, |col| {
+                                            col.child(primary)
+                                        })
+                                        .children(status)
+                                        .child(h_flex().w_full().justify_center().child(tools))
+                                        .child(tiles)
+                                        .children(achievements)
+                                        .children(hltb)
+                                        .child(left_off)
+                                        .children(shots)
+                                        .children(overview)
+                                        .children(news)
+                                        .children(related)
+                                        .children(links),
+                                ),
                             ),
                     )
                     .vertical_scrollbar(&self.scroll),

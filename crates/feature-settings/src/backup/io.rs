@@ -14,6 +14,19 @@ use crate::restore_paths::RestorePaths;
 
 use super::BackupPanel;
 
+/// Prefer mergeable data. Otherwise offer only the first available item
+/// before the user reviews the exact selection and confirms the operation.
+pub(super) fn recommended(p: super::BackupParts) -> super::BackupParts {
+    let fallback = !p.library && !p.playtime;
+    super::BackupParts {
+        settings: fallback && p.settings,
+        game_settings: fallback && !p.settings && p.game_settings,
+        installs: fallback && !p.settings && !p.game_settings && p.installs,
+        library: p.library,
+        playtime: p.playtime,
+    }
+}
+
 /// Read the backup at `path` and open the Restore modal dialog.
 pub(super) async fn load(
     view: WeakEntity<BackupPanel>,
@@ -28,7 +41,14 @@ pub(super) async fn load(
         return;
     }
     let read_path = path.clone();
-    let result = run_backend(cx, move |_| Backend::read_backup(&read_path)).await;
+    let result = run_backend(cx, move |_| {
+        let backup = Backend::read_backup(&read_path)?;
+        Ok((
+            backup,
+            irori_services_backups::backup_schedule::has_backup_art(&read_path),
+        ))
+    })
+    .await;
     if let Err(e) = view.update(cx, |this, cx| {
         this.loading_backup = false;
         cx.notify();
@@ -37,10 +57,14 @@ pub(super) async fn load(
         return;
     }
     match result {
-        Ok(backup) => {
+        Ok((backup, has_art)) => {
             if let Err(e) = view.update_in(cx, |this, window, cx| {
-                this.restore_parts = backup.parts();
-                this.restore_wine_prefixes = !cfg!(windows) && backup.has_wine_prefixes();
+                let available = backup.parts();
+                this.restore_parts = recommended(available);
+                this.has_art = has_art;
+                this.restore_art = !available.any() && has_art;
+                this.restore_wine_prefixes =
+                    !available.any() && !has_art && !cfg!(windows) && backup.has_wine_prefixes();
                 this.chosen = Some((path, backup));
                 this.paths = RestorePaths::default();
                 this.plan_paths(cx);

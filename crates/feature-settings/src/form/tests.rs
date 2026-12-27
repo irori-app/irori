@@ -1,3 +1,6 @@
+mod inspector;
+mod roundtrip;
+
 use irori_services::gpu_hide::Adapter;
 
 use super::ChoiceItem;
@@ -649,4 +652,367 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     assert!(!ms_vis.contains(&"targetExe"));
     assert!(!ms_vis.contains(&"launcherArgs"));
     assert!(!ms_vis.contains(&"iroriWorkingDir"));
+}
+
+#[gpui_kit::test]
+fn emulated_launch_excludes_pc_presets(cx: &mut gpui_kit::TestAppContext) {
+    use super::{FormTarget, SettingsForm};
+    let id = irori_core::GameId::new(irori_core::Runner::Emulation, "rom-launch");
+    let (_, form) = crate::ui_tests::open(cx, move |window, cx| {
+        SettingsForm::new(FormTarget::Game(id), window, cx)
+    });
+    cx.update(|cx| {
+        form.update(cx, |f, cx| {
+            f.set_sections(vec![crate::registry::FieldSection::Launch], cx)
+        });
+        let fields: Vec<_> = form.read(cx).visible_fields().map(|f| f.path).collect();
+        assert!(fields.contains(&"launcherArgs"));
+        for hidden in [
+            "panel.launchPresets",
+            "steamRuntime",
+            "targetExe",
+            "iroriSteamOverlay",
+        ] {
+            assert!(!fields.contains(&hidden));
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn fsr_sharpness_shows_effective_runtime_value_and_keeps_custom_settings(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use super::{FormTarget, SettingsForm};
+    use gpui_kit::AppContext as _;
+    use gpui_kit::component::IndexPath;
+    use irori_core::{GameId, Runner};
+    let id = GameId::new(Runner::Sideload, "fsr-test");
+    let game = id.clone();
+    let (handle, form) = crate::ui_tests::open(cx, move |w, cx| {
+        SettingsForm::new(FormTarget::Game(game), w, cx)
+    });
+    cx.update_window(handle, |_, w, cx| {
+        form.update(cx, |f, cx| {
+            f.write_for_test("enableFSR", true.into(), w, cx);
+            let selected = |f: &SettingsForm, cx: &gpui_kit::App| {
+                f.choices["maxSharpness"].read(cx).selected_index(cx)
+            };
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(1)));
+            assert!(
+                !irori_ui::backend(cx)
+                    .settings
+                    .overrides(&id)
+                    .is_overridden("maxSharpness")
+            );
+            f.write_for_test("maxSharpness", 4.into(), w, cx);
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(3)));
+            f.reset_for_test("maxSharpness", w, cx);
+            assert_eq!(selected(f, cx), Some(IndexPath::default().row(1)));
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn game_saves_restore_automation_keeps_cloud_and_other_overrides(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use crate::form::{FormTarget, SettingsForm};
+    use crate::registry::FieldSection;
+    use gpui_kit::VisualTestContext;
+    use irori_core::{GameId, Runner};
+    let id = GameId::new(Runner::Gog, "save-automation");
+    let target = id.clone();
+    let (window, form) = crate::ui_tests::open(cx, move |w, cx| {
+        let mut form = SettingsForm::new(FormTarget::Game(target), w, cx);
+        form.set_sections(vec![FieldSection::CloudSaves], cx);
+        form
+    });
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.update(|w, cx| {
+        form.update(cx, |form, cx| {
+            form.write(
+                "iroriLudusaviAutoBackup",
+                serde_json::json!(!form.bool_value("iroriLudusaviAutoBackup")),
+                w,
+                cx,
+            );
+            form.write(
+                "iroriLudusaviInterval",
+                serde_json::json!(if form.value("iroriLudusaviInterval")
+                    == Some(&serde_json::json!(15))
+                {
+                    60
+                } else {
+                    15
+                }),
+                w,
+                cx,
+            );
+            form.write(
+                "autoSyncSaves",
+                serde_json::json!(!form.bool_value("autoSyncSaves")),
+                w,
+                cx,
+            );
+            form.supports_cloud_saves = true;
+            form.offers_save_backups = true;
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let states = |cx: &gpui_kit::App| {
+        let o = irori_ui::backend(cx).settings.overrides(&id);
+        [
+            "iroriLudusaviAutoBackup",
+            "iroriLudusaviInterval",
+            "autoSyncSaves",
+        ]
+        .map(|key| o.is_overridden(key))
+    };
+    assert_eq!(vcx.read(states), [true, true, true]);
+    assert!(vcx.debug_bounds("row-iroriLudusaviInterval").is_some());
+    let hit = vcx
+        .debug_bounds("save-automation-defaults")
+        .expect("no direct way to restore both backup options")
+        .center();
+    vcx.simulate_click(hit, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(vcx.read(states), [false, false, true]);
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::path::Path;
+    use std::sync::{Arc, OnceLock};
+
+    use gpui_kit::{AppContext as _, WindowOptions};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, WineInstallation, WineKind,
+        async_trait,
+    };
+    use irori_services::Backend;
+    use irori_services_prefixes::{PrefixServiceExt as _, SettingSource};
+    use serde_json::json;
+
+    use super::{FormTarget, SettingsForm};
+
+    struct SharedPrefixStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for SharedPrefixStore {
+        fn runner(&self) -> Runner {
+            Runner::Sideload
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
+    let root = ROOT
+        .get_or_init(|| {
+            let r = tempfile::tempdir().expect("tempdir").keep();
+            Paths::init(Paths::under(&r));
+            r
+        })
+        .clone();
+
+    cx.executor().allow_parking();
+    let shared_pfx = root.join("SharedRPGs");
+    std::fs::create_dir_all(shared_pfx.join("drive_c")).expect("prefix dir");
+
+    let mk = |app: &str, title: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: app.into(),
+                title: title.into(),
+                is_installed: true,
+                platforms: vec![InstallPlatform::Windows],
+                install: Some(InstalledInfo {
+                    install_path: root.join(app).to_string_lossy().into_owned(),
+                    executable: format!("{app}.exe"),
+                    platform: InstallPlatform::Windows,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let skyrim = mk("skyrim_pfx_test", "Skyrim");
+    let fallout = mk("fallout_pfx_test", "Fallout");
+    let skyrim_id = skyrim.id();
+    let fallout_id = fallout.id();
+    let games = vec![skyrim, fallout];
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(SharedPrefixStore {
+            games: games.clone(),
+        }) as DynStore]
+    })
+    .expect("backend");
+    irori_services_prefixes::register(&backend);
+    let rt = backend.runtime();
+    assert!(rt.block_on(backend.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let proton_a = WineInstallation {
+        name: "GE-Proton-A".into(),
+        bin: "/opt/proton-a/proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let proton_b = WineInstallation {
+        name: "GE-Proton-B".into(),
+        bin: "/opt/proton-b/proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+
+    backend
+        .rename_prefix(&shared_pfx, "Bethesda")
+        .expect("rename");
+    rt.block_on(backend.update_prefix_settings(&shared_pfx, "useGameMode", Some(json!(true))))
+        .expect("prefix gamemode");
+    rt.block_on(backend.update_prefix_settings(
+        &shared_pfx,
+        "wineVersion",
+        Some(serde_json::to_value(&proton_a).unwrap()),
+    ))
+    .expect("prefix wine");
+    backend
+        .move_game_to_prefix(&skyrim_id, Some(shared_pfx.clone()))
+        .expect("move skyrim");
+    backend
+        .move_game_to_prefix(&fallout_id, Some(shared_pfx.clone()))
+        .expect("move fallout");
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+    });
+
+    let (win, form) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| SettingsForm::new(FormTarget::Game(skyrim_id.clone()), window, cx))
+        })
+        .expect("open window")
+    });
+
+    cx.read(|cx| {
+        let f = form.read(cx);
+        let prov = f.prefix_provenance.as_ref().expect("prefix provenance");
+        assert!(matches!(
+            prov.sources.get("useGameMode"),
+            Some(SettingSource::Prefix { prefix_name, .. }) if prefix_name == "Bethesda"
+        ));
+        assert!(
+            f.defaults.use_game_mode,
+            "reset base for game must inherit prefix value (true)"
+        );
+        assert!(f.shared_build_conflict.is_none());
+    });
+
+    // Overriding wineVersion on Skyrim inside a shared prefix triggers the shared-build warning.
+    cx.update_window(win, |_, window, cx| {
+        form.update(cx, |f, cx| {
+            f.write_for_test(
+                "wineVersion",
+                serde_json::to_value(&proton_b).unwrap(),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let conflict = form
+            .read(cx)
+            .shared_build_conflict
+            .as_ref()
+            .expect("shared build conflict warning must trigger");
+        assert_eq!(conflict.prefix_name, "Bethesda");
+        assert!(conflict.other_games.contains(&"Fallout".to_string()));
+    });
 }

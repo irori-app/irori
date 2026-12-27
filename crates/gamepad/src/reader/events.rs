@@ -11,9 +11,7 @@ use super::super::input::{
     AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
     SelectStartEvent,
 };
-use super::super::telemetry::{
-    CIRCULARITY_SECTORS, LivePadSnapshot, RumbleCommand, RumblePattern, button_bit,
-};
+use super::super::telemetry::{CIRCULARITY_SECTORS, RumbleCommand, RumblePattern, button_bit};
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
 use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
 use crate::{CAPTURE_CALIBRATED, CAPTURE_NONE};
@@ -33,6 +31,12 @@ pub(super) fn pulse_envelope_ticks(duration_ms: u32) -> (Ticks, Ticks) {
     (play_for, ramp)
 }
 
+#[inline]
+fn norm_axis(v: f32) -> f32 {
+    let clamped = v.clamp(-1.0, 1.0);
+    if clamped.abs() < 1e-4 { 0.0 } else { clamped }
+}
+
 impl Reader {
     pub(super) fn clear_telemetry_peaks(&mut self) {
         self.left_sectors = [0.0; CIRCULARITY_SECTORS];
@@ -40,13 +44,18 @@ impl Reader {
         self.stick_batch.clear();
     }
 
-    pub(super) fn finish_telemetry_batch(&mut self) {
+    pub(super) fn finish_telemetry_batch(&mut self, gilrs: &Gilrs) {
         if !self.shared.telemetry.is_active() {
             self.stick_batch.clear();
             return;
         }
         self.stick_batch
             .flush(&mut self.left_sectors, &mut self.right_sectors);
+        if self.live_dirty
+            && let Some(id) = self.live_pad_id
+        {
+            self.sync_live_snapshot_from_pad(id, gilrs);
+        }
         self.live_snap.left_sectors = self.left_sectors;
         self.live_snap.right_sectors = self.right_sectors;
         self.live_snap.reset_epoch = self.live_reset_epoch;
@@ -65,10 +74,6 @@ impl Reader {
             return;
         };
         let pad = gilrs.gamepad(id);
-        let norm_axis = |v: f32| -> f32 {
-            let clamped = v.clamp(-1.0, 1.0);
-            if clamped.abs() < 1e-4 { 0.0 } else { clamped }
-        };
         let lx = norm_axis(pad.value(Axis::LeftStickX));
         // gilrs reports Y up-positive; invert for screen coordinates (down-positive).
         let ly = norm_axis(-pad.value(Axis::LeftStickY));
@@ -118,20 +123,20 @@ impl Reader {
             mask |= button_bit(PadButton::RightTrigger);
         }
 
-        self.live_snap = LivePadSnapshot {
-            identity: device.identity.clone(),
-            kind: device.kind,
-            left_stick: (lx, ly),
-            right_stick: (rx, ry),
-            left_sectors: self.left_sectors,
-            right_sectors: self.right_sectors,
-            reset_epoch: self.live_reset_epoch,
-            left_trigger: lt.clamp(0.0, 1.0),
-            right_trigger: rt.clamp(0.0, 1.0),
-            pressed_mask: mask,
-            polling_hz: self.polling_meter.hz(),
-            rumble_supported: pad.is_ff_supported(),
-        };
+        if self.live_snap.identity != device.identity {
+            self.live_snap.identity = device.identity.clone();
+        }
+        self.live_snap.kind = device.kind;
+        self.live_snap.left_stick = (lx, ly);
+        self.live_snap.right_stick = (rx, ry);
+        self.live_snap.left_sectors = self.left_sectors;
+        self.live_snap.right_sectors = self.right_sectors;
+        self.live_snap.reset_epoch = self.live_reset_epoch;
+        self.live_snap.left_trigger = lt.clamp(0.0, 1.0);
+        self.live_snap.right_trigger = rt.clamp(0.0, 1.0);
+        self.live_snap.pressed_mask = mask;
+        self.live_snap.polling_hz = self.polling_meter.hz();
+        self.live_snap.rumble_supported = pad.is_ff_supported();
         self.live_dirty = true;
     }
 
@@ -154,20 +159,34 @@ impl Reader {
                 | EventType::ButtonPressed(_, _)
                 | EventType::ButtonReleased(_, _)
         ) {
+            if self.live_pad_id != Some(event.id) {
+                self.live_pad_id = Some(event.id);
+                self.polling_meter.reset();
+                self.clear_telemetry_peaks();
+            }
             if let Ok(dur) = event.time.duration_since(UNIX_EPOCH) {
                 self.polling_meter.record(dur.as_nanos() as u64);
             } else if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
                 self.polling_meter.record(dur.as_nanos() as u64);
             }
-            self.sync_live_snapshot_from_pad(event.id, gilrs);
+            let pad = gilrs.gamepad(event.id);
+            let left_stick = (
+                norm_axis(pad.value(Axis::LeftStickX)),
+                norm_axis(-pad.value(Axis::LeftStickY)),
+            );
+            let right_stick = (
+                norm_axis(pad.value(Axis::RightStickX)),
+                norm_axis(-pad.value(Axis::RightStickY)),
+            );
             self.stick_batch.push(
                 usize::from(event.id),
                 event.time,
-                self.live_snap.left_stick,
-                self.live_snap.right_stick,
+                left_stick,
+                right_stick,
                 &mut self.left_sectors,
                 &mut self.right_sectors,
             );
+            self.live_dirty = true;
         }
     }
 
@@ -389,7 +408,16 @@ impl Reader {
         }
     }
 
-    pub(super) fn handle(&mut self, id: GamepadId, event: EventType, gilrs: &Gilrs) {
+    pub(super) fn handle(&mut self, ev: gilrs::Event, gilrs: &Gilrs) {
+        let (id, event) = (ev.id, ev.event);
+        #[cfg(target_os = "linux")]
+        if self.filter_mirror_event(&ev)
+            || self.filter_guide_event(&ev, gilrs)
+            || (!matches!(event, EventType::Connected | EventType::Disconnected)
+                && self.filter_capture(&ev, gilrs))
+        {
+            return;
+        }
         // A Guide whose release may have gone elsewhere is let go (see
         // `GuideTap`): the focus moved, or controllers came or went.
         let focus = self.shared.focus_changes.load(Ordering::Relaxed);
@@ -405,13 +433,11 @@ impl Reader {
         }
         match event {
             EventType::Connected | EventType::Disconnected => {
-                self.guide.reset();
-                for chord in self.select_start.values_mut() {
-                    chord.reset();
-                }
+                self.guide.forget(usize::from(id));
+                self.select_start.remove(&id);
                 self.refresh_devices(gilrs);
             }
-            EventType::ButtonPressed(button, _) => {
+            EventType::ButtonPressed(button, code) => {
                 // Triggers are handled exclusively via `EventType::ButtonChanged`
                 // (gilrs always emits `ButtonChanged` for both digital 1.0/0.0 and
                 // analog values; ignoring `ButtonPressed`/`ButtonReleased` avoids
@@ -433,7 +459,7 @@ impl Reader {
                     let fixed = face_fix(raw, device.swap_north_west);
                     (fixed, device.kind, device.identity.clone())
                 };
-                self.handle_button_pressed(id, button, kind, identity);
+                self.handle_button_pressed(id, button, kind, identity, (gilrs, code));
             }
             EventType::ButtonReleased(button, _) => {
                 if matches!(button, Button::LeftTrigger2 | Button::RightTrigger2) {
@@ -446,6 +472,9 @@ impl Reader {
                     let Some(device) = self.devices.get_mut(&id) else {
                         return;
                     };
+                    if device.ignored {
+                        return;
+                    }
                     let fixed = face_fix(raw, device.swap_north_west);
                     (fixed, device.kind, device.identity.clone())
                 };
@@ -477,7 +506,7 @@ impl Reader {
                 };
                 if let Some((pressed, kind, identity)) = transition {
                     if pressed {
-                        self.handle_button_pressed(id, raw, kind, identity);
+                        self.handle_button_pressed(id, raw, kind, identity, (gilrs, code));
                     } else {
                         self.handle_button_released(id, raw, kind, &identity);
                     }
@@ -516,6 +545,28 @@ impl Reader {
                     }
                 }
             }
+            EventType::AxisChanged(axis @ (Axis::RightStickX | Axis::RightStickY), value, _) => {
+                let (x, y, kind) = {
+                    let Some(device) = self.devices.get_mut(&id) else {
+                        return;
+                    };
+                    if device.ignored {
+                        return;
+                    }
+                    if axis == Axis::RightStickX {
+                        device.right_stick_x = value;
+                    } else {
+                        device.right_stick_y = value;
+                    }
+                    (device.right_stick_x, device.right_stick_y, device.kind)
+                };
+                if self.shared.capturing.load(Ordering::Acquire) == CAPTURE_NONE && self.enabled() {
+                    self.right_scroll
+                        .update(usize::from(id), x, y, kind, Instant::now());
+                } else {
+                    self.right_scroll.reset();
+                }
+            }
             _ => {}
         }
     }
@@ -526,6 +577,7 @@ impl Reader {
         raw_button: PadButton,
         kind: ControllerKind,
         identity: PadIdentity,
+        _source: (&Gilrs, gilrs::ev::Code),
     ) {
         let capture_mode = self.shared.capturing.load(Ordering::Acquire);
         if capture_mode != CAPTURE_NONE {
@@ -535,6 +587,7 @@ impl Reader {
                 raw_button
             };
             self.repeater.reset();
+            self.right_scroll.reset();
             self.guide.reset();
             for chord in self.select_start.values_mut() {
                 chord.reset();
@@ -556,6 +609,32 @@ impl Reader {
             return;
         }
         let button = super::super::bindings::translate_physical(raw_button, &identity);
+        let now = Instant::now();
+        let input = super::super::bindings::input(button, kind);
+        #[cfg(target_os = "linux")]
+        if !self.guide_edge(id, button, true) {
+            return;
+        }
+        if input == Some(GamepadInput::Guide) {
+            self.guide.press(usize::from(id), now);
+            #[cfg(target_os = "linux")]
+            self.grab_guide(id, _source, now);
+            return;
+        }
+        // Match calibrated physical buttons before navigation or hold
+        // shortcuts, including buttons with no assigned navigation job.
+        if let Some(chord) = Chord::of(button, self.shared.chords())
+            && self.guide.chord(usize::from(id), now)
+        {
+            #[cfg(target_os = "linux")]
+            if self.guide_chord(id, kind, chord, now) {
+                return;
+            }
+            if self.enabled() {
+                self.send_for(id, Message::Chord(chord));
+            }
+            return;
+        }
         if matches!(button, PadButton::Select | PadButton::Start)
             && self
                 .select_start
@@ -569,14 +648,13 @@ impl Reader {
                 self.send_hold(HoldEvent::Cancelled);
             }
             if self.enabled() {
-                let _ = self.tx.unbounded_send(Message::BackStart);
+                self.send_for(id, Message::BackStart);
             }
             return;
         }
-        // `None`: the user gave this button no job (or it is a trigger / stick click).
-        let input = super::super::bindings::input(button, kind);
-        if input == Some(GamepadInput::Guide) {
-            self.guide.press(usize::from(id), Instant::now());
+        #[cfg(target_os = "linux")]
+        if self.local_capture() && matches!(button, PadButton::Select | PadButton::Start) {
+            // While grabbed, only a release without the partner is a tap.
             return;
         }
         // The button that opens Big Picture when held: its own input
@@ -588,17 +666,6 @@ impl Reader {
             self.hold.press(usize::from(id), Instant::now(), duration);
             self.holding = Some(button);
             self.send_hold(HoldEvent::Started(duration));
-            return;
-        }
-        // A chord with Guide held (clip, screenshot, moment, volume), even
-        // while a game has focus or if the button has no UI navigation job.
-        let chords = self.shared.chords();
-        if let Some(chord) = Chord::of(button, chords)
-            && self.guide.chord(usize::from(id), Instant::now())
-        {
-            if self.enabled() {
-                let _ = self.tx.unbounded_send(Message::Chord(chord));
-            }
             return;
         }
         let Some(input) = input else {
@@ -615,15 +682,28 @@ impl Reader {
         identity: &PadIdentity,
     ) {
         let button = super::super::bindings::translate_physical(raw_button, identity);
-        if matches!(button, PadButton::Select | PadButton::Start)
-            && self
+        #[cfg(target_os = "linux")]
+        if !self.guide_edge(id, button, false) {
+            return;
+        }
+        if matches!(button, PadButton::Select | PadButton::Start) {
+            let event = self
                 .select_start
                 .entry(id)
                 .or_default()
-                .update(button, false)
-                == SelectStartEvent::SwallowRelease
-        {
-            return;
+                .update(button, false);
+            if event == SelectStartEvent::SwallowRelease {
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            if self.local_capture() {
+                if let SelectStartEvent::SingleTap(tap) = event
+                    && let Some(input) = crate::bindings::input(tap, kind)
+                {
+                    self.press(id, Source::DPad, input);
+                }
+                return;
+            }
         }
         let input = super::super::bindings::input(button, kind);
         let capturing = self.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE;
@@ -661,6 +741,10 @@ impl Reader {
                 self.guide.reset();
             }
             Some(GamepadInput::Guide) if self.guide.release(usize::from(id), Instant::now()) => {
+                #[cfg(target_os = "linux")]
+                if self.dispatch_guide(id, kind, None) {
+                    return;
+                }
                 self.press(id, Source::DPad, GamepadInput::Guide);
             }
             Some(GamepadInput::Guide) => {}
@@ -681,9 +765,9 @@ impl Reader {
             self.held.retain(|h| !(h.0 == id && h.1 == source));
             self.held.push((id, source, input));
             let input = self.repeater.press(input, now);
-            self.emit(input, kind);
+            self.emit(id, input, kind);
         } else {
-            self.emit(input, kind);
+            self.emit(id, input, kind);
         }
     }
 

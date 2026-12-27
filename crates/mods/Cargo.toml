@@ -21,6 +21,7 @@ futures.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true

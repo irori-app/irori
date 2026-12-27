@@ -11,4 +11,5 @@
 pub mod content_length_rpc;
 pub mod multiplex;
 pub mod ndjson;
+#[cfg(feature = "supervisor")]
 pub mod supervisor;

@@ -433,13 +433,13 @@ fn append_open_and_edit_submenus(
                 false,
                 crate::links::open_links_dialog,
             ))
-            .item(
-                PopupMenuItem::new(t("game.menu.detail_rows"))
-                    .icon(IconName::Settings2)
-                    .on_click(|_, window, cx| {
-                        crate::detail_rows::open_detail_rows_dialog(window, cx)
-                    }),
-            );
+            .item(id_item_owned(
+                &ctx.id,
+                t("game.menu.detail_rows"),
+                IconName::Settings2,
+                false,
+                crate::detail_rows::open_game_detail_rows_dialog,
+            ));
     }
     let pinned = {
         let lib = irori_ui::models(cx).library.read(cx);
@@ -475,7 +475,9 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
         menu = menu.separator().item(item);
         has_danger = true;
     }
-    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer) {
+    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer)
+        || helpers::offers_store_remove(&ctx.id, &ctx.game, ctx.flags.viewer)
+    {
         if !has_danger {
             menu = menu.separator();
         }
@@ -487,7 +489,7 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
                 !ctx.flags.idle,
             )
             .on_click(move |_, window, cx| {
-                manage::open_remove_romm_dialog((*i).clone(), window, cx)
+                manage::open_remove_from_library_dialog((*i).clone(), window, cx)
             }),
         );
     }

@@ -14,7 +14,72 @@ use super::{
 
 const NM_SERVICE: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+const NM_AP_IFACE: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const DBUS_PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 const NM_DEVICE_TYPE_WIFI: u32 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AccessPointInfo {
+    ssid: String,
+    strength: u8,
+    freq: u32,
+    flags: u32,
+    wpa_flags: u32,
+    rsn_flags: u32,
+}
+
+fn parse_ap_props(props: &HashMap<String, OwnedValue>) -> Option<AccessPointInfo> {
+    let ssid_bytes = props
+        .get("Ssid")
+        .and_then(|v| Vec::<u8>::try_from(v.clone()).ok())?;
+    let ssid = String::from_utf8_lossy(&ssid_bytes).trim().to_string();
+    if ssid.is_empty() {
+        return None;
+    }
+    let strength = props
+        .get("Strength")
+        .and_then(|v| u8::try_from(v).ok())
+        .unwrap_or(0);
+    let freq = props
+        .get("Frequency")
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0);
+    let flags = props
+        .get("Flags")
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0);
+    let wpa_flags = props
+        .get("WpaFlags")
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0);
+    let rsn_flags = props
+        .get("RsnFlags")
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0);
+    Some(AccessPointInfo {
+        ssid,
+        strength,
+        freq,
+        flags,
+        wpa_flags,
+        rsn_flags,
+    })
+}
+
+async fn fetch_ap_info(bus: &Connection, ap_path: &OwnedObjectPath) -> Option<AccessPointInfo> {
+    let reply = bus
+        .call_method(
+            Some(NM_SERVICE),
+            ap_path.as_ref(),
+            Some(DBUS_PROPS_IFACE),
+            "GetAll",
+            &(NM_AP_IFACE,),
+        )
+        .await
+        .ok()?;
+    let props: HashMap<String, OwnedValue> = reply.body().deserialize().ok()?;
+    parse_ap_props(&props)
+}
 
 async fn system_bus() -> Result<Connection> {
     Connection::system()
@@ -135,37 +200,21 @@ async fn status_inner() -> Result<WifiStatus> {
         .await
         .unwrap_or_default();
 
+    let ap_infos =
+        futures::future::join_all(aps.iter().map(|ap_path| fetch_ap_info(&bus, ap_path))).await;
+
     let mut active_ssid = None;
     let mut networks = Vec::with_capacity(aps.len());
-    for ap_path in aps {
-        let Ok(ap) = Proxy::new(
-            &bus,
-            NM_SERVICE,
-            ap_path.clone(),
-            "org.freedesktop.NetworkManager.AccessPoint",
-        )
-        .await
-        else {
+    for (ap_path, info) in aps.into_iter().zip(ap_infos) {
+        let Some(info) = info else {
             continue;
         };
-        let Ok(ssid_bytes): Result<Vec<u8>, _> = ap.get_property("Ssid").await else {
-            continue;
-        };
-        let ssid = String::from_utf8_lossy(&ssid_bytes).trim().to_string();
-        if ssid.is_empty() {
-            continue;
-        }
-        let strength: u8 = ap.get_property("Strength").await.unwrap_or(0);
-        let freq: u32 = ap.get_property("Frequency").await.unwrap_or(0);
-        let flags: u32 = ap.get_property("Flags").await.unwrap_or(0);
-        let wpa_flags: u32 = ap.get_property("WpaFlags").await.unwrap_or(0);
-        let rsn_flags: u32 = ap.get_property("RsnFlags").await.unwrap_or(0);
-        let secured = (flags & 0x1) != 0 || wpa_flags != 0 || rsn_flags != 0;
+        let secured = (info.flags & 0x1) != 0 || info.wpa_flags != 0 || info.rsn_flags != 0;
         let security = if !secured {
             "Open"
-        } else if (rsn_flags & 0x400) != 0 {
+        } else if (info.rsn_flags & 0x400) != 0 {
             "WPA3"
-        } else if rsn_flags != 0 {
+        } else if info.rsn_flags != 0 {
             "WPA2"
         } else {
             "WPA"
@@ -173,15 +222,16 @@ async fn status_inner() -> Result<WifiStatus> {
         .to_string();
         let connected = active_ap.as_ref() == Some(&ap_path);
         if connected {
-            active_ssid = Some(ssid.clone());
+            active_ssid = Some(info.ssid.clone());
         }
+        let known_ap = known.contains(&info.ssid) || connected;
         networks.push(WifiNetwork {
-            known: known.contains(&ssid) || connected,
-            ssid,
-            signal_percent: strength.min(100),
+            known: known_ap,
+            ssid: info.ssid,
+            signal_percent: info.strength.min(100),
             secured,
             security,
-            band: band_from_freq_mhz(freq).to_string(),
+            band: band_from_freq_mhz(info.freq).to_string(),
             connected,
         });
     }
@@ -237,28 +287,18 @@ async fn find_best_ap(
     .await
     .ok()?;
     let aps: Vec<OwnedObjectPath> = wifi.call("GetAllAccessPoints", &()).await.ok()?;
+    let ap_infos =
+        futures::future::join_all(aps.iter().map(|ap_path| fetch_ap_info(bus, ap_path))).await;
     let mut best: Option<(OwnedObjectPath, u8, u32)> = None;
-    for ap_path in aps {
-        let Ok(ap) = Proxy::new(
-            bus,
-            NM_SERVICE,
-            ap_path.clone(),
-            "org.freedesktop.NetworkManager.AccessPoint",
-        )
-        .await
-        else {
+    for (ap_path, info) in aps.into_iter().zip(ap_infos) {
+        let Some(info) = info else {
             continue;
         };
-        let Ok(ssid_bytes): Result<Vec<u8>, _> = ap.get_property("Ssid").await else {
-            continue;
-        };
-        if String::from_utf8_lossy(&ssid_bytes).trim() != target_ssid {
+        if info.ssid != target_ssid {
             continue;
         }
-        let strength: u8 = ap.get_property("Strength").await.unwrap_or(0);
-        let rsn_flags: u32 = ap.get_property("RsnFlags").await.unwrap_or(0);
-        if best.as_ref().is_none_or(|(_, s, _)| strength > *s) {
-            best = Some((ap_path, strength, rsn_flags));
+        if best.as_ref().is_none_or(|(_, s, _)| info.strength > *s) {
+            best = Some((ap_path, info.strength, info.rsn_flags));
         }
     }
     best.map(|(p, _, rsn)| (p, rsn))
@@ -436,4 +476,36 @@ pub(super) async fn forget(ssid: &str) -> Result<()> {
 
 pub(super) async fn open_settings() -> Result<()> {
     bail!(WifiFailure::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ap_props_extracts_all_fields_and_rejects_empty_ssid() {
+        let mut props: HashMap<String, OwnedValue> = HashMap::new();
+        props.insert(
+            "Ssid".into(),
+            Value::from(b"Irori-5G".to_vec()).try_into().unwrap(),
+        );
+        props.insert("Strength".into(), Value::from(82u8).try_into().unwrap());
+        props.insert("Frequency".into(), Value::from(5180u32).try_into().unwrap());
+        props.insert("Flags".into(), Value::from(1u32).try_into().unwrap());
+        props.insert("WpaFlags".into(), Value::from(0u32).try_into().unwrap());
+        props.insert("RsnFlags".into(), Value::from(0x400u32).try_into().unwrap());
+        let parsed = parse_ap_props(&props).expect("valid AP props should parse");
+        assert_eq!(parsed.ssid, "Irori-5G");
+        assert_eq!(parsed.strength, 82);
+        assert_eq!(parsed.freq, 5180);
+        assert_eq!(parsed.flags, 1);
+        assert_eq!(parsed.wpa_flags, 0);
+        assert_eq!(parsed.rsn_flags, 0x400);
+
+        props.insert(
+            "Ssid".into(),
+            Value::from(b"   ".to_vec()).try_into().unwrap(),
+        );
+        assert_eq!(parse_ap_props(&props), None);
+    }
 }

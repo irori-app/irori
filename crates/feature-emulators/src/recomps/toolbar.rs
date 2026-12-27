@@ -14,14 +14,17 @@ use irori_ui::store_ports::recomp::CatalogEntry;
 use irori_ui::theme::UiColors;
 
 use crate::common::{
-    cap_btn, cap_btn_xs, cap_icon_btn, capsule_input, notify_success, row_between, segmented_pill,
-    segmented_track, status_banner_card, tonal_pill_surface, wrapped_tooltip,
+    cap_btn, cap_btn_xs, cap_icon_btn, capsule_input, notify_success, row_between,
+    status_banner_card, tonal_pill_surface, wrapped_tooltip,
 };
+
+use std::rc::Rc;
 
 use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
+use super::import_dialog::open_external_import_dialog;
 use super::query::{FilterState, ShowcaseKind, StoreSnapshot, filter_and_sort, is_console_entry};
-use super::{FEATURED_DEFAULT_VISIBLE, FEATURED_LIMIT, PAGE, RecompsSection};
+use super::{FEATURED_LIMIT, PAGE, RecompsSection, recomp_store};
 
 /// Monospace count pill embedded inside filter chips (toolbar & popovers).
 pub(super) fn count_chip(count: usize, bg: Hsla, cx: &App) -> Div {
@@ -35,11 +38,52 @@ pub(super) fn count_chip(count: usize, bg: Hsla, cx: &App) -> Div {
 }
 
 impl RecompsSection {
-    /// Trailing Row 1 hub controls (`ROM folders` pill + icon-only `Refresh`).
+    /// Trailing Row 1 hub controls (`Import` when detected, `ROM folders` pill + icon-only `Refresh`).
     pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
-        let reloading = entity.read(cx).reloading;
+        let state = entity.read(cx);
+        let reloading = state.reloading;
+        let external_count = state.external_recomps.len();
         let weak = entity.downgrade();
-        vec![
+        let mut actions = Vec::new();
+        if external_count > 0 {
+            let weak_imp = weak.clone();
+            actions.push(
+                cap_btn(
+                    "recomp-import-btn",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::Download),
+                    t_args(
+                        "manage.recomps.action.import_external",
+                        &[("count", &external_count.to_string())],
+                    ),
+                    move |_, w, cx| {
+                        let Ok(external) =
+                            weak_imp.read_with(cx, |s, _| s.external_recomps.clone())
+                        else {
+                            return;
+                        };
+                        if external.is_empty() {
+                            return;
+                        }
+                        let w_done = weak_imp.clone();
+                        open_external_import_dialog(
+                            external,
+                            Rc::new(move |w, cx| {
+                                if let Err(e) = w_done.update(cx, |this, cx| {
+                                    this.schedule_copy_scan(w, cx);
+                                }) {
+                                    tracing::debug!("recomps section dropped before rescan: {e:#}");
+                                }
+                            }),
+                            w,
+                            cx,
+                        );
+                    },
+                )
+                .into_any_element(),
+            );
+        }
+        actions.push(
             cap_btn(
                 "recomp-folders-btn",
                 CapsuleBtnVariant::Outline,
@@ -48,6 +92,8 @@ impl RecompsSection {
                 |_, w, cx| open_recomp_folders_dialog(w, cx),
             )
             .into_any_element(),
+        );
+        actions.push(
             CapsuleBtn {
                 compact: false,
                 loading: reloading,
@@ -62,7 +108,8 @@ impl RecompsSection {
                 )
             }
             .into_any_element(),
-        ]
+        );
+        actions
     }
 
     /// Compact single-row pinned command bar sitting above the catalog list.
@@ -80,16 +127,6 @@ impl RecompsSection {
             .text_color(c.muted)
             .into_any_element();
 
-        let pc_selected = !self.coming_soon_only
-            && self
-                .selected_origin
-                .as_deref()
-                .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
-        let all_active =
-            !self.coming_soon_only && !self.consoles_only && self.selected_origin.is_none();
-        let consoles_active =
-            !self.coming_soon_only && self.consoles_only && self.selected_origin.is_none();
-        let soon_count = self.soon_groups.len();
         let show_in_library = ready_count > 0 || self.ready_only;
         let fav_tip = t("manage.recomps.filter.favorites");
         let chip_bg = |active: bool, tone: Hsla| {
@@ -112,55 +149,6 @@ impl RecompsSection {
                 window,
                 cx,
             )))
-            .child(
-                segmented_track(cx)
-                    .id("recomp-scope")
-                    .child(
-                        segmented_pill("recomp-scope-all", all_active, c.primary, cx)
-                            .debug_selector(|| "recomp-scope-all".to_string())
-                            .child(t("manage.recomps.scope.all"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_scope(false, false, true, cx);
-                            })),
-                    )
-                    .child(
-                        segmented_pill("recomp-scope-consoles", consoles_active, c.primary, cx)
-                            .debug_selector(|| "recomp-scope-consoles".to_string())
-                            .child(Icon::new(IconName::Gamepad2).xsmall())
-                            .child(t("manage.recomps.scope.consoles"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_scope(true, false, true, cx);
-                            })),
-                    )
-                    .child(
-                        segmented_pill("recomp-scope-pc", pc_selected, c.primary, cx)
-                            .debug_selector(|| "recomp-scope-pc".to_string())
-                            .child(Icon::new(IconName::Monitor).xsmall())
-                            .child(t("manage.recomps.scope.pc"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_origin(Some("pc".to_string()), cx);
-                            })),
-                    )
-                    .when(soon_count > 0, |track| {
-                        track.child(
-                            segmented_pill(
-                                "recomp-scope-soon",
-                                self.coming_soon_only,
-                                c.warning,
-                                cx,
-                            )
-                            .debug_selector(|| "recomp-scope-soon".to_string())
-                            .child(Icon::new(IconName::Clock).xsmall())
-                            .child(t_args(
-                                "manage.recomps.scope.coming_soon",
-                                &[("count", &soon_count.to_string())],
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_scope(false, true, false, cx);
-                            })),
-                        )
-                    }),
-            )
             .when(show_in_library, |row| {
                 row.child(
                     tonal_pill_surface("recomp-filter-library", self.ready_only, c.success, cx)
@@ -213,7 +201,7 @@ impl RecompsSection {
                     cx.notify();
                 }))
             })
-            .child(self.render_filters_popover(cx))
+            .child(self.render_filters_button(cx))
             .when(active_filters, |row| {
                 row.child(CapsuleBtn {
                     debug_id: Some("recomp-clear-filters-bar".into()),
@@ -242,6 +230,135 @@ impl RecompsSection {
                     .child(self.render_layout_popover(cx)),
             )
             .into_any_element()
+    }
+
+    /// Non-blocking banner when one catalog feed failed while the other loaded.
+    pub(super) fn render_catalog_warnings_banner(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let first = self.catalog_warnings.first()?;
+        let c = UiColors::of(cx);
+        let msg = t_args(
+            "manage.recomps.warning.partial_feed",
+            &[("source", first.source.label()), ("error", &first.message)],
+        );
+        Some(status_banner_card(
+            "recomp-catalog-warning-banner",
+            IconName::TriangleAlert,
+            c.warning,
+            None,
+            msg,
+            None,
+            cx,
+        ))
+    }
+
+    /// 1-click banner offering to import recomps installed by RecompLauncher or Quiver Launcher.
+    pub(super) fn render_external_import_banner(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.external_banner_dismissed {
+            return None;
+        }
+        let (mut count, mut has_rl, mut has_q) = (0usize, false, false);
+        for item in self.external_recomps.iter().filter(|e| !e.dismissed) {
+            count += 1;
+            match item.launcher {
+                irori_ui::store_ports::recomp::CatalogSource::RecompLauncher => has_rl = true,
+                irori_ui::store_ports::recomp::CatalogSource::Quiver => has_q = true,
+            }
+        }
+        if count == 0 {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let launchers = match (has_rl, has_q) {
+            (true, true) => "RecompLauncher & Quiver",
+            (true, false) => "RecompLauncher",
+            _ => "Quiver",
+        };
+        let msg = if count == 1 {
+            t_args(
+                "manage.recomps.import.banner_one",
+                &[("launcher", launchers)],
+            )
+        } else {
+            t_args(
+                "manage.recomps.import.banner_other",
+                &[("count", &count.to_string()), ("launcher", launchers)],
+            )
+        };
+        let weak = cx.entity().downgrade();
+        let trailing = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(cap_btn_xs(
+                "recomp-ext-banner-import",
+                CapsuleBtnVariant::Primary,
+                Some(IconName::Download),
+                t("manage.recomps.import.banner_cta"),
+                move |_, window, cx| {
+                    let Ok(all_items) = weak.read_with(cx, |s, _| s.external_recomps.clone())
+                    else {
+                        return;
+                    };
+                    let w_done = weak.clone();
+                    open_external_import_dialog(
+                        all_items,
+                        Rc::new(move |w, cx| {
+                            if let Err(e) = w_done.update(cx, |this, cx| {
+                                this.schedule_copy_scan(w, cx);
+                            }) {
+                                tracing::debug!("recomps section dropped before rescan: {e:#}");
+                            }
+                        }),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+            .child(cap_icon_btn(
+                "recomp-ext-banner-dismiss",
+                Size::XSmall,
+                IconName::X,
+                t("manage.recomps.banner.dismiss"),
+                cx.listener(|this, _, _, cx| {
+                    this.external_banner_dismissed = true;
+                    let mut dismiss_keys = Vec::new();
+                    for item in &mut this.external_recomps {
+                        if !item.dismissed {
+                            item.dismissed = true;
+                            dismiss_keys.push(item.key.clone());
+                        }
+                    }
+                    if !dismiss_keys.is_empty()
+                        && let Some(store) = recomp_store(cx)
+                    {
+                        irori_ui::run(cx, async move {
+                            if let Err(e) = store.dismiss_external_recomps(dismiss_keys).await {
+                                tracing::warn!("dismissing external recomps: {e:#}");
+                            }
+                            Ok(())
+                        })
+                        .detach();
+                    }
+                    cx.notify();
+                }),
+            ))
+            .into_any_element();
+
+        Some(status_banner_card(
+            "recomp-external-import-banner",
+            IconName::FolderOpen,
+            c.info,
+            None,
+            msg,
+            Some(trailing),
+            cx,
+        ))
     }
 
     /// 1-click multi-disk ROM discovery banner.
@@ -333,14 +450,6 @@ impl RecompsSection {
             ),
             ShowcaseKind::Popular => (c.primary, t("manage.recomps.section.popular")),
         };
-        let toggle_label = if self.featured_expanded {
-            t("manage.recomps.featured.show_less")
-        } else {
-            t_args(
-                "manage.recomps.featured.show_all",
-                &[("count", &featured_total.to_string())],
-            )
-        };
         row_between()
             .gap_3()
             .child(
@@ -356,31 +465,15 @@ impl RecompsSection {
                     )
                     .child(SectionTitle::new(heading)),
             )
-            .when(featured_total > FEATURED_DEFAULT_VISIBLE, |row| {
-                row.child(CapsuleBtn {
-                    debug_id: Some("recomp-featured-toggle".into()),
-                    ..cap_btn_xs(
-                        "recomp-featured-toggle",
-                        CapsuleBtnVariant::Ghost,
-                        None,
-                        toggle_label,
-                        cx.listener(|this, _, _, cx| {
-                            this.featured_expanded = !this.featured_expanded;
-                            cx.notify();
-                        }),
-                    )
-                })
-            })
             .into_any_element()
     }
 
     pub(super) fn has_active_filters(&self) -> bool {
         !self.query.trim().is_empty()
-            || self.selected_origin.is_some()
+            || !self.selected_origins.is_empty()
             || self.native_only
             || self.ready_only
             || self.favorites_only
-            || self.consoles_only
             || self.coming_soon_only
     }
 
@@ -389,50 +482,13 @@ impl RecompsSection {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self._search_debounce = None;
         self.query.clear();
-        self.selected_origin = None;
+        self.selected_origins.clear();
         self.native_only = false;
         self.ready_only = false;
         self.favorites_only = false;
-        self.consoles_only = false;
         self.coming_soon_only = false;
         self.visible = PAGE;
         self.persist_prefs(cx);
-        cx.notify();
-    }
-
-    fn select_scope(
-        &mut self,
-        consoles_only: bool,
-        coming_soon_only: bool,
-        persist: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.consoles_only = consoles_only;
-        self.coming_soon_only = coming_soon_only;
-        if coming_soon_only {
-            self.ready_only = false;
-        }
-        self.selected_origin = None;
-        self.visible = PAGE;
-        if persist {
-            self.persist_prefs(cx);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn select_origin(&mut self, origin: Option<String>, cx: &mut Context<Self>) {
-        let is_pc = origin
-            .as_deref()
-            .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
-        if is_pc && self.consoles_only {
-            self.consoles_only = false;
-            self.persist_prefs(cx);
-        }
-        if is_pc {
-            self.coming_soon_only = false;
-        }
-        self.selected_origin = origin;
-        self.visible = PAGE;
         cx.notify();
     }
 
@@ -453,11 +509,10 @@ impl RecompsSection {
             &self.groups
         };
         let filter = FilterState {
-            selected_origin: self.selected_origin.as_deref(),
+            selected_origins: &self.selected_origins,
             query: &self.query,
             sort: self.sort,
             native_only: !self.coming_soon_only && self.native_only,
-            consoles_only: !self.coming_soon_only && self.consoles_only,
         };
         let mut out = filter_and_sort(source, &self.origin_names, &filter);
         if self.ready_only && !self.coming_soon_only {
@@ -515,25 +570,32 @@ impl RecompsSection {
     }
 }
 
-/// Catalog section header with a subtle attribution link to RecompLauncher.
+/// Catalog section header with subtle attribution links to RecompLauncher and Quiver.
 pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
-    let url = irori_ui::models(cx)
-        .settings
-        .read(cx)
-        .app
-        .recomps_catalog_url
-        .trim()
-        .to_owned();
-    let is_default = url.is_empty()
-        || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL);
-    let credit = is_default.then(|| {
-        cap_btn_xs(
-            "recomp-catalog-credit",
-            CapsuleBtnVariant::Ghost,
-            Some(IconName::ExternalLink),
-            t("manage.recomps.catalog_credit"),
-            |_, _, cx| cx.open_url("https://recomplauncher.com"),
-        )
+    let is_default = {
+        let settings = irori_ui::models(cx).settings.read(cx);
+        let url = settings.app.recomps_catalog_url.trim();
+        url.is_empty()
+            || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL)
+    };
+    let credits = is_default.then(|| {
+        h_flex()
+            .items_center()
+            .gap_1()
+            .child(cap_btn_xs(
+                "recomp-catalog-credit",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::ExternalLink),
+                t("manage.recomps.catalog_credit"),
+                |_, _, cx| cx.open_url("https://recomplauncher.com"),
+            ))
+            .child(cap_btn_xs(
+                "recomp-quiver-credit",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::ExternalLink),
+                t("manage.recomps.quiver_credit"),
+                |_, _, cx| cx.open_url("https://quiverlauncher.com"),
+            ))
     });
     row_between()
         .gap_3()
@@ -541,6 +603,6 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
             "manage.recomps.section.catalog",
             &[("count", &total.to_string())],
         )))
-        .children(credit)
+        .children(credits)
         .into_any_element()
 }

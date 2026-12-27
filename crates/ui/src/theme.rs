@@ -379,7 +379,18 @@ impl Global for TextScale {}
 /// text size.
 fn scale(cx: &App) -> f32 {
     let base = zoom(cx).unwrap_or(DESKTOP_INTERFACE_SCALE);
-    base * cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
+    base * text_scale(cx)
+}
+
+fn text_scale(cx: &App) -> f32 {
+    cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
+}
+
+/// The applied interface size including system text scaling, before the
+/// desktop or Big Picture zoom. A separate surface can use its own zoom.
+pub fn unzoomed_font_size(cx: &App) -> Option<Pixels> {
+    let applied = cx.try_global::<Applied>()?;
+    Some(px(f32::from_bits(applied.font_size) * text_scale(cx)))
 }
 
 /// Target notification card width in rems (matching `gpui-component`'s 382 px
@@ -1387,6 +1398,13 @@ fn hold_status_colors(theme: &mut Theme) {
     } else {
         gpui_kit::black()
     };
+    let track_surfaces = [
+        theme.background,
+        theme.secondary,
+        theme.popover,
+        theme.switch_thumb,
+    ];
+    theme.switch = legible_towards(theme.switch, &track_surfaces, ICON_CONTRAST + 0.1, towards);
     let surfaces = [theme.background, theme.popover];
     let fix = |color: Hsla| {
         let tinted = surfaces.map(|s| tint(s, color));

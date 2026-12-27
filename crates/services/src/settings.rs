@@ -40,6 +40,9 @@ fn store_no_network_disabled(prev: &AppSettings, next: &AppSettings) -> bool {
 
 pub struct SettingsService {
     app: RwLock<Arc<AppSettings>>,
+    /// Monotonic revision bumped on every `AppSettings` mutation (avoids
+    /// `Arc::as_ptr` ABA reuse in downstream caches).
+    pub app_settings_rev: std::sync::atomic::AtomicU64,
     /// True when neither `config.json` nor `onboarding-done` existed at load
     /// time (a brand-new install).
     fresh_install: bool,
@@ -49,12 +52,48 @@ pub struct SettingsService {
     network_policy: std::sync::atomic::AtomicBool,
     /// Loaded lazily per game; absent key = not loaded yet.
     overrides: RwLock<HashMap<GameId, GameSettingsOverrides>>,
+    /// Games confirmed to have no non-empty on-disk override file, preventing
+    /// repeated `open()` syscalls while keeping `overrides` free of empty maps.
+    missing_overrides: RwLock<std::collections::HashSet<GameId>>,
     /// Bumped whenever any per-game override changes so sync detects edits in O(1).
     game_settings_rev: std::sync::atomic::AtomicU64,
     firewall_reconcile: Mutex<Option<FirewallHook>>,
     wine_version_changed: Mutex<Option<WineVersionHook>>,
+    extensions: Arc<crate::extensions::ExtensionHost>,
     bus: EventBus,
 }
+
+/// Scan `<config>/games/<runner>/<stem>.json` once so batch callers avoid
+/// probing nonexistent per-game override files one by one.
+fn existing_game_settings_files() -> HashMap<String, std::collections::HashSet<String>> {
+    let mut out: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    let root = Paths::get().config.join("games");
+    let Ok(runners) = std::fs::read_dir(&root) else {
+        return out;
+    };
+    for runner_entry in runners.flatten() {
+        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+            continue;
+        };
+        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+        let mut stems = std::collections::HashSet::new();
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                stems.insert(stem.to_owned());
+            }
+        }
+        if !stems.is_empty() {
+            out.insert(runner_name, stems);
+        }
+    }
+    out
+}
+
+/// Cap on cached negative override lookups so memory stays bounded.
+const MAX_MISSING_OVERRIDES: usize = 8_192;
 
 /// Migrate a v1.3.1 config that hid Steam via the removed `iroriUi.stores.steam`
 /// flag into `iroriSteamLocal = false` when `iroriSteamLocal` is not yet set.
@@ -80,16 +119,26 @@ fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
 }
 
 impl SettingsService {
-    pub(crate) fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus, extensions: Arc<crate::extensions::ExtensionHost>) -> Self {
         let path = Paths::get().settings_file();
         let onboarding_done = Paths::get().state_dir().join("onboarding-done");
-        let fresh_install = !path.exists() && !onboarding_done.exists();
-        let mut app: AppSettings = json_store::read_or_default(&path);
-        if path.exists()
-            && let Ok(Some(raw)) = json_store::read::<Value>(&path)
-        {
-            apply_legacy_migrations(&raw, &mut app);
-        }
+        let (file_exists, app) = match json_store::read::<Value>(&path) {
+            Ok(Some(raw)) => {
+                let mut app: AppSettings =
+                    serde_json::from_value(raw.clone()).unwrap_or_else(|e| {
+                        tracing::warn!("invalid JSON in {}: {e:#}; using defaults", path.display());
+                        AppSettings::default()
+                    });
+                apply_legacy_migrations(&raw, &mut app);
+                (true, app)
+            }
+            Ok(None) => (false, AppSettings::default()),
+            Err(e) => {
+                tracing::warn!("{e:#}; using defaults");
+                (true, AppSettings::default())
+            }
+        };
+        let fresh_install = !file_exists && !onboarding_done.exists();
         // Before any game's settings are read: lists written before they
         // merged with the defaults keep what they left out.
         crate::settings_migration::migrate_game_lists(
@@ -101,11 +150,31 @@ impl SettingsService {
             fresh_install,
             network_policy: std::sync::atomic::AtomicBool::new(false),
             app: RwLock::new(Arc::new(app)),
+            app_settings_rev: std::sync::atomic::AtomicU64::new(1),
             overrides: RwLock::new(HashMap::new()),
+            missing_overrides: RwLock::new(std::collections::HashSet::new()),
             game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: Mutex::new(None),
             wine_version_changed: Mutex::new(None),
+            extensions,
             bus,
+        }
+    }
+
+    fn base_for_game(
+        &self,
+        app: &AppSettings,
+        id: &GameId,
+        o: &GameSettingsOverrides,
+    ) -> GameSettings {
+        let d = defaults_for_game(app, &id.runner);
+        match self
+            .extensions
+            .extension::<crate::extensions::PrefixHooks>()
+            .and_then(|h| (h.resolve_settings)(app, id, o))
+        {
+            Some(p) => p.apply(&d),
+            None => d,
         }
     }
 
@@ -169,6 +238,8 @@ impl SettingsService {
                 return;
             }
             *guard = Arc::new(next);
+            self.app_settings_rev
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
             (prev, guard.clone())
         };
         // Before anyone hears of the change: what is asked next follows it.
@@ -198,11 +269,19 @@ impl SettingsService {
         if let Some(o) = self.overrides.read().get(id) {
             return o.clone();
         }
+        if self.missing_overrides.read().contains(id) {
+            return GameSettingsOverrides::default();
+        }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
         if loaded.0.is_empty() {
+            let mut missing = self.missing_overrides.write();
+            if missing.len() < MAX_MISSING_OVERRIDES {
+                missing.insert(id.clone());
+            }
             return loaded;
         }
+        self.missing_overrides.write().remove(id);
         self.overrides
             .write()
             .entry(id.clone())
@@ -222,9 +301,16 @@ impl SettingsService {
         if let Some(o) = self.overrides.read().get(id) {
             return o.0.get(key).and_then(|v| v.as_str()).map(ToOwned::to_owned);
         }
+        if self.missing_overrides.read().contains(id) {
+            return None;
+        }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
         if loaded.0.is_empty() {
+            let mut missing = self.missing_overrides.write();
+            if missing.len() < MAX_MISSING_OVERRIDES {
+                missing.insert(id.clone());
+            }
             return None;
         }
         let value = loaded
@@ -232,15 +318,16 @@ impl SettingsService {
             .get(key)
             .and_then(|v| v.as_str())
             .map(ToOwned::to_owned);
+        self.missing_overrides.write().remove(id);
         self.overrides.write().entry(id.clone()).or_insert(loaded);
         value
     }
 
     /// Effective settings of a game: global defaults (with per-store sandbox
-    /// defaults overlaid) plus its per-game overrides.
+    /// defaults and managed prefix settings overlaid) plus its per-game overrides.
     pub fn game(&self, id: &GameId) -> GameSettings {
-        let defaults = defaults_for_game(&self.app(), &id.runner);
-        self.overrides(id).apply(&defaults)
+        let o = self.overrides(id);
+        o.apply(&self.base_for_game(&self.app(), id, &o))
     }
 
     /// Set (`Some`) or reset to the global default (`None`) one setting key.
@@ -262,10 +349,16 @@ impl SettingsService {
     }
 
     /// Store effective settings for a game, keeping only what differs from
-    /// defaults (including per-store sandbox defaults).
+    /// defaults + managed prefix layer.
     pub fn set_game(&self, id: &GameId, effective: &GameSettings) {
-        let defaults = defaults_for_game(&self.app(), &id.runner);
-        let o = GameSettingsOverrides::diff(&defaults, effective);
+        let app = self.app();
+        let mut probe = self.overrides(id);
+        if effective.wine_prefix != app.game.wine_prefix {
+            probe.set("winePrefix", Value::String(effective.wine_prefix.clone()));
+        } else {
+            probe.reset("winePrefix");
+        }
+        let o = GameSettingsOverrides::diff(&self.base_for_game(&app, id, &probe), effective);
         self.store_overrides(id, o);
     }
 
@@ -283,7 +376,42 @@ impl SettingsService {
     /// removal. Used by Library Sync to skip disk scans when nothing changed.
     pub fn game_settings_revision(&self) -> u64 {
         self.game_settings_rev
-            .load(std::sync::atomic::Ordering::Relaxed)
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Collect `(game_key, steam_app_id)` for `ids` without probing missing
+    /// per-game override files or cloning full `GameSettings` structs.
+    pub(crate) fn steam_link_choices(&self, ids: &[GameId]) -> Vec<(String, String)> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let default_choice = self.app().game.steam_app_id.clone();
+        let has_default = !default_choice.trim().is_empty();
+        let cached_ids: std::collections::HashSet<GameId> =
+            self.overrides.read().keys().cloned().collect();
+        let disk_files = existing_game_settings_files();
+        if !has_default && cached_ids.is_empty() && disk_files.is_empty() {
+            return Vec::new();
+        }
+        let mut choices = Vec::new();
+        for id in ids {
+            let has_override = cached_ids.contains(id)
+                || disk_files.get(id.runner.id()).is_some_and(|stems| {
+                    stems.contains(irori_core::paths::sanitize(&id.app_name).as_str())
+                });
+            let choice = if has_override {
+                self.game_string_override(id, crate::steam_link::LINK_KEY)
+                    .unwrap_or_else(|| default_choice.clone())
+            } else if has_default {
+                default_choice.clone()
+            } else {
+                continue;
+            };
+            if !choice.trim().is_empty() {
+                choices.push((id.key(), choice));
+            }
+        }
+        choices
     }
 
     /// Game IDs whose overrides are currently cached in memory.
@@ -333,15 +461,17 @@ impl SettingsService {
     /// Forget a game's overrides (uninstall with settings removal).
     pub fn remove_game(&self, id: &GameId) {
         self.overrides.write().remove(id);
+        self.missing_overrides.write().remove(id);
         let _ = std::fs::remove_file(Paths::get().game_settings_file(id));
         self.game_settings_rev
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
 
     /// Drop every game's overrides so all games follow the global defaults.
     pub fn reset_all_games(&self) {
         let ids: Vec<GameId> = self.overrides.write().drain().map(|(id, _)| id).collect();
+        self.missing_overrides.write().clear();
         let dir = Paths::get().config.join("games");
         if let Err(e) = irori_core::fs_guard::remove_dir_all(&dir)
             && e.kind() != std::io::ErrorKind::NotFound
@@ -349,7 +479,7 @@ impl SettingsService {
             tracing::error!("resetting game settings: {e}");
         }
         self.game_settings_rev
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         for id in ids {
             self.bus.emit(Event::GameSettingsChanged(id));
         }
@@ -425,11 +555,10 @@ impl SettingsService {
 
     fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
-        let defaults = defaults_for_game(&app, &id.runner);
         let (prev_sb, next_sb, wine_changed) = {
             let prev = self.overrides(id);
-            let prev_eff = prev.apply(&defaults);
-            let next_eff = o.apply(&defaults);
+            let prev_eff = prev.apply(&self.base_for_game(&app, id, &prev));
+            let next_eff = o.apply(&self.base_for_game(&app, id, &o));
             let changed = fire_wine_hook
                 && (prev_eff.wine_version.bin != next_eff.wine_version.bin
                     || prev_eff.wine_version.name != next_eff.wine_version.name
@@ -437,6 +566,24 @@ impl SettingsService {
             (prev_eff.sandbox, next_eff.sandbox, changed)
         };
         let path = Paths::get().game_settings_file(id);
+        // Legacy group objects express a complete snapshot. Keep an untouched,
+        // per-game recovery copy before the first edit to these groups.
+        let previous = self.overrides(id);
+        if ["gamescope", "iroriReplay"]
+            .iter()
+            .any(|&key| previous.0.contains_key(key) && previous.0.get(key) != o.0.get(key))
+            && path.is_file()
+        {
+            let backup = path.with_extension("json.pre-v32");
+            if !backup.exists()
+                && let Err(e) = std::fs::read(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|bytes| json_store::write_bytes(&backup, &bytes))
+            {
+                tracing::error!("preserving original settings for {id}: {e:#}");
+                return;
+            }
+        }
         let res = if o.0.is_empty() {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -448,9 +595,10 @@ impl SettingsService {
         if let Err(e) = res {
             tracing::error!("saving settings of {id}: {e:#}");
         }
+        self.missing_overrides.write().remove(id);
         self.overrides.write().insert(id.clone(), o);
         self.game_settings_rev
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         if sandbox_firewall_reconcile_needed(prev_sb, next_sb) {
             self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
                 game_key: id.key(),
@@ -464,5 +612,4 @@ impl SettingsService {
 }
 
 #[cfg(test)]
-#[path = "settings_tests.rs"]
 mod tests;

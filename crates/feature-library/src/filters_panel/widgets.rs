@@ -20,6 +20,25 @@ pub(super) fn chip_section(
     pills: impl IntoIterator<Item = AnyElement>,
     cx: &App,
 ) -> AnyElement {
+    section(
+        debug_id,
+        title,
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .gap_1p5()
+            .children(pills),
+        cx,
+    )
+}
+
+pub(super) fn section(
+    debug_id: Option<&'static str>,
+    title: SharedString,
+    content: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     v_flex()
         .when_some(debug_id, |el, id| el.debug_selector(move || id.into()))
         .w_full()
@@ -33,14 +52,7 @@ pub(super) fn chip_section(
                 .text_color(cx.theme().muted_foreground)
                 .child(title),
         )
-        .child(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .flex_wrap()
-                .gap_1p5()
-                .children(pills),
-        )
+        .child(content)
         .into_any_element()
 }
 
@@ -171,6 +183,9 @@ pub(super) fn status_filter_chip(
         legible(status_color, &[theme.popover], ICON_CONTRAST, cx)
     };
     pill_shell(id, tone, active_fg, selected, cx)
+        .when(!selected, |el| {
+            el.text_color(theme.popover_foreground.opacity(0.85))
+        })
         .max_w_full()
         .min_w_0()
         .overflow_hidden()
@@ -215,13 +230,19 @@ pub(super) fn facet_pill(
     };
 
     pill_shell(id, primary, active_fg, active, cx)
+        .min_w_0()
+        .rounded(rems(0.7))
+        .min_h(rems(1.9))
+        .when(!active, |el| {
+            el.text_color(theme.popover_foreground.opacity(0.85))
+        })
         .child(
             Icon::new(icon)
                 .xsmall()
                 .flex_shrink_0()
                 .text_color(glyph_color),
         )
-        .child(div().truncate().child(label))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .when(active, |el| {
             el.child(
                 div()
@@ -237,14 +258,12 @@ pub(super) fn facet_pill(
                     .child(active_count.to_string()),
             )
         })
-        .when(!active, |el| {
-            el.child(
-                Icon::new(IconName::ChevronRight)
-                    .xsmall()
-                    .flex_shrink_0()
-                    .text_color(muted.opacity(0.7)),
-            )
-        })
+        .child(
+            Icon::new(IconName::ChevronRight)
+                .xsmall()
+                .flex_shrink_0()
+                .text_color(if active { active_fg } else { muted }),
+        )
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }

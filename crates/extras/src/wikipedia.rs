@@ -60,6 +60,8 @@ pub struct Lookup {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WikiSummary {
+    pub language: String,
+    pub url: String,
     pub title: String,
     pub description: String,
     pub year: Option<u32>,
@@ -166,12 +168,7 @@ impl Client {
         Ok(title)
     }
 
-    async fn resolve(
-        &self,
-        title: &str,
-        year: Option<u32>,
-        lang: &str,
-    ) -> Result<Option<WikiSummary>> {
+    async fn matching_keys(&self, title: &str, year: Option<u32>) -> Result<Vec<String>> {
         let en = self.endpoints.en_base.trim_end_matches('/');
         let Some(search) = self
             .get_json(
@@ -180,10 +177,10 @@ impl Client {
             )
             .await?
         else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
 
-        let mut picked: Option<(String, Option<u32>)> = None;
+        let mut keys = Vec::new();
         for page in search
             .get("pages")
             .and_then(Value::as_array)
@@ -206,13 +203,51 @@ impl Client {
             if !title_match::same_game(title, year, &strip_disambiguation(raw_title), page_year) {
                 continue;
             }
-            picked = Some((key.to_owned(), page_year));
-            break;
+            if !keys.iter().any(|k| k == key) {
+                keys.push(key.to_owned());
+            }
         }
+        Ok(keys)
+    }
 
-        let Some((en_key, _)) = picked else {
+    /// Manual search can offer namesakes for review. Automatic matching requires a unique hit.
+    pub async fn candidates(
+        &self,
+        title: &str,
+        year: Option<u32>,
+        language: &str,
+    ) -> Result<Vec<WikiSummary>> {
+        if title.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut results = Vec::new();
+        let lang = normalize_lang(language);
+        for key in self.matching_keys(title, year).await?.into_iter().take(3) {
+            if let Some(summary) = self.article(title, key, &lang).await? {
+                results.push(summary);
+            }
+        }
+        Ok(results)
+    }
+    async fn resolve(
+        &self,
+        title: &str,
+        year: Option<u32>,
+        lang: &str,
+    ) -> Result<Option<WikiSummary>> {
+        let mut keys = self.matching_keys(title, year).await?;
+        if keys.len() != 1 {
             return Ok(None);
-        };
+        }
+        self.article(title, keys.remove(0), lang).await
+    }
+    async fn article(
+        &self,
+        title: &str,
+        en_key: String,
+        lang: &str,
+    ) -> Result<Option<WikiSummary>> {
+        let en = self.endpoints.en_base.trim_end_matches('/');
         let Some(english) = self.fetch_summary(en, &en_key).await? else {
             return Ok(None);
         };
@@ -224,6 +259,8 @@ impl Client {
             return Ok(None);
         }
 
+        let mut article = en_key.clone();
+        let mut language = "en";
         let mut extract = english
             .get("extract")
             .and_then(Value::as_str)
@@ -241,6 +278,8 @@ impl Client {
                 .filter(|s| !s.is_empty())
         {
             extract = local_extract.to_owned();
+            article = local_title;
+            language = lang;
         }
         if extract.is_empty() {
             return Ok(None);
@@ -252,6 +291,11 @@ impl Client {
                 .unwrap_or(title),
         );
         Ok(Some(WikiSummary {
+            language: language.to_string(),
+            url: format!(
+                "https://{language}.wikipedia.org/wiki/{}",
+                util::encode_component(&article.replace(' ', "_"))
+            ),
             title: shown,
             description: extract,
             year: year_of(en_desc),
@@ -382,149 +426,4 @@ pub fn fill_extra(info: &mut ExtraInfo, summary: &WikiSummary) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
-
-    use super::*;
-
-    #[tokio::test]
-    async fn resolves_localized_portuguese_summary_and_rejects_non_games() {
-        let server = TestServer::start(|req| match req.path.split('?').next().unwrap_or("") {
-            "/en/w/rest.php/v1/search/title" => Resp::json(serde_json::json!({
-                "pages": [
-                    {"key": "Portal", "title": "Portal", "description": "Opening in a wall"},
-                    {"key": "Portal_2", "title": "Portal 2", "description": "2011 video game"}
-                ]
-            })),
-            "/en/api/rest_v1/page/summary/Portal_2" => Resp::json(serde_json::json!({
-                "type": "standard",
-                "title": "Portal 2",
-                "description": "2011 video game",
-                "extract": "Portal 2 is a 2011 puzzle-platform game."
-            })),
-            "/en/w/api.php" => Resp::json(serde_json::json!({
-                "query": {
-                    "pages": [{"langlinks": [{"lang": "pt", "title": "Portal 2"}]}]
-                }
-            })),
-            "/local/pt/api/rest_v1/page/summary/Portal_2" => Resp::json(serde_json::json!({
-                "type": "standard",
-                "title": "Portal 2",
-                "extract": "Portal 2 é um jogo eletrônico de quebra-cabeça de 2011."
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            en_base: server.url("/en"),
-            localized_base: Some(server.url("/local")),
-            pace: Duration::ZERO,
-        });
-        let lookup = Lookup {
-            runner: Runner::Sideload,
-            app_name: "p2".into(),
-            title: "Portal 2".into(),
-            release_year: Some(2011),
-            language: "pt_BR".into(),
-        };
-
-        let found = summary_for(&client, dir.path(), &lookup)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(found.year, Some(2011));
-        assert!(found.description.contains("quebra-cabeça"));
-
-        let mut extra = ExtraInfo::default();
-        assert!(fill_extra(&mut extra, &found));
-        assert_eq!(extra.details_from.as_deref(), Some("Wikipedia"));
-    }
-
-    #[tokio::test]
-    async fn ignores_articles_with_mismatched_release_year() {
-        let server = TestServer::start(|req| match req.path.split('?').next().unwrap_or("") {
-            "/en/w/rest.php/v1/search/title" => Resp::json(serde_json::json!({
-                "pages": [
-                    {"key": "Doom_(1993_video_game)", "title": "Doom (1993 video game)", "description": "1993 video game"}
-                ]
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            en_base: server.url("/en"),
-            localized_base: None,
-            pace: Duration::ZERO,
-        });
-        let lookup = Lookup {
-            runner: Runner::Sideload,
-            app_name: "doom2016".into(),
-            title: "Doom".into(),
-            release_year: Some(2016),
-            language: "en".into(),
-        };
-        assert!(
-            summary_for(&client, dir.path(), &lookup)
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn falls_back_to_english_when_localized_is_disambiguation_and_caches() {
-        let server = TestServer::start(|req| match req.path.split('?').next().unwrap_or("") {
-            "/en/w/rest.php/v1/search/title" => Resp::json(serde_json::json!({
-                "pages": [{"key": "Hades_(video_game)", "title": "Hades (video game)", "description": "2020 video game"}]
-            })),
-            "/en/w/api.php" => Resp::json(serde_json::json!({
-                "query": {"pages": [{"langlinks": [{"lang": "pt", "title": "Hades"}]}]}
-            })),
-            "/loc/pt/api/rest_v1/page/summary/Hades" => Resp::json(serde_json::json!({
-                "type": "disambiguation",
-                "extract": "Hades may refer to..."
-            })),
-            "/en/api/rest_v1/page/summary/Hades_(video_game)" => Resp::json(serde_json::json!({
-                "type": "standard",
-                "title": "Hades (video game)",
-                "description": "2020 video game",
-                "extract": "Hades is a roguelike video game."
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            en_base: server.url("/en"),
-            localized_base: Some(server.url("/loc")),
-            pace: Duration::ZERO,
-        });
-        let lookup = Lookup {
-            runner: Runner::Sideload,
-            app_name: "hades".into(),
-            title: "Hades".into(),
-            release_year: Some(2020),
-            language: "pt_BR".into(),
-        };
-        let found = summary_for(&client, dir.path(), &lookup)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(found.description, "Hades is a roguelike video game.");
-        let hits = server.requests().len();
-        assert!(
-            summary_for(&client, dir.path(), &lookup)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(server.requests().len(), hits);
-        forget(dir.path(), &lookup).await;
-        assert!(
-            summary_for(&client, dir.path(), &lookup)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert!(server.requests().len() > hits);
-    }
-}
+mod tests;

@@ -37,7 +37,6 @@ use super::{
 
 pub(super) struct OverlaySpec<'a> {
     pub(super) shape: Shape,
-    pub(super) shown: ControllerKind,
     pub(super) size: (f32, f32),
     pub(super) lit: &'a [Part],
     pub(super) active: &'a [Part],
@@ -89,6 +88,92 @@ impl ButtonMapPanel {
         }
         self.base_svgs.insert(key, Arc::clone(&image));
         image
+    }
+
+    /// A device preview is read-only. Pinning a key shows what the current game
+    /// profile sends, without starting a remap or changing the Big Screen bindings.
+    pub(super) fn render_device_preview(
+        &mut self,
+        prefs: &ControllerPrefs,
+        shown: ControllerKind,
+        available: (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let shape = Shape::of(shown);
+        let image = self.base_svg_image(shape, &studio_svg_colours(cx), cx);
+        // Leave room for the selected key's readout on a short desktop window.
+        let max_width = (available.1 - 20.) * drawing::WIDTH / drawing::HEIGHT;
+        let width = (available.0 - 2.).max(17.).min(max_width.clamp(17., 30.));
+        let height = width * drawing::HEIGHT / drawing::WIDTH;
+        let choice = match self.hovered_part {
+            Some(Part::Button(b)) => Some(b),
+            _ => self.preview_button,
+        };
+        let keys = self.device_keys(shape, (width, height), choice, cx);
+        let details = if !prefs.game_remap_enabled {
+            t("settings.controller_map.games.disabled_note")
+        } else if let Some(physical) = choice {
+            let pad = Self::active_game_pad(shown, cx);
+            let logical = ButtonMap::translate_for_game_profile(
+                prefs,
+                prefs.active_game_profile_id(),
+                physical,
+                &pad.identity(),
+            );
+            if physical == logical {
+                t_args(
+                    "settings.controller_map.games.row_default",
+                    &[("button", calibration_button_name(physical, shown).as_ref())],
+                )
+            } else {
+                t_args(
+                    "settings.controller_map.games.row_remapped",
+                    &[
+                        (
+                            "physical",
+                            calibration_button_name(physical, shown).as_ref(),
+                        ),
+                        ("logical", calibration_button_name(logical, shown).as_ref()),
+                    ],
+                )
+            }
+        } else {
+            layout_family_name(shown).into()
+        };
+        let stage = div()
+            .debug_selector(|| "device-controller-svg".into())
+            .image_cache(self.images.clone())
+            .relative()
+            .flex_shrink_0()
+            .w(rems(width))
+            .h(rems(height))
+            .child(img(image).size_full())
+            .children(keys);
+        panel_card(cx)
+            .debug_selector(|| "device-controller-map".into())
+            .child(super::overview::devices::heading(
+                IconName::Gamepad2,
+                "settings.field.panel_button_map.label",
+                cx,
+            ))
+            .child(div().w_full().flex().justify_center().py_2().child(stage))
+            .child(
+                row_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .px_3p5()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(c.hairline)
+                    .child(txt_xs_bold(details, c.fg))
+                    .child(super::overview::devices::link(
+                        "device-test",
+                        "settings.subtab.controller.test",
+                        "controller/test",
+                    )),
+            )
+            .into_any_element()
     }
 
     fn render_cradle_remap_button(
@@ -183,7 +268,6 @@ impl ButtonMapPanel {
         let cur_image = self.base_svg_image(shape, &colours, cx);
         let spec = OverlaySpec {
             shape,
-            shown,
             size: (box_w, box_h),
             lit: &lit,
             active: &active,
@@ -197,6 +281,7 @@ impl ButtonMapPanel {
             is_games.then(|| self.render_cradle_remap_button(selected_pad.clone(), box_h, c, cx));
 
         let diagram = div()
+            .debug_selector(|| "profile-controller-svg".into())
             .image_cache(self.images.clone())
             .relative()
             .flex_shrink_0()

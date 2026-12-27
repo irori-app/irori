@@ -35,6 +35,24 @@ pub struct InstalledPack {
 
 /// Extract and validate a `.irori-pack.zip` archive into `packs_root/<id>`.
 pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<InstalledPack> {
+    extract_archive(archive_path, packs_root, None)
+}
+
+/// Read a manifest without installing anything. The chosen manifest is compared
+/// again when the user accepts, against the same open file used for extraction.
+pub(super) fn preview(path: &Path) -> Result<PackManifest> {
+    let mut zip = ZipArchive::new(std::fs::File::open(path)?)?;
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        bail!("too many archive entries");
+    }
+    read_and_validate_manifest(&mut zip)
+}
+
+pub(super) fn extract_archive(
+    archive_path: &Path,
+    packs_root: &Path,
+    reviewed: Option<&PackManifest>,
+) -> Result<InstalledPack> {
     let file = std::fs::File::open(archive_path)
         .with_context(|| format!("open pack archive {}", archive_path.display()))?;
     let archive_bytes = file
@@ -56,6 +74,14 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
     // 2. Validate manifest.json first before extracting anything.
     let manifest = read_and_validate_manifest(&mut zip)?;
 
+    if let Some(reviewed) = reviewed {
+        if reviewed != &manifest {
+            bail!("pack changed after review");
+        }
+        if packs_root.join(&manifest.id).try_exists()? {
+            bail!("pack already installed");
+        }
+    }
     std::fs::create_dir_all(packs_root)
         .with_context(|| format!("create packs root {}", packs_root.display()))?;
     let staging = packs_root.join(staging_dir_name(&manifest.id));
@@ -71,6 +97,10 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
     }
 
     let final_dir = packs_root.join(&manifest.id);
+    if reviewed.is_some() && std::fs::symlink_metadata(&final_dir).is_ok() {
+        cleanup_staging(packs_root, &staging);
+        bail!("pack already installed");
+    }
     if std::fs::symlink_metadata(&final_dir).is_ok()
         && let Err(err) = remove_confined(packs_root, &final_dir)
     {
@@ -407,6 +437,20 @@ mod tests {
         let installed = install_pack_archive(&good_zip, &packs_root).unwrap();
         assert_eq!(installed.manifest.id, "community.midnight");
         assert!(installed.dir.join("desktop/palette.json").is_file());
+
+        let service = crate::packs::PacksService::new(packs_root.clone());
+        let mut reviewed = service.review_zip(&good_zip).unwrap();
+        let saved = installed.dir.join("unrelated.txt");
+        std::fs::write(&saved, b"keep").unwrap();
+        assert!(service.install_reviewed(&good_zip, &reviewed).is_err());
+        assert_eq!(std::fs::read(saved).unwrap(), b"keep");
+        service.uninstall(&reviewed.id).unwrap();
+        reviewed.name.push('!');
+        assert!(service.install_reviewed(&good_zip, &reviewed).is_err());
+        assert!(service.list_installed().is_empty());
+        reviewed.name.pop();
+        service.install_reviewed(&good_zip, &reviewed).unwrap();
+        assert_eq!(service.list_installed().len(), 1);
 
         // Path traversal rejected.
         let bad_path_zip = tmp.path().join("traversal.irori-pack.zip");

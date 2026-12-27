@@ -1,6 +1,19 @@
 //! Early helper-mode dispatch when `irori` is re-invoked for sign-in dialogs,
 //! elevated Windows helpers, or self-update installation.
 
+#[cfg(feature = "feature-extensions")]
+pub(crate) fn open_cli_addons(
+    cli: &crate::cli::Cli,
+    open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
+) {
+    if cli.addon.is_some() || cli.ext_dev.is_some() {
+        let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
+        open(Box::new(move |w, cx| {
+            irori_extensions_ui::handle_cli_addons(a, d, w, cx);
+        }));
+    }
+}
+
 pub(crate) fn maybe_run(args: &[String]) {
     let first = args.first().map(String::as_str);
     let rest = || args.iter().skip(1).cloned();
@@ -36,7 +49,7 @@ pub(crate) fn apply_boot_safety(
     let mut prefs = b
         .boot_guard
         .begin_startup_prefs(cli.safe_mode, &b.ext_host, ui);
-    if let Some(trial_id) = b.boot_guard.take_discarded_trial()
+    if let Some(trial_id) = b.boot_guard.discarded_trial()
         && irori_packs::is_valid_pack_id(&trial_id)
     {
         let root = irori_core::Paths::get()
@@ -115,6 +128,36 @@ pub(crate) fn clear_after_first_paint(dir: Option<std::path::PathBuf>, w: &gpui_
     }
 }
 
+pub(crate) fn start_background_maintenance(backend: &irori_services::Backend) {
+    #[cfg(target_os = "linux")]
+    if irori_runtime::next_hud::supported() {
+        backend.spawn(async {
+            // Resolve the target for automatic HUD rows even if Settings is never opened.
+            drop(irori_services::displays::cached_displays(false).await);
+        });
+        backend.spawn(async {
+            loop {
+                if let Err(err) =
+                    irori_runtime::next_hud::run(irori_runtime::next_hud::Action::Daily, None).await
+                {
+                    tracing::warn!(%err, "MangoHud Next");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
+    backend.spawn(async {
+        let cache_dir = irori_core::Paths::get().cache.clone();
+        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
+            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
+        })
+        .await
+        {
+            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
+        }
+    });
+}
+
 pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
     log_filter_from(default, std::env::var("IRORI_LOG").ok().as_deref())
 }
@@ -149,3 +192,13 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
 
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "linux")]
+pub(crate) fn prepare_linux_launch() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
+        let args = std::env::args_os().skip(2).collect::<Vec<_>>();
+        std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
+    }
+    super::isolate_mangohud_env();
+    super::isolate_appimage_portable_xdg();
+    Ok(())
+}

@@ -27,6 +27,7 @@ pub fn setting_key_label(key: &str) -> String {
         "iroriNtsync" => "NTSync".into(),
         "enableWineWayland" => "Wine Wayland".into(),
         "enableHDR" => "HDR".into(),
+        "iroriWineDpi" => t("ui.settings_transfer.key.wine_dpi").into(),
         "enableFSR" => "Wine FSR".into(),
         "maxSharpness" => t("ui.settings_transfer.key.fsr_sharpness").into(),
         "enableWoW64" => "WoW64".into(),
@@ -284,68 +285,5 @@ fn camel_to_words(key: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn formats_known_and_unknown_keys() {
-        crate::i18n::register(crate::i18n::CATALOGS);
-        assert_eq!(setting_key_label("launcherArgs"), "Launch arguments");
-        assert_eq!(setting_key_label("iroriDllOverrides"), "DLL overrides");
-        assert_eq!(setting_key_label("iroriFutureFlag"), "Future flag");
-    }
-
-    #[test]
-    fn formats_values_compactly() {
-        crate::i18n::register(crate::i18n::CATALOGS);
-        assert_eq!(
-            format_setting_value(&json!(true), "On", "Off", "Empty"),
-            "On"
-        );
-        assert_eq!(
-            format_setting_value(&json!(false), "On", "Off", "Empty"),
-            "Off"
-        );
-        assert_eq!(
-            format_setting_value(&json!(""), "On", "Off", "Empty"),
-            "Empty"
-        );
-        assert_eq!(
-            format_setting_value(
-                &json!({"name": "GE-Proton9-20", "bin": "/opt/proton"}),
-                "On",
-                "Off",
-                "Empty"
-            ),
-            "GE-Proton9-20"
-        );
-        assert_eq!(
-            format_setting_value(
-                &json!([{"key": "MANGOHUD", "value": "1"}]),
-                "On",
-                "Off",
-                "Empty"
-            ),
-            "MANGOHUD=1"
-        );
-        assert_eq!(
-            format_setting_value(
-                &json!({"iroriEnabled": true, "gameWidth": "1920", "gameHeight": "1080"}),
-                "On",
-                "Off",
-                "Empty"
-            ),
-            "On (1920x1080)"
-        );
-        assert_eq!(
-            format_setting_value(
-                &json!({"noNetwork": true, "noHome": true}),
-                "On",
-                "Off",
-                "Empty"
-            ),
-            "no network, no home"
-        );
-    }
-}
+#[path = "format_tests.rs"]
+mod tests;

@@ -298,7 +298,7 @@ jobs:
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
-        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host
+        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
@@ -308,7 +308,7 @@ jobs:
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
           & ./dist/Irori/install.ps1 -Destination $destination
-          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori.ico', 'vcruntime140.dll', 'vcruntime140_1.dll')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe', 'irori.ico', 'vcruntime140.dll', 'vcruntime140_1.dll')
           foreach ($name in $files) {
             if (!(Test-Path -LiteralPath (Join-Path $destination $name))) {
               throw "Missing installed file: $name"
@@ -320,7 +320,7 @@ jobs:
           if ($process.ExitCode -ne 0 -or (Get-Content $versionOutput -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') {
             throw 'Installed Irori failed to start'
           }
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe')) {
             $info = (Get-Item -LiteralPath (Join-Path $destination $name)).VersionInfo
             if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') {
               throw "$name has no embedded version details"
@@ -427,7 +427,7 @@ jobs:
         if: runner.os != 'Linux'
         run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
-        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host
+        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Package native application
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
       - name: Verify per-user Windows installation
@@ -436,7 +436,7 @@ jobs:
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
           & ./dist/Irori/install.ps1 -Destination $destination
-          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori.ico', 'vcruntime140.dll')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe', 'irori.ico', 'vcruntime140.dll')
           foreach ($name in $files) {
             if (!(Test-Path -LiteralPath (Join-Path $destination $name))) {
               throw "Missing installed file: $name"
@@ -448,7 +448,7 @@ jobs:
           if ($process.ExitCode -ne 0 -or (Get-Content $versionOutput -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') {
             throw 'Installed Irori failed to start'
           }
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'irori-bnet-gamelogin.exe')) {
             $info = (Get-Item -LiteralPath (Join-Path $destination $name)).VersionInfo
             if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') {
               throw "$name has no embedded version details"

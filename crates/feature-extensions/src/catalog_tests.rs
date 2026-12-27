@@ -1,0 +1,520 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+use gpui_kit::component::{Root, WindowExt as _};
+use gpui_kit::{
+    AppContext as _, Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds,
+    WindowOptions, px, size,
+};
+use irori_packs::{
+    AddonKind, AddonsTrustState, CATALOG_BASE_URL, CatalogEnvelope, CatalogPackEntry,
+    CatalogPayload, Ed25519SigningKey, InstalledAddonRef, PackTarget, RevocationEntry,
+    RevocationSeverity, RevokedVersions, RootPayload, ThemeModePref, ThemeSeed, TrustedKey,
+    verify_catalog_envelope,
+};
+use irori_services::Backend;
+
+use super::*;
+use crate::state::catalog_state::TrialBarMode;
+
+const DAY: i64 = 24 * 60 * 60;
+const BASE_NOW: i64 = 1_800_000_000;
+
+fn ensure_catalog_test_paths() -> &'static std::path::Path {
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let dir = ROOT.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("create temp catalog test dir");
+        let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+        tmp
+    });
+    dir.path()
+}
+
+fn sample_seed() -> ThemeSeed {
+    ThemeSeed {
+        mode: ThemeModePref::Dark,
+        background: "#121016".into(),
+        surface: "#1c1824".into(),
+        foreground: "#f3effa".into(),
+        accent: "#ff6b2c".into(),
+        highlight: None,
+    }
+}
+
+fn signed_catalog() -> Arc<VerifiedCatalog> {
+    let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let (sha_pack, sig_pack) = cat_key.sign_package_bytes(b"pack-zip");
+    let (sha_ext, sig_ext) = cat_key.sign_package_bytes(b"ext-zip");
+    let (sha_rev, sig_rev) = cat_key.sign_package_bytes(b"rev-zip");
+
+    let packs = vec![
+        CatalogPackEntry {
+            id: "community.ember-dusk".into(),
+            name: "Ember Dusk".into(),
+            version: "1.0.0".into(),
+            description: "Warm sunset palette".into(),
+            author: "Aoi".into(),
+            kind: AddonKind::Pack,
+            targets: vec![PackTarget::Desktop, PackTarget::Bigpicture],
+            download_url: format!("{CATALOG_BASE_URL}/packs/ember-1.0.0.irori-pack.zip"),
+            sha256: sha_pack,
+            package_signature: sig_pack.to_base64(),
+            package_key_id: None,
+            size_bytes: 64 * 1024,
+            seed: Some(sample_seed()),
+            preview_url: None,
+            tags: vec!["icons".into()],
+            l10n: BTreeMap::new(),
+        },
+        CatalogPackEntry {
+            id: "community.hltb".into(),
+            name: "HLTB Companion".into(),
+            version: "2.1.0".into(),
+            description: "Completion time badges".into(),
+            author: "Ken".into(),
+            kind: AddonKind::Extension,
+            targets: vec![],
+            download_url: format!("{CATALOG_BASE_URL}/ext/hltb-2.1.0.zip"),
+            sha256: sha_ext,
+            package_signature: sig_ext.to_base64(),
+            package_key_id: None,
+            size_bytes: 24 * 1024,
+            seed: None,
+            preview_url: None,
+            tags: vec![],
+            l10n: BTreeMap::new(),
+        },
+        CatalogPackEntry {
+            id: "community.revoked-pack".into(),
+            name: "Revoked Pack".into(),
+            version: "1.0.0".into(),
+            description: "Should be blocked".into(),
+            author: "Bad".into(),
+            kind: AddonKind::Pack,
+            targets: vec![PackTarget::Desktop],
+            download_url: format!("{CATALOG_BASE_URL}/packs/revoked-1.0.0.irori-pack.zip"),
+            sha256: sha_rev,
+            package_signature: sig_rev.to_base64(),
+            package_key_id: None,
+            size_bytes: 16 * 1024,
+            seed: Some(sample_seed()),
+            preview_url: None,
+            tags: vec![],
+            l10n: BTreeMap::new(),
+        },
+    ];
+    let root = RootPayload {
+        version: 1,
+        issued_at: BASE_NOW - 10 * DAY,
+        expires_at: BASE_NOW + 900 * DAY,
+        root_keys: vec![TrustedKey::from_public_key(
+            "root-2026",
+            &root_key.public_key(),
+            BASE_NOW - 30 * DAY,
+            BASE_NOW + 1200 * DAY,
+        )],
+        catalog_keys: vec![TrustedKey::from_public_key(
+            "cat-2026",
+            &cat_key.public_key(),
+            BASE_NOW - 30 * DAY,
+            BASE_NOW + 700 * DAY,
+        )],
+        threshold: 1,
+    };
+    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
+    let payload = CatalogPayload {
+        seq: 7,
+        issued_at: BASE_NOW - 60,
+        expires_at: BASE_NOW + 3600,
+        key_id: "cat-2026".into(),
+        revoked: vec![RevocationEntry {
+            id: "community.revoked-pack".into(),
+            versions: RevokedVersions::All,
+            severity: RevocationSeverity::Critical,
+            reason: "Malicious payload".into(),
+        }],
+        packs,
+    };
+    let env = CatalogEnvelope::sign(&payload, &cat_key).unwrap();
+    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+}
+
+#[gpui_kit::test]
+fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+
+    let verified = signed_catalog();
+    let installed = vec![InstalledAddonRef {
+        id: "community.revoked-pack".into(),
+        version: "1.0.0".into(),
+        kind: AddonKind::Pack,
+    }];
+    let mut state = CatalogState::default();
+    state.apply_verified_catalog(&verified, None, &installed);
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(720.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let verified_for_view = Arc::clone(&verified);
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            let view =
+                cx.new(|_| CatalogBrowserView::new(state).with_verified_catalog(verified_for_view));
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("open catalog test window")
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    for sel in [
+        "addons-catalog-browser",
+        "catalog-card-community.ember-dusk",
+        "catalog-peek-community.ember-dusk",
+        "catalog-try-community.ember-dusk",
+        "catalog-card-community.hltb",
+        "catalog-install-community.hltb",
+        "catalog-card-community.revoked-pack",
+    ] {
+        let bounds = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("expected {sel} to render"));
+        assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    }
+
+    // Critically revoked pack must NOT render Quick Peek or Try buttons.
+    assert!(
+        vcx.debug_bounds("catalog-peek-community.revoked-pack")
+            .is_none()
+    );
+    assert!(
+        vcx.debug_bounds("catalog-try-community.revoked-pack")
+            .is_none()
+    );
+
+    // Clicking Quick Peek on a valid pack activates Stage 0 SeedPeek in 1 frame
+    // without downloading any .zip and mounts the TrialBar factory.
+    vcx.update(|w, cx| {
+        assert!(crate::trial_bar::trial_bar_view(PackApplyCallbacks::default(), w, cx).is_none());
+    });
+    let peek_bounds = vcx
+        .debug_bounds("catalog-peek-community.ember-dusk")
+        .expect("peek button bounds");
+    vcx.simulate_click(peek_bounds.center(), Modifiers::default());
+    vcx.run_until_parked();
+
+    vcx.update(|w, cx| {
+        let state = crate::trial_bar::current_trial_state(cx);
+        assert_eq!(state.mode, TrialBarMode::SeedPeek);
+        assert_eq!(state.pack_id, "community.ember-dusk");
+        assert!(crate::trial_bar::trial_bar_view(PackApplyCallbacks::default(), w, cx).is_some());
+
+        // Critically revoked entries must still be rejected if invoked directly.
+        let err = crate::trial_bar::trigger_quick_peek(
+            &verified,
+            "community.revoked-pack",
+            &PackApplyCallbacks::default(),
+            w,
+            cx,
+        );
+        assert!(err.is_err());
+    });
+
+    // Clicking Install on an extension routes directly to crate::addon_modal::open_addon_modal
+    // (or crate::consent_modal when a pending upgrade exists) opening a dialog on Root.
+    let install_bounds = vcx
+        .debug_bounds("catalog-install-community.hltb")
+        .expect("install button bounds");
+    vcx.simulate_click(install_bounds.center(), Modifiers::default());
+    let mut dialog_opened = false;
+    for _ in 0..80 {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        if vcx.update(|w, cx| w.has_active_dialog(cx)) {
+            dialog_opened = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        dialog_opened,
+        "extension install button should open addon/consent modal"
+    );
+}
+
+fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
+    let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let (sha, sig) = cat_key.sign_package_bytes(b"pack-zip");
+    let mut packs = Vec::with_capacity(count);
+    for i in 0..count {
+        let mut l10n = BTreeMap::new();
+        l10n.insert(
+            "de".into(),
+            irori_packs::LocalizedEntry {
+                name: Some(format!("Erweitertes Community-Designpaket Nummer {i:02}")),
+                description: Some(
+                    "Ausführliche deutsche Beschreibung mit Symbolen, Controller-Glyphen und Klangprofilen"
+                        .into(),
+                ),
+            },
+        );
+        l10n.insert(
+            "ru".into(),
+            irori_packs::LocalizedEntry {
+                name: Some(format!("Расширенная тема оформления сообщества №{i:02}")),
+                description: Some(
+                    "Подробное описание на русском языке со значками и звуками интерфейса".into(),
+                ),
+            },
+        );
+        packs.push(CatalogPackEntry {
+            id: format!("community.pack-{i:02}"),
+            name: format!("Community Pack {i:02}"),
+            version: "1.2.3".into(),
+            description: "Full theme pack with custom icons, glyphs, and audio cues".into(),
+            author: "Alexandrina".into(),
+            kind: AddonKind::Pack,
+            targets: vec![PackTarget::Desktop, PackTarget::Bigpicture],
+            download_url: format!("{CATALOG_BASE_URL}/packs/pack-{i:02}.irori-pack.zip"),
+            sha256: sha.clone(),
+            package_signature: sig.to_base64(),
+            package_key_id: None,
+            size_bytes: 128 * 1024,
+            seed: Some(sample_seed()),
+            preview_url: None,
+            tags: vec!["icons".into(), "glyphs".into(), "sounds".into()],
+            l10n,
+        });
+    }
+    let root = RootPayload {
+        version: 1,
+        issued_at: BASE_NOW - 10 * DAY,
+        expires_at: BASE_NOW + 900 * DAY,
+        root_keys: vec![TrustedKey::from_public_key(
+            "root-2026",
+            &root_key.public_key(),
+            BASE_NOW - 30 * DAY,
+            BASE_NOW + 1200 * DAY,
+        )],
+        catalog_keys: vec![TrustedKey::from_public_key(
+            "cat-2026",
+            &cat_key.public_key(),
+            BASE_NOW - 30 * DAY,
+            BASE_NOW + 700 * DAY,
+        )],
+        threshold: 1,
+    };
+    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
+    let payload = CatalogPayload {
+        seq: 42,
+        issued_at: BASE_NOW - 60,
+        expires_at: BASE_NOW + 3600,
+        key_id: "cat-2026".into(),
+        revoked: Vec::new(),
+        packs,
+    };
+    let env = CatalogEnvelope::sign(&payload, &cat_key).unwrap();
+    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+}
+
+#[gpui_kit::test]
+fn catalog_virtual_grid_memoizes_renders_without_clipping_and_scrolls_arrows(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+
+    let verified = large_localized_catalog(24);
+    let mut base_state = CatalogState::default();
+    base_state.apply_verified_catalog(&verified, None, &[]);
+
+    // Single-pass filter counts must match per-filter count_for_filter.
+    let all_counts = base_state.count_all_filters();
+    for (idx, filter) in CatalogTargetFilter::ALL.into_iter().enumerate() {
+        assert_eq!(all_counts[idx], base_state.count_for_filter(filter));
+    }
+
+    let prev_lang = irori_ui::i18n::language();
+    irori_ui::i18n::set_language("de");
+
+    for (w, h, expect_virtualized) in [
+        (960., 600., true),
+        (1280., 800., true),
+        (3440., 1440., false),
+    ] {
+        let state = base_state.clone();
+        let cat = Arc::clone(&verified);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(w), px(h)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let view_slot: Arc<std::sync::Mutex<Option<Entity<CatalogBrowserView>>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let slot_clone = Arc::clone(&view_slot);
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let view = cx.new(|_| CatalogBrowserView::new(state).with_verified_catalog(cat));
+                *slot_clone.lock().unwrap() = Some(view.clone());
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .expect("open viewport test window")
+        });
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        for _ in 0..3 {
+            vcx.update(|w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            vcx.run_until_parked();
+        }
+
+        const CARD_SELS: [&str; 24] = [
+            "catalog-card-community.pack-00",
+            "catalog-card-community.pack-01",
+            "catalog-card-community.pack-02",
+            "catalog-card-community.pack-03",
+            "catalog-card-community.pack-04",
+            "catalog-card-community.pack-05",
+            "catalog-card-community.pack-06",
+            "catalog-card-community.pack-07",
+            "catalog-card-community.pack-08",
+            "catalog-card-community.pack-09",
+            "catalog-card-community.pack-10",
+            "catalog-card-community.pack-11",
+            "catalog-card-community.pack-12",
+            "catalog-card-community.pack-13",
+            "catalog-card-community.pack-14",
+            "catalog-card-community.pack-15",
+            "catalog-card-community.pack-16",
+            "catalog-card-community.pack-17",
+            "catalog-card-community.pack-18",
+            "catalog-card-community.pack-19",
+            "catalog-card-community.pack-20",
+            "catalog-card-community.pack-21",
+            "catalog-card-community.pack-22",
+            "catalog-card-community.pack-23",
+        ];
+        const TRY_SELS: [&str; 24] = [
+            "catalog-try-community.pack-00",
+            "catalog-try-community.pack-01",
+            "catalog-try-community.pack-02",
+            "catalog-try-community.pack-03",
+            "catalog-try-community.pack-04",
+            "catalog-try-community.pack-05",
+            "catalog-try-community.pack-06",
+            "catalog-try-community.pack-07",
+            "catalog-try-community.pack-08",
+            "catalog-try-community.pack-09",
+            "catalog-try-community.pack-10",
+            "catalog-try-community.pack-11",
+            "catalog-try-community.pack-12",
+            "catalog-try-community.pack-13",
+            "catalog-try-community.pack-14",
+            "catalog-try-community.pack-15",
+            "catalog-try-community.pack-16",
+            "catalog-try-community.pack-17",
+            "catalog-try-community.pack-18",
+            "catalog-try-community.pack-19",
+            "catalog-try-community.pack-20",
+            "catalog-try-community.pack-21",
+            "catalog-try-community.pack-22",
+            "catalog-try-community.pack-23",
+        ];
+
+        let mut rendered = 0usize;
+        for (card_sel, try_sel) in CARD_SELS.into_iter().zip(TRY_SELS) {
+            if let Some(card_b) = vcx.debug_bounds(card_sel) {
+                rendered += 1;
+                assert!(
+                    card_b.size.width > px(0.) && card_b.size.height > px(0.),
+                    "{card_sel} must have non-zero size at {w}x{h}"
+                );
+                let btn_b = vcx
+                    .debug_bounds(try_sel)
+                    .unwrap_or_else(|| panic!("{try_sel} must render inside {card_sel}"));
+                assert!(
+                    btn_b.bottom() <= card_b.bottom() + px(1.),
+                    "{try_sel} clipped past bottom of {card_sel} at {w}x{h}: btn={btn_b:?}, card={card_b:?}"
+                );
+            }
+        }
+        assert!(rendered > 0, "at least one card must render at {w}x{h}");
+        if expect_virtualized {
+            assert!(
+                rendered < 24,
+                "virtualized catalog at {w}x{h} should mount only visible rows, got {rendered}/24"
+            );
+            // Arrow-key navigation downward must scroll an off-screen card into view,
+            // and the attached vertical scrollbar must report scrollable overflow.
+            let view = view_slot.lock().unwrap().clone().expect("catalog view");
+            vcx.update(|_, cx| {
+                use gpui_kit::component::scroll::ScrollbarHandle as _;
+                let scroll = &view.read(cx).scroll;
+                assert!(
+                    scroll.content_size().height > scroll.viewport_bounds().size.height,
+                    "virtualized catalog at {w}x{h} must expose scrollable height for vertical_scrollbar"
+                );
+            });
+            assert!(
+                vcx.debug_bounds("catalog-card-community.pack-23").is_none(),
+                "last card should start off-screen at {w}x{h}"
+            );
+            vcx.update(|w, cx| {
+                let first_handle = view.read(cx).card_focus_handles[0].clone();
+                first_handle.focus(w, cx);
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            for _ in 0..24 {
+                vcx.simulate_keystrokes("down");
+                vcx.update(|w, cx| {
+                    w.refresh();
+                    let _ = w.draw(cx);
+                });
+                vcx.run_until_parked();
+                if vcx.debug_bounds("catalog-card-community.pack-23").is_some() {
+                    break;
+                }
+            }
+            assert!(
+                vcx.debug_bounds("catalog-card-community.pack-23").is_some(),
+                "pressing Down must scroll off-screen last card into view at {w}x{h}"
+            );
+        }
+    }
+
+    irori_ui::i18n::set_language(&prev_lang);
+}

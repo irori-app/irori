@@ -78,7 +78,7 @@ version = "0.2"
 version = "0.1.4"
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd"))'.dependencies.nix]
-version = "0.31.3"
+version = "0.32.0"
 features = [
     "ioctl",
     "event",

@@ -3,6 +3,8 @@
 //! catalog JSON files without ever allowing external catalogs to hijack
 //! official emulator IDs.
 
+mod review;
+
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -32,6 +34,7 @@ use super::custom::capsule_text_input;
 use super::ui::{
     TitledDialog, dialog_scroll_height, neutral_pill, open_titled_dialog, scrollable_viewport,
 };
+use super::validation::FieldError;
 use crate::common::{PILL, muted_xs, notify_error, notify_success, plain_tooltip};
 
 /// Open the JSON catalogs manager dialog.
@@ -62,6 +65,8 @@ fn log_closed<T>(res: anyhow::Result<T>) {
 struct CatalogsDialog {
     subscriptions: Vec<CatalogSubscription>,
     official_count: usize,
+    review: Option<review::CatalogReview>,
+    import_error: Option<FieldError>,
     name_input: Entity<InputState>,
     url_input: Entity<InputState>,
     syncing: bool,
@@ -93,6 +98,8 @@ impl CatalogsDialog {
         let mut this = Self {
             subscriptions: Vec::new(),
             official_count,
+            review: None,
+            import_error: None,
             name_input,
             url_input,
             syncing: false,
@@ -234,14 +241,28 @@ impl CatalogsDialog {
         .detach();
     }
 
+    fn import_failed(&mut self, error: &anyhow::Error, window: &mut Window, cx: &mut App) {
+        self.import_error = FieldError::from_error(error);
+        if self.import_error.is_none() {
+            notify_error(
+                t("manage.emulators.catalogs.import_failed"),
+                error,
+                window,
+                cx,
+            );
+        }
+    }
+
     fn import_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.review.is_some() {
+            return;
+        }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some(t("manage.emulators.catalogs.import_prompt")),
         });
-        let b = backend(cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
                 return;
@@ -249,38 +270,86 @@ impl CatalogsDialog {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let Ok(task) = this.update(cx, |_, cx| {
-                irori_ui::run(cx, async move {
-                    b.import_engine_catalog_file(path, ConflictPolicy::Skip)
-                        .await
-                })
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let Ok(Some(task)) = this.update(cx, |dialog, cx| {
+                if dialog.busy || dialog.review.is_some() {
+                    return None;
+                }
+                dialog.import_error = None;
+                dialog.busy = true;
+                cx.notify();
+                Some(irori_ui::run(cx, async move {
+                    irori_engines::catalog_sources::review_import(path).await
+                }))
             }) else {
                 return;
             };
+            let result = task.await;
+            log_closed(this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok((raw, entries)) => {
+                        this.review = Some(review::CatalogReview::new(name, raw, entries));
+                    }
+                    Err(e) => this.import_failed(&e, window, cx),
+                }
+                cx.notify();
+            }));
+        })
+        .detach();
+    }
+
+    fn confirm_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(review) = self.review.as_mut() else {
+            return;
+        };
+        if self.busy || review.available == 0 {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        let raw = std::mem::take(&mut review.raw);
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            b.import_engine_catalog_file(
+                irori_engines::catalog_sources::CatalogInput::Reviewed(raw),
+                ConflictPolicy::Skip,
+            )
+            .await
+        });
+        cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            log_closed(this.update_in(cx, |this, window, cx| match res {
-                Ok(report) => {
-                    let count = report.imported.len() + report.renamed.len();
-                    let msg = if report.skipped_official.is_empty() {
-                        t_args(
-                            "manage.emulators.catalogs.imported",
-                            &[("count", &count.to_string())],
-                        )
-                    } else {
-                        t_args(
-                            "manage.emulators.catalogs.imported_skipped_official",
-                            &[
-                                ("count", &count.to_string()),
-                                ("skipped", &report.skipped_official.len().to_string()),
-                            ],
-                        )
-                    };
-                    notify_success(msg, window, cx);
-                    this.reload(window, cx);
+            log_closed(this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                this.review = None;
+                match res {
+                    Ok(report) => {
+                        let count = report.imported.len();
+                        let skipped = report.skipped_official.len() + report.skipped_existing.len();
+                        let msg = if skipped == 0 {
+                            t_args(
+                                "manage.emulators.catalogs.imported",
+                                &[("count", &count.to_string())],
+                            )
+                        } else {
+                            t_args(
+                                "manage.emulators.catalogs.imported_skipped",
+                                &[
+                                    ("count", &count.to_string()),
+                                    ("skipped", &skipped.to_string()),
+                                ],
+                            )
+                        };
+                        notify_success(msg, window, cx);
+                        this.reload(window, cx);
+                    }
+                    Err(e) => this.import_failed(&e, window, cx),
                 }
-                Err(e) => {
-                    notify_error(t("manage.emulators.catalogs.import_failed"), &e, window, cx);
-                }
+                cx.notify();
             }));
         })
         .detach();
@@ -417,6 +486,9 @@ impl CatalogsDialog {
 
 impl Render for CatalogsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(review) = &self.review {
+            return review.render(self.busy, window, cx);
+        }
         let theme = cx.theme();
         let (radius_lg, secondary, primary) = (theme.radius_lg, theme.secondary, theme.primary);
         let hairline = hairline_color(cx);
@@ -497,7 +569,15 @@ impl Render for CatalogsDialog {
                     ),
             );
 
-        let max_h = dialog_scroll_height(22., 16., window);
+        let max_h = dialog_scroll_height(
+            22.,
+            if self.import_error.is_some() {
+                20.
+            } else {
+                16.
+            },
+            window,
+        );
         let body = scrollable_viewport(
             "catalogs-dialog-viewport",
             max_h,
@@ -517,6 +597,7 @@ impl Render for CatalogsDialog {
             .w_full()
             .gap_3p5()
             .child(body)
+            .children(self.import_error.as_ref().map(|error| error.render(cx)))
             .child(
                 DialogFooter::new()
                     .child(
@@ -526,6 +607,8 @@ impl Render for CatalogsDialog {
                             .items_center()
                             .child(
                                 Button::new("catalogs-import-json")
+                                    .debug_selector(|| "catalogs-import-json".into())
+                                    .disabled(self.busy)
                                     .outline()
                                     .small()
                                     .rounded(PILL)
@@ -558,3 +641,6 @@ impl Render for CatalogsDialog {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

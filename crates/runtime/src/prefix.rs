@@ -130,10 +130,26 @@ pub fn wine_env_for(
     game_id: &str,
     host: &HostEnv,
 ) -> EnvMap {
-    let steam = locations::steam_client_install_path(app);
-    let log_dir = locations::flatpak_home();
-    let eac = runtimes::effective_runtime_dir(RuntimeName::EacRuntime);
-    let be = runtimes::effective_runtime_dir(RuntimeName::BattlEyeRuntime);
+    let steam = if wc.is_proton() {
+        locations::steam_client_install_path(app)
+    } else {
+        PathBuf::new()
+    };
+    let log_dir = if wc.is_proton() {
+        locations::flatpak_home()
+    } else {
+        PathBuf::new()
+    };
+    let eac = if settings.eac_runtime {
+        runtimes::effective_runtime_dir(RuntimeName::EacRuntime)
+    } else {
+        PathBuf::new()
+    };
+    let be = if settings.battl_eye_runtime {
+        runtimes::effective_runtime_dir(RuntimeName::BattlEyeRuntime)
+    } else {
+        PathBuf::new()
+    };
     env::wine_env(&WineEnvInput {
         settings,
         wine: &wc.wine,
@@ -728,6 +744,8 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
 pub mod archive;
 pub mod bundle;
 mod create;
+pub mod dpi;
+pub mod links;
 mod relocate;
 pub mod repair;
 pub mod wineserver;
@@ -743,9 +761,19 @@ pub use bundle::{
     is_zstd_archive, read_bundle_json, write_library_bundle,
 };
 pub use create::{
-    CreatedPrefix, PreparedPrefix, apply_umu_game_id, attach_umu_identity, create_game_prefix,
-    create_wine_prefix, ensure_prefix_games_dir, sanitized_game_folder_name, validate_prefix_path,
-    validate_resolved_prefix_path, wait_with_timeout, wine_context_for_target,
+    CreatedPrefix, PreparedPrefix, StandalonePrefixResult, apply_umu_game_id, attach_umu_identity,
+    create_game_prefix, create_standalone_prefix, create_wine_prefix, ensure_prefix_games_dir,
+    sanitized_game_folder_name, validate_prefix_path, validate_resolved_prefix_path,
+    wait_with_timeout, wine_context_for_target,
+};
+pub use dpi::{
+    BASELINE_WINE_DPI, CHROMIUM_SCALE_FACTOR_FLAG, MAX_WINE_DPI, MIN_WINE_DPI, WINE_DPI_STEPS,
+    append_chromium_scale_factor_arg, apply_wine_dpi, chromium_scale_factor_arg, dpi_reg_document,
+    normalize_dpi, scale_factor_for_dpi, system_log_pixels_in, user_log_pixels_in,
+};
+pub use links::{
+    ExternalSymlinkEntry, LinkedFolderInfo, normalize_rel_inside_prefix,
+    recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
 };
 pub use repair::{HostUserDirs, repair_restored_prefix};
 pub use wineserver::{is_prefix_active, prefix_wineserver_pids_in, stop_prefix_servers};

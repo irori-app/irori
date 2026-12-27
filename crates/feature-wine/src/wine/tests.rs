@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, ProtonCpuLevel, Runner, WineInstallation, WineKind};
 use irori_runtime::manager::{Release, ReleaseKind};
-use irori_services::prefixes::PrefixEntry;
+use irori_services_prefixes::ManagedPrefixSummary;
 use irori_ui::focus_zones::{NextTab, PrevTab};
 use irori_ui::{Route, models};
 
@@ -231,7 +231,7 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
     draw(&mut vcx);
 
     // WineManagerView registers ZoneSlot::Content so gamepad D-pad Right lands inside it,
-    // and PrevTab / NextTab cycle all 3 tabs directly on the view.
+    // and PrevTab / NextTab cycle through Installed, Discover, Prefixes and Settings.
     assert!(vcx.update(|w, cx| irori_ui::focus_zones::has_zones(w, cx)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
     draw(&mut vcx);
@@ -240,6 +240,13 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
         window.dispatch_action(Box::new(NextTab), cx);
     });
     draw(&mut vcx);
+    if irori_runtime::manager::ReleaseKind::available().is_empty() {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
+    } else {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+        vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
+        draw(&mut vcx);
+    }
     assert!(vcx.debug_bounds("wine-prefixes-content").is_some());
 
     vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
@@ -293,7 +300,7 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-folder-compat-reset").is_some());
 
-    click(&mut vcx, "wine-tab-builds");
+    click(&mut vcx, "wine-tab-prefixes");
     wait_for_setting(&mut vcx, |a| {
         a.compat_tools_path == "/tmp/irori-compat-test"
     });
@@ -334,12 +341,12 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestAppContext) {
+fn compact_installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|_| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Default::default(),
-            size(px(1400.), px(800.)),
+            size(px(620.), px(800.)),
         ))),
         ..Default::default()
     });
@@ -458,8 +465,15 @@ fn prefixes_overflow_chip_stays_visible_and_modals_open_cleanly(cx: &mut TestApp
     vcx.update(|window, cx| {
         let row_height = window.rem_size() * 5.75;
         let list = vec![
-            PrefixEntry {
+            ManagedPrefixSummary {
+                id: Some("shared".into()),
+                name: "Shared".into(),
                 path: PathBuf::from("/tmp/prefixes/shared"),
+                is_managed: true,
+                is_default: false,
+                is_launcher: false,
+                wine_name: None,
+                arch: Some("win64".into()),
                 games: vec![
                     (
                         GameId::new(Runner::Gog, "1"),
@@ -472,16 +486,23 @@ fn prefixes_overflow_chip_stays_visible_and_modals_open_cleanly(cx: &mut TestApp
                     (GameId::new(Runner::Gog, "3"), "Hades II".into()),
                     (GameId::new(Runner::Gog, "4"), "Celeste".into()),
                 ],
+                tools: Vec::new(),
                 former: Vec::new(),
-                is_default: false,
-                is_launcher: false,
+                settings_count: 0,
             },
-            PrefixEntry {
+            ManagedPrefixSummary {
+                id: None,
+                name: "unused-old".into(),
                 path: PathBuf::from("/tmp/prefixes/unused-old"),
-                games: Vec::new(),
-                former: vec!["Cyberpunk 2077".into()],
+                is_managed: false,
                 is_default: false,
                 is_launcher: false,
+                wine_name: None,
+                arch: None,
+                games: Vec::new(),
+                tools: Vec::new(),
+                former: vec!["Cyberpunk 2077".into()],
+                settings_count: 0,
             },
         ];
         view.update(cx, |this, cx| {
@@ -504,6 +525,14 @@ fn prefixes_overflow_chip_stays_visible_and_modals_open_cleanly(cx: &mut TestApp
         overflow_btn.right() <= px(900.) && overflow_btn.size.width >= rems(1.5).to_pixels(px(16.)),
         "+N overflow button must remain visible with long game titles: {overflow_btn:?}"
     );
+
+    click(&mut vcx, "prefix-details-0");
+    draw(&mut vcx);
+    assert_eq!(
+        vcx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        Route::WinePrefix(PathBuf::from("/tmp/prefixes/shared"))
+    );
+    assert!(vcx.debug_bounds("prefix-trash-0").is_none());
 
     // Clicking Trash on the unused prefix opens the confirmation dialog.
     click(&mut vcx, "prefix-trash-1");
@@ -581,19 +610,33 @@ fn wine_prefixes_and_options_switch_prefix_mode_between_per_game_and_shared(
     vcx.update(|window, cx| {
         let row_height = window.rem_size() * 5.75;
         let list = vec![
-            PrefixEntry {
+            ManagedPrefixSummary {
+                id: Some("active".into()),
+                name: "active-game".into(),
                 path: PathBuf::from("/tmp/prefixes/active-game"),
+                is_managed: true,
+                is_default: false,
+                is_launcher: false,
+                wine_name: None,
+                arch: Some("win64".into()),
                 games: vec![(GameId::new(Runner::Gog, "1"), "Diablo IV".into())],
+                tools: Vec::new(),
                 former: Vec::new(),
-                is_default: false,
-                is_launcher: false,
+                settings_count: 0,
             },
-            PrefixEntry {
+            ManagedPrefixSummary {
+                id: None,
+                name: "unused-old".into(),
                 path: PathBuf::from("/tmp/prefixes/unused-old"),
-                games: Vec::new(),
-                former: vec!["Cyberpunk 2077".into()],
+                is_managed: false,
                 is_default: false,
                 is_launcher: false,
+                wine_name: None,
+                arch: None,
+                games: Vec::new(),
+                tools: Vec::new(),
+                former: vec!["Cyberpunk 2077".into()],
+                settings_count: 0,
             },
         ];
         view.update(cx, |this, cx| {
@@ -718,4 +761,134 @@ fn wine_manager_highlight_changed_marks_settings_tab_and_resets_rows(cx: &mut Te
         });
     });
     wait_for_setting(&mut vcx, |a| !a.ui.highlight_changed_settings);
+}
+
+#[gpui_kit::test]
+fn desktop_installed_search_and_refresh_are_visible_with_one_build(cx: &mut TestAppContext) {
+    setup(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1100.), px(760.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| WineManagerView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.list_tasks.clear();
+            this.system_task = None;
+            this.split_view = false;
+            this.system = Some(SystemState::Loaded {
+                managed: Vec::new(),
+                detected: vec![(
+                    WineOrigin::System,
+                    vec![fake_detected("System Wine", "/usr/bin/wine")],
+                )],
+                all_installs: Vec::new(),
+                pinned_games: HashMap::new(),
+            });
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+    let search = vcx
+        .debug_bounds("wine-installed-search-box")
+        .expect("search remains visible");
+    let hero = vcx.debug_bounds("wine-controls").expect("version selector");
+    let refresh = vcx.debug_bounds("refresh-wine").expect("refresh action");
+    assert!(search.top() >= hero.bottom());
+    assert!(refresh.top() >= hero.top() && refresh.bottom() <= hero.bottom());
+}
+
+#[gpui_kit::test]
+fn prefix_detail_view_and_prefix_modals_render_cleanly(cx: &mut TestAppContext) {
+    use super::clone_prefix_modal::open_clone_prefix_modal;
+    use super::move_prefix_modal::open_move_to_prefix_modal;
+    use super::new_prefix_modal::open_new_prefix_modal;
+    use super::prefix_detail::PrefixDetailView;
+    use gpui_kit::component::Root;
+    use irori_services_prefixes::PrefixServiceExt as _;
+
+    setup(cx);
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let pfx = tmp.path().join("RPGs");
+    std::fs::create_dir_all(pfx.join("drive_c")).expect("drive_c");
+    std::fs::write(
+        pfx.join("system.reg"),
+        "WINE REGISTRY Version 2\n#arch=win64\n",
+    )
+    .expect("system.reg");
+
+    // Register managed prefix metadata and an override via PrefixServiceExt.
+    cx.update(|cx| {
+        let b = irori_ui::backend(cx);
+        let rt = b.runtime();
+        b.rename_prefix(&pfx, "RPG Suite").expect("rename prefix");
+        rt.block_on(b.update_prefix_settings(&pfx, "useGameMode", Some(serde_json::json!(true))))
+            .expect("set prefix setting");
+    });
+
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(820.)),
+        ))),
+        ..Default::default()
+    });
+    let pfx_for_view = pfx.clone();
+    let (handle, detail_view) = cx.update(|cx| {
+        let mut inner_out = None;
+        let (win, _) = gpui_kit::open_window(options, cx, |window, cx| {
+            let view = cx.new(|cx| PrefixDetailView::new(pfx_for_view.clone(), window, cx));
+            inner_out = Some(view.clone());
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("window opens");
+        (win, inner_out.expect("detail view"))
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..200 {
+        draw(&mut vcx);
+        if vcx.read(|cx| detail_view.read(cx).detail.is_some()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    vcx.read(|cx| {
+        let detail = detail_view
+            .read(cx)
+            .detail
+            .as_ref()
+            .expect("PrefixDetailView loaded detail");
+        assert_eq!(detail.name, "RPG Suite");
+        assert!(detail.is_managed);
+        assert_eq!(detail.arch.as_deref(), Some("win64"));
+        assert!(detail.effective_settings.use_game_mode);
+    });
+
+    // Verify New Prefix, Clone Prefix, and Move-to-Prefix modals each open & close cleanly.
+    vcx.update(open_new_prefix_modal);
+    draw(&mut vcx);
+    assert!(vcx.update(|w, cx| w.has_active_dialog(cx)));
+    vcx.update(|w, cx| w.close_dialog(cx));
+    draw(&mut vcx);
+
+    vcx.update(|window, cx| open_clone_prefix_modal(pfx.clone(), "RPG Suite".into(), window, cx));
+    draw(&mut vcx);
+    assert!(vcx.update(|w, cx| w.has_active_dialog(cx)));
+    vcx.update(|w, cx| w.close_dialog(cx));
+    draw(&mut vcx);
+
+    vcx.update(|window, cx| {
+        open_move_to_prefix_modal(GameId::new(Runner::Sideload, "skyrim"), window, cx);
+    });
+    draw(&mut vcx);
+    assert!(vcx.update(|w, cx| w.has_active_dialog(cx)));
+    vcx.update(|w, cx| w.close_dialog(cx));
+    draw(&mut vcx);
 }

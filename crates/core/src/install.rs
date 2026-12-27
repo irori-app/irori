@@ -258,6 +258,10 @@ pub struct RemoveArgs {
     /// for `Runner::Recomp`; original ROM/ISO copies are never deleted.
     #[serde(default)]
     pub remove_user_data: bool,
+    /// Keep the game in the library as uninstalled instead of removing its
+    /// entry (`Runner::Sideload` and `Runner::Recomp`).
+    #[serde(default)]
+    pub keep_in_library: bool,
 }
 
 /// The saves changed both on this device and in the cloud since the last

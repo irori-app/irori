@@ -35,18 +35,20 @@ pub enum GlyphFamily {
     PlayStation4,
     PlayStation5,
     Nintendo,
+    SteamController,
     SteamDeck,
     Generic,
     Keyboard,
 }
 
 impl GlyphFamily {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Xbox,
         Self::PlayStation,
         Self::PlayStation4,
         Self::PlayStation5,
         Self::Nintendo,
+        Self::SteamController,
         Self::SteamDeck,
         Self::Generic,
         Self::Keyboard,
@@ -60,6 +62,7 @@ impl GlyphFamily {
             Self::PlayStation4 => "playstation4",
             Self::PlayStation5 => "playstation5",
             Self::Nintendo => "nintendo",
+            Self::SteamController => "steam_controller",
             Self::SteamDeck => "steam_deck",
             Self::Generic => "generic",
             Self::Keyboard => "keyboard",
@@ -74,6 +77,7 @@ impl GlyphFamily {
             "playstation4" | "ps4" => Some(Self::PlayStation4),
             "playstation5" | "ps5" => Some(Self::PlayStation5),
             "nintendo" | "switch" => Some(Self::Nintendo),
+            "steam_controller" | "steamcontroller" | "sc" => Some(Self::SteamController),
             "steam_deck" | "steamdeck" | "deck" => Some(Self::SteamDeck),
             "generic" => Some(Self::Generic),
             "keyboard" | "kbd" => Some(Self::Keyboard),
@@ -88,6 +92,7 @@ impl GlyphFamily {
             ControllerKind::PlayStation4 => Self::PlayStation4,
             ControllerKind::PlayStation5 => Self::PlayStation5,
             ControllerKind::Nintendo => Self::Nintendo,
+            ControllerKind::SteamController => Self::SteamController,
             ControllerKind::SteamDeck => Self::SteamDeck,
             ControllerKind::Generic => Self::Generic,
         }
@@ -99,7 +104,7 @@ impl GlyphFamily {
         match self {
             Self::PlayStation5 | Self::PlayStation4 => Some(Self::PlayStation),
             Self::PlayStation | Self::Xbox | Self::Nintendo => Some(Self::Generic),
-            Self::SteamDeck => Some(Self::Xbox),
+            Self::SteamController | Self::SteamDeck => Some(Self::Xbox),
             Self::Generic | Self::Keyboard => None,
         }
     }
@@ -406,6 +411,7 @@ fn button_candidate_names(family: GlyphFamily, button: PadButton) -> &'static [&
             PadButton::DPadRight => &["dpad_right", "right"],
         },
         GlyphFamily::Xbox
+        | GlyphFamily::SteamController
         | GlyphFamily::SteamDeck
         | GlyphFamily::Generic
         | GlyphFamily::Keyboard => match button {
@@ -421,7 +427,14 @@ fn button_candidate_names(family: GlyphFamily, button: PadButton) -> &'static [&
             PadButton::RightStickClick => &["rs", "r3", "right_stick_click"],
             PadButton::Start => &["menu", "start"],
             PadButton::Select => &["view", "select"],
-            PadButton::Guide if family == GlyphFamily::SteamDeck => &["steam", "guide"],
+            PadButton::Guide
+                if matches!(
+                    family,
+                    GlyphFamily::SteamController | GlyphFamily::SteamDeck
+                ) =>
+            {
+                &["steam", "guide"]
+            }
             PadButton::Guide => &["guide", "xbox"],
             PadButton::DPadUp => &["dpad_up", "up"],
             PadButton::DPadDown => &["dpad_down", "down"],

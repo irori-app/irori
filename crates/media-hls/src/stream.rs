@@ -17,12 +17,88 @@ enum StreamState {
     Failed(String),
 }
 
+/// Shared zero-copy payload for a cached or completed HLS segment.
+///
+/// Upstream downloads retain their received `Arc<[u8]>` chunks directly
+/// instead of allocating and copying into a second contiguous `Vec<u8>` and a
+/// third `Arc<[u8]>`, cutting peak per-segment RAM from ~3x to 1x. Disk reads
+/// store a single `Arc<Vec<u8>>` with zero extra copies.
+#[derive(Debug, Clone)]
+pub(crate) enum SegmentPayload {
+    Contiguous(Arc<Vec<u8>>),
+    Chunked {
+        chunks: Arc<[Arc<[u8]>]>,
+        len: usize,
+    },
+}
+
+impl SegmentPayload {
+    pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
+        Self::Contiguous(Arc::new(bytes))
+    }
+
+    pub(crate) fn from_chunks(chunks: &[Arc<[u8]>], total_bytes: usize) -> Self {
+        Self::Chunked {
+            chunks: Arc::from(chunks),
+            len: total_bytes,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_slice(bytes: &[u8]) -> Self {
+        Self::from_vec(bytes.to_vec())
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Contiguous(buf) => buf.len(),
+            Self::Chunked { len, .. } => *len,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Invoke `f` for each contiguous byte slice in order.
+    pub(crate) fn try_for_each_slice<E>(
+        &self,
+        mut f: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        match self {
+            Self::Contiguous(buf) => {
+                if !buf.is_empty() {
+                    f(buf)?;
+                }
+            }
+            Self::Chunked { chunks, .. } => {
+                for chunk in chunks.iter() {
+                    if !chunk.is_empty() {
+                        f(chunk)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn to_vec(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.len());
+        let _ = self.try_for_each_slice::<std::convert::Infallible>(|slice| {
+            out.extend_from_slice(slice);
+            Ok(())
+        });
+        out
+    }
+}
+
 struct StreamingBuf {
     headers_ready: bool,
     content_length: Option<u64>,
     chunks: Vec<Arc<[u8]>>,
     total_bytes: usize,
-    completed: Option<Arc<[u8]>>,
+    completed: Option<SegmentPayload>,
     state: StreamState,
     cacheable: bool,
     persist_lead: bool,
@@ -95,17 +171,26 @@ impl StreamingSegment {
         self.notify.notify_waiters();
     }
 
-    pub(crate) fn chunks_snapshot(&self) -> Vec<Arc<[u8]>> {
-        self.inner.lock().chunks.clone()
+    /// Build a zero-copy [`SegmentPayload`] sharing the already-buffered chunks.
+    pub(crate) fn build_payload(&self) -> SegmentPayload {
+        let guard = self.inner.lock();
+        SegmentPayload::from_chunks(&guard.chunks, guard.total_bytes)
     }
 
-    /// Mark the stream complete and return `(cacheable, persist_lead)`.
-    /// Caller must invoke [`Self::notify_waiters`] after releasing outer locks.
-    pub(crate) fn mark_done(&self, full: Arc<[u8]>) -> (bool, bool) {
+    /// Return `(cacheable, persist_lead)` while the caller holds
+    /// `ProxyState::in_flight` so no concurrent `attach_reader` can mutate them.
+    pub(crate) fn completion_flags(&self) -> (bool, bool) {
+        let guard = self.inner.lock();
+        (guard.cacheable, guard.persist_lead)
+    }
+
+    /// Mark the stream complete. Caller must populate `ProxyState::cache` and
+    /// remove the entry from `ProxyState::in_flight` first, then invoke
+    /// [`Self::notify_waiters`] after releasing outer locks.
+    pub(crate) fn mark_done(&self, full: SegmentPayload) {
         let mut guard = self.inner.lock();
         guard.completed = Some(full);
         guard.state = StreamState::Done;
-        (guard.cacheable, guard.persist_lead)
     }
 
     /// Mark the stream failed if still active.
@@ -190,7 +275,7 @@ impl StreamReader {
         }
     }
 
-    pub(crate) async fn wait_complete(self) -> Result<Arc<[u8]>> {
+    pub(crate) async fn wait_complete(self) -> Result<SegmentPayload> {
         loop {
             let notified = self.seg.notify.notified();
             tokio::pin!(notified);
@@ -201,7 +286,7 @@ impl StreamReader {
                     StreamState::Active => {}
                     StreamState::Done => {
                         if let Some(full) = &guard.completed {
-                            return Ok(Arc::clone(full));
+                            return Ok(full.clone());
                         }
                         bail!("completed segment missing payload");
                     }

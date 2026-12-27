@@ -5,8 +5,15 @@ fn missing_keys_read_as_the_defaults() {
     let prefs: ControllerPrefs = serde_json::from_str("{}").unwrap();
     assert_eq!(prefs, ControllerPrefs::default());
     assert!(prefs.hide_pointer);
-    let prefs: ControllerPrefs = serde_json::from_str(r#"{"hidePointer":false}"#).unwrap();
+    assert!(prefs.desktop_navigation);
+    let prefs: ControllerPrefs =
+        serde_json::from_str(r#"{"hidePointer":false,"desktopNavigation":false}"#).unwrap();
     assert!(!prefs.hide_pointer);
+    assert!(!prefs.desktop_navigation);
+    let json = serde_json::to_value(&prefs).unwrap();
+    assert_eq!(json["desktopNavigation"], false);
+    let back: ControllerPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(back, prefs);
 }
 
 #[test]

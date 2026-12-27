@@ -8,8 +8,9 @@
 
 pub mod afmf_env;
 pub mod aurelia;
+pub mod cnc_ddraw;
 pub mod discovery;
-pub mod download;
+pub use irori_depot::asset_download as download;
 pub mod dxmt;
 pub mod env;
 pub use irori_framegen as frame_gen_install;
@@ -25,6 +26,8 @@ pub mod mako_env;
 pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
+#[cfg(target_os = "linux")]
+pub mod next_hud;
 pub mod perf_domain;
 pub mod perf_probes;
 pub mod prefix;
@@ -76,8 +79,9 @@ use launch_sandbox::sandbox_wrapper;
 pub use launch_sandbox::{sandbox_wine_parts, umu_data_dir};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::{
-    CreatedPrefix, PrefixWaitOutcome, PreparedPrefix, WineContext, create_game_prefix,
-    create_wine_prefix,
+    CreatedPrefix, ExternalSymlinkEntry, LinkedFolderInfo, PrefixWaitOutcome, PreparedPrefix,
+    StandalonePrefixResult, WineContext, apply_wine_dpi, create_game_prefix,
+    create_standalone_prefix, create_wine_prefix,
 };
 use prefix_ops::compat_mounts_for_args;
 pub use prefix_ops::{
@@ -91,7 +95,10 @@ pub use prefix_ops::{
 };
 #[cfg(test)]
 use prefix_ops::{build_prefix_command_with_home, resolve_for_settings};
-pub use prefix_run::{open_uri_in_prefix_dir, run_in_prefix_dir, wine_context_for_prefix};
+pub use prefix_run::{
+    apply_profile_in_prefix_dir, open_uri_in_prefix_dir, run_in_prefix_dir,
+    run_installer_in_prefix_dir, run_winetricks_in_prefix_dir, wine_context_for_prefix,
+};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;
@@ -117,11 +124,26 @@ impl Target<'_> {
     }
 }
 
+const MAX_ACTIVE_PREFIXES: usize = 64;
+
 /// Prefix and build of recent launches, keyed by a fingerprint of the
 /// settings they used, so [`kill_prefix`]/[`wait_prefix`] (which only get the
 /// settings) can find a default per-game prefix.
 static ACTIVE: Lazy<Mutex<HashMap<u64, (WineInstallation, PathBuf)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn record_active_prefix(
+    settings: &GameSettings,
+    wine: WineInstallation,
+    prefix: PathBuf,
+) {
+    let key = fingerprint(settings);
+    let mut map = ACTIVE.lock();
+    if map.len() >= MAX_ACTIVE_PREFIXES && !map.contains_key(&key) {
+        map.clear();
+    }
+    map.insert(key, (wine, prefix));
+}
 
 fn fingerprint(settings: &GameSettings) -> u64 {
     struct HashWriter<'a>(&'a mut std::collections::hash_map::DefaultHasher);
@@ -475,6 +497,8 @@ pub async fn prepare_launch_with_report(
         )
         .await;
     }
+    #[cfg(target_os = "linux")]
+    next_hud::session::apply(app, settings, &mut facts, &mut vars, ctx).await;
     let mut hud_ro_binds = facts.hud_plan.sandbox_ro_binds.clone();
     if facts.mango.loads {
         let session_dir = irori_core::Paths::get().state_dir().join("mangohud");
@@ -492,6 +516,11 @@ pub async fn prepare_launch_with_report(
         &hud_ro_binds,
     )
     .await?;
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok((
         LaunchEnvironment {
@@ -604,6 +633,11 @@ pub async fn preview_launch(
     if sandboxed {
         facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),

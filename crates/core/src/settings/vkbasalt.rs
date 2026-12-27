@@ -19,6 +19,10 @@ pub struct VkBasaltSettings {
     pub smaa: u8,
     /// Denoised Luma Sharpening (`0` = off, `1..=100`).
     pub dls: u8,
+    /// Optional order of built-in filters, including disabled ones. Older
+    /// profiles omit this field and retain the original execution order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub builtin_order: Vec<String>,
     /// Keysym toggling vkBasalt in-game (default `"Home"`).
     pub toggle_key: String,
     /// Enabled ReShade `.fx` shader stem names (e.g. `["Vibrance", "Curves"]`).
@@ -26,6 +30,24 @@ pub struct VkBasaltSettings {
 }
 
 impl VkBasaltSettings {
+    /// Sole ordering rule for the editor, its preview, and the generated
+    /// configuration. Ignore unknown/duplicate names and append omitted filters.
+    pub fn ordered_builtins(&self) -> [(&'static str, u8); 4] {
+        let mut items = [
+            ("smaa", self.smaa),
+            ("fxaa", self.fxaa),
+            ("cas", self.cas),
+            ("dls", self.dls),
+        ];
+        items.sort_by_key(|(name, _)| {
+            self.builtin_order
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or(usize::MAX)
+        });
+        items
+    }
+
     /// Whether vkBasalt has at least one built-in or ReShade `.fx` effect active.
     pub fn has_any_effect(&self) -> bool {
         self.cas > 0
@@ -57,8 +79,37 @@ impl Default for VkBasaltSettings {
             fxaa: 0,
             smaa: 0,
             dls: 0,
+            builtin_order: Vec::new(),
             toggle_key: "Home".into(),
             effects: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_profiles_keep_order_and_custom_orders_round_trip() {
+        let mut settings: VkBasaltSettings =
+            serde_json::from_str(r#"{"cas":65,"enabled":true}"#).unwrap();
+        assert_eq!(
+            settings.ordered_builtins(),
+            [("smaa", 0), ("fxaa", 0), ("cas", 65), ("dls", 0)]
+        );
+        assert!(
+            serde_json::to_value(&settings)
+                .unwrap()
+                .get("builtinOrder")
+                .is_none()
+        );
+        settings.builtin_order = vec!["cas".into(), "bad".into(), "cas".into(), "fxaa".into()];
+        let restored: VkBasaltSettings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(
+            restored.ordered_builtins(),
+            [("cas", 65), ("fxaa", 0), ("smaa", 0), ("dls", 0)]
+        );
     }
 }

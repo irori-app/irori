@@ -3,8 +3,10 @@
 //! under Proton also keep `WINEDLLOVERRIDES` in step.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
+pub(crate) mod card;
 mod key_capture;
 mod packs_card;
+mod prompts;
 mod render;
 mod steam;
 
@@ -51,6 +53,8 @@ pub struct ReshadePanel {
     pub(super) installed_packs: Vec<irori_reshade::ShaderPackId>,
     pub(super) installing_pack: Option<irori_reshade::ShaderPackId>,
     pub(super) packs_open: bool,
+    advanced_open: bool,
+    manage_open: bool,
     #[cfg(test)]
     force_applies: bool,
     _subscriptions: Vec<Subscription>,
@@ -136,6 +140,8 @@ impl ReshadePanel {
             installed_packs: Vec::new(),
             installing_pack: None,
             packs_open: false,
+            advanced_open: false,
+            manage_open: false,
             #[cfg(test)]
             force_applies: false,
             _subscriptions: subs,
@@ -252,27 +258,23 @@ impl ReshadePanel {
         self.state.status()
     }
 
+    pub(crate) fn is_installed(&self) -> bool {
+        self.status().is_some_and(|s| s.manifest.is_some())
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         self.status()
             .and_then(|s| s.manifest.as_ref())
             .is_some_and(|m| m.enabled && m.complete)
     }
 
-    pub(crate) fn overlay_key_label(&self) -> String {
-        self.status()
-            .and_then(|s| s.config.as_ref())
-            .and_then(|c| c.overlay_key)
-            .unwrap_or(ReshadeKey::HOME)
-            .display_label()
-    }
-
     pub(crate) fn enable_from_sibling(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .status()
-            .and_then(|s| s.manifest.as_ref())
-            .is_some_and(|m| !m.enabled && m.complete)
-        {
-            self.set_enabled(true, window, cx);
+        if let Some(status) = self.status() {
+            match &status.manifest {
+                None => self.ask_install(None, window, cx),
+                Some(m) if !m.enabled && m.complete => self.set_enabled(true, window, cx),
+                _ => {}
+            }
         }
     }
 
@@ -361,63 +363,6 @@ impl ReshadePanel {
         cx.notify();
     }
 
-    pub(super) fn ask_install(
-        &mut self,
-        chosen: Option<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let anticheat = self
-            .status()
-            .map(|s| s.anticheat.join(", "))
-            .unwrap_or_default();
-        if anticheat.is_empty() || self.status().is_some_and(|s| s.manifest.is_some()) {
-            self.install(chosen, false, window, cx);
-            return;
-        }
-        let title = self.title(cx);
-        let spec = confirm_spec(
-            "reshade-anticheat",
-            IconName::TriangleAlert,
-            t_args("settings.reshade.anticheat.title", &[("title", &title)]),
-            t_args(
-                "settings.reshade.anticheat.description",
-                &[("title", &title), ("anticheat", &anticheat)],
-            ),
-            t("settings.reshade.anticheat.confirm"),
-            true,
-        );
-        confirm_panel_action(spec, window, cx, move |this, w, cx| {
-            this.install(chosen.clone(), false, w, cx)
-        });
-    }
-
-    fn ask_adopt(&mut self, chosen: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title(cx);
-        let spec = confirm_spec(
-            "reshade-adopt",
-            IconName::Sparkles,
-            t_args("settings.reshade.adopt.title", &[("title", &title)]),
-            t("settings.reshade.adopt.description"),
-            t("settings.reshade.adopt.confirm"),
-            false,
-        );
-        confirm_panel_action(spec, window, cx, move |this, w, cx| {
-            this.install(chosen.clone(), true, w, cx)
-        });
-    }
-
-    pub(super) fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        pick_single_file(
-            t("settings.reshade.choose_prompt"),
-            window,
-            cx,
-            |this, exe, w, cx| {
-                this.ask_install(Some(exe), w, cx);
-            },
-        );
-    }
-
     fn finish_op(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.finish();
         self.follow_in_steam();
@@ -481,12 +426,48 @@ impl ReshadePanel {
         if self.state.busy.is_some() {
             return;
         }
+        if !enabled && self.status().is_some_and(disable_addon) {
+            let spec = confirm_spec(
+                "reshade-disable-both",
+                IconName::TriangleAlert,
+                t("settings.reshade.disable_title"),
+                t("settings.reshade.disable_note"),
+                t("settings.reshade.disable_both"),
+                false,
+            );
+            confirm_panel_action(spec, window, cx, |this, w, cx| {
+                this.toggle(false, true, w, cx)
+            });
+        } else {
+            self.toggle(enabled, false, window, cx);
+        }
+    }
+
+    fn toggle(&mut self, enabled: bool, both: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.busy.is_some() {
+            return;
+        }
         self.state.busy = Some(ModBusy::Toggling);
         let (b, id) = (backend(cx), self.id.clone());
         spawn_task(
             window,
             cx,
-            async move { b.set_reshade_enabled(&id, enabled).await },
+            async move {
+                if both {
+                    b.set_graphics_mod_enabled(&id, GraphicsMod::Renodx, false)
+                        .await?;
+                }
+                let result = b.set_reshade_enabled(&id, enabled).await;
+                if both
+                    && result.is_err()
+                    && let Err(rollback) = b
+                        .set_graphics_mod_enabled(&id, GraphicsMod::Renodx, true)
+                        .await
+                {
+                    tracing::warn!("Restoring RenoDX after failed ReShade toggle: {rollback:#}");
+                }
+                result
+            },
             |this, res, w, cx| {
                 if let Err(e) = res {
                     w.push_notification(
@@ -498,24 +479,6 @@ impl ReshadePanel {
             },
         );
         cx.notify();
-    }
-
-    pub(super) fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title(cx);
-        let desc = if self.status().is_some_and(|s| s.renodx.is_some()) {
-            t("settings.reshade.remove.description_renodx")
-        } else {
-            t("settings.reshade.remove.description")
-        };
-        let spec = confirm_spec(
-            "reshade-remove",
-            IconName::Trash,
-            t_args("settings.reshade.remove.title", &[("title", &title)]),
-            desc,
-            t("settings.reshade.remove.confirm"),
-            true,
-        );
-        confirm_panel_action(spec, window, cx, Self::remove);
     }
 
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -552,5 +515,30 @@ impl ReshadePanel {
     }
 }
 
+fn disable_addon(status: &ReshadeStatus) -> bool {
+    status
+        .renodx
+        .as_ref()
+        .is_some_and(|addon| addon.enabled && addon.complete)
+}
+
 #[cfg(test)]
 mod tests;
+
+impl ReshadePanel {
+    pub(crate) fn overlay_key_label(&self) -> String {
+        self.status()
+            .and_then(|s| s.config.as_ref())
+            .and_then(|c| c.overlay_key)
+            .unwrap_or(ReshadeKey::HOME)
+            .display_label()
+    }
+
+    pub(crate) fn effects_key_label(&self) -> String {
+        self.status()
+            .and_then(|s| s.config.as_ref())
+            .and_then(|c| c.effects_key)
+            .map(|k| k.display_label())
+            .unwrap_or_default()
+    }
+}

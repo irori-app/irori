@@ -64,7 +64,7 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
     use irori_ui::store_ports::steam::{
         AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryMode,
         ClientLibraryState, DetectedBottle, FriendLink, Friends, LaunchOptionsState,
-        SteamCollectionsInfo, SteamHiddenGames, SteamRunning,
+        SteamCollectionsInfo, SteamGuideOverlayState, SteamHiddenGames, SteamRunning,
     };
 
     struct TestSteamPort(Arc<irori_steam::SteamStore>);
@@ -95,6 +95,30 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
         }
         async fn close_steam(&self) -> Result<()> {
             self.0.close_steam().await
+        }
+        async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
+            let s = self.0.guide_overlay_state().await?;
+            Ok(SteamGuideOverlayState {
+                available: s.available,
+                accounts: s.accounts,
+                disabled: s.disabled,
+                steam_running: s.steam_running,
+                can_close_steam: s.can_close_steam,
+            })
+        }
+        async fn set_guide_overlay_disabled(&self, disabled: bool) -> Result<usize> {
+            self.0
+                .set_guide_overlay_disabled(disabled)
+                .await
+                .map_err(|e| {
+                    if e.chain()
+                        .any(|cause| cause.downcast_ref::<irori_steam::SteamRunning>().is_some())
+                    {
+                        anyhow::Error::new(SteamRunning)
+                    } else {
+                        e
+                    }
+                })
         }
         fn has_account(&self) -> bool {
             false
@@ -153,6 +177,9 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
         }
         fn steam_dir_path(&self) -> PathBuf {
             PathBuf::new()
+        }
+        fn steam_library_folders(&self) -> Vec<PathBuf> {
+            self.0.steam_library_folders()
         }
         fn local_remembered_steamids(&self) -> HashSet<String> {
             HashSet::new()

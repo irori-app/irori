@@ -5,6 +5,10 @@
 //! or user-chosen artwork, remembers negative matches across restarts, supports
 //! cancellation, bounded concurrency, live progress events, and 1-click Undo.
 
+mod refresh;
+mod review;
+pub use review::ArtworkReviewAction;
+use review::Review;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -32,6 +36,7 @@ const AUTO_QUEUE_CAPACITY: usize = 256;
 /// What triggered an artwork fill run (used by UI banners and summary toasts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtworkFillKind {
+    Metadata,
     ManualSelection,
     LibraryBacklog,
     AutoNewGames,
@@ -63,6 +68,13 @@ pub enum ArtworkFillState {
         total: usize,
         filled_games: usize,
         no_match: usize,
+    },
+    /// The Settings search completed. Nothing has been applied yet.
+    Review {
+        revision: u64,
+        games: usize,
+        covers: usize,
+        backgrounds: usize,
     },
     Finished(ArtworkFillSummary),
 }
@@ -99,6 +111,8 @@ struct ActiveRun {
     cancel: CancellationToken,
     state: ArtworkFillState,
     last_undo: Vec<ArtworkUndoEntry>,
+    pending: Option<Review>,
+    applying: bool,
 }
 
 impl Default for ActiveRun {
@@ -107,36 +121,20 @@ impl Default for ActiveRun {
             cancel: CancellationToken::new(),
             state: ArtworkFillState::Idle,
             last_undo: Vec::new(),
+            pending: None,
+            applying: false,
         }
     }
 }
 
 /// Shared backend state for manual bulk, Settings backlog, and automatic
 /// new-game artwork fill. Zero idle CPU when no games are queued.
+#[derive(Default)]
 pub(crate) struct ArtworkFillCoordinator {
     inner: Mutex<ActiveRun>,
     revision: AtomicU64,
     auto_tx: Mutex<Option<mpsc::Sender<Vec<GameId>>>>,
 }
-
-impl Default for ArtworkFillCoordinator {
-    fn default() -> Self {
-        Self {
-            inner: Mutex::new(ActiveRun::default()),
-            revision: AtomicU64::new(0),
-            auto_tx: Mutex::new(None),
-        }
-    }
-}
-
-/// Five managed artwork slots surfaced in the per-game Artwork studio.
-const MANAGED_SLOTS: [ArtSlotKind; 5] = [
-    ArtSlotKind::Cover,
-    ArtSlotKind::Wide,
-    ArtSlotKind::Background,
-    ArtSlotKind::Logo,
-    ArtSlotKind::Icon,
-];
 
 fn slot_value(game: &GameInfo, slot: ArtSlotKind) -> Option<&str> {
     match slot {
@@ -178,10 +176,8 @@ fn missing_art_slots(game: &GameInfo, overrides: Option<&GameOverrides>) -> [boo
 /// (`Cover`, `Wide`, `Background`, `Logo`, `Icon`) that was not explicitly
 /// cleared by the user.
 pub fn has_missing_artwork(game: &GameInfo, overrides: Option<&GameOverrides>) -> bool {
-    let cleared = overrides.map(|o| &o.cleared_art);
-    MANAGED_SLOTS
-        .iter()
-        .any(|&slot| slot_value(game, slot).is_none() && cleared.is_none_or(|c| !c.contains(&slot)))
+    let m = missing_art_slots(game, overrides);
+    m[0] || m[2] || m[3] || m[4] || m[5]
 }
 
 /// Whether `game` should be counted in the automatic/backlog queue (avoids
@@ -192,19 +188,8 @@ fn needs_backlog_fill(
     overrides: Option<&GameOverrides>,
     has_sgdb_key: bool,
 ) -> bool {
-    let cleared = overrides.map(|o| &o.cleared_art);
-    let missing = |slot: ArtSlotKind| {
-        slot_value(game, slot).is_none() && cleared.is_none_or(|c| !c.contains(&slot))
-    };
-    if missing(ArtSlotKind::Cover) || missing(ArtSlotKind::Background) {
-        return true;
-    }
-    if is_local_runner(game.runner()) || has_sgdb_key {
-        return missing(ArtSlotKind::Wide)
-            || missing(ArtSlotKind::Logo)
-            || missing(ArtSlotKind::Icon);
-    }
-    false
+    let m = missing_art_slots(game, overrides);
+    m[0] || m[3] || ((is_local_runner(game.runner()) || has_sgdb_key) && (m[2] || m[4] || m[5]))
 }
 
 fn fill_if_needed(target: &mut Option<String>, candidate: Option<String>, needed: bool) {
@@ -219,82 +204,107 @@ fn fill_if_needed(target: &mut Option<String>, candidate: Option<String>, needed
 }
 
 fn merge_extra_metadata(dst: &mut ExtraInfo, src: ExtraInfo) {
-    if dst.developers.is_empty() && !src.developers.is_empty() {
-        dst.developers = src.developers;
+    for (d, s) in [
+        (&mut dst.developers, src.developers),
+        (&mut dst.publishers, src.publishers),
+        (&mut dst.genres, src.genres),
+        (&mut dst.themes, src.themes),
+        (&mut dst.screenshots, src.screenshots),
+    ] {
+        if d.is_empty() && !s.is_empty() {
+            *d = s;
+        }
     }
-    if dst.publishers.is_empty() && !src.publishers.is_empty() {
-        dst.publishers = src.publishers;
-    }
-    if dst.genres.is_empty() && !src.genres.is_empty() {
-        dst.genres = src.genres;
-    }
-    if dst.release_date.is_none() && src.release_date.is_some() {
-        dst.release_date = src.release_date;
-    }
-    if dst.series.is_none() && src.series.is_some() {
-        dst.series = src.series;
-    }
-    if dst.description.is_none() && src.description.is_some() {
-        dst.description = src.description;
-    }
-    if dst.short_description.is_none() && src.short_description.is_some() {
-        dst.short_description = src.short_description;
-    }
-    if dst.themes.is_empty() && !src.themes.is_empty() {
-        dst.themes = src.themes;
-    }
-    if dst.screenshots.is_empty() && !src.screenshots.is_empty() {
-        dst.screenshots = src.screenshots;
+    dst.release_date = dst.release_date.take().or(src.release_date);
+    dst.series = dst.series.take().or(src.series);
+    dst.description = dst.description.take().or(src.description);
+    dst.short_description = dst.short_description.take().or(src.short_description);
+}
+
+fn slots_mut(f: &mut ExtraInfo) -> [&mut Option<String>; 6] {
+    [
+        &mut f.art_cover,
+        &mut f.art_square,
+        &mut f.art_wide,
+        &mut f.art_background,
+        &mut f.art_logo,
+        &mut f.art_icon,
+    ]
+}
+
+fn any_still_missing(f: &mut ExtraInfo, needed: [bool; 6]) -> bool {
+    slots_mut(f)
+        .into_iter()
+        .zip(needed)
+        .any(|(slot, want)| want && slot.is_none())
+}
+
+fn apply_extension_artwork_hits(
+    found: &mut ExtraInfo,
+    hits: &[irori_extensions::ExtensionArtworkHit],
+    needed: [bool; 6],
+) {
+    for hit in hits {
+        let (dst, want) = match hit.slot.as_str() {
+            "cover" => (&mut found.art_cover, needed[0]),
+            "square" => (&mut found.art_square, needed[1]),
+            "wide" => (&mut found.art_wide, needed[2]),
+            "background" => (&mut found.art_background, needed[3]),
+            "logo" => (&mut found.art_logo, needed[4]),
+            "icon" => (&mut found.art_icon, needed[5]),
+            _ => continue,
+        };
+        fill_if_needed(dst, Some(hit.url.clone()), want);
     }
 }
 
 fn strip_disallowed(found: &mut ExtraInfo, needed: [bool; 6]) {
-    if !needed[0] {
-        found.art_cover = None;
-    }
-    if !needed[1] {
-        found.art_square = None;
-    }
-    if !needed[2] {
-        found.art_wide = None;
-    }
-    if !needed[3] {
-        found.art_background = None;
-    }
-    if !needed[4] {
-        found.art_logo = None;
-    }
-    if !needed[5] {
-        found.art_icon = None;
+    for (slot, allowed) in slots_mut(found).into_iter().zip(needed) {
+        if !allowed {
+            *slot = None;
+        }
     }
 }
 
 enum SingleOutcome {
     Skipped,
     Filled(ArtworkUndoEntry),
+    Proposed(Box<(GameId, ExtraInfo)>),
     NoMatch,
 }
 
 impl Backend {
     /// Current live state of any manual or automatic missing-artwork fill run.
     pub fn artwork_fill_state(&self) -> ArtworkFillState {
-        self.artwork_fill.inner.lock().state.clone()
+        let run = self.artwork_fill.inner.lock();
+        if let Some(review) = &run.pending
+            && !matches!(run.state, ArtworkFillState::Running { .. })
+        {
+            return review.state.clone();
+        }
+        run.state.clone()
+    }
+
+    fn is_backlog_eligible(&self, g: &GameInfo, user: &crate::UserData, has_sgdb: bool) -> bool {
+        if g.is_dlc {
+            return false;
+        }
+        let key = g.key_str();
+        !self.store_facts.is_auto_art_checked(key.as_str())
+            && needs_backlog_fill(g, user.overrides.get(key.as_str()), has_sgdb)
     }
 
     /// Games currently in the library that qualify for backlog artwork fill
     /// (have missing non-cleared artwork and have not already been checked).
     pub fn games_missing_artwork(&self) -> Vec<GameId> {
-        let library = self.library();
-        let user = self.userdata.snapshot();
-        let has_sgdb = self.steamgrid_key_saved_cached();
+        let (library, user, has_sgdb) = (
+            self.library(),
+            self.userdata.snapshot(),
+            self.steamgrid_key_saved_cached(),
+        );
         library
             .all_games()
-            .filter(|g| !g.is_dlc)
-            .filter(|g| {
-                let key = g.key_str();
-                !self.store_facts.is_auto_art_checked(key.as_str())
-                    && needs_backlog_fill(g, user.overrides.get(key.as_str()), has_sgdb)
-            })
+            .filter(|g| self.is_backlog_eligible(g, &user, has_sgdb))
             .map(|g| g.id())
             .collect()
     }
@@ -302,17 +312,14 @@ impl Backend {
     /// Count of library games eligible for the 1-click `Settings -> Find now`
     /// backlog row (non-blocking, allocation-free).
     pub fn missing_artwork_backlog_count(&self) -> usize {
-        let library = self.library();
-        let user = self.userdata.snapshot();
-        let has_sgdb = self.steamgrid_key_saved_cached();
+        let (library, user, has_sgdb) = (
+            self.library(),
+            self.userdata.snapshot(),
+            self.steamgrid_key_saved_cached(),
+        );
         library
             .all_games()
-            .filter(|g| !g.is_dlc)
-            .filter(|g| {
-                let key = g.key_str();
-                !self.store_facts.is_auto_art_checked(key.as_str())
-                    && needs_backlog_fill(g, user.overrides.get(key.as_str()), has_sgdb)
-            })
+            .filter(|g| self.is_backlog_eligible(g, &user, has_sgdb))
             .count()
     }
 
@@ -329,16 +336,10 @@ impl Backend {
                 tokio::time::sleep(Duration::from_millis(120)).await;
                 let mut seen = HashSet::new();
                 let mut ids = Vec::new();
-                for id in first_batch {
+                let extra = std::iter::from_fn(|| rx.try_recv().ok()).flatten();
+                for id in first_batch.into_iter().chain(extra) {
                     if seen.insert(id.clone()) {
                         ids.push(id);
-                    }
-                }
-                while let Ok(more) = rx.try_recv() {
-                    for id in more {
-                        if seen.insert(id.clone()) {
-                            ids.push(id);
-                        }
                     }
                 }
                 if ids.is_empty()
@@ -348,7 +349,7 @@ impl Backend {
                 {
                     continue;
                 }
-                b.run_coordinated_artwork_fill(ids, ArtworkFillKind::AutoNewGames, false)
+                b.run_coordinated_artwork_fill(ids, ArtworkFillKind::AutoNewGames, false, false)
                     .await;
             }
         });
@@ -356,7 +357,8 @@ impl Backend {
 
     /// Queue newly added game keys for automatic background artwork fill when
     /// `iroriAutoFillArtwork` is enabled.
-    pub(crate) fn enqueue_auto_artwork_fill(&self, new_keys: Vec<String>) {
+    pub(crate) fn enqueue_auto_artwork_fill(&self, mut new_keys: Vec<String>) {
+        new_keys.retain(|key| !self.skip_media(key));
         if new_keys.is_empty() || !self.settings.app().auto_fill_artwork || self.isolated {
             return;
         }
@@ -382,7 +384,8 @@ impl Backend {
     pub fn start_artwork_fill(&self, ids: Vec<GameId>, kind: ArtworkFillKind, force_retry: bool) {
         let b = self.clone();
         self.spawn(async move {
-            b.run_coordinated_artwork_fill(ids, kind, force_retry).await;
+            b.run_coordinated_artwork_fill(ids, kind, force_retry, false)
+                .await;
         });
     }
 
@@ -393,7 +396,7 @@ impl Backend {
     }
 
     /// Dismiss a finished artwork fill summary back to [`ArtworkFillState::Idle`].
-    pub fn dismiss_artwork_fill_summary(&self) {
+    fn dismiss_artwork_fill_summary(&self) {
         let mut guard = self.artwork_fill.inner.lock();
         if matches!(guard.state, ArtworkFillState::Finished(_)) {
             guard.state = ArtworkFillState::Idle;
@@ -426,71 +429,6 @@ impl Backend {
         restored
     }
 
-    async fn run_coordinated_artwork_fill(
-        &self,
-        ids: Vec<GameId>,
-        kind: ArtworkFillKind,
-        force_retry: bool,
-    ) {
-        let cancel = CancellationToken::new();
-        {
-            let mut guard = self.artwork_fill.inner.lock();
-            guard.cancel.cancel();
-            guard.cancel = cancel.clone();
-            guard.state = ArtworkFillState::Running {
-                kind,
-                completed: 0,
-                total: ids.len(),
-                filled_games: 0,
-                no_match: 0,
-            };
-        }
-        self.bus.emit(Event::ArtworkFillChanged);
-
-        let b_progress = self.clone();
-        let report = self
-            .find_missing_artwork(&ids, force_retry, cancel.clone(), move |p| {
-                let mut guard = b_progress.artwork_fill.inner.lock();
-                if matches!(guard.state, ArtworkFillState::Running { .. }) {
-                    guard.state = ArtworkFillState::Running {
-                        kind,
-                        completed: p.completed,
-                        total: p.total,
-                        filled_games: p.filled_games,
-                        no_match: p.no_match,
-                    };
-                }
-                drop(guard);
-                b_progress.bus.emit(Event::ArtworkFillChanged);
-            })
-            .await;
-
-        let rev = self.artwork_fill.revision.fetch_add(1, Ordering::Relaxed) + 1;
-        let can_undo = !report.undo_entries.is_empty();
-        let summary = ArtworkFillSummary {
-            revision: rev,
-            kind: Some(kind),
-            attempted: report.attempted,
-            filled_games: report.filled_games,
-            no_match: report.no_match,
-            skipped_complete: report.skipped_complete,
-            cancelled: report.cancelled,
-            offline: report.offline,
-            can_undo,
-            undone: false,
-        };
-        {
-            let mut guard = self.artwork_fill.inner.lock();
-            guard.last_undo = report.undo_entries;
-            guard.state = if kind == ArtworkFillKind::AutoNewGames && report.attempted == 0 {
-                ArtworkFillState::Idle
-            } else {
-                ArtworkFillState::Finished(summary)
-            };
-        }
-        self.bus.emit(Event::ArtworkFillChanged);
-    }
-
     /// Look up missing artwork slots for `ids` with bounded concurrency, polite
     /// spacing, cancellation, and negative-result persistence.
     pub(crate) async fn find_missing_artwork<F>(
@@ -499,6 +437,7 @@ impl Backend {
         force_retry: bool,
         cancel: CancellationToken,
         on_progress: F,
+        mut proposals: Option<&mut Vec<(GameId, ExtraInfo)>>,
     ) -> ArtworkFillReport
     where
         F: Fn(ArtworkFillProgress) + Send + Sync + 'static,
@@ -555,6 +494,7 @@ impl Backend {
             ..Default::default()
         };
         let mut since_rebuild = 0usize;
+        let review = proposals.is_some();
         let mut stream = futures::stream::iter(work.into_iter().map(|(game, overrides)| {
             let b = self.clone();
             let cancel = cancel.clone();
@@ -563,7 +503,7 @@ impl Backend {
                     return None;
                 }
                 let (outcome, used_network) = b
-                    .resolve_missing_artwork_for_game(&game, overrides.as_ref())
+                    .resolve_missing_artwork_for_game(&game, overrides.as_ref(), &cancel, review)
                     .await;
                 if used_network && !cancel.is_cancelled() {
                     tokio::select! {
@@ -585,6 +525,12 @@ impl Backend {
             completed += 1;
             match outcome {
                 SingleOutcome::Skipped => report.skipped_complete += 1,
+                SingleOutcome::Proposed(entry) => {
+                    report.attempted += 1;
+                    if let Some(proposals) = proposals.as_deref_mut() {
+                        proposals.push(*entry);
+                    }
+                }
                 SingleOutcome::Filled(undo) => {
                     report.attempted += 1;
                     report.filled_games += 1;
@@ -621,22 +567,12 @@ impl Backend {
         &self,
         game: &GameInfo,
         overrides: Option<&GameOverrides>,
+        cancel: &CancellationToken,
+        review: bool,
     ) -> (SingleOutcome, bool) {
-        let mut needed = missing_art_slots(game, overrides);
         let id = game.id();
         let key = id.key();
-        if !needed[0]
-            && crate::store_facts::is_speculative_libretro_cover(game)
-            && overrides.is_none_or(|o| {
-                !o.cleared_art.contains(&ArtSlotKind::Cover) && o.art_cover.is_none()
-            })
-            && self
-                .store_facts
-                .learned_art_slot(&key, ArtSlotKind::Cover)
-                .is_none()
-        {
-            needed[0] = true;
-        }
+        let needed = self.reviewable_slots(game, overrides);
         if !needed.into_iter().any(|n| n) {
             return (SingleOutcome::Skipped, false);
         }
@@ -649,16 +585,17 @@ impl Backend {
             && let Some(store) = self.store(&Runner::Emulation)
             && let Ok(extra) = store.extra_info(&game.app_name).await
         {
-            fill_if_needed(&mut found.art_cover, extra.art_cover.clone(), needed[0]);
-            fill_if_needed(&mut found.art_square, extra.art_square.clone(), needed[1]);
-            fill_if_needed(&mut found.art_wide, extra.art_wide.clone(), needed[2]);
-            fill_if_needed(
-                &mut found.art_background,
+            let srcs = [
+                extra.art_cover.clone(),
+                extra.art_square.clone(),
+                extra.art_wide.clone(),
                 extra.art_background.clone(),
-                needed[3],
-            );
-            fill_if_needed(&mut found.art_logo, extra.art_logo.clone(), needed[4]);
-            fill_if_needed(&mut found.art_icon, extra.art_icon.clone(), needed[5]);
+                extra.art_logo.clone(),
+                extra.art_icon.clone(),
+            ];
+            for ((dst, src), want) in slots_mut(&mut found).into_iter().zip(srcs).zip(needed) {
+                fill_if_needed(dst, src, want);
+            }
             merge_extra_metadata(&mut found, extra);
         }
 
@@ -741,16 +678,29 @@ impl Backend {
         }
 
         // 4. Personal-key SteamGridDB for any remaining missing slots (all 6 slots).
-        if self.steamgrid_key_saved_cached()
-            && ((needed[0] && found.art_cover.is_none())
-                || (needed[1] && found.art_square.is_none())
-                || (needed[2] && found.art_wide.is_none())
-                || (needed[3] && found.art_background.is_none())
-                || (needed[4] && found.art_logo.is_none())
-                || (needed[5] && found.art_icon.is_none()))
-        {
+        if self.steamgrid_key_saved_cached() && any_still_missing(&mut found, needed) {
             used_network = true;
             self.fill_missing_art_from_steamgrid(&id, &mut found).await;
+        }
+
+        // 4b. Extension `artwork.search` fallback for still-empty slots.
+        if !cancel.is_cancelled() && any_still_missing(&mut found, needed) {
+            let runner = game.runner();
+            let hits = self
+                .ext_host
+                .search_artwork_for(
+                    runner.id(),
+                    &game.app_name,
+                    &game.title,
+                    None,
+                    self.working_offline(),
+                    cancel.clone(),
+                )
+                .await;
+            if !hits.is_empty() {
+                used_network = true;
+                apply_extension_artwork_hits(&mut found, &hits, needed);
+            }
         }
 
         // 5. Local Windows `.exe` icon fallback (offline, zero network).
@@ -763,6 +713,9 @@ impl Backend {
         }
 
         strip_disallowed(&mut found, needed);
+        if review && review::has_images(&found) {
+            return (SingleOutcome::Proposed(Box::new((id, found))), used_network);
+        }
         let (added, previous) =
             self.store_facts
                 .commit_artwork_update(&key, &found, util::unix_now());

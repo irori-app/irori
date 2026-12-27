@@ -9,7 +9,9 @@ mod cards;
 mod catalog_list;
 mod detail;
 mod featured;
+mod filters;
 mod folders;
+mod import_dialog;
 mod popovers;
 mod query;
 #[cfg(test)]
@@ -37,8 +39,9 @@ use irori_core::settings::RecompStorePrefs;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;
-use irori_ui::store_ports::recomp::Catalog;
-use irori_ui::store_ports::recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
+use irori_ui::store_ports::recomp::{
+    Catalog, CatalogWarning, CopyScanQuery, DetectedCopy, ExternalRecomp, InstalledPcGame,
+};
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -57,12 +60,10 @@ pub(crate) use folders::open_recomp_folders_dialog;
 use query::{ShowcaseKind, StoreSnapshot};
 
 const PAGE: usize = 40;
-const FEATURED_LIMIT: usize = 6;
-const FEATURED_DEFAULT_VISIBLE: usize = 3;
+const FEATURED_LIMIT: usize = 3;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const MIN_POSTER_CARD_REM: f32 = 11.0;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
-const MIN_FEAT_CARD_REM: f32 = 21.;
 
 enum LoadState {
     Loading,
@@ -71,16 +72,7 @@ enum LoadState {
     Unavailable,
 }
 
-type ListLayoutKey = (
-    ViewMode,
-    usize,
-    usize,
-    ShowcaseKind,
-    bool,
-    bool,
-    usize,
-    bool,
-);
+type ListLayoutKey = (ViewMode, usize, usize, ShowcaseKind, bool, usize, bool);
 
 #[derive(PartialEq, Eq)]
 struct ReadyCacheKey {
@@ -89,15 +81,13 @@ struct ReadyCacheKey {
     catalog_gen: u64,
     copies_gen: u64,
     favs_gen: u64,
-    selected_origin: Option<String>,
+    selected_origins: Vec<String>,
     query: String,
     sort: RecompSort,
     native_only: bool,
     ready_only: bool,
     favorites_only: bool,
-    consoles_only: bool,
     coming_soon_only: bool,
-    featured_expanded: bool,
     visible: usize,
 }
 
@@ -125,15 +115,13 @@ pub(crate) struct RecompsSection {
     soon_groups: Vec<DisplayGroup>,
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
-    selected_origin: Option<String>,
+    selected_origins: Vec<String>,
     query: String,
     sort: RecompSort,
     native_only: bool,
     ready_only: bool,
     favorites_only: bool,
-    consoles_only: bool,
     coming_soon_only: bool,
-    featured_expanded: bool,
     layout: ViewMode,
     hovered_card: Option<String>,
     visible: usize,
@@ -144,13 +132,15 @@ pub(crate) struct RecompsSection {
     copies_gen: u64,
     favs_gen: u64,
     ready_cache: Option<Rc<CachedReadyView>>,
+    catalog_warnings: Vec<CatalogWarning>,
+    external_recomps: Vec<ExternalRecomp>,
+    external_banner_dismissed: bool,
     discovered_rom_folders: Vec<PathBuf>,
     banner_dismissed: bool,
     last_rom_roots: (Vec<String>, Vec<String>),
     last_pc_fingerprint: Vec<(String, String)>,
     search_input: Entity<InputState>,
     images: Entity<LruImageCache>,
-    featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
     list_state: ListState,
     list_key: ListLayoutKey,
@@ -239,15 +229,13 @@ impl RecompsSection {
             soon_groups: Vec::new(),
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
-            selected_origin: None,
+            selected_origins: Vec::new(),
             query: String::new(),
             sort: saved.sort,
             native_only: saved.native_only,
             ready_only: false,
             favorites_only: false,
-            consoles_only: saved.consoles_only,
             coming_soon_only: false,
-            featured_expanded: false,
             layout: saved.layout,
             hovered_card: None,
             visible: PAGE,
@@ -258,25 +246,18 @@ impl RecompsSection {
             copies_gen: 0,
             favs_gen: 0,
             ready_cache: None,
+            catalog_warnings: Vec::new(),
+            external_recomps: Vec::new(),
+            external_banner_dismissed: false,
             discovered_rom_folders: Vec::new(),
             banner_dismissed: false,
             last_rom_roots,
             last_pc_fingerprint,
             search_input,
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
-            featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (
-                ViewMode::Grid,
-                0,
-                0,
-                ShowcaseKind::Popular,
-                false,
-                false,
-                0,
-                false,
-            ),
+            list_key: (ViewMode::Grid, 0, 0, ShowcaseKind::Popular, false, 0, false),
             list_count: 0,
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
@@ -299,6 +280,14 @@ impl RecompsSection {
         self.soon_groups.clear();
         self.origin_names.clear();
         self.origin_counts.clear();
+        self.ready_cache = None;
+        self.catalog_warnings.clear();
+        self.external_recomps.clear();
+        self.discovered_rom_folders.clear();
+        self.detected_copies = Arc::default();
+        self.last_pc_fingerprint.clear();
+        self.list_count = 0;
+        self.list_state.reset(0);
         if let Some(store) = recomp_store(cx) {
             store.clear_catalog_cache();
             self.load = LoadState::Loading;
@@ -350,13 +339,15 @@ impl RecompsSection {
         let task = irori_ui::run(cx, async move {
             let unlinked = store.discover_unlinked_rom_folders().await;
             let detected = store.scan_detected_copies(queries, installed_pc).await;
-            Ok((unlinked, detected))
+            let external = store.discover_external_recomps().await;
+            Ok((unlinked, detected, external))
         });
         self._rom_scan = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Ok((unlinked, detected)) = task.await {
+            if let Ok((unlinked, detected, external)) = task.await {
                 let _ = this.update(cx, |this, cx| {
                     this.discovered_rom_folders = unlinked;
                     this.detected_copies = Arc::new(detected);
+                    this.external_recomps = external;
                     this.copies_gen = this.copies_gen.wrapping_add(1);
                     cx.notify();
                 });
@@ -432,14 +423,6 @@ impl RecompsSection {
             .collect();
         origin_counts.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
 
-        if self
-            .selected_origin
-            .as_deref()
-            .is_some_and(|sel| !origin_counts.iter().any(|(id, _, _)| id == sel))
-        {
-            self.selected_origin = None;
-        }
-
         let soon_groups: Vec<DisplayGroup> = cat
             .coming_soon_entries()
             .into_iter()
@@ -451,8 +434,22 @@ impl RecompsSection {
             })
             .collect();
 
+        for group in &soon_groups {
+            if let Some(id) = group.primary.origin.as_deref().map(str::to_ascii_lowercase)
+                && !origin_counts.iter().any(|(key, _, _)| key == &id)
+            {
+                let name = origin_names
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| id.to_ascii_uppercase());
+                origin_counts.push((id, name, 0));
+            }
+        }
+        self.selected_origins
+            .retain(|id| origin_counts.iter().any(|(key, _, _)| key == id));
         self.groups = groups;
         self.soon_groups = soon_groups;
+        self.catalog_warnings = cat.warnings.clone();
         if self.soon_groups.is_empty() {
             self.coming_soon_only = false;
         }
@@ -479,33 +476,46 @@ impl RecompsSection {
         prefs.layout = self.layout;
         prefs.sort = self.sort;
         prefs.native_only = self.native_only;
-        prefs.consoles_only = self.consoles_only;
         backend_op(cx, move |b| {
             b.settings.update_app(|s| s.ui.recomps = prefs);
         });
     }
 
     fn ready_view(&mut self, cx: &App) -> Rc<CachedReadyView> {
+        let library_rev = models(cx).library.read(cx).snapshot.revision;
+        if let Some(cached) = self.ready_cache.as_ref().filter(|c| {
+            let k = &c.key;
+            k.library_rev == library_rev
+                && k.downloads_gen == self.downloads_gen
+                && k.catalog_gen == self.catalog_gen
+                && k.copies_gen == self.copies_gen
+                && k.favs_gen == self.favs_gen
+                && k.sort == self.sort
+                && k.native_only == self.native_only
+                && k.ready_only == self.ready_only
+                && k.favorites_only == self.favorites_only
+                && k.coming_soon_only == self.coming_soon_only
+                && k.visible == self.visible
+                && k.query == self.query
+                && k.selected_origins == self.selected_origins
+        }) {
+            return Rc::clone(cached);
+        }
         let key = ReadyCacheKey {
-            library_rev: models(cx).library.read(cx).snapshot.revision,
+            library_rev,
             downloads_gen: self.downloads_gen,
             catalog_gen: self.catalog_gen,
             copies_gen: self.copies_gen,
             favs_gen: self.favs_gen,
-            selected_origin: self.selected_origin.clone(),
+            selected_origins: self.selected_origins.clone(),
             query: self.query.clone(),
             sort: self.sort,
             native_only: self.native_only,
             ready_only: self.ready_only,
             favorites_only: self.favorites_only,
-            consoles_only: self.consoles_only,
             coming_soon_only: self.coming_soon_only,
-            featured_expanded: self.featured_expanded,
             visible: self.visible,
         };
-        if let Some(cached) = self.ready_cache.as_ref().filter(|c| c.key == key) {
-            return Rc::clone(cached);
-        }
         let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
         let ready_uninstalled = self
             .groups
@@ -525,14 +535,9 @@ impl RecompsSection {
             (ShowcaseKind::Popular, Vec::new())
         };
         let featured_total = all_featured.len();
-        let featured_limit = if self.featured_expanded {
-            featured_total
-        } else {
-            FEATURED_DEFAULT_VISIBLE.min(featured_total)
-        };
         let visible_featured: Vec<DisplayGroup> = all_featured
             .into_iter()
-            .take(featured_limit)
+            .take(FEATURED_LIMIT)
             .cloned()
             .collect();
         let featured_ids: HashSet<&str> = visible_featured

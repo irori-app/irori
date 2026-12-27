@@ -22,7 +22,7 @@ mod overview_view;
 pub(crate) mod period;
 pub(crate) mod sheet;
 mod sheet_view;
-mod text;
+pub(crate) mod text;
 pub(crate) mod year;
 
 use std::rc::Rc;
@@ -103,6 +103,9 @@ pub struct StatsView {
     history: Option<Arc<History>>,
     overview: Option<Overview>,
     overview_heatmap: bool,
+    overview_heatmap_data: Option<Arc<heatmap_view::YearHeatmap>>,
+    overview_ach_count: usize,
+    overview_ach_totals: irori_services::AchievementTotals,
     overview_highlight: Option<usize>,
     overview_show_all_top: bool,
     backlog: Option<Backlog>,
@@ -130,6 +133,7 @@ pub struct StatsView {
     years: Vec<i32>,
     achievements: Option<Arc<irori_services::AchievementIndex>>,
     achievements_scanning: bool,
+    sessions_rev: u64,
     seen: Option<(u64, Arc<UserData>)>,
     images: Entity<LruImageCache>,
     _subscriptions: Vec<Subscription>,
@@ -149,6 +153,10 @@ impl StatsView {
             }),
             cx.observe_in(&sessions, window, |this, _, _, cx| this.reload(cx)),
             cx.observe_in(&library, window, |this, library, _, cx| {
+                if irori_services::sessions::stats().revision != this.sessions_rev {
+                    this.reload(cx);
+                    return;
+                }
                 let l = library.read(cx);
                 let same = this.seen.as_ref().is_some_and(|(rev, user)| {
                     *rev == l.snapshot.revision && Arc::ptr_eq(user, &l.user)
@@ -168,6 +176,9 @@ impl StatsView {
             history: None,
             overview: None,
             overview_heatmap: false,
+            overview_heatmap_data: None,
+            overview_ach_count: 0,
+            overview_ach_totals: irori_services::AchievementTotals::default(),
             overview_highlight: None,
             overview_show_all_top: false,
             backlog: None,
@@ -195,6 +206,7 @@ impl StatsView {
             years: Vec::new(),
             achievements: None,
             achievements_scanning: false,
+            sessions_rev: irori_services::sessions::stats().revision,
             seen: None,
             images: LruImageCache::new(48, cx),
             _subscriptions: subscriptions,
@@ -222,6 +234,7 @@ impl StatsView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.sessions_rev = irori_services::sessions::stats().revision;
         self.reload_achievements(cx);
         spawn_blocking_load(
             cx,
@@ -263,6 +276,8 @@ impl StatsView {
             &history, &overview, &user, is_game, today,
         )));
         self.overview = Some(overview);
+        self.recompute_overview_heatmap(&snapshot, today);
+        self.recompute_overview_achievements(&snapshot, today);
         self.recompute_journal(&history, &snapshot, &user, today, cx);
         let mut years: Vec<i32> = history.sessions.iter().map(|p| p.day.year()).collect();
         years.dedup();
@@ -289,6 +304,28 @@ impl StatsView {
         self.backlog = Some(backlog);
         self.recompute_album(&snapshot, today);
         cx.notify();
+    }
+
+    pub(super) fn recompute_overview_heatmap(
+        &mut self,
+        snapshot: &LibrarySnapshot,
+        today: NaiveDate,
+    ) {
+        if !self.overview_heatmap {
+            self.overview_heatmap_data = None;
+            return;
+        }
+        let Some(history) = &self.history else {
+            self.overview_heatmap_data = None;
+            return;
+        };
+        let year = self.heatmap_year();
+        self.overview_heatmap_data = Some(Arc::new(heatmap_view::compute(
+            history,
+            year,
+            today,
+            |id| snapshot.get(id).is_some(),
+        )));
     }
 
     fn recompute_journal(
@@ -499,6 +536,18 @@ impl StatsView {
     #[cfg(test)]
     pub(crate) fn memories_mode_is_journal(&self) -> bool {
         self.memories_mode == MemoriesMode::Journal
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_heatmap_year(&self) -> Option<i32> {
+        self.overview_heatmap_data.as_ref().map(|hm| hm.year)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_heatmap_ptr(&self) -> Option<usize> {
+        self.overview_heatmap_data
+            .as_ref()
+            .map(|hm| Arc::as_ptr(hm) as usize)
     }
 }
 

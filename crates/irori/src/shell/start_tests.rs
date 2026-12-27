@@ -32,12 +32,34 @@ fn only_the_locked_logins_notice_offers_retry_unlock() {
         );
     assert!(is_logins_locked(&locked));
 
+    let mismatch =
+        irori_core::Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened").keys(
+            irori_services::LOGINS_LOCKED_NOTICE,
+            Some("shell.notice.logins_key_mismatch_message"),
+            &[],
+        );
+    assert!(is_logins_locked(&mismatch));
+
     let other = irori_core::Notice::new(NoticeLevel::Warning, "Other").keys(
         "shell.notice.login_expired",
         None,
         &[],
     );
     assert!(!is_logins_locked(&other));
+}
+
+#[test]
+fn retry_failed_message_distinguishes_locked_and_key_mismatch() {
+    let locked = keyring_notice::retry_failed_message(Some(
+        irori_secrets::UnreadableReason::LockedOrUnavailable,
+    ));
+    let mismatch =
+        keyring_notice::retry_failed_message(Some(irori_secrets::UnreadableReason::KeyMismatch));
+    let fallback = keyring_notice::retry_failed_message(None);
+    assert!(!locked.is_empty());
+    assert!(!mismatch.is_empty());
+    assert_eq!(locked, fallback);
+    assert_ne!(locked, mismatch);
 }
 
 #[test]
@@ -127,7 +149,13 @@ fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
             HostPlatform::Linux,
         ));
     }
-    for runner in [Runner::Itch, Runner::GameJolt, Runner::Zoom, Runner::Recomp] {
+    for runner in [
+        Runner::Itch,
+        Runner::GameJolt,
+        Runner::Zoom,
+        Runner::BattleNet,
+        Runner::Recomp,
+    ] {
         assert!(!offers_installed_prepare_shortcut(
             runner.clone(),
             Some(InstallPlatform::Windows),
@@ -149,4 +177,46 @@ fn installed_prepare_shortcut_respects_host_platform_and_store_support() {
         Some(InstallPlatform::Windows),
         HostPlatform::Linux,
     ));
+}
+
+#[cfg(feature = "feature-extensions")]
+#[test]
+fn stores_hooks_wires_addons_bundle_alongside_addons_view() {
+    let dir = Box::leak(Box::new(tempfile::tempdir().expect("tempdir")));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+    let state_dir = irori_core::Paths::get().state_dir();
+    irori_extensions::BootSentinel::clear_after_first_frame(&state_dir);
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+
+    let hooks = crate::stores::hooks(&backend);
+    assert!(hooks.addons_view.is_some());
+    assert!(hooks.addons.packs_settings_panel.is_some());
+    assert!(hooks.addons.extensions_manage_tab.is_some());
+    assert!(hooks.addons.trial_bar_view.is_some());
+    assert!(hooks.addons.game_card_badges.is_some());
+    assert!(hooks.addons.sidebar_pages.is_some());
+    assert!(hooks.addons.bp_extension_shelves.is_some());
+    assert!(hooks.addons.bp_packs_panel.is_some());
+    assert!(hooks.addons.pack_apply.swap_icon_overlay.is_some());
+    #[cfg(feature = "services-media-tuning")]
+    assert!(
+        hooks
+            .addons
+            .pack_apply
+            .invalidate_sound_pack_cache
+            .is_some()
+    );
+    assert!(hooks.addons.pack_apply.arm_trial_sentinel.is_some());
+    assert!(hooks.addons.pack_apply.clear_trial_sentinel.is_some());
+
+    let sentinel = irori_extensions::BootSentinel::sentinel_path(&state_dir);
+    hooks
+        .addons
+        .pack_apply
+        .arm_trial("community.hook-trial")
+        .expect("arm trial");
+    assert!(sentinel.is_file());
+    hooks.addons.pack_apply.clear_trial();
+    assert!(!sentinel.exists());
 }

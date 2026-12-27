@@ -33,6 +33,13 @@ use crate::dialogs::collection::{is_simple_tag_collection, open_collection_dialo
 use crate::filter::ViewFilter;
 use crate::views::{self, TabKey};
 
+#[derive(Default)]
+pub(super) struct RomSetup {
+    platforms: Vec<String>,
+    pending: std::collections::BTreeSet<String>,
+    checked: Option<std::time::Instant>,
+}
+
 type TabMenuFn = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 struct ViewTabSpec {
@@ -101,6 +108,7 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
 fn render_view_tab_pill(
     spec: ViewTabSpec,
     col_tabs: Arc<Vec<TabKey>>,
+    include_emulated: bool,
     cx: &mut Context<LibraryView>,
 ) -> AnyElement {
     let c = UiColors::of(cx);
@@ -201,7 +209,10 @@ fn render_view_tab_pill(
             let to = drop_target.clone();
             let cols = Arc::clone(&col_tabs);
             views::saved_views(cx).update(cx, |m, cx| {
-                m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
+                m.update(
+                    |v| v.move_tab_with_emulated(&from, &to, &cols, include_emulated),
+                    cx,
+                )
             });
         })
         .on_drop(move |game: &crate::DraggedGame, window, cx| {
@@ -291,6 +302,18 @@ fn render_tab_scroll_btn(forward: bool, muted: Hsla, cx: &mut Context<LibraryVie
 }
 
 impl LibraryView {
+    /// Whether the built-in `Emulated` tab is eligible to appear in the tab
+    /// strip (emulated games exist in the library or the user is viewing them).
+    pub(super) fn has_emulated_tab(&self, filter: &ViewFilter) -> bool {
+        let emulated_count = self
+            .frame
+            .chip_counts
+            .preset(PresetChip::Emulated)
+            .unwrap_or(0);
+        emulated_count > 0
+            || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation)
+    }
+
     /// Hide or show `key` in the top tab strip (respecting the minimum-one
     /// visible tab guard) and switch away if the currently active tab was hidden.
     pub(super) fn set_tab_hidden_and_sync(
@@ -301,16 +324,22 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         let col_tabs = views::all_collection_tabs(&models(cx).library.read(cx).user);
+        let include_emulated = self.has_emulated_tab(self.filters.read(cx).filter());
         let changed = views::saved_views(cx).update(cx, |m, cx| {
             let mut ok = false;
-            m.update(|v| ok = v.set_tab_hidden_all(key, hidden, &col_tabs), cx);
+            m.update(
+                |v| {
+                    ok = v.set_tab_hidden_with_emulated(key, hidden, &col_tabs, include_emulated);
+                },
+                cx,
+            );
             ok
         });
         if changed && hidden && self.active_tab.as_ref() == Some(key) {
             let next = views::saved_views(cx)
                 .read(cx)
                 .views()
-                .visible_tabs_all(&col_tabs)
+                .visible_tabs_with_emulated(&col_tabs, include_emulated)
                 .into_iter()
                 .next();
             if let Some(next_tab) = next {
@@ -342,30 +371,14 @@ impl LibraryView {
         let col_tabs = Arc::new(views::all_collection_tabs(
             &models(cx).library.read(cx).user,
         ));
-        let (mut visible, emulated_hidden) = {
+        let include_emulated = self.has_emulated_tab(filter);
+        let visible = {
             let saved_handle = views::saved_views(cx);
-            let saved = saved_handle.read(cx).views();
-            (
-                saved.visible_tabs_all(&col_tabs),
-                saved.is_tab_hidden(&TabKey::Emulated),
-            )
+            saved_handle
+                .read(cx)
+                .views()
+                .visible_tabs_with_emulated(&col_tabs, include_emulated)
         };
-        let emulated_count = self
-            .frame
-            .chip_counts
-            .preset(PresetChip::Emulated)
-            .unwrap_or(0);
-        if (emulated_count > 0
-            || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation))
-            && !emulated_hidden
-            && !visible.contains(&TabKey::Emulated)
-        {
-            if let Some(pos) = visible.iter().position(|t| *t == TabKey::RecentlyAdded) {
-                visible.insert(pos, TabKey::Emulated);
-            } else {
-                visible.push(TabKey::Emulated);
-            }
-        }
         let active = chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let can_hide_tab = visible.len() > 1;
         let view_weak = cx.entity().downgrade();
@@ -493,56 +506,10 @@ impl LibraryView {
 
         let tabs: Vec<AnyElement> = specs
             .into_iter()
-            .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), cx))
+            .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), include_emulated, cx))
             .collect();
 
-        let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
-        self.tabs_overflow = (can_scroll_left, can_scroll_right);
-
-        let watch_scroll = self.tabs_scroll.clone();
-        let watch_view = view_weak;
-        let overflow_watch = canvas(
-            move |_, window, cx| {
-                let next = tabs_overflow_state(&watch_scroll);
-                let changed = watch_view
-                    .update(cx, |this, _| this.tabs_overflow != next)
-                    .unwrap_or(false);
-                if changed {
-                    window.defer(cx, move |_, cx| {
-                        watch_view.update(cx, |_, cx| cx.notify()).ok();
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
-
-        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, c.muted, cx));
-        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, c.muted, cx));
-
-        let tabs_strip = h_flex()
-            .relative()
-            .min_w_0()
-            .flex_shrink(1.)
-            .items_center()
-            .gap_0p5()
-            .overflow_hidden()
-            .children(scroll_left_btn)
-            .child(
-                h_flex()
-                    .id("library-view-tabs")
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tabs_scroll)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                    .items_center()
-                    .gap_0p5()
-                    .children(tabs),
-            )
-            .children(scroll_right_btn)
-            .child(overflow_watch);
+        let tabs_strip = self.tab_strip(tabs, cx);
 
         Some(
             h_flex()
@@ -567,158 +534,62 @@ impl LibraryView {
                 .into_any_element(),
         )
     }
+}
+impl LibraryView {
+    fn tab_strip(&mut self, tabs: Vec<AnyElement>, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let c = irori_ui::theme::UiColors::of(cx);
+        let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
+        self.tabs_overflow = (can_scroll_left, can_scroll_right);
 
-    /// Inline console filter strip shown while viewing the `Emulated` tab:
-    /// `All systems` plus one pill per console currently in the library,
-    /// paired with a direct `+ Add folder` shortcut.
-    pub(super) fn render_emulated_systems_bar(
-        &self,
-        filter: &ViewFilter,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if filter.store != irori_services::StoreFilter::Store(irori_core::Runner::Emulation) {
-            return None;
-        }
-        let present = {
-            let lib = models(cx).library.read(cx);
-            crate::filter::present_systems(&lib.snapshot)
-        };
-        let c = UiColors::of(cx);
-        let active_fg = legible(c.primary, &[c.bg], TEXT_CONTRAST, cx);
-        let idle_bg = c.secondary.opacity(0.42);
-        let all_selected = filter.systems.is_empty();
-
-        let make_chip = |id: SharedString, label: SharedString, selected: bool| {
-            h_flex()
-                .id(id.clone())
-                .debug_selector(move || id.to_string())
-                .keyboard_focusable(cx)
-                .flex_shrink_0()
-                .h(rems(1.6))
-                .px_2p5()
-                .items_center()
-                .rounded_full()
-                .border_1()
-                .cursor_pointer()
-                .text_xs()
-                .map(|el| {
-                    if selected {
-                        el.bg(c.primary.opacity(0.16))
-                            .border_color(c.primary.opacity(0.65))
-                            .text_color(active_fg)
-                            .font_semibold()
-                    } else {
-                        let hover_bg = irori_ui::surface::hover_wash(cx);
-                        el.bg(idle_bg)
-                            .border_color(c.hairline)
-                            .text_color(c.muted)
-                            .font_medium()
-                            .hover(move |s| s.bg(hover_bg).text_color(c.fg))
-                    }
-                })
-                .child(label)
-        };
-
-        let all_chip = make_chip(
-            "emulated-sys-all".into(),
-            t("library.emulated.all_systems"),
-            all_selected,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.update_filter(|f| f.systems.clear(), cx);
-        }));
-
-        let system_chips = present.into_iter().map(|sys_id| {
-            let selected = filter.systems.len() == 1 && filter.systems.contains(&sys_id);
-            let label: SharedString = irori_engines::systems::get(&sys_id)
-                .map_or_else(|| sys_id.clone(), |s| s.short.clone())
-                .into();
-            let toggle_id = sys_id.clone();
-            make_chip(
-                SharedString::from(format!("emulated-sys-{sys_id}")),
-                label,
-                selected,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let id = toggle_id.clone();
-                this.update_filter(
-                    move |f| {
-                        if f.systems.len() == 1 && f.systems.contains(&id) {
-                            f.systems.clear();
-                        } else {
-                            f.systems.clear();
-                            f.systems.insert(id);
-                        }
-                    },
-                    cx,
-                );
-            }))
-        });
-
-        let box_art_button = crate::emulation_store(cx).and_then(|store| {
-            use irori_ui::store_ports::emulation::LaunchBoxStatus;
-            match store.launchbox_status() {
-                LaunchBoxStatus::Ready => None,
-                status => {
-                    let downloading = status == LaunchBoxStatus::Downloading;
-                    Some(
-                        Button::new("library-emulated-get-box-art")
-                            .debug_selector(|| "library-emulated-get-box-art".into())
-                            .xsmall()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::Image)
-                            .loading(downloading)
-                            .disabled(downloading)
-                            .label(if downloading {
-                                t("library.emulated.getting_box_art")
-                            } else {
-                                t("library.emulated.get_box_art")
-                            })
-                            .tooltip(t("library.emulated.get_box_art_tooltip"))
-                            .on_click(|_, window, cx| crate::launchbox::start_download(window, cx)),
-                    )
+        let watch_scroll = self.tabs_scroll.clone();
+        let watch_view = cx.entity().downgrade();
+        let overflow_watch = canvas(
+            move |_, window, cx| {
+                let next = tabs_overflow_state(&watch_scroll);
+                let changed = watch_view
+                    .update(cx, |this, _| this.tabs_overflow != next)
+                    .unwrap_or(false);
+                if changed {
+                    window.defer(cx, move |_, cx| {
+                        watch_view.update(cx, |_, cx| cx.notify()).ok();
+                    });
                 }
-            }
-        });
-
-        Some(
-            h_flex()
-                .id("library-emulated-systems-bar")
-                .debug_selector(|| "library-emulated-systems-bar".into())
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .flex_wrap()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .child(all_chip)
-                        .children(system_chips),
-                )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1p5()
-                        .children(box_art_button)
-                        .child(
-                            Button::new("library-emulated-add-folder")
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::FolderPlus)
-                                .label(t("library.emulated.add_folder"))
-                                .on_click(|_, window, cx| {
-                                    irori_ui::hooks::open_emulation_setup(window, cx)
-                                }),
-                        ),
-                )
-                .into_any_element(),
+            },
+            |_, _, _, _| {},
         )
+        .absolute()
+        .inset_0();
+
+        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, c.muted, cx));
+        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, c.muted, cx));
+
+        h_flex()
+            .rounded_full()
+            .p_1()
+            .border_1()
+            .border_color(c.hairline)
+            .bg(c.bg.opacity(0.72))
+            .relative()
+            .min_w_0()
+            .flex_shrink(1.)
+            .items_center()
+            .gap_0p5()
+            .overflow_hidden()
+            .children(scroll_left_btn)
+            .child(
+                h_flex()
+                    .id("library-view-tabs")
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                    .items_center()
+                    .gap_0p5()
+                    .children(tabs),
+            )
+            .children(scroll_right_btn)
+            .child(overflow_watch)
     }
 }
+mod emulation;

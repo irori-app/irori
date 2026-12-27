@@ -27,15 +27,17 @@ aes = "0.9"
 cbc = "0.2"
 aes-keywrap = "0.9"
 hmac = "0.13"
+sha2.workspace = true
 sha2-11 = { package = "sha2", version = "0.11" }
 rsa = { version = "0.9", features = ["serde", "sha2"] }
 zerocopy = { version = "0.8", features = ["derive"] }
 num_enum = "0.7"
-num-bigint-dig = "0.9"
+num-bigint-dig = "0.8"
 num-integer = "0.1"
-bergshamra = { version = "0.11", default-features = false, features = ["rustcrypto"] }
 bergshamra-c14n = "0.11"
-kryptering = { version = "0.7", default-features = false, features = ["rustcrypto"] }
+bergshamra-core = { version = "0.11", default-features = false }
+bergshamra-xml = { version = "0.11", default-features = false }
+uppsala = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 tempfile = "3"

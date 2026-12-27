@@ -178,6 +178,6 @@ fn screenshot(cx: &mut App) {
 
 fn toggle(cx: &mut App) {
     if let Some(game) = super::running_game(cx) {
-        super::switch_to_big_picture_from_game(game, cx);
+        super::toggle_in_game_overlay(game, cx);
     }
 }

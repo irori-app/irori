@@ -77,6 +77,7 @@ impl PresetChip {
             },
             PresetChip::Emulated => ViewFilter {
                 store: StoreFilter::Store(Runner::Emulation),
+                group: Grouping::System,
                 ..Default::default()
             },
             PresetChip::RecentlyAdded => ViewFilter {
@@ -501,7 +502,7 @@ pub fn active_filter_chips(
             FilterChipKind::Store,
             selected_stores
                 .iter()
-                .map(|r| r.store_name().to_string())
+                .map(|r| irori_ui::i18n::runner_name(r).to_string())
                 .collect(),
         );
     }
@@ -509,7 +510,7 @@ pub fn active_filter_chips(
         push(
             &mut out,
             FilterChipKind::Account,
-            account.runner.store_name().to_string(),
+            irori_ui::i18n::runner_name(&account.runner).to_string(),
         );
     }
     if let Some(p) = filter.platform {
@@ -773,6 +774,7 @@ pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
         FilterChipKind::Categories => {
             filter.categories.clear();
             filter.smart_categories.clear();
+            filter.ext_collections.clear();
         }
         FilterChipKind::ExcludedCategories => {
             filter.excluded_categories.clear();

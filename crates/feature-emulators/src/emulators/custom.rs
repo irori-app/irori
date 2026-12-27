@@ -17,8 +17,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    rems,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_engines::custom::{CustomEngine, PLACEHOLDERS};
 use irori_engines::systems;
@@ -32,6 +32,7 @@ use super::ui::{
     TitledDialog, btn, capsule_input_bg, close_btn, confirm_danger_dialog, dialog_scroll_height,
     open_titled_dialog, prompt_paths, scrollable_viewport,
 };
+use super::validation::FieldError;
 use crate::common::{PILL, notify_error, notify_success};
 
 /// Open the dialog: a new emulator, or `existing` (its id and what it is) to change.
@@ -77,7 +78,13 @@ fn open_custom_engine_dialog_inner(
             },
             tip: Some(("custom-emu-tip", t("manage.emulators.custom.description"))),
         },
-        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        Rc::new(move |window, _| {
+            div()
+                .w_full()
+                .h(dialog_scroll_height(34., 10., window))
+                .child(dialog.clone())
+                .into_any_element()
+        }),
         None,
         window,
         cx,
@@ -185,6 +192,8 @@ pub(super) struct CustomEngineDialog {
     args: Entity<InputState>,
     systems: BTreeSet<String>,
     saving: bool,
+    args_error: Option<FieldError>,
+    fields_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -224,7 +233,15 @@ impl CustomEngineDialog {
                 }
             })
         };
-        let subscriptions = vec![repaint(cx, &name), repaint(cx, &program)];
+        let subscriptions = vec![
+            repaint(cx, &name),
+            repaint(cx, &program),
+            cx.subscribe(&args, |this, _, event, cx| {
+                if matches!(event, InputEvent::Change) && this.args_error.take().is_some() {
+                    cx.notify();
+                }
+            }),
+        ];
         let systems = def.systems.iter().cloned().collect();
         Self {
             id,
@@ -234,6 +251,8 @@ impl CustomEngineDialog {
             args,
             systems,
             saving: false,
+            args_error: None,
+            fields_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -279,7 +298,14 @@ impl CustomEngineDialog {
         }
         let def = self.def(cx);
         if let Err(e) = irori_engines::custom::parse_args(&def.args) {
-            notify_error(t("manage.emulators.custom.save_failed"), &e, window, cx);
+            self.args_error = FieldError::from_error(&e);
+            if self.args_error.is_some() {
+                // Arguments is the third field, above the systems checklist.
+                self.fields_scroll.scroll_to_item(2);
+            } else {
+                notify_error(t("manage.emulators.custom.save_failed"), &e, window, cx);
+            }
+            cx.notify();
             return;
         }
         self.saving = true;
@@ -311,6 +337,7 @@ impl CustomEngineDialog {
 
     fn field(label: SharedString, body: impl IntoElement) -> AnyElement {
         v_flex()
+            .flex_shrink_0()
             .gap_1()
             .child(div().text_xs().font_semibold().child(label))
             .child(body)
@@ -358,6 +385,7 @@ impl Render for CustomEngineDialog {
             .disabled(self.saving)
             .on_click(cx.listener(|this, _, window, cx| this.pick_program(window, cx)));
         let save_btn = Button::new("custom-save")
+            .debug_selector(|| "custom-save".into())
             .primary()
             .rounded(PILL)
             .label(t("manage.emulators.custom.save"))
@@ -365,7 +393,13 @@ impl Render for CustomEngineDialog {
             .disabled(!ready)
             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
 
-        v_flex()
+        let fields = v_flex()
+            .id("custom-fields")
+            .debug_selector(|| "custom-fields".into())
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.fields_scroll)
+            .pr_1()
             .gap_3p5()
             .child(Self::field(
                 t("manage.emulators.custom.name"),
@@ -390,6 +424,7 @@ impl Render for CustomEngineDialog {
                 v_flex()
                     .gap_1()
                     .child(capsule_input_bg(&self.args, false, self.saving, window, cx))
+                    .children(self.args_error.as_ref().map(|error| error.render(cx)))
                     .child(div().text_xs().text_color(c.muted).child(t_args(
                         "manage.emulators.custom.args_help",
                         &[("rom", "{rom}"), ("placeholders", &placeholders)],
@@ -420,11 +455,31 @@ impl Render for CustomEngineDialog {
                 .border_1()
                 .border_color(c.hairline)
                 .overflow_hidden(),
-            ))
+            ));
+        v_flex()
+            .size_full()
+            .gap_3p5()
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(fields)
+                    .vertical_scrollbar(&self.fields_scroll),
+            )
             .child(
                 DialogFooter::new()
-                    .child(close_btn("custom-cancel", t("manage.emulators.cancel")).ghost())
+                    .flex_shrink_0()
+                    .child(
+                        close_btn("custom-cancel", t("manage.emulators.cancel"))
+                            .debug_selector(|| "custom-cancel".into())
+                            .ghost(),
+                    )
                     .child(save_btn),
             )
     }
 }
+
+#[cfg(test)]
+mod tests;

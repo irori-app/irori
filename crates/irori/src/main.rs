@@ -36,6 +36,7 @@ mod playing;
 mod playnite;
 mod quick_launch;
 mod routing;
+mod satellites;
 mod shell;
 mod sidebar;
 mod steam_collections;
@@ -152,42 +153,11 @@ fn isolate_appimage_portable_xdg() {
     }
 }
 
-/// Register the enabled service satellite crates on `backend`.
-pub(crate) fn register_service_satellites(_backend: &Backend) {
-    #[cfg(feature = "services-backups")]
-    irori_services_backups::register(_backend);
-    #[cfg(feature = "services-mods")]
-    irori_services_mods::register(_backend);
-    #[cfg(feature = "services-discover")]
-    irori_services_discover::register(_backend);
-    #[cfg(feature = "services-media-tuning")]
-    irori_services_media_tuning::register(_backend);
-}
-
-pub(crate) fn save_clip(_backend: &Backend) {
-    #[cfg(feature = "services-media-tuning")]
-    {
-        use irori_services_media_tuning::MediaTuningServiceExt as _;
-        _backend.save_clip();
-    }
-}
-
-pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
-    #[cfg(feature = "services-media-tuning")]
-    {
-        use irori_services_media_tuning::MediaTuningServiceExt as _;
-        _backend.replay().map(|r| r.title)
-    }
-    #[cfg(not(feature = "services-media-tuning"))]
-    None
-}
+pub(crate) use satellites::{active_replay_title, register_service_satellites, save_clip};
 
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
-    {
-        isolate_mangohud_env();
-        isolate_appimage_portable_xdg();
-    }
+    helpers::prepare_linux_launch()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
@@ -294,7 +264,7 @@ fn main() -> Result<()> {
         irori_ui::i18n::apply_system_language_on_first_run(&backend);
         irori_ui::init(backend.clone(), cx);
         irori_ui::i18n::register(strings::CATALOGS);
-        irori_ui::hooks::install(stores::hooks(), cx);
+        irori_ui::hooks::install(stores::hooks(&backend), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
         irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
         irori_ui::art::set_burst_drain_hook(|cx| {
@@ -435,16 +405,7 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
 }
 
 fn start_background_services(backend: &Backend) {
-    backend.spawn(async {
-        let cache_dir = Paths::get().cache.clone();
-        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
-            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
-        })
-        .await
-        {
-            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
-        }
-    });
+    helpers::start_background_maintenance(backend);
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());
@@ -477,6 +438,7 @@ fn init_features(cx: &mut gpui_kit::App) {
     opt!("feature-emulators", irori_emulators::init(cx));
     opt!("feature-wine", irori_wine::init(cx));
     irori_settings::init(cx);
+    opt!("feature-extensions", irori_extensions_ui::init(cx));
     opt!("feature-hud", irori_hud::init(cx));
     opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
     opt!("feature-controller", irori_controller::init(cx));
@@ -714,8 +676,10 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         open_launcher(id, app, cx);
     }
     if cli.addon.is_some() {
-        open_route(app, Route::Settings("appearance".into()), cx);
+        open_route(app, Route::Settings("addons".into()), cx);
     }
+    #[cfg(feature = "feature-extensions")]
+    helpers::open_cli_addons(cli, |f| open_deferred_dialog(app, cx, f));
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {
             confirm_link_launch(id.clone(), app, cx);

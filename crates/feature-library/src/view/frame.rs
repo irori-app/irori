@@ -87,6 +87,7 @@ pub(super) struct Frame {
     pub(super) metrics: GridMetrics,
     /// Which of `grid::LIST_COLUMNS` fit the width.
     pub(super) list_columns: [bool; 8],
+    pub(super) list_widths: [f32; 8],
     /// Width of the Focus view's column of covers, in rem.
     pub(super) focus_rem: f32,
     pub(super) items: Rc<Vec<Item>>,
@@ -118,6 +119,7 @@ impl Default for Frame {
             heading: SharedString::default(),
             metrics: grid::grid_metrics(60.0, 11.0),
             list_columns: [true; 8],
+            list_widths: grid::LIST_COLUMNS,
             focus_rem: layouts::focus_column_rem(2, layouts::FOCUS_TILE_REM),
             items: Rc::default(),
             sizes: Rc::default(),
@@ -131,7 +133,38 @@ impl Default for Frame {
     }
 }
 
+type LibFilterInputs<'a> = (
+    &'a irori_services::LibrarySnapshot,
+    &'a Arc<irori_services::UserData>,
+    &'a Arc<irori_services::CategoryIndex>,
+    &'a Arc<HashSet<GameId>>,
+    &'a Arc<HashSet<GameId>>,
+);
+
 impl LibraryView {
+    fn filtered_games_and_groups(
+        &mut self,
+        filter: &filter::ViewFilter,
+        stores: &[Runner],
+        lib: LibFilterInputs<'_>,
+        cx: &App,
+    ) -> (Arc<[Arc<irori_core::GameInfo>]>, Arc<[filter::StatusGroup]>) {
+        let (snapshot, user, categories, updates, missing) = lib;
+        let b = backend(cx);
+        let achievements = b.cached_achievement_index();
+        let prefixes = irori_services_prefixes::PrefixServiceExt::cached_library_prefix_index(&b);
+        let extras = filter::PrefixFilterExtras {
+            updates,
+            missing,
+            achievements: &achievements,
+            prefixes: Some(&prefixes),
+        };
+        let games = self
+            .games
+            .get_in_with_prefixes(filter, stores, snapshot, user, categories, extras);
+        (games, self.games.groups())
+    }
+
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let m = models(cx).clone();
         let (snapshot, user, updates, categories) = {
@@ -195,18 +228,13 @@ impl LibraryView {
             }
         }
 
-        let achievements = backend(cx).cached_achievement_index();
-        let games = self.games.get_in_with_achievements(
+        let ext_cols = self.sync_ext_collections(cx);
+        let (games, groups) = self.filtered_games_and_groups(
             &filter,
             &stores,
-            &snapshot,
-            &user,
-            &categories,
-            &updates,
-            &missing,
-            &achievements,
+            (&snapshot, &user, &categories, &updates, &missing),
+            cx,
         );
-        let groups = self.games.groups();
         if filter.group != self.grouping {
             if self.frame.key.is_some() {
                 self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -422,7 +450,7 @@ impl LibraryView {
             _ => false,
         };
         self.frame.heading = if filter.has_categories() {
-            filter.category_heading(&user).into()
+            crate::ext_collections::category_heading_with_ext(&filter, &user, &ext_cols).into()
         } else if filter.favourites_only {
             t("library.heading.favourites")
         } else if filter.install == crate::filter::InstallFilter::Installed {
@@ -435,11 +463,7 @@ impl LibraryView {
             t("library.heading.all")
         };
         self.frame.metrics = metrics;
-        let mut cols = self.ui_prefs.library_list_columns;
-        if filter.sort == irori_services::LibrarySort::Score {
-            cols.score = true;
-        }
-        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
+        self.prepare_list_columns(&filter, available);
         self.frame.focus_rem = focus_rem;
         self.follow_selection();
         if std::mem::take(&mut self.scroll_pending) {
@@ -457,13 +481,7 @@ impl LibraryView {
             Some(_) => 2 * self.frame.top_card_widths.len(),
             None => 0,
         };
-        let (per_row, row_rem) = match self.layout {
-            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
-                (1, metrics.focus_list_row_rem)
-            }
-            LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
-            LibraryLayout::List => (1, metrics.list_row_rem),
-        };
+        let (per_row, row_rem) = self.image_cache_row_metrics(&metrics);
         let capacity = grid::cached_images(
             per_row,
             row_rem,
@@ -475,6 +493,25 @@ impl LibraryView {
             self.images.update(cx, |images, cx| {
                 images.set_capacity(capacity, Some(window), cx)
             });
+        }
+    }
+
+    fn sync_ext_collections(
+        &mut self,
+        cx: &App,
+    ) -> Arc<Vec<crate::ext_collections::ExtCollection>> {
+        let (rev, cols) = crate::ext_collections::current_with_rev(cx);
+        self.games.set_ext_collections(rev, cols.clone());
+        cols
+    }
+
+    fn image_cache_row_metrics(&self, metrics: &GridMetrics) -> (usize, f32) {
+        match self.layout {
+            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
+                (1, metrics.focus_list_row_rem)
+            }
+            LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
+            LibraryLayout::List => (1, metrics.list_row_rem),
         }
     }
 
@@ -529,6 +566,7 @@ impl LibraryView {
             installed: game.is_installed,
             installable: game.installable,
             sideload: id.runner == Runner::Sideload,
+            recomp: id.runner == Runner::Recomp,
             browser: game.browser_url.is_some()
                 || game.installed_platform() == Some(InstallPlatform::Browser),
             external: !id.runner.manages_installs(),
@@ -642,36 +680,29 @@ impl LibraryView {
         irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
     }
 
-    /// Focus mode backdrop following `library_background`, strength, and dim.
-    pub(super) fn render_focus_backdrop(
-        &self,
-        cx: &App,
-    ) -> Option<irori_ui::components::ArtBackdrop> {
-        if self.layout != LibraryLayout::Focus
-            || irori_ui::theme::reduce_transparency(cx)
-            || self.ui_prefs.library_background_strength == 0
-        {
+    /// Focus mode backdrop URL following `library_background`, strength, and
+    /// `reduce_transparency`.
+    pub(super) fn focus_backdrop_url(&self, cx: &App) -> Option<String> {
+        if self.layout != LibraryLayout::Focus {
             return None;
         }
-        let art = match self.ui_prefs.library_background {
-            irori_core::settings::LibraryBackground::None => return None,
-            irori_core::settings::LibraryBackground::GameArt => {
-                let id = self.panels.shown_game().or(self.focused.as_ref())?;
-                self.game(id, cx)?.backdrop_art().map(str::to_owned)?
-            }
-            irori_core::settings::LibraryBackground::Picture => {
-                let picture = self.ui_prefs.library_background_picture.trim();
-                if picture.is_empty() {
-                    return None;
-                }
-                format!("file://{picture}")
-            }
-        };
+        let game = self
+            .panels
+            .shown_game()
+            .or(self.focused.as_ref())
+            .and_then(|id| self.game(id, cx));
+        irori_ui::components::library_backdrop_url(&self.ui_prefs, game.as_deref(), cx)
+    }
+
+    /// Focus mode backdrop following `library_background`, blur, strength, and dim.
+    pub(super) fn render_focus_backdrop(
+        &self,
+        url: Option<String>,
+        previous: Option<String>,
+    ) -> Option<irori_ui::components::ArtBackdrop> {
         Some(
-            irori_ui::components::ArtBackdrop::new(Some(art))
-                .panel_backed()
-                .strength(self.ui_prefs.library_background_strength.min(100) as f32 / 100.)
-                .dim(self.ui_prefs.library_background_dim.min(100) as f32 / 100.)
+            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url?))
+                .previous(previous)
                 .image_cache(&self.images),
         )
     }
@@ -707,3 +738,28 @@ pub(super) fn item_rem(
         Item::FocusListRow(_) => metrics.focus_list_row_rem,
     }
 }
+
+impl LibraryView {
+    fn prepare_list_columns(&mut self, filter: &crate::filter::ViewFilter, available: f32) {
+        let mut cols = self.ui_prefs.library_list_columns;
+        if filter.sort == irori_services::LibrarySort::Score {
+            cols.score = true;
+        }
+        if filter.install == crate::filter::InstallFilter::Installed {
+            cols.status = false;
+        }
+        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
+        self.frame.list_widths = grid::list_widths(available, self.frame.list_columns);
+        super::list_columns::adjust_widths(
+            &mut self.frame.list_widths,
+            self.frame.list_columns,
+            available,
+            grid::list_thumb_rem(self.list_row_size),
+            &self.ui_prefs.library_column_widths,
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "focus_backdrop_tests.rs"]
+mod focus_backdrop_tests;

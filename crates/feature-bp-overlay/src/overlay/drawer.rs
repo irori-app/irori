@@ -1,112 +1,55 @@
-//! Interactive Linux in-game Quick Access overlay drawer (`wlr-layer-shell`).
-//!
-//! Creates a transparent GPUI `WindowKind::LayerShell` surface (`Layer::Overlay`,
-//! anchored to the right or left edge at ~30 rem width, `KeyboardInteractivity::None`
-//! by default so the running game never loses focus or minimizes) and destroys it
-//! completely on close (0% idle CPU and 0 MB idle GPU).
-//!
-//! Controller input is isolated from the game through [`InGameInputRouter`]
-//! (`EVIOCGRAB` lease), transferred atomically when opening or closing the
-//! inline on-screen keyboard (`OverlayDrawer <-> LiveOsk`) so no button events
-//! leak to the game during transitions.
+//! In-game Quick Access drawer. The GPUI view, its inline keyboard and input
+//! routing survive changes to the underlying native surface. Closing the
+//! surface releases the lease and drops the view and its subscriptions.
 
-#[cfg(not(any(target_os = "linux", test)))]
-mod stub {
-    use gpui_kit::App;
-    use irori_core::GameId;
-
-    use crate::gamepad::GamepadInput;
-
-    pub(crate) fn is_open(_cx: &App) -> bool {
-        false
-    }
-
-    pub(crate) fn close(_cx: &mut App) {}
-
-    pub(crate) fn dispatch_input(_input: GamepadInput, _cx: &mut App) -> bool {
-        false
-    }
-
-    pub(crate) fn toggle_or_try_open(_game: GameId, _cx: &mut App) -> bool {
-        false
-    }
-}
-
-#[cfg(not(any(target_os = "linux", test)))]
-pub(crate) use stub::{close, dispatch_input, is_open, toggle_or_try_open};
-
-#[cfg(any(target_os = "linux", test))]
 mod game_panes;
-#[cfg(any(target_os = "linux", test))]
+mod metrics;
 mod perf_pane;
-#[cfg(any(target_os = "linux", test))]
 mod render;
-#[cfg(any(target_os = "linux", test))]
 mod rows;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) mod state;
 #[cfg(any(target_os = "linux", test))]
 mod surface;
-#[cfg(any(target_os = "linux", test))]
 mod system_panes;
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "linux")]
+mod tracking;
+#[cfg(windows)]
+mod windows;
 
-#[cfg(any(target_os = "linux", test))]
 use std::cell::RefCell;
-#[cfg(any(target_os = "linux", test))]
 use std::rc::Rc;
 
-#[cfg(any(target_os = "linux", test))]
 use gpui_kit::{
     AnyWindowHandle, App, Context, Entity, FocusHandle, Global, IntoElement, KeyDownEvent, Render,
     ScrollHandle, SharedString, Subscription, Window, point, px,
 };
-#[cfg(any(target_os = "linux", test))]
 use irori_core::settings::OverlaySide;
-#[cfg(any(target_os = "linux", test))]
 use irori_core::{Achievement, GameId, GameSettings};
-#[cfg(any(target_os = "linux", test))]
 use irori_services::audio::{AudioOutput, GameAudio};
-#[cfg(any(target_os = "linux", test))]
 use irori_services::displays::Display;
-#[cfg(any(target_os = "linux", test))]
 use irori_services::gamescope_atoms::GamescopeLiveState;
-#[cfg(any(target_os = "linux", test))]
 use irori_services::journal::JournalEntry;
-#[cfg(any(target_os = "linux", test))]
 use irori_services::screenshots::Screenshot;
-#[cfg(any(target_os = "linux", test))]
 use irori_ui::art::LruImageCache;
-#[cfg(any(target_os = "linux", test))]
 use irori_ui::models;
 
-#[cfg(any(target_os = "linux", test))]
 use super::PendingBpDest;
-#[cfg(any(target_os = "linux", test))]
 use crate::gamepad::{GamepadInput, InputLease, InputOwner};
-#[cfg(any(target_os = "linux", test))]
 use irori_ui_bigpicture::osk::OskState;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) use state::{DrawerItem, DrawerPane, DrawerRow, DrawerStack, DrawerTab};
 
 #[cfg(all(target_os = "linux", test))]
-pub(crate) use surface::wayland_drawer_options;
-#[cfg(any(target_os = "linux", test))]
+use surface::wayland_drawer_options;
 const SCROLL_STEP_PX: f32 = 88.0;
 
-#[cfg(any(target_os = "linux", test))]
 pub(crate) type LeaseOwnerHook = Rc<dyn Fn(InputOwner)>;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) type CloseHook = Rc<dyn Fn(&mut App)>;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) type KeyboardModeHook = Rc<dyn Fn(bool, &mut App)>;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) type SideChangeHook = Rc<dyn Fn(OverlaySide, &mut App)>;
-#[cfg(any(target_os = "linux", test))]
 pub(crate) type PromoteBpHook = Rc<dyn Fn(PendingBpDest, &mut App)>;
 
-#[cfg(any(target_os = "linux", test))]
 pub(crate) struct DrawerHooks {
     pub on_lease_owner: LeaseOwnerHook,
     pub on_close: CloseHook,
@@ -121,9 +64,9 @@ struct DrawerSurfaceMeta {
     side: OverlaySide,
     physical_keyboard: bool,
     x11_window: Option<u32>,
+    metrics: metrics::DisplayMetrics,
 }
 
-#[cfg(any(target_os = "linux", test))]
 struct OpenDrawer {
     window: AnyWindowHandle,
     view: Entity<OverlayDrawerView>,
@@ -131,30 +74,31 @@ struct OpenDrawer {
     #[cfg(target_os = "linux")]
     meta: DrawerSurfaceMeta,
     _closed_sub: Subscription,
+    #[cfg(target_os = "linux")]
+    tracking: Option<tracking::Tracking>,
+    #[cfg(windows)]
+    native: Option<windows::Surface>,
 }
 
-#[cfg(any(target_os = "linux", test))]
 #[derive(Default)]
 struct DrawerGlobal {
     open: Option<OpenDrawer>,
+    #[cfg(windows)]
+    pending: Option<gpui_kit::Task<()>>,
 }
 
-#[cfg(any(target_os = "linux", test))]
 impl Global for DrawerGlobal {}
 
-#[cfg(any(target_os = "linux", test))]
 fn global_state(cx: &mut App) -> &mut DrawerGlobal {
     cx.default_global::<DrawerGlobal>()
 }
 
-/// Register `window` as the active overlay drawer and automatically release its
-/// `InputLease` (`EVIOCGRAB`) if the compositor closes the surface externally.
-#[cfg(any(target_os = "linux", test))]
+/// Register the drawer and release its lease on external close.
 fn install_open_drawer(
     window: AnyWindowHandle,
     view: Entity<OverlayDrawerView>,
     lease: Rc<RefCell<Option<InputLease>>>,
-    #[cfg(target_os = "linux")] meta: DrawerSurfaceMeta,
+    #[cfg(target_os = "linux")] mut meta: DrawerSurfaceMeta,
     cx: &mut App,
 ) {
     let window_id = window.window_id();
@@ -172,6 +116,8 @@ fn install_open_drawer(
             notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
         }
     });
+    #[cfg(target_os = "linux")]
+    let tracking = tracking::attach(window, &view, &mut meta, cx);
     global_state(cx).open = Some(OpenDrawer {
         window,
         view,
@@ -179,31 +125,38 @@ fn install_open_drawer(
         #[cfg(target_os = "linux")]
         meta,
         _closed_sub: closed_sub,
+        #[cfg(target_os = "linux")]
+        tracking,
+        #[cfg(windows)]
+        native: None,
     });
 }
 
 /// Whether the interactive in-game overlay drawer is currently open.
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn is_open(cx: &App) -> bool {
     cx.try_global::<DrawerGlobal>()
         .is_some_and(|g| g.open.is_some())
 }
 
-/// Close and destroy the overlay drawer window, releasing its `InputLease`
-/// (`EVIOCGRAB`) and freeing all GPU/CPU resources.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(windows)]
+pub(crate) use windows::close;
+
+/// Close the native window and release the input lease.
+#[cfg(not(windows))]
 pub(crate) fn close(cx: &mut App) {
     let Some(open) = global_state(cx).open.take() else {
         return;
     };
-    if let Err(err) = open.window.update(cx, |_, window, _| {
-        window.remove_window();
-    }) {
-        tracing::debug!(?err, "overlay drawer window already closed");
-    }
+    remove_window(open.window, cx);
     open.lease.borrow_mut().take();
     #[cfg(target_os = "linux")]
     notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+}
+
+fn remove_window(handle: AnyWindowHandle, cx: &mut App) {
+    if let Err(err) = handle.update(cx, |_, window, _| window.remove_window()) {
+        tracing::debug!(?err, "overlay drawer window already closed");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -227,91 +180,53 @@ fn notify_gamescope_overlay(game: &GameId, x11_window: Option<u32>, active: bool
     });
 }
 
-/// Deliver one controller input directly to the open overlay drawer (which runs
-/// with `KeyboardInteractivity::None` so `cx.active_window()` is `None`).
-#[cfg(any(target_os = "linux", test))]
+/// Route directly to the drawer even when the compositor gives it no keyboard focus.
 pub(crate) fn dispatch_input(input: GamepadInput, cx: &mut App) -> bool {
-    let Some(view) = cx
+    let Some(open) = cx
         .try_global::<DrawerGlobal>()
-        .and_then(|g| g.open.as_ref().map(|o| o.view.clone()))
+        .and_then(|g| g.open.as_ref())
     else {
         return false;
     };
+    #[cfg(windows)]
+    if !windows::has_focus(open, cx) {
+        windows::dismiss(cx);
+        return false;
+    }
+    let view = open.view.clone();
     view.update(cx, |drawer, cx| drawer.on_gamepad_input(input, cx));
     true
 }
 
-/// Attempt to open the interactive LayerShell overlay drawer for `game`.
-///
-/// Returns `true` if the LayerShell surface opened (or was already open), and
-/// `false` if this environment lacks `wlr-layer-shell` support (GNOME Wayland,
-/// X11, Windows, macOS) so the caller falls back to full Big Picture.
-#[cfg(all(not(target_os = "linux"), test))]
-pub(crate) fn try_open(_game: GameId, _cx: &mut App) -> bool {
-    false
+#[cfg(target_os = "linux")]
+fn acquire_input(cx: &App) -> Rc<RefCell<Option<InputLease>>> {
+    Rc::new(RefCell::new(
+        irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::OverlayDrawer)),
+    ))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn live_view(
+    game: GameId,
+    lease: &Rc<RefCell<Option<InputLease>>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<OverlayDrawerView> {
+    use gpui_kit::AppContext as _;
+    cx.new(|cx| OverlayDrawerView::new_live(game, Rc::clone(lease), window, cx))
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn try_open(game: GameId, cx: &mut App) -> bool {
-    use gpui_kit::AppContext as _;
-    if is_open(cx) {
-        return true;
-    }
-    if !surface::can_open_drawer_in_compositor(
-        cx.compositor_name(),
-        irori_core::platform::in_gamescope_session(),
-        surface::current_session_has_gamescope_integration(),
-    ) {
-        return false;
-    }
-    let side = super::prefs(cx).side;
-    let lease_slot: Rc<RefCell<Option<InputLease>>> = Rc::new(RefCell::new(
-        irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::OverlayDrawer)),
-    ));
-    let Some(options) = surface::drawer_window_options(side, false, cx) else {
-        lease_slot.borrow_mut().take();
-        return false;
-    };
-    let lease_for_view = Rc::clone(&lease_slot);
-    let game_for_view = game.clone();
-    let x11_win: Rc<RefCell<Option<u32>>> = Rc::new(RefCell::new(None));
-    let x11_win_capture = Rc::clone(&x11_win);
-    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        *x11_win_capture.borrow_mut() = surface::x11_window_id(window);
-        cx.new(|cx| OverlayDrawerView::new_live(game_for_view, lease_for_view, window, cx))
-    });
-    match opened {
-        Ok((window, view)) => {
-            let x11_window = *x11_win.borrow();
-            notify_gamescope_overlay(&game, x11_window, true, cx);
-            install_open_drawer(
-                window,
-                view,
-                lease_slot,
-                DrawerSurfaceMeta {
-                    game_id: game,
-                    side,
-                    physical_keyboard: false,
-                    x11_window,
-                },
-                cx,
-            );
-            true
-        }
-        Err(err) => {
-            tracing::info!(
-                "Overlay drawer surface unavailable ({err:#}); falling back to Big Picture"
-            );
-            lease_slot.borrow_mut().take();
-            false
-        }
-    }
+use surface::try_open;
+#[cfg(windows)]
+use windows::try_open;
+
+#[cfg(all(not(any(target_os = "linux", windows)), test))]
+fn try_open(_game: GameId, _cx: &mut App) -> bool {
+    false
 }
 
-/// Toggle the LayerShell overlay drawer; returns `true` when handled in-place
-/// (either closed or opened via LayerShell), or `false` when fallback to Big
-/// Picture is needed.
-#[cfg(any(target_os = "linux", test))]
+/// Return false when the caller should switch to Big Picture.
 pub(crate) fn toggle_or_try_open(game: GameId, cx: &mut App) -> bool {
     if is_open(cx) {
         close(cx);
@@ -320,88 +235,14 @@ pub(crate) fn toggle_or_try_open(game: GameId, cx: &mut App) -> bool {
     try_open(game, cx)
 }
 
-#[cfg(target_os = "linux")]
-fn reconfigure_layer_surface(next_side: Option<OverlaySide>, next_kb: Option<bool>, cx: &mut App) {
-    let (target_side, target_kb, existing_view, game_id, lease) = {
-        let Some(current) = global_state(cx).open.as_ref() else {
-            return;
-        };
-        let target_side = next_side.unwrap_or(current.meta.side);
-        let target_kb = next_kb.unwrap_or(current.meta.physical_keyboard);
-        if target_side == current.meta.side && target_kb == current.meta.physical_keyboard {
-            return;
-        }
-        (
-            target_side,
-            target_kb,
-            current.view.clone(),
-            current.meta.game_id.clone(),
-            Rc::clone(&current.lease),
-        )
-    };
-    let Some(options) = surface::drawer_window_options(target_side, target_kb, cx) else {
-        return;
-    };
-    let x11_win: Rc<RefCell<Option<u32>>> = Rc::new(RefCell::new(None));
-    let x11_win_capture = Rc::clone(&x11_win);
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        *x11_win_capture.borrow_mut() = surface::x11_window_id(window);
-        if target_kb {
-            window.activate_window();
-            existing_view.update(cx, |v, cx| v.focus.focus(window, cx));
-        }
-        existing_view
-    }) {
-        Ok((new_window, view)) => {
-            let new_x11_window = *x11_win.borrow();
-            let prev = global_state(cx).open.take();
-            notify_gamescope_overlay(&game_id, new_x11_window, true, cx);
-            install_open_drawer(
-                new_window,
-                view,
-                lease,
-                DrawerSurfaceMeta {
-                    game_id,
-                    side: target_side,
-                    physical_keyboard: target_kb,
-                    x11_window: new_x11_window,
-                },
-                cx,
-            );
-            if let Some(prev) = prev {
-                notify_gamescope_overlay(&prev.meta.game_id, prev.meta.x11_window, false, cx);
-                if let Err(err) = prev.window.update(cx, |_, window, _| {
-                    window.remove_window();
-                }) {
-                    tracing::debug!(?err, "previous overlay drawer surface already closed");
-                }
-            }
-        }
-        Err(err) => {
-            tracing::warn!("reconfiguring overlay drawer surface failed: {err:#}");
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn set_layer_keyboard_interactivity(enable: bool, cx: &mut App) {
-    reconfigure_layer_surface(None, Some(enable), cx);
-}
-
-#[cfg(target_os = "linux")]
-fn set_layer_side(side: OverlaySide, cx: &mut App) {
-    reconfigure_layer_surface(Some(side), None, cx);
-}
-
-/// Interactive in-game Quick Access drawer view rendered inside the transparent
-/// `LayerShell` surface (and directly in GPUI tests).
-#[cfg(any(target_os = "linux", test))]
+/// Shared view for the native drawer and headless GPUI tests.
 pub struct OverlayDrawerView {
     pub(super) game_id: GameId,
     pub(super) game_title: String,
     pub(super) side: OverlaySide,
     pub(super) stack: DrawerStack,
     pub(super) scroll: ScrollHandle,
+    last_layout: Option<(gpui_kit::Size<gpui_kit::Pixels>, gpui_kit::Pixels)>,
     pub(super) focus: FocusHandle,
     pub(super) restart_needed: bool,
     pub(super) osk: OskState,
@@ -431,9 +272,8 @@ pub struct OverlayDrawerView {
     _subscriptions: Vec<Subscription>,
 }
 
-#[cfg(any(target_os = "linux", test))]
 impl OverlayDrawerView {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn new_live(
         game_id: GameId,
         lease: Rc<RefCell<Option<InputLease>>>,
@@ -445,14 +285,31 @@ impl OverlayDrawerView {
                 active.transfer_to(owner);
             }
         });
+        #[cfg(target_os = "linux")]
         let on_close: CloseHook = Rc::new(close);
-        let on_keyboard_mode: KeyboardModeHook = Rc::new(set_layer_keyboard_interactivity);
-        let on_side_change: SideChangeHook = Rc::new(set_layer_side);
-        let promote_game = game_id.clone();
-        let on_promote_bp: PromoteBpHook = Rc::new(move |dest, cx| {
-            close(cx);
-            super::promote_to_big_picture(promote_game.clone(), dest, cx);
-        });
+        #[cfg(windows)]
+        let on_close: CloseHook = windows::close_hook(_window.window_handle());
+        #[cfg(target_os = "linux")]
+        let on_keyboard_mode: KeyboardModeHook = Rc::new(tracking::keyboard);
+        #[cfg(windows)]
+        let on_keyboard_mode: KeyboardModeHook = Rc::new(|_, _| {});
+        #[cfg(target_os = "linux")]
+        let on_side_change: SideChangeHook = Rc::new(tracking::side);
+        #[cfg(windows)]
+        let on_side_change: SideChangeHook = Rc::new(windows::side);
+        #[cfg(target_os = "linux")]
+        let on_promote_bp: PromoteBpHook = {
+            let promote_game = game_id.clone();
+            Rc::new(move |dest, cx| {
+                close(cx);
+                super::promote_to_big_picture(promote_game.clone(), dest, cx);
+            })
+        };
+        #[cfg(windows)]
+        let on_promote_bp: PromoteBpHook = {
+            let handle = _window.window_handle();
+            Rc::new(move |dest, cx| windows::promote(handle, dest, cx))
+        };
         Self::new_with_hooks(
             game_id,
             DrawerHooks {
@@ -525,6 +382,7 @@ impl OverlayDrawerView {
             side,
             stack: DrawerStack::new(DrawerTab::Menu),
             scroll: ScrollHandle::new(),
+            last_layout: None,
             focus: cx.focus_handle(),
             restart_needed: false,
             osk: OskState::default(),
@@ -590,6 +448,25 @@ impl OverlayDrawerView {
         self.physical_keyboard = enable;
         (self.on_keyboard_mode)(enable, cx);
         cx.notify();
+    }
+
+    #[cfg(any(windows, test))]
+    fn navigate_by_key(&mut self, key: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+        if key.modifiers.modified()
+            || (self.stack.current().is_keyboard() && self.physical_keyboard)
+        {
+            return false;
+        }
+        let input = match key.key.as_str() {
+            "pageup" => GamepadInput::PrevPage,
+            "pagedown" => GamepadInput::NextPage,
+            other => match crate::gamepad::keyboard_equivalent(other) {
+                Some(input) => input,
+                None => return false,
+            },
+        };
+        self.on_gamepad_input(input, cx);
+        true
     }
 
     pub(super) fn handle_physical_key_down(
@@ -776,7 +653,6 @@ impl OverlayDrawerView {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
 impl Render for OverlayDrawerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.render_drawer(window, cx)

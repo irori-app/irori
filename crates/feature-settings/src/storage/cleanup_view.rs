@@ -26,12 +26,121 @@ use super::model::*;
 use super::{INITIAL_LISTED_ITEMS, StoragePanel};
 
 impl StoragePanel {
-    pub(super) fn render_cleanup_tab(
+    pub(super) fn rescan_action(&self, cx: &Context<Self>) -> CapsuleBtn {
+        let mut scan = CapsuleBtn::outline("storage-rescan", t("settings.storage.rescan"));
+        scan.icon = Some(IconName::RefreshCw);
+        scan.loading = self.loading();
+        scan.disabled = self.loading() || self.cleaning();
+        scan.on_click = Some(Box::new(
+            cx.listener(|this, _, window, cx| this.load(true, window, cx)),
+        ));
+        scan
+    }
+
+    pub(super) fn selection_summary(
         &self,
         report: &StorageReport,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
+        let (bytes, count, offered) = self.cleanup_totals(report);
+        let total: usize = report.cleanups.iter().map(|c| c.items.len()).sum();
+        let title = if total == 0 {
+            t("settings.storage.cleanup.all_clear_title")
+        } else if count == 0 {
+            t("settings.storage.cleanup.nothing_selected")
+        } else {
+            t_args(
+                "settings.storage.selected_bytes",
+                &[("size", &format_bytes(bytes))],
+            )
+        };
+        let detail = if total == 0 {
+            t("settings.storage.cleanup.all_clear_desc")
+        } else if count == total || count == 0 {
+            items_text(total, offered)
+        } else {
+            t_args(
+                "settings.storage.optional_total",
+                &[
+                    ("optional", &format_bytes(offered.saturating_sub(bytes))),
+                    ("total", &count_items_text(total)),
+                ],
+            )
+        };
+        let review = !self.is_cleanup_tab();
+        let mut action = CapsuleBtn::primary(
+            if review {
+                "storage-review"
+            } else {
+                "storage-clean-all-selected"
+            },
+            if review {
+                t("settings.storage.review")
+            } else if count == 0 {
+                t("settings.storage.cleanup.nothing_selected")
+            } else {
+                t_args(
+                    "settings.storage.cleanup.clean_selected",
+                    &[("size", &format_bytes(bytes))],
+                )
+            },
+        );
+        action.size = Size::Medium;
+        action.icon = Some(if review {
+            IconName::ListChecks
+        } else {
+            IconName::BrushCleaning
+        });
+        action.loading = self.cleaning && self.cleaning_kind.is_none();
+        action.disabled = !review && (bytes == 0 || self.cleaning || self.loading);
+        action.on_click = Some(Box::new(cx.listener(move |this, _, w, cx| {
+            if review {
+                this.open_cleanup_focus(None, w, cx);
+            } else {
+                this.confirm_selected_from_header(w, cx);
+            }
+        })));
+        h_flex()
+            .debug_selector(|| "storage-summary".into())
+            .w_full()
+            .p_4()
+            .gap_3()
+            .items_center()
+            .flex_wrap()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(c.hairline)
+            .bg(gpui_kit::linear_gradient(
+                120.,
+                gpui_kit::linear_color_stop(cx.theme().blue.opacity(0.12), 0.),
+                gpui_kit::linear_color_stop(cx.theme().magenta.opacity(0.15), 1.),
+            ))
+            .child(
+                div()
+                    .p_2()
+                    .rounded_lg()
+                    .bg(c.info.opacity(0.15))
+                    .child(Icon::new(IconName::HardDrive).text_color(c.info)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(12.))
+                    .gap_1()
+                    .child(div().text_lg().font_semibold().child(title))
+                    .child(div().text_sm().text_color(c.muted).child(detail)),
+            )
+            .when(review || total > 0, |r| r.child(action))
+            .child(self.rescan_action(cx))
+            .into_any_element()
+    }
+
+    pub(super) fn render_cleanup_tab(
+        &self,
+        report: &StorageReport,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut active: Vec<&Cleanup> = report
             .cleanups
             .iter()
@@ -44,99 +153,7 @@ impl StoragePanel {
             .filter(|cl| cl.items.is_empty())
             .collect();
         let art_cache_active = active.iter().any(|cl| cl.kind == CleanupKind::ArtCache);
-        let (chosen_bytes, chosen_count, total_offered) = self.cleanup_totals(report);
-        let optional_bytes = total_offered.saturating_sub(chosen_bytes);
         let all_clear = active.is_empty();
-        let (summary_title, summary_desc) = if all_clear {
-            (
-                t("settings.storage.cleanup.all_clear_title"),
-                t("settings.storage.cleanup.all_clear_desc"),
-            )
-        } else if chosen_bytes > 0 {
-            let chosen_str = items_text(chosen_count, chosen_bytes);
-            let desc = if optional_bytes > 0 {
-                t_args(
-                    "settings.storage.cleanup.ready_desc_with_optional",
-                    &[
-                        ("chosen", &chosen_str),
-                        ("optional", &format_bytes(optional_bytes)),
-                    ],
-                )
-            } else {
-                t_args(
-                    "settings.storage.cleanup.ready_desc",
-                    &[("chosen", &chosen_str)],
-                )
-            };
-            (
-                t_args(
-                    "settings.storage.cleanup.ready_title",
-                    &[("size", &format_bytes(chosen_bytes))],
-                ),
-                desc,
-            )
-        } else {
-            (
-                t_args(
-                    "settings.storage.cleanup.optional_title",
-                    &[("size", &format_bytes(total_offered))],
-                ),
-                t("settings.storage.cleanup.optional_desc"),
-            )
-        };
-        let summary_card = h_flex()
-            .w_full()
-            .p_4()
-            .gap_4()
-            .justify_between()
-            .items_center()
-            .flex_wrap()
-            .rounded(cx.theme().radius_lg)
-            .bg(if all_clear {
-                c.success.opacity(0.08)
-            } else if chosen_bytes > 0 {
-                c.primary.opacity(0.08)
-            } else {
-                c.secondary
-            })
-            .border_1()
-            .border_color(if all_clear {
-                c.success.opacity(0.32)
-            } else if chosen_bytes > 0 {
-                c.primary.opacity(0.35)
-            } else {
-                c.hairline
-            })
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(rems(16.))
-                    .gap_0p5()
-                    .child(div().text_base().font_semibold().child(summary_title))
-                    .child(div().text_xs().text_color(c.muted).child(summary_desc)),
-            )
-            .when(!all_clear, |row| {
-                let mut btn = CapsuleBtn::primary(
-                    "storage-clean-all-selected",
-                    if chosen_bytes > 0 {
-                        t_args(
-                            "settings.storage.cleanup.clean_selected",
-                            &[("size", &format_bytes(chosen_bytes))],
-                        )
-                    } else {
-                        t("settings.storage.cleanup.nothing_selected")
-                    },
-                );
-                btn.size = Size::Medium;
-                btn.icon = Some(IconName::BrushCleaning);
-                btn.loading = self.cleaning && self.cleaning_kind.is_none();
-                btn.disabled = chosen_bytes == 0 || self.cleaning;
-                btn.on_click = Some(Box::new(
-                    cx.listener(|this, _, w, cx| this.confirm_all_selected(w, cx)),
-                ));
-                row.child(btn)
-            });
-
         let active_rows: Vec<AnyElement> = active
             .iter()
             .map(|cl| self.render_cleanup(cl, cx))
@@ -154,7 +171,6 @@ impl StoragePanel {
             .debug_selector(|| "storage-tab-cleanup".into())
             .w_full()
             .gap_3()
-            .child(summary_card)
             .when(!active_rows.is_empty(), |v| {
                 v.child(SectionCard::new().rows(active_rows))
             })

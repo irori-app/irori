@@ -1,23 +1,11 @@
 //! Low latency lane editor (AMD Anti-Lag Vk / Anti-Lag 2, LatencyFlex, XeLL,
 //! and NVIDIA Reflex override via `[fakenvapi]`) for [`OptiscalerPanel`].
 
-use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
-};
-use irori_reshade::optiscaler::{GpuDriverMode, LowLatencyOutput};
-use irori_ui::UiColors;
-use irori_ui::components::{Pill, PillTone, SettingRow, divided_stack};
-use irori_ui::i18n::t;
-
-use irori_ui::settings_widgets::capsule_choice;
-
-use super::OptiscalerPanel;
-use super::labels::{host_has_amd_gpu, low_latency_label};
-use super::render_ready::{opti_option, opti_row};
-
+use super::controls::{picker, row};
+use super::render_ready::opti_option;
+use super::*;
 impl OptiscalerPanel {
     pub(super) fn render_latency_editor(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        let c = UiColors::of(cx);
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let eff_ll = self.config.effective_low_latency();
 
@@ -45,11 +33,15 @@ impl OptiscalerPanel {
                     id,
                     low_latency_label(out),
                     eff_ll == out,
-                    cx.listener(move |this, _, _, cx| {
-                        this.config.low_latency_output = out;
-                        this.config.force_latency_flex = force_lfx;
-                        this.config_initialized = true;
-                        cx.notify();
+                    cx.listener(move |this, _, window, cx| {
+                        this.edit_fg(
+                            |c| {
+                                c.low_latency_output = out;
+                                c.force_latency_flex = force_lfx;
+                            },
+                            window,
+                            cx,
+                        );
                     }),
                 )
             });
@@ -67,21 +59,19 @@ impl OptiscalerPanel {
                 LowLatencyOutput::LatencyFlex | LowLatencyOutput::XeLL => None,
             };
 
-            let mut row = SettingRow::new(
+            rows.push(row(
+                "opti-ll-output",
                 t("settings.optiscaler.ll.output.label"),
-                capsule_choice(opts, busy, cx),
-            )
-            .tooltip(
-                SharedString::new_static("opti-ll-output"),
+                hint,
                 t("settings.optiscaler.ll.output.help"),
-            )
-            .stacked(true);
-            row.status = hint.map(|text| Pill::tonal(text, PillTone::Primary).into_any_element());
-            rows.push(row.into_any_element());
+                picker("optiscaler-ll", opts, busy),
+                cx,
+            ));
         }
 
         if !is_nvidia && eff_ll == LowLatencyOutput::LatencyFlex {
-            let lfx_mode_choice = capsule_choice(
+            let lfx_mode_choice = picker(
+                "optiscaler-lfx",
                 [
                     (
                         "optiscaler-lfx-conservative",
@@ -112,24 +102,19 @@ impl OptiscalerPanel {
                     )
                 }),
                 busy,
+            );
+            rows.push(row(
+                "opti-lfx",
+                t("settings.optiscaler.lfx.pacing_label"),
+                None,
+                t("settings.optiscaler.lfx.help"),
+                lfx_mode_choice,
                 cx,
-            );
-            rows.push(
-                div()
-                    .w_full()
-                    .bg(c.secondary.opacity(0.32))
-                    .child(opti_row(
-                        t("settings.optiscaler.lfx.pacing_label"),
-                        "opti-lfx",
-                        t("settings.optiscaler.lfx.help"),
-                        true,
-                        lfx_mode_choice,
-                    ))
-                    .into_any_element(),
-            );
+            ));
         }
 
-        let reflex_choice = capsule_choice(
+        let reflex_choice = picker(
+            "optiscaler-reflex",
             [
                 (
                     "optiscaler-reflex-auto",
@@ -160,16 +145,18 @@ impl OptiscalerPanel {
                 )
             }),
             busy,
-            cx,
         );
-        rows.push(opti_row(
-            t("settings.optiscaler.reflex.label"),
-            "opti-reflex",
-            t("settings.optiscaler.reflex.help"),
-            false,
-            reflex_choice,
-        ));
-
+        rows.insert(
+            usize::from(!is_nvidia),
+            row(
+                "opti-reflex",
+                t("settings.optiscaler.reflex.label"),
+                is_nvidia.then(|| t("settings.optiscaler.ll.native_nvapi")),
+                t("settings.optiscaler.reflex.help"),
+                reflex_choice,
+                cx,
+            ),
+        );
         divided_stack(rows, cx)
     }
 }

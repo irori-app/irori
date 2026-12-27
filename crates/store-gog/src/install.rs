@@ -38,10 +38,17 @@ impl GogStore {
         (self.settings)().ui_language.clone()
     }
 
+    /// Lazily construct the shared content-system client without a token.
+    pub(crate) fn content_client(&self) -> Result<&Client> {
+        self.content
+            .get_or_try_init(|| Client::new(self.endpoints.clone()))
+            .context("Could not set up the connection to GOG")
+    }
+
     /// Content-system client with a valid Galaxy token.
     pub(crate) async fn content(&self) -> Result<Client> {
         let creds = self.auth.credentials().await?;
-        Ok(self.content.with_token(&creds.access_token))
+        Ok(self.content_client()?.with_token(&creds.access_token))
     }
 
     pub(crate) fn is_resumable(&self, app_name: &str) -> bool {

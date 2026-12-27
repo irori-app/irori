@@ -43,7 +43,7 @@ pub fn prepare(launcher: Launcher, drive: &Path) -> io::Result<Vec<PathBuf>> {
     let (relative, edit): (&str, Edit) = match launcher {
         Launcher::BattleNet => (BATTLENET_CONFIG, battlenet_config),
         Launcher::Ubisoft => (UBISOFT_SETTINGS, ubisoft_settings),
-        Launcher::EaApp | Launcher::Rockstar => return Ok(Vec::new()),
+        Launcher::EaApp | Launcher::Rockstar | Launcher::TapTap => return Ok(Vec::new()),
     };
     let mut changed = Vec::new();
     for user in users(drive)? {

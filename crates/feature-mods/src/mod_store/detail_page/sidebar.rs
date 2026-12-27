@@ -29,7 +29,7 @@ impl ModStoreSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let mono = cx.theme().mono_font_family.clone();
+
         let running = self.is_selected_running(cx);
         let card = &detail.card;
         let loaded = match &detail.load {
@@ -122,10 +122,29 @@ impl ModStoreSection {
             );
         }
 
+        sections.extend(self.detail_metadata(detail, loaded, cx));
+        if sections.is_empty() {
+            return div().into_any_element();
+        }
+
+        divided_list(sections, cx)
+    }
+
+    fn detail_metadata(
+        &self,
+        detail: &ModDetailState,
+        loaded: Option<&irori_services_mods::ModStoreDetail>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let c = UiColors::of(cx);
+        let card = &detail.card;
+        let mono = cx.theme().mono_font_family.clone();
         let meta_entries = [
             (
                 t("manage.mod_store.detail.package"),
-                loaded.and_then(|d| d.package_id.as_ref()),
+                loaded
+                    .filter(|_| detail.technical_open)
+                    .and_then(|d| d.package_id.as_ref()),
                 true,
             ),
             (
@@ -234,10 +253,37 @@ impl ModStoreSection {
             info_section = info_section.child(links);
         }
 
-        sections.push(info_section.into_any_element());
-        divided_list(sections, cx)
+        if loaded.is_some_and(|d| d.package_id.is_some()) {
+            info_section = info_section.child(cap_btn_xs(
+                "detail-technical",
+                CapsuleBtnVariant::Outline,
+                Some(if detail.technical_open {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                }),
+                t("manage.mod_store.detail.technical"),
+                cx.listener(|this, _, _, cx| {
+                    if let Some(page) = &mut this.detail_page {
+                        page.technical_open = !page.technical_open;
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        if loaded.is_some_and(|d| {
+            d.package_id.is_some()
+                || d.license.is_some()
+                || d.updated_at.is_some()
+                || d.published_at.is_some()
+                || d.source_url.is_some()
+                || d.page_url.is_some()
+        }) || card.page_url.is_some()
+        {
+            return Some(info_section.into_any_element());
+        }
+        None
     }
-
     pub(super) fn render_dependency_rows(
         &self,
         deps: &[ModDependencyRef],
@@ -315,16 +361,13 @@ impl ModStoreSection {
                                     .child(SharedString::from(dep.name.clone())),
                             )
                             .when_some(dep.version_req.clone(), |col, req| {
-                                col.child(
-                                    muted_xs(
-                                        t_args(
-                                            "manage.mod_store.detail.req_version",
-                                            &[("version", req.as_str())],
-                                        ),
-                                        cx,
-                                    )
-                                    .truncate(),
-                                )
+                                col.child(muted_xs(
+                                    t_args(
+                                        "manage.mod_store.detail.req_version",
+                                        &[("version", req.as_str())],
+                                    ),
+                                    cx,
+                                ))
                             }),
                     )
                     .child(status_el)

@@ -14,10 +14,10 @@ use crate::runtimes::{self, RuntimeName};
 use crate::tools::{self, DxTool};
 use crate::wrappers::{self, WrapperParts};
 use crate::{
-    ACTIVE, LaunchFacts, MangoUse, Target, dxmt, find_on_path, fingerprint, frame_limit,
-    gamescope_new_cli, graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env,
-    mangohud, metalfx, note, prefix_path, proxy_dlls, resolve_wine, sikarugir, umu, with_wine,
-    without_wine,
+    LaunchFacts, MangoUse, Target, cnc_ddraw, dxmt, find_on_path, frame_limit, gamescope_new_cli,
+    graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env, mangohud, metalfx, note,
+    perf_probes, prefix_path, proxy_dlls, record_active_prefix, resolve_wine, sikarugir, umu,
+    with_wine, without_wine,
 };
 
 /// The launch's frame limit and limiter ([`frame_limit`]), the settings
@@ -33,12 +33,31 @@ pub(crate) fn frame_limits(
     gamescope_session: bool,
     hud_plan: &hud::launch_env::HudLaunchPlan,
 ) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
+    resolve_frame_limits(
+        app,
+        settings,
+        platform,
+        deck_game_mode,
+        gamescope_session,
+        hud_plan,
+        || perf_probes::has_mangohud_bin() || find_on_path("mangoapp").is_some(),
+    )
+}
+
+/// The settings preview supplies the binary probe from its background task.
+pub(crate) fn resolve_frame_limits(
+    app: &AppSettings,
+    settings: &GameSettings,
+    platform: InstallPlatform,
+    deck_game_mode: bool,
+    gamescope_session: bool,
+    hud_plan: &hud::launch_env::HudLaunchPlan,
+    has_mango: impl FnOnce() -> bool,
+) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
     let linux = cfg!(target_os = "linux") && !deck_game_mode;
     let shown = hud_plan.use_mangoapp || hud_plan.env_set.get("MANGOHUD").is_some_and(|v| v == "1");
     let disabled = hud_plan.env_set.contains_key("DISABLE_MANGOHUD");
-    let has_mangohud = linux
-        && !disabled
-        && (shown || find_on_path("mangohud").is_some() || find_on_path("mangoapp").is_some());
+    let has_mangohud = linux && !disabled && (shown || has_mango());
     let cx = frame_limit::LimitContext {
         linux: cfg!(target_os = "linux"),
         gamescope: linux && !gamescope_session && wrappers::gamescope_enabled(&settings.gamescope),
@@ -93,13 +112,16 @@ pub(crate) async fn mangohud_env(
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), std::mem::take(vars), host.clone());
     let (method, vsync) = (settings.fps_limit_method, settings.vsync);
+    let cap = ours
+        .map(|l| l.fps)
+        .or_else(|| (limit.is_none() && frame_limit::explicitly_off(settings)).then_some(0));
     let done = irori_core::task::spawn_blocking(move || {
         mangohud::prepare_with_timing(
             &id,
             &mut moved,
             &host,
             hidden,
-            ours.map(|l| l.fps),
+            cap,
             limits,
             inject_timing,
             method,
@@ -127,6 +149,7 @@ pub(crate) async fn wrapper_parts(
     settings: &GameSettings,
     hud_plan: &hud::launch_env::HudLaunchPlan,
     limit_only: bool,
+    host: &HostEnv,
     ctx: Option<&OpContext>,
 ) -> Result<WrapperParts> {
     if !cfg!(target_os = "linux") {
@@ -161,7 +184,7 @@ pub(crate) async fn wrapper_parts(
         }
     }
     if settings.lsfg.active_layer() == Some(irori_core::FrameGenLayer::Mako) {
-        let bin = graphics::find_mako(&HostEnv::current(), &locations::home()).ok_or_else(|| {
+        let bin = graphics::find_mako(host, &locations::home()).ok_or_else(|| {
             anyhow!(
                 "MAKO frame generation is enabled, but neither `mako-launch` nor `mako-run` could be found on $PATH or in ~/.local/bin. Install MAKO Renderer, or choose lsfg-vk."
             )
@@ -169,16 +192,15 @@ pub(crate) async fn wrapper_parts(
         parts.frame_generation = vec![bin.to_string_lossy().into_owned()];
     }
     if wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session {
-        let bin = which::which("gamescope").map_err(|_| {
-            let hint = if locations::is_flatpak() {
-                ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori."
-            } else {
-                ""
-            };
+        let found = wrappers::find_gamescope().await.ok_or_else(|| {
+            let hint = if irori_core::host::is_flatpak() { ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori." } else { "" };
             anyhow!("Gamescope is enabled, but `gamescope` executable could not be found on $PATH{hint}")
         })?;
-        let new_cli = gamescope_new_cli(&bin).await;
-        let mut cmd = vec![bin.to_string_lossy().into_owned()];
+        let new_cli = match &found {
+            wrappers::GamescopeBin::Local(bin) => gamescope_new_cli(bin).await,
+            wrappers::GamescopeBin::Host(bin) => wrappers::gamescope_host_new_cli(bin).await,
+        };
+        let mut cmd = wrappers::gamescope_wrapper_prefix(&found);
         cmd.extend(wrappers::gamescope_args(
             &settings.gamescope,
             hud_plan.use_mangoapp || limit_only,
@@ -287,7 +309,7 @@ pub(crate) async fn gather_facts(
         Gather::Launch(ctx) => Some(ctx),
         Gather::Preview => None,
     };
-    let mut parts = wrapper_parts(&adjusted, &hud_plan, mango.limit_only, ctx).await?;
+    let mut parts = wrapper_parts(&adjusted, &hud_plan, mango.limit_only, &host, ctx).await?;
     let vkbasalt_config = (cfg!(target_os = "linux") && adjusted.vkbasalt.is_active()).then(|| {
         irori_core::Paths::get()
             .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
@@ -435,9 +457,7 @@ async fn set_up_prefix(
 ) -> Result<(dxmt::Applied, metalfx::Applied, Vec<PrepareStep>)> {
     let mut steps = Vec::new();
     let effective = with_wine(settings, &wc.wine);
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    record_active_prefix(settings, wc.wine.clone(), wc.prefix.clone());
 
     if let Err(e) = sikarugir::ensure_for_wine(&wc.wine, ctx).await {
         if is_cancelled(&e) {
@@ -474,6 +494,7 @@ async fn set_up_prefix(
         }
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
+    prefix::dpi::apply_wine_dpi_best_effort(app, &effective, wc, ctx).await?;
     let dxmt = if cfg!(target_os = "macos") {
         let mut add = |outcome| {
             steps.push(PrepareStep {
@@ -589,6 +610,8 @@ async fn set_up_prefix(
         }
     }
 
+    set_up_cnc_ddraw(settings, wc, ctx, &mut steps).await?;
+
     for (enabled, runtime) in [
         (settings.eac_runtime, RuntimeName::EacRuntime),
         (settings.battl_eye_runtime, RuntimeName::BattlEyeRuntime),
@@ -620,6 +643,42 @@ async fn set_up_prefix(
         }
     }
     Ok((dxmt, metalfx, steps))
+}
+
+/// Install or remove managed `cnc-ddraw` for Linux Wine and Proton prefixes.
+async fn set_up_cnc_ddraw(
+    settings: &GameSettings,
+    wc: &WineContext,
+    ctx: &OpContext,
+    steps: &mut Vec<PrepareStep>,
+) -> Result<()> {
+    if !cfg!(target_os = "linux") || !matches!(wc.wine.kind, WineKind::Wine | WineKind::Proton) {
+        return Ok(());
+    }
+    if settings.enable_cnc_ddraw {
+        match Box::pin(cnc_ddraw::ensure_installed(wc, ctx)).await {
+            Ok(()) => {
+                steps.push(PrepareStep {
+                    label: "cnc-ddraw".into(),
+                    outcome: PrepareStepOutcome::Installed,
+                    interactive: false,
+                });
+            }
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(ctx, &format!("Could not install cnc-ddraw: {reason}"));
+                steps.push(PrepareStep {
+                    label: "cnc-ddraw".into(),
+                    outcome: PrepareStepOutcome::Failed { reason },
+                    interactive: false,
+                });
+            }
+        }
+    } else if let Err(e) = cnc_ddraw::remove_if_managed(wc).await {
+        tracing::warn!("Could not remove cnc-ddraw from prefix: {e:#}");
+    }
+    Ok(())
 }
 
 /// The Wine layer a launch would use, found without downloading a build or
@@ -718,6 +777,12 @@ pub async fn prefetch_runtime_tools(
         {
             tracing::warn!("prefetching DXVK/VKD3D: {e:#}");
         }
+    }
+    if settings.enable_cnc_ddraw
+        && matches!(wine.kind, WineKind::Wine | WineKind::Proton)
+        && let Err(e) = cnc_ddraw::prefetch(ctx).await
+    {
+        tracing::warn!("prefetching cnc-ddraw: {e:#}");
     }
     for (enabled, runtime) in [
         (settings.eac_runtime, RuntimeName::EacRuntime),

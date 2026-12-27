@@ -97,6 +97,58 @@ fn romm_menu_actions_depend_on_prefix_viewer_and_config() {
 }
 
 #[test]
+fn store_games_offer_remove_from_library_only_while_not_installed() {
+    let game = |runner, installed, dlc| GameInfo {
+        runner: Some(runner),
+        app_name: "app".into(),
+        is_installed: installed,
+        is_dlc: dlc,
+        ..Default::default()
+    };
+    let steam = GameId::new(Runner::Steam, "app");
+    assert!(helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, true, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, true),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, false),
+        true
+    ));
+    for runner in [Runner::Sideload, Runner::Emulation] {
+        let id = GameId::new(runner.clone(), "app");
+        assert!(!helpers::offers_store_remove(
+            &id,
+            &game(runner, false, false),
+            false
+        ));
+    }
+    let ext = Runner::extension("custom-store").unwrap();
+    let ext_id = GameId::new(ext.clone(), "app");
+    assert!(helpers::offers_store_remove(
+        &ext_id,
+        &game(ext.clone(), false, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &ext_id,
+        &game(ext, true, false),
+        false
+    ));
+}
+
+#[test]
 fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
     use irori_core::{HostPlatform, InstalledInfo};
 
@@ -216,4 +268,53 @@ fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
         &itch_linux_id,
         &itch_linux_game
     ));
+}
+
+#[test]
+fn uninstall_danger_item_offers_remove_for_kept_uninstalled_recomp_and_sideload() {
+    let base_flags = helpers::MenuFlags {
+        viewer: false,
+        idle: true,
+        playable: false,
+        manages_installs: true,
+        client: false,
+        ubisoft_launcher: false,
+        sideload: false,
+        recomp_in_library: false,
+        hidden: false,
+    };
+
+    let recomp_id = Arc::new(GameId::new(Runner::Recomp, "shipwright"));
+    let recomp_uninstalled = GameInfo {
+        runner: Some(Runner::Recomp),
+        app_name: "shipwright".into(),
+        title: "Ship of Harkinian".into(),
+        is_installed: false,
+        installable: true,
+        ..Default::default()
+    };
+    // Catalog-only Recomp port (not in library) gets no danger item.
+    assert!(helpers::uninstall_danger_item(&recomp_id, &recomp_uninstalled, base_flags).is_none());
+
+    // Kept-uninstalled Recomp port in library gets a Remove from library danger item.
+    let kept_flags = helpers::MenuFlags {
+        recomp_in_library: true,
+        ..base_flags
+    };
+    assert!(helpers::uninstall_danger_item(&recomp_id, &recomp_uninstalled, kept_flags).is_some());
+
+    // Uninstalled sideload game also gets a Remove from library danger item.
+    let side_id = Arc::new(GameId::new(Runner::Sideload, "man1"));
+    let side_uninstalled = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: "man1".into(),
+        title: "Manual".into(),
+        is_installed: false,
+        ..Default::default()
+    };
+    let side_flags = helpers::MenuFlags {
+        sideload: true,
+        ..base_flags
+    };
+    assert!(helpers::uninstall_danger_item(&side_id, &side_uninstalled, side_flags).is_some());
 }

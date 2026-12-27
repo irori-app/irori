@@ -16,10 +16,10 @@ use irori_core::GameInfo;
 use irori_extras::pc_check::Verdict;
 use irori_services_mods::ModsServiceExt as _;
 use irori_services_mods::workshop::SteamVacFallback;
-use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
 
 mod badges;
 
@@ -31,6 +31,17 @@ use crate::hooks::{
     self, AnticheatReport, AnticheatStatus, CompatibilityInfo, PcFeatures, SteamDeckStatus,
 };
 use crate::load::Load;
+
+/// Whether ProtonDB and Steam Deck ratings should be shown on Game Pages,
+/// the sticky bar, and the Library drawer (`iroriUi.showGamePageCompatBadges`).
+pub(super) fn show_compat_ratings(cx: &App) -> bool {
+    models(cx)
+        .settings
+        .read(cx)
+        .app
+        .ui
+        .show_game_page_compat_badges
+}
 
 fn row(label: SharedString, value: impl IntoElement, cx: &App) -> AnyElement {
     h_flex()
@@ -64,9 +75,7 @@ fn opt_link(
 
 pub(super) fn hours(h: Option<f32>) -> String {
     match h {
-        Some(h) if h > 0.0 => {
-            t_args("game.compat.hours", &[("hours", &format!("{h:.0}"))]).to_string()
-        }
+        Some(h) if h > 0.0 => crate::i18n::format_playtime((h * 60.).round() as u64).to_string(),
         _ => "–".into(),
     }
 }
@@ -105,6 +114,7 @@ impl GamePage {
         self.compat = Load::Idle;
         self.quick_compat = None;
         self.load_compat(window, cx);
+        self.load_ext_slots(window, cx);
         cx.notify();
     }
 
@@ -112,11 +122,35 @@ impl GamePage {
         let Some(game) = self.game.clone() else {
             return;
         };
+        self.compat_generation = self.compat_generation.wrapping_add(1);
+        let generation = self.compat_generation;
         let linked = matches!(self.steam_link, irori_services::SteamLink::Chosen(_));
-        match game.runner() {
-            irori_core::Runner::Emulation => return,
-            irori_core::Runner::Sideload if !linked => return,
-            _ => {}
+        if game.runner() == irori_core::Runner::Emulation
+            || (game.runner() == irori_core::Runner::Sideload && !linked)
+        {
+            self.compat = Load::Loading;
+            let b = backend(cx);
+            let task = irori_ui::run(cx, async move {
+                let wiki = b.wiki_info(&game).await?;
+                Ok(crate::compat_source::assemble(
+                    &game.title,
+                    Some(&wiki),
+                    None,
+                    None,
+                    &[],
+                ))
+            });
+            self.spawn_task(
+                task,
+                move |this, res, _, _| {
+                    if this.compat_generation == generation {
+                        this.compat = Load::from_result(res);
+                    }
+                },
+                window,
+                cx,
+            );
+            return;
         }
         let Some(task) = hooks::fetch_compatibility(game.clone(), cx) else {
             return;
@@ -150,7 +184,10 @@ impl GamePage {
         }
         self.spawn_task(
             task,
-            |this, result, _, cx| {
+            move |this, result, _, cx| {
+                if this.compat_generation != generation {
+                    return;
+                }
                 let result = match result {
                     Ok(mut info) => {
                         crate::recomp_setup::merge_compat(&this.id, &mut info, cx);
@@ -200,6 +237,7 @@ impl GamePage {
         self.compat
             .ready()
             .is_some_and(CompatibilityInfo::has_extra_details)
+            || self.has_ext_slots()
     }
 
     fn build_badge(&self, spec: BadgeSpec, cx: &mut Context<Self>) -> AnyElement {
@@ -274,12 +312,17 @@ impl GamePage {
         game: &GameInfo,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let show_ratings = show_compat_ratings(cx);
         let c = UiColors::of(cx);
         let (ink, can_jump) = (self.ink, self.has_compat());
         let hc = self.hero_compat();
-        let proton_tier = hc.protondb_tier.map(str::to_owned);
-        let proton_url = hc.protondb_url.map(str::to_owned);
-        let steam_deck = hc.steam_deck;
+        let proton_tier = show_ratings
+            .then(|| hc.protondb_tier.map(str::to_owned))
+            .flatten();
+        let proton_url = show_ratings
+            .then(|| hc.protondb_url.map(str::to_owned))
+            .flatten();
+        let steam_deck = show_ratings.then_some(hc.steam_deck).flatten();
         let anticheat_info = hc
             .anticheat
             .and_then(|ac| anticheat_badge(ac).map(|badge| (badge, ac.reference.clone())));
@@ -490,22 +533,34 @@ impl GamePage {
     /// Content of the Compatibility tab.
     pub(super) fn render_compat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let muted = UiColors::of(cx).muted;
-        let body: AnyElement = match &self.compat {
-            Load::Idle => return None,
-            Load::Loading => skeleton_lines(&[None, Some(12.)], rems(1.)),
-            Load::Failed(e) => sm(
-                t_args("game.compat.failed", &[("error", e.as_ref())]),
-                muted,
-            )
-            .into_any_element(),
-            Load::Ready(info) if info.is_empty() => {
-                sm(t("game.compat.empty"), muted).into_any_element()
-            }
-            Load::Ready(info) => v_flex()
-                .gap_2()
-                .children(self.compat_rows(info, cx))
+        let ext_cards = self.render_ext_slots(cx);
+        let has_ext = !ext_cards.is_empty();
+        let compat_body: Option<AnyElement> = match &self.compat {
+            Load::Idle => None,
+            Load::Loading => Some(skeleton_lines(&[None, Some(12.)], rems(1.))),
+            Load::Failed(e) => Some(
+                sm(
+                    t_args("game.compat.failed", &[("error", e.as_ref())]),
+                    muted,
+                )
                 .into_any_element(),
+            ),
+            Load::Ready(info) if info.is_empty() => {
+                (!has_ext).then(|| sm(t("game.compat.empty"), muted).into_any_element())
+            }
+            Load::Ready(info) => {
+                let rows = self.compat_rows(info, cx);
+                if rows.is_empty() {
+                    (!has_ext).then(|| sm(t("game.compat.empty"), muted).into_any_element())
+                } else {
+                    Some(v_flex().gap_2().children(rows).into_any_element())
+                }
+            }
         };
+        if compat_body.is_none() && !has_ext {
+            return None;
+        }
+        let body = v_flex().gap_4().children(compat_body).children(ext_cards);
         Some(div().max_w(rems(40.)).child(body).into_any_element())
     }
 
@@ -526,34 +581,40 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        if let Some(tier) = &info.protondb_tier {
-            let mut pill = irori_ui::components::protondb_badge_pill(tier, None, None, cx)
-                .id("compat-protondb");
-            if let Some(url) = info.protondb_url.as_deref().and_then(irori_ui::web_url) {
-                pill = pill
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| cx.open_url(&url));
+        let show_ratings = show_compat_ratings(cx);
+        if show_ratings {
+            if let Some(tier) = &info.protondb_tier {
+                let mut pill = irori_ui::components::protondb_badge_pill(tier, None, None, cx)
+                    .id("compat-protondb")
+                    .debug_selector(|| "compat-protondb".into());
+                if let Some(url) = info.protondb_url.as_deref().and_then(irori_ui::web_url) {
+                    pill = pill
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| cx.open_url(&url));
+                }
+                rows.push(row("ProtonDB".into(), pill, cx));
+            } else if let Some(url) = &info.protondb_url {
+                let val = opt_link("compat-protondb", Some(url), t("game.compat.reports"));
+                rows.push(row("ProtonDB".into(), val, cx));
             }
-            rows.push(row("ProtonDB".into(), pill, cx));
-        } else if let Some(url) = &info.protondb_url {
-            let val = opt_link("compat-protondb", Some(url), t("game.compat.reports"));
-            rows.push(row("ProtonDB".into(), val, cx));
-        }
-        if let Some(deck) = info.steam_deck {
-            let icon = match deck {
-                SteamDeckStatus::Verified => IconName::CircleCheck,
-                SteamDeckStatus::Playable => IconName::Info,
-                SteamDeckStatus::Unsupported => IconName::Ban,
-                SteamDeckStatus::Unknown => IconName::CircleQuestionMark,
-            };
-            rows.push(row(
-                "Steam Deck".into(),
-                h_flex()
-                    .gap_1()
-                    .child(Icon::new(icon).small())
-                    .child(deck.label()),
-                cx,
-            ));
+            if let Some(deck) = info.steam_deck {
+                let icon = match deck {
+                    SteamDeckStatus::Verified => IconName::CircleCheck,
+                    SteamDeckStatus::Playable => IconName::Info,
+                    SteamDeckStatus::Unsupported => IconName::Ban,
+                    SteamDeckStatus::Unknown => IconName::CircleQuestionMark,
+                };
+                rows.push(row(
+                    "Steam Deck".into(),
+                    h_flex()
+                        .id("compat-deck")
+                        .debug_selector(|| "compat-deck".into())
+                        .gap_1()
+                        .child(Icon::new(icon).small())
+                        .child(deck.label()),
+                    cx,
+                ));
+            }
         }
         if let Some(pc) = &info.pc {
             rows.extend(self.pc_rows(pc, info.pcgamingwiki_url.as_deref(), cx));
@@ -710,7 +771,7 @@ mod tests {
         assert_eq!(tier_label("GOLD"), "Gold");
         assert_eq!(tier_label(""), "");
         crate::i18n::register();
-        assert_eq!(hours(Some(12.4)), "12 h");
+        assert_eq!(hours(Some(12.4)), "12 h 24 min");
         assert_eq!(hours(None), "–");
     }
 }

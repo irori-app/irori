@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HowLongToBeat {
+    pub minutes: [u32; 3],
+    pub platforms: Vec<String>,
     pub main_story: u32,
     pub main_extra: u32,
     pub completionist: u32,
@@ -30,6 +32,25 @@ pub struct HowLongToBeat {
     pub game_web_link: Option<String>,
     /// The year HLTB gives for the release, from a search result.
     pub release_year: Option<u32>,
+}
+
+impl HowLongToBeat {
+    /// Read old caches with rounded hours as well as minute precision.
+    pub fn durations(&self) -> [f32; 3] {
+        let mut out = [self.main_story, self.main_extra, self.completionist].map(|h| h as f32);
+        for (value, min) in out.iter_mut().zip(self.minutes) {
+            if min > 0 {
+                *value = min as f32 / 60.;
+            }
+        }
+        out
+    }
+}
+
+fn minutes(seconds: Option<f64>) -> u32 {
+    seconds
+        .filter(|s| *s > 0.)
+        .map_or(0, |s| (s / 60.).round().max(1.) as u32)
 }
 
 const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -60,7 +81,7 @@ async fn get_page(url: &str, referer: Option<&'static str>) -> Result<Option<Str
         .send()
         .await?;
     let status = resp.status();
-    if status.is_server_error() {
+    if status.is_server_error() || matches!(status.as_u16(), 401 | 403 | 408 | 429) {
         anyhow::bail!("{url} returned {status}");
     }
     if !status.is_success() {
@@ -93,6 +114,16 @@ pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
             .map(str::to_string)
     };
     Some(HowLongToBeat {
+        minutes: ["comp_main", "comp_plus", "comp_100"].map(|k| minutes(num(k))),
+        platforms: game
+            .get("profile_platform")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
         main_story: hours(num("comp_main")),
         main_extra: hours(num("comp_plus")),
         completionist: hours(num("comp_100")),
@@ -117,23 +148,31 @@ static GOG_ID: Lazy<Regex> = lazy_regex::lazy_regex!(
     r#"<a target="_blank" href="https://howlongtobeat.com/game/(\d+)">HowLongToBeat</a>"#
 );
 
-/// Parse the HLTB box of a GOG store page. All three times and the link are
-/// required.
+/// Accept partial estimates from the linked GOG product page.
 pub fn parse_gog_store_page(html: &str, title: &str) -> Option<HowLongToBeat> {
     let time = |re: &Regex| -> Option<u32> {
         let v: f64 = re.captures(html)?.get(1)?.as_str().parse().ok()?;
-        Some(v.round().max(0.0) as u32)
+        Some(minutes(Some(v * 3600.)))
     };
     let [main, extra, full] = &*GOG_TIME;
-    let game_id: u64 = GOG_ID.captures(html)?.get(1)?.as_str().parse().ok()?;
+    let game_id = GOG_ID
+        .captures(html)
+        .and_then(|cap| cap.get(1)?.as_str().parse::<u64>().ok());
+    let minutes = [main, extra, full].map(|r| time(r).unwrap_or(0));
+    if minutes == [0; 3] {
+        return None;
+    }
+    let [main_story, main_extra, completionist] = minutes.map(|m| m.saturating_add(30) / 60);
     Some(HowLongToBeat {
-        main_story: time(main)?,
-        main_extra: time(extra)?,
-        completionist: time(full)?,
-        game_id: Some(game_id),
+        minutes,
+        platforms: vec![],
+        main_story,
+        main_extra,
+        completionist,
+        game_id,
         game_name: Some(title.to_string()),
         game_image_url: None,
-        game_web_link: Some(format!("https://howlongtobeat.com/game/{game_id}")),
+        game_web_link: game_id.map(|id| format!("{SITE}/game/{id}")),
         release_year: None,
     })
 }
@@ -155,7 +194,7 @@ pub async fn fetch_from_gog_store(store_url: &str, title: &str) -> Result<Option
 
 const SITE: &str = "https://howlongtobeat.com";
 /// Results asked for per search.
-const RESULTS: usize = 10;
+const RESULTS: usize = 30;
 
 /// The games of a site search answer.
 pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
@@ -174,6 +213,16 @@ pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
                     .map(str::to_string)
             };
             Some(HowLongToBeat {
+                minutes: ["comp_main", "comp_plus", "comp_100"].map(|k| minutes(num(k))),
+                platforms: game
+                    .get("profile_platform")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
                 main_story: hours(num("comp_main")),
                 main_extra: hours(num("comp_plus")),
                 completionist: hours(num("comp_100")),
@@ -222,24 +271,69 @@ pub(crate) fn fold(title: &str) -> String {
     words.concat()
 }
 
-/// The result that is `title`, if one is: the same folded name, and of
-/// several (remakes share names), the one released in `year` or else the
-/// first (HLTB ranks by popularity). `None` rather than a near miss.
+/// Never resolve a tie by popularity alone.
 pub fn best_match<'a>(
     results: &'a [HowLongToBeat],
     title: &str,
     year: Option<u32>,
 ) -> Option<&'a HowLongToBeat> {
+    match_platform(results, title, year, None)
+}
+
+pub(super) fn match_platform<'a>(
+    results: &'a [HowLongToBeat],
+    title: &str,
+    year: Option<u32>,
+    platform: Option<&str>,
+) -> Option<&'a HowLongToBeat> {
     let wanted = fold(title);
     if wanted.is_empty() {
         return None;
     }
-    let same: Vec<&HowLongToBeat> = results
+    let mut candidates = results
         .iter()
         .filter(|r| r.game_name.as_deref().is_some_and(|n| fold(n) == wanted))
-        .collect();
-    year.and_then(|y| same.iter().find(|r| r.release_year == Some(y)).copied())
-        .or_else(|| same.first().copied())
+        .collect::<Vec<_>>();
+    if let Some(platform) = platform {
+        let exact = |r: &&HowLongToBeat| r.platforms.iter().any(|p| fold(p) == fold(platform));
+        if candidates.iter().any(exact) {
+            candidates.retain(exact)
+        } else {
+            candidates.retain(|r| r.platforms.is_empty());
+        }
+    }
+    if let Some(y) = year
+        && candidates.iter().any(|r| r.release_year == Some(y))
+    {
+        candidates.retain(|r| r.release_year == Some(y));
+    }
+    match candidates.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
+}
+
+/// A shorter search query is only for discovery. The full edition must
+/// still match before any result may be used automatically.
+pub(super) fn alternate_query(title: &str) -> Option<&str> {
+    let lower = title.to_ascii_lowercase();
+    [
+        " game of the year edition",
+        " deluxe edition",
+        " ultimate edition",
+        " definitive edition",
+        " complete edition",
+        " special edition",
+        " enhanced edition",
+    ]
+    .into_iter()
+    .find_map(|suffix| {
+        lower
+            .strip_suffix(suffix)
+            .and_then(|s| title.get(..s.len()))
+    })
+    .map(|s| s.trim_end_matches([' ', '-', '–', ':']))
+    .filter(|s| !s.is_empty())
 }
 
 /// HLTB's site search for `query`, most popular first.
@@ -305,6 +399,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn alternate_edition_search_preserves_identity() {
+        let title = "Hades - Deluxe Edition";
+        assert_eq!(alternate_query(title), Some("Hades"));
+        let items = parse_search(&serde_json::json!({"data":[{"game_id":1,"game_name":"Hades"}]}));
+        assert!(best_match(&items, title, None).is_none());
+    }
+
+    #[test]
+    fn partial_times_and_console_matches() {
+        let items = parse_search(&serde_json::json!({"data":[
+        {"game_id":1,"game_name":"Bleach","profile_platform":"PC"},
+        {"game_id":2,"game_name":"Bleach","profile_platform":"Nintendo DS, Wii","comp_main":1200}]}));
+        assert!(best_match(&items, "Bleach", None).is_none());
+        let hit = match_platform(&items, "Bleach", Some(2008), Some("Nintendo DS")).unwrap();
+        assert_eq!(hit.game_id, Some(2));
+        assert_eq!(hit.durations(), [20. / 60., 0., 0.]);
+        assert!(match_platform(&items, "Bleach", None, Some("Xbox")).is_none());
+        let html = r#"<span class="howlongtobeat-box__time"> 0.5 h </span><span class="howlongtobeat-box__name">Main</span><a target="_blank" href="https://howlongtobeat.com/game/1">HowLongToBeat</a>"#;
+        assert_eq!(
+            parse_gog_store_page(html, "test").unwrap().durations(),
+            [0.5, 0., 0.]
+        );
+    }
+
+    #[test]
     fn hltb_page() {
         let html = r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"game":{"data":{"game":[{"game_id":2127,"game_name":"Cyberpunk 2077","game_image":"x.jpg","comp_main":91800,"comp_plus":217000,"comp_100":0}]}}}}}</script></html>"#;
         let h = parse_hltb_page(html).unwrap();
@@ -366,7 +485,7 @@ mod tests {
         assert_eq!(id(best_match(&results, "Hades", None)), Some(62941));
         assert_eq!(id(best_match(&results, "HADES 2", None)), Some(118218));
         assert_eq!(id(best_match(&results, "Doom", Some(2016))), Some(2));
-        assert_eq!(id(best_match(&results, "Doom", None)), Some(1));
+        assert_eq!(id(best_match(&results, "Doom", None)), None);
         // Near misses are no match.
         assert_eq!(
             id(best_match(&results, "Hades: Battle out of Hell", None)),

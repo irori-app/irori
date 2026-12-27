@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -118,6 +119,25 @@ pub fn validate_mediated_url(
         return Err(MediatedFetchError::HostNotAllowed(req_host.to_string()));
     }
     Ok(parsed)
+}
+
+/// Return the shared lazy `reqwest::Client` for extension `host.http.fetch`
+/// calls: global-IP DNS resolver, no redirects, no ambient cookie store,
+/// bounded idle pool. Per-request timeouts are applied on each `RequestBuilder`.
+pub(crate) fn shared_mediated_http_client() -> Result<&'static reqwest::Client> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static INIT: Mutex<()> = Mutex::new(());
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let _guard = INIT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = build_mediated_http_client(DEFAULT_FETCH_TIMEOUT)?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 /// Build an isolated `reqwest::Client` for extension `host.http.fetch` calls:
@@ -285,8 +305,11 @@ pub async fn mediated_fetch(
         .timeout_ms
         .map(|ms| Duration::from_millis(ms.clamp(100, MAX_FETCH_TIMEOUT_MS)))
         .unwrap_or(DEFAULT_FETCH_TIMEOUT);
-    let client = build_mediated_http_client(timeout)?;
-    let mut builder = client.request(method, url).headers(headers);
+    let client = shared_mediated_http_client()?;
+    let mut builder = client
+        .request(method, url)
+        .timeout(timeout)
+        .headers(headers);
     if let Some(body) = &req.body {
         builder = builder.body(body.clone());
     }

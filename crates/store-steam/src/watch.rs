@@ -317,7 +317,10 @@ fn is_reaper_for(app_id: &str, cmd: &[String]) -> bool {
         return false;
     }
     let wanted = format!("AppId={app_id}");
-    cmd.iter().take_while(|a| *a != "--").any(|a| *a == wanted)
+    let steams = || cmd.iter().take_while(|a| *a != "--");
+    // Before some launches Steam runs the game's install script under the
+    // same reaper, marked `Install=1`.
+    steams().any(|a| *a == wanted) && !steams().any(|a| a == "Install=1")
 }
 
 fn path_matches_install_prefix(candidate: &str, install_path: &str) -> bool {
@@ -450,6 +453,19 @@ mod tests {
             &args("reaper SteamLaunch AppId=440 -- game AppId=620")
         ));
         assert!(!is_reaper_for("440", &args("steam SteamLaunch AppId=440")));
+    }
+
+    #[test]
+    fn steams_install_script_is_not_the_game() {
+        // Run under the game's reaper before the game, it ends seconds before
+        // the game starts: following it ends the session (and takes the mods
+        // out) under the game's feet.
+        assert!(!is_reaper_for(
+            "489830",
+            &args(
+                "/home/u/.local/share/Steam/steamrt64/reaper SteamLaunch AppId=489830 Install=1 -- proton run iscriptevaluator.exe"
+            )
+        ));
     }
 
     #[test]

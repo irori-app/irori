@@ -112,7 +112,7 @@ impl BigPictureView {
                 .then(|| self.home_focused().map(|(r, _)| r))
                 .flatten(),
             width,
-            lib_rev: self.rows_key.as_ref().map_or(0, |k| k.0),
+            lib_rev: self.rows_key.as_ref().map_or(0, |k| k.lib_rev),
             prefs: (
                 prefs.game_previews,
                 prefs.store_trailer_fallback,

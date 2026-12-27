@@ -22,11 +22,12 @@ use super::{Minimized, OpenWindow, Raised, WindowRef, first_window_of};
 use crate::audio::{GameProcess, session_pids};
 use crate::follow::Proc;
 
-/// The game's processes (see `audio::session_pids`), and what a launcher
-/// that handed over left running.
-fn game_pids(game: &GameProcess) -> HashSet<u32> {
+#[path = "windows/drawer.rs"]
+mod drawer;
+
+fn process_table() -> Vec<Proc> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let table: Vec<Proc> = match System::new() {
+    match System::new() {
         Ok(mut sys) => {
             sys.refresh_processes_specifics(
                 ProcessesToUpdate::All,
@@ -46,8 +47,12 @@ fn game_pids(game: &GameProcess) -> HashSet<u32> {
             tracing::warn!("listing processes for game window lookup: {e}");
             Vec::new()
         }
-    };
-    let mut pids = session_pids(&table, game.pid, game.since);
+    }
+}
+
+/// The game's processes and any launcher handoff.
+fn game_pids(game: &GameProcess) -> HashSet<u32> {
+    let mut pids = session_pids(&process_table(), game.pid, game.since);
     pids.insert(game.pid);
     pids.extend(game.extra_pids.iter().copied());
     if let Some(handoff) = &game.handoff {

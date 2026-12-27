@@ -646,6 +646,13 @@ fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut
         "Keep defaults button hides once look is confirmed"
     );
 
+    assert!(vcx.debug_bounds("hub-open-view").is_none());
+    click(&mut vcx, "hub-look-toggle");
+    assert!(vcx.debug_bounds("hub-open-view").is_some());
+    click(&mut vcx, "hub-look-toggle");
+    assert!(vcx.debug_bounds("hub-open-view").is_none());
+    assert!(vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look));
+
     // Reset HubState and verify clicking Library view also marks state.look = true.
     vcx.update(|window, cx| {
         crate::onboarding::hub::reset_hub_state_for_tests(cx);
@@ -958,6 +965,7 @@ fn onboarding_revamp_fits_steam_deck_without_scroll_and_spans_orphan_emulation_t
             TestStore::signed_out(Runner::Itch),
             TestStore::signed_out(Runner::GameJolt),
             TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::BattleNet),
             TestStore::signed_out(Runner::Psn),
         ]
     });
@@ -1074,6 +1082,7 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
             TestStore::signed_out(Runner::Itch),
             TestStore::signed_out(Runner::GameJolt),
             TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::BattleNet),
             TestStore::signed_out(Runner::Psn),
         ]
     });
@@ -1139,6 +1148,9 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
         let gamejolt = vcx
             .debug_bounds("found-enable-login-gamejolt")
             .expect("Game Jolt included in Stores grid");
+        let battlenet = vcx
+            .debug_bounds("found-enable-login-battlenet")
+            .expect("Battle.net included in Stores grid");
         let pc = vcx
             .debug_bounds("found-pc-launchers")
             .expect("PC launchers footer strip rendered");
@@ -1154,6 +1166,10 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
         assert!(
             f32::from(gamejolt.right()) <= f32::from(card.right()) + 1.,
             "{w}x{h}: Game Jolt store chip must stay within card ({gamejolt:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(battlenet.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: Battle.net store chip must stay within card ({battlenet:?} vs {card:?})"
         );
         assert!(
             f32::from(pc.right()) <= f32::from(card.right()) + 1.,
@@ -1255,4 +1271,129 @@ fn pass2_onboarding_all_steps_clicks_and_visible_footer_narrow_960x600(cx: &mut 
     if !had_marker {
         let _ = std::fs::remove_file(&marker);
     }
+}
+
+#[gpui_kit::test]
+fn onboarding_gdrive_step_hides_without_oauth_and_applies_safe_defaults(cx: &mut TestAppContext) {
+    use irori_core::{CopyMode, CopyPrefs, SyncMode};
+
+    setup(cx);
+    let _lock = write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.sync.mode = SyncMode::Off;
+            s.sync.copies = CopyPrefs::default();
+            s.game.ludusavi_auto_backup = false;
+        });
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        let mut out: Option<Entity<OnboardingView>> = None;
+        let (h, _) = gpui_kit::open_window(options, cx, |window, cx| {
+            let v = cx.new(|cx| OnboardingView::with_launchers(Vec::new(), window, cx));
+            out = Some(v.clone());
+            cx.new(|cx| Root::new(v, window, cx))
+        })
+        .expect("open onboarding window");
+        (h, out.expect("view"))
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+
+    // 1. Without OAuth credentials, Onboarding keeps the existing 3-step flow
+    //    and skips GoogleDrive completely.
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.set_gdrive_oauth_configured_for_test(false, cx)
+        });
+    });
+    draw(&mut vcx);
+    assert_eq!(vcx.read(|cx| view.read(cx).steps().len()), 3);
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.next(cx); // -> InstallFolder
+            v.next(cx); // -> Done
+        });
+    });
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).step_for_test()),
+        OnboardingStep::Done
+    );
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("onboarding-summary-gdrive").is_none());
+
+    // 2. With OAuth credentials configured, GoogleDrive appears before Done.
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.set_gdrive_oauth_configured_for_test(true, cx);
+            v.set_gdrive_signed_in_for_test(None, cx);
+        });
+    });
+    assert_eq!(vcx.read(|cx| view.read(cx).steps().len()), 4);
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).step_for_test()),
+        OnboardingStep::GoogleDrive
+    );
+    draw(&mut vcx);
+
+    // Before login: read-only preview shown, zero live controls, no duplicate footer Skip.
+    assert!(vcx.debug_bounds("onboarding-gdrive-step").is_some());
+    assert!(vcx.debug_bounds("onboarding-gdrive-signed-out").is_some());
+    assert!(vcx.debug_bounds("onboarding-gdrive-preview").is_some());
+    assert!(vcx.debug_bounds("onboarding-gdrive-controls").is_none());
+    assert!(vcx.debug_bounds("onboarding-skip").is_none());
+
+    // After sign-in succeeds: switches to live controls (Backups Active, Saves/Screenshots Off).
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.set_gdrive_signed_in_for_test(Some("gamer@example.com".into()), cx);
+        });
+    });
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("onboarding-gdrive-connected").is_some());
+    assert!(vcx.debug_bounds("onboarding-gdrive-controls").is_some());
+    assert!(vcx.debug_bounds("onboarding-gdrive-preview").is_none());
+
+    // Continuing to Done persists SyncMode::GoogleDrive + copies.backups = Automatic
+    // while keeping saves and screenshots Off.
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| v.next(cx));
+    });
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).step_for_test()),
+        OnboardingStep::Done
+    );
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("onboarding-summary-gdrive").is_some());
+    vcx.read(|cx| {
+        let app = irori_ui::backend(cx).settings.app();
+        assert_eq!(app.sync.mode, SyncMode::GoogleDrive);
+        assert_eq!(app.sync.copies.backups, CopyMode::Automatic);
+        assert_eq!(app.sync.copies.saves, CopyMode::Off);
+        assert_eq!(app.sync.copies.screenshots, CopyMode::Off);
+        assert!(!app.game.ludusavi_auto_backup);
+    });
+
+    // Reset global settings for sibling tests.
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.sync.mode = SyncMode::Off;
+            s.sync.copies = CopyPrefs::default();
+            s.game.ludusavi_auto_backup = false;
+        });
+    });
 }

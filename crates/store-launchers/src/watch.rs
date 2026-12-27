@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use irori_core::fs_watch::{self, Event, RecursiveMode, WatchGuard};
-use irori_launchers_data::{Launcher, ea, rockstar, ubisoft};
+use irori_launchers_data::{Launcher, ea, rockstar, taptap, ubisoft};
 
 use crate::{Setup, wine_root};
 
@@ -43,6 +43,10 @@ pub(crate) fn build_watch_map(setups: &BTreeMap<Launcher, Setup>) -> WatchMap {
                 .join(rockstar::DOCUMENTS_DIR);
             insert_target(&mut map, &path, true);
         }
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            let path = PathBuf::from(roaming).join("TapTap").join("taptap.db");
+            insert_target(&mut map, &path, false);
+        }
         for folder in irori_launchers_data::xbox::gaming_root_folders_windows() {
             insert_target(&mut map, &folder, true);
         }
@@ -63,19 +67,26 @@ fn add_launcher_targets(
     drive: &Path,
 ) {
     for target in launcher.watch_targets(wine_root, drive) {
-        let is_dir = matches!(launcher, Launcher::EaApp | Launcher::Rockstar)
-            && !target
+        let is_dir = match launcher {
+            Launcher::EaApp | Launcher::Rockstar => !target
                 .file_name()
-                .is_some_and(|n| n.eq_ignore_ascii_case("system.reg"));
+                .is_some_and(|n| n.eq_ignore_ascii_case("system.reg")),
+            Launcher::TapTap => target.ends_with(taptap::GAMES_DIR),
+            Launcher::BattleNet | Launcher::Ubisoft => false,
+        };
         insert_target(map, &target, is_dir);
     }
 
     // Before a user folder exists in a fresh Wine prefix, watch `drive_c/users`
     // so the first login or launcher run re-arms watches on the user's folders.
-    if matches!(launcher, Launcher::Ubisoft | Launcher::Rockstar) && wine_root.is_some() {
+    if matches!(
+        launcher,
+        Launcher::Ubisoft | Launcher::Rockstar | Launcher::TapTap
+    ) && wine_root.is_some()
+    {
         let users = drive.join("users");
         if users.is_dir() {
-            if launcher == Launcher::Ubisoft {
+            if matches!(launcher, Launcher::Ubisoft | Launcher::TapTap) {
                 let any_user = std::fs::read_dir(&users).ok().is_some_and(|entries| {
                     entries
                         .flatten()

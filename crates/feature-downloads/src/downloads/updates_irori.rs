@@ -37,18 +37,7 @@ impl DownloadsView {
             return None;
         }
 
-        let version = match &status.install {
-            SelfInstall::Ready { version } => Some(version.clone()),
-            _ => status
-                .available
-                .as_ref()
-                .filter(|_| status.kind.can_check_manually())
-                .map(|r| r.version.clone())
-                .or_else(|| match &status.install {
-                    SelfInstall::RolledBack { version } => Some(version.clone()),
-                    _ => None,
-                }),
-        }?;
+        let version = banner_version(&status)?;
         let url = status
             .available
             .as_ref()
@@ -225,6 +214,7 @@ impl DownloadsView {
                 .child(
                     h_flex()
                         .w_full()
+                        .flex_wrap()
                         .gap_3()
                         .items_center()
                         .child(div().flex_shrink_0().child(BrandMark::new(rems(2.0))))
@@ -244,7 +234,7 @@ impl DownloadsView {
                                     )
                                 }),
                         )
-                        .child(h_flex().flex_shrink_0().gap_2().children(actions)),
+                        .child(h_flex().flex_wrap().gap_2().children(actions)),
                 )
                 .when_some(error, |this, error| {
                     this.child(
@@ -278,5 +268,20 @@ impl DownloadsView {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+fn banner_version(status: &irori_services::AppUpdateStatus) -> Option<String> {
+    match &status.install {
+        SelfInstall::Ready { version } => Some(version.clone()),
+        _ => status
+            .available
+            .as_ref()
+            .filter(|_| status.kind.can_check_manually())
+            .map(|r| r.version.clone())
+            .or_else(|| match &status.install {
+                SelfInstall::RolledBack { version } => Some(version.clone()),
+                _ => None,
+            }),
     }
 }

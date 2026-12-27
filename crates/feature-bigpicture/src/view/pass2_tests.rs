@@ -2378,3 +2378,333 @@ fn mod_store_advanced_tools_and_collections_across_four_aspect_ratios(cx: &mut T
         cx.dispatch_action(handle, gamepad::Back);
     }
 }
+
+#[gpui_kit::test]
+fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_views(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui_bigpicture::backdrop_style::BackdropBlur;
+
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Open Appearance editor and verify BackdropBlur and BackdropOpacity rows exist.
+    cx.update_window(handle, |_, _window, cx| {
+        view.update(cx, |v, cx| v.open_editor(cx));
+    })
+    .expect("open editor");
+    draw_window(cx, handle);
+
+    let (blur_ix, opacity_ix) = cx.read(|cx| {
+        let rows = view.read(cx).look.editor.as_ref().expect("editor").rows();
+        (
+            rows.iter()
+                .position(|r| *r == EditorRow::BackdropBlur)
+                .expect("BackdropBlur row"),
+            rows.iter()
+                .position(|r| *r == EditorRow::BackdropOpacity)
+                .expect("BackdropOpacity row"),
+        )
+    });
+
+    // 1. BackdropBlur visual drawer: live preview on Right, cancel restores Auto, then confirm Soft.
+    view.update(cx, |v, cx| {
+        if let Some(ed) = v.look.editor.as_mut() {
+            ed.ix = blur_ix;
+        }
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+
+    cx.dispatch_action(handle, gamepad::Right); // Off (live preview)
+    cx.dispatch_action(handle, gamepad::Right); // Standard (live preview)
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Standard);
+    });
+    // Back cancels visual picker and restores Auto.
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Auto);
+    });
+
+    // Reopen, move 3 steps right to Soft, Confirm.
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Soft);
+    });
+
+    // 2. BackdropOpacity visual drawer: preview 50%, then adjust by +5 and +1 points before confirming.
+    view.update(cx, |v, cx| {
+        if let Some(ed) = v.look.editor.as_mut() {
+            ed.ix = opacity_ix;
+        }
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.dispatch_action(handle, gamepad::Right); // 0%
+    cx.dispatch_action(handle, gamepad::Right); // 25%
+    cx.dispatch_action(handle, gamepad::Right); // 50%
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), Some(50)));
+    cx.dispatch_action(handle, gamepad::Down); // enter slider at 50%
+    cx.dispatch_action(handle, gamepad::Right); // 55%
+    cx.dispatch_action(handle, gamepad::NextPage); // 56%
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_opacity(), Some(56));
+    });
+
+    // Undo (LB) reverts opacity to None, Redo (RB) reapplies Some(56).
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), None));
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), Some(56)));
+
+    // Close editor -> persists to BigPicturePrefs and renders cleanly across Home, Library, and Game Details.
+    cx.dispatch_action(handle, gamepad::Back);
+    wait_for(cx, |cx| {
+        let bp = &irori_ui::backend(cx).settings.app().big_picture;
+        bp.backdrop_blur.as_deref() == Some("soft") && bp.backdrop_opacity == Some(56)
+    });
+
+    // Render Home, Library, and Game Details with the persisted blur/opacity settings.
+    draw_window(cx, handle); // Home
+    view.update(cx, |v, cx| v.set_tab(Tab::Library, cx));
+    draw_window(cx, handle); // Library
+    view.update(cx, |v, cx| v.open_page(GameId::new(Runner::Gog, "a"), cx));
+    draw_window(cx, handle);
+    cx.read(|cx| assert!(view.read(cx).page.is_some(), "Game Details must render"));
+}
+
+#[gpui_kit::test]
+fn quick_access_mouse_tab_click_switches_tab_without_double_lease_panic(cx: &mut TestAppContext) {
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Open Quick Access on Menu tab.
+    cx.dispatch_action(handle, gamepad::Menu);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+        assert_eq!(view.read(cx).quick_tab(cx), QuickTab::Menu);
+    });
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    };
+
+    // Wait for the drawer slide-in animation (`bp-menu-in`) to settle on-screen.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut prev_bounds: Option<Bounds<_>> = None;
+    loop {
+        draw(&mut vcx);
+        let cur = vcx.debug_bounds("bp-qa-tab-Performance");
+        if let Some(b) = cur
+            && b.size.width > px(0.0)
+            && b.size.height > px(0.0)
+            && b.left() >= px(0.0)
+            && b.right() <= px(1280.0)
+            && b.top() >= px(0.0)
+            && b.bottom() <= px(800.0)
+            && prev_bounds == Some(b)
+        {
+            break;
+        }
+        prev_bounds = cur;
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for #bp-qa-tab-Performance to settle on-screen"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    let click_tab = |vcx: &mut VisualTestContext, tab: QuickTab| {
+        draw(vcx);
+        let sel = match tab {
+            QuickTab::Menu => "bp-qa-tab-Menu",
+            QuickTab::Performance => "bp-qa-tab-Performance",
+            QuickTab::Audio => "bp-qa-tab-Audio",
+            QuickTab::Controllers => "bp-qa-tab-Controllers",
+            QuickTab::System => "bp-qa-tab-System",
+        };
+        let bounds = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("missing rendered bounds for {sel}"));
+        assert!(
+            bounds.size.width > px(0.0)
+                && bounds.size.height > px(0.0)
+                && bounds.right() <= px(1280.0)
+                && bounds.bottom() <= px(800.0),
+            "{sel} not on-screen: {bounds:?}"
+        );
+        vcx.simulate_click(bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        draw(vcx);
+    };
+
+    // Click each visible tab with the mouse: Performance first (reproduces #1081 double lease),
+    // then Audio, Controllers, System, and back to Menu.
+    for expected in [
+        QuickTab::Performance,
+        QuickTab::Audio,
+        QuickTab::Controllers,
+        QuickTab::System,
+        QuickTab::Menu,
+    ] {
+        click_tab(&mut vcx, expected);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).quick_tab(cx), expected);
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+        });
+    }
+
+    // Double-click the currently active tab (Menu): idempotent, no panic, stays on Menu ix 0.
+    click_tab(&mut vcx, QuickTab::Menu);
+    click_tab(&mut vcx, QuickTab::Menu);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).quick_tab(cx), QuickTab::Menu);
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+    });
+
+    // Focus must remain on BigPictureView so gamepad actions keep working immediately after mouse clicks.
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 1 })));
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
+}
+
+struct StubAddonView;
+
+impl gpui_kit::Render for StubAddonView {
+    fn render(
+        &mut self,
+        _window: &mut gpui_kit::Window,
+        _cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        gpui_kit::InteractiveElement::id(div(), "stub-bp-addon-view")
+    }
+}
+
+#[gpui_kit::test]
+fn extension_shelves_and_packs_pane_navigate_and_respect_safe_mode(cx: &mut TestAppContext) {
+    use irori_ui::hooks::{AddonBpShelf, AddonBpShelfEntry, AddonsHooks, Hooks};
+
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Baseline without hooks: only Installed shelf, zero extension shelves.
+    cx.read(|cx| {
+        assert!(!irori_ui_bigpicture::pack_runtime::has_bigpicture_shelf_extension(cx));
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(kinds, vec![crate::model::RowKind::Installed]);
+    });
+
+    // Install AddonsHooks supplying a bigpicture_shelf, bp_packs_panel, and trial_bar_view.
+    cx.update(|cx| {
+        let mut hooks = cx.try_global::<Hooks>().cloned().unwrap_or_default();
+        hooks.addons = AddonsHooks {
+            packs_settings_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            bp_extension_shelves: Some(Arc::new(|_| {
+                vec![AddonBpShelf {
+                    extension_id: "community.hltb".into(),
+                    title: "Short Games".into(),
+                    entries: vec![AddonBpShelfEntry {
+                        runner: "gog".into(),
+                        app_name: "b".into(),
+                        subtitle: Some("3h".into()),
+                    }],
+                }]
+            })),
+            bp_packs_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            trial_bar_view: Some(Arc::new(|_, cx| Some(cx.new(|_| StubAddonView).into()))),
+            ..Default::default()
+        };
+        cx.set_global(hooks);
+    });
+
+    // Render updates extension shelves reactively without blocking.
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                crate::model::RowKind::Installed,
+                crate::model::RowKind::ExtensionShelf {
+                    extension_id: "community.hltb".into(),
+                    title: "Short Games".into(),
+                },
+            ]
+        );
+    });
+
+    // Controller trigger steps cleanly onto the extension shelf and focuses Bravo; LB/RB tabs still work.
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    assert_eq!(focused_title(&view, cx), "Bravo");
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Library));
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Home));
+
+    // Compact 1280x800 (< COMPACT_BELOW = 40.0) renders extension shelves and Appearance Packs pane cleanly.
+    set_bp_scale(cx, handle, 175);
+    view.update(cx, |v, cx| v.open_editor(cx));
+    draw_window(cx, handle);
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(
+            v.look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Packs)
+        );
+        assert!(v.packs.bp_packs_panel.is_some());
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).look.editor.as_ref().map(|e| e.packs_ix),
+            Some(1)
+        );
+    });
+    cx.dispatch_action(handle, gamepad::PrevTrigger);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Settings)
+        );
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.look.editor.is_none());
+        assert!(v.packs.bp_packs_panel.is_none());
+    });
+
+    // Safe-mode suppression immediately clears extension shelves and suppresses new ones.
+    cx.update(|cx| {
+        irori_ui::backend(cx).ext_host.set_suppressed(true);
+    });
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let kinds: Vec<crate::model::RowKind> =
+            view.read(cx).rows.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(kinds, vec![crate::model::RowKind::Installed]);
+    });
+    cx.update(|cx| {
+        irori_ui::backend(cx).ext_host.set_suppressed(false);
+    });
+}

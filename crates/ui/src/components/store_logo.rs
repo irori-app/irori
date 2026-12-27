@@ -1,5 +1,5 @@
-//! The marks of the stores, launchers and emulators Irori names, from
-//! Simple Icons (`assets/brand/stores`, see its `NOTICE.md`). Each is drawn
+//! The marks of the stores, launchers and emulators Irori names, from the project’s brand assets
+//! (`assets/brand/stores`, see its `NOTICE.md`). Each is drawn
 //! whole, in one colour: the text colour where it stands, so it reads on
 //! every theme the way an icon does. A brand without a mark there is named
 //! in text instead.
@@ -38,11 +38,18 @@ pub enum StoreLogo {
     GameBanana,
     NexusMods,
     Scummvm,
+    Nuuvem,
+    GamersGate,
+    GreenManGaming,
+    Fanatical,
+    HumbleBundle,
+    IndieGala,
+    TapTap,
 }
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 22] = [
+    pub const ALL: [StoreLogo; 29] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
@@ -65,6 +72,13 @@ impl StoreLogo {
         StoreLogo::GameBanana,
         StoreLogo::NexusMods,
         StoreLogo::Scummvm,
+        StoreLogo::Nuuvem,
+        StoreLogo::GamersGate,
+        StoreLogo::GreenManGaming,
+        StoreLogo::Fanatical,
+        StoreLogo::HumbleBundle,
+        StoreLogo::IndieGala,
+        StoreLogo::TapTap,
     ];
 
     /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
@@ -77,6 +91,7 @@ impl StoreLogo {
             Runner::Itch => StoreLogo::Itch,
             Runner::GameJolt => StoreLogo::GameJolt,
             Runner::Psn => StoreLogo::PlayStation,
+            Runner::BattleNet => StoreLogo::BattleNet,
             Runner::Nile
             | Runner::Zoom
             | Runner::Xbox
@@ -95,6 +110,7 @@ impl StoreLogo {
             "ea" => StoreLogo::Ea,
             "ubisoft" => StoreLogo::Ubisoft,
             "rockstar" => StoreLogo::Rockstar,
+            "taptap" => StoreLogo::TapTap,
             _ => return None,
         })
     }
@@ -148,12 +164,19 @@ impl StoreLogo {
             StoreLogo::GameBanana => 19,
             StoreLogo::NexusMods => 20,
             StoreLogo::Scummvm => 21,
+            StoreLogo::Nuuvem => 22,
+            StoreLogo::GamersGate => 23,
+            StoreLogo::GreenManGaming => 24,
+            StoreLogo::Fanatical => 25,
+            StoreLogo::HumbleBundle => 26,
+            StoreLogo::IndieGala => 27,
+            StoreLogo::TapTap => 28,
         }
     }
 
     /// Canonical pack-override slug (`icons/stores/<id>.svg`).
     pub fn asset_id(self) -> &'static str {
-        const IDS: [&str; 22] = [
+        const IDS: [&str; 29] = [
             "steam",
             "epicgames",
             "gog",
@@ -176,6 +199,13 @@ impl StoreLogo {
             "gamebanana",
             "nexusmods",
             "scummvm",
+            "nuuvem",
+            "gamersgate",
+            "greenmangaming",
+            "fanatical",
+            "humblebundle",
+            "indiegala",
+            "taptap",
         ];
         IDS.get(self.index()).copied().unwrap_or("steam")
     }
@@ -196,7 +226,7 @@ impl StoreLogo {
         Self::ALL.into_iter().find(|l| l.asset_id() == canonical)
     }
 
-    /// The SVG as Simple Icons publishes it.
+    /// The bundled monochrome SVG.
     pub fn svg(self) -> &'static [u8] {
         let svgs = STORE_SVGS
             .get_or_init(|| crate::theme::unpack_zstd_bundle(STORE_LOGOS_ZST).unwrap_or_default());

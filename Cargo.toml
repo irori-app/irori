@@ -34,8 +34,8 @@ libloot = "0.29"
 # Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
-irori-extensions = { path = "crates/extensions" }
 irori-packs = { path = "crates/packs" }
+irori-extensions = { path = "crates/extensions" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
@@ -70,6 +70,7 @@ irori-services-discover = { path = "crates/services-discover" }
 irori-services-emulation = { path = "crates/services-emulation" }
 irori-services-backups = { path = "crates/services-backups" }
 irori-services-media-tuning = { path = "crates/services-media-tuning" }
+irori-services-prefixes = { path = "crates/services-prefixes" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
@@ -78,7 +79,10 @@ irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
 irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
+irori-prefix-ui = { path = "crates/prefix-ui" }
+irori-settings-registry = { path = "crates/settings-registry" }
 irori-settings = { path = "crates/feature-settings" }
+irori-extensions-ui = { path = "crates/feature-extensions" }
 irori-hud = { path = "crates/feature-hud" }
 irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }
 irori-controller = { path = "crates/feature-controller" }
@@ -109,6 +113,7 @@ irori-rtss = { path = "crates/rtss" }
 irori-windows-sandbox = { path = "crates/windows-sandbox" }
 irori-platform = { path = "crates/platform" }
 irori-rich-text = { path = "crates/rich-text" }
+irori-steam-controller = { path = "crates/steam-controller" }
 irori-gamepad = { path = "crates/gamepad" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }
@@ -118,6 +123,9 @@ irori-recomp = { path = "crates/store-recomp" }
 irori-psn-api = { path = "crates/psn" }
 irori-psn = { path = "crates/store-psn" }
 irori-romm-api = { path = "crates/romm" }
+irori-tact = { path = "crates/tact" }
+irori-battlenet-api = { path = "crates/battlenet" }
+irori-battlenet = { path = "crates/store-battlenet" }
 
 gpui-kit = "0.8.0"
 anyhow = "1"
@@ -126,6 +134,7 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli", "stream", "cookies"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -160,7 +169,6 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 windows-native-keyring-store = "1"
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
 prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
-lzma-rs = "0.3"
 fs4 = "1"
 plist = "1"
 rusqlite = { version = "0.39", features = ["bundled"] }
@@ -171,11 +179,11 @@ which = "8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 qrcode = { version = "0.15", default-features = false }
 flate2 = "1"
-tar = "0.4"
+tar = { version = "0.4", default-features = false }
 xz2 = { version = "0.1", features = ["static"] }
-zstd = "0.14"
+zstd = { version = "0.14", default-features = false }
 bzip2 = "0.6"  # pure-Rust backend by default
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sevenz-rust2 = { version = "0.24", default-features = false, features = ["util"] }
 open = "5"
 fuzzy-matcher = "0.3"

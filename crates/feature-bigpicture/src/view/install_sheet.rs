@@ -19,7 +19,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::file_picker::{
-    DriveChoice, FilePickerTarget, configured_install_folders, probe_drive_choices,
+    DriveChoice, FilePickerTarget, configured_install_folders, probe_drive_choices_with_extras,
 };
 use super::overlay::step_index;
 use super::row_helpers::{bp_centered_overlay, bp_trunc};
@@ -124,10 +124,23 @@ impl BigPictureView {
         let id = game.id();
         let chosen_platform = platform.unwrap_or_else(|| default_platform(&game));
         let platforms = install_platforms(&game);
-        let default_dir = irori_core::paths::expand_home(
-            &models(cx).settings.read(cx).app.install_folder(&id.runner),
-        );
-        let configured = configured_install_folders(default_dir, cx);
+        let configured = if id.runner == irori_core::Runner::Steam {
+            let steam_libs = irori_ui::store_ports::steam_port(cx)
+                .map(|p| p.steam_library_folders())
+                .unwrap_or_default();
+            if steam_libs.is_empty() {
+                vec![irori_core::paths::expand_home(
+                    &models(cx).settings.read(cx).app.install_folder(&id.runner),
+                )]
+            } else {
+                steam_libs
+            }
+        } else {
+            let default_dir = irori_core::paths::expand_home(
+                &models(cx).settings.read(cx).app.install_folder(&id.runner),
+            );
+            configured_install_folders(default_dir, cx)
+        };
         let drives = configured
             .iter()
             .map(|p| DriveChoice {
@@ -164,8 +177,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let b = irori_ui::backend(cx);
+        let include_extras = id.runner != irori_core::Runner::Steam;
         let task = irori_ui::run(cx, async move {
-            let probe_handle = b.spawn_blocking(move || probe_drive_choices(configured));
+            let probe_handle = b.spawn_blocking(move || {
+                probe_drive_choices_with_extras(configured, include_extras)
+            });
             let info_res = match b.store(&id.runner) {
                 Some(store) => store
                     .install_info(
@@ -184,6 +200,7 @@ impl BigPictureView {
             if let Ok((drives, info_res)) = task.await {
                 let _ = this.update(cx, |this, cx| {
                     if let Some(sheet) = &mut this.install_sheet {
+                        let user_changed = sheet.drive_ix != 0;
                         if !drives.is_empty() {
                             sheet.drives = drives;
                             sheet.drive_ix =
@@ -191,6 +208,14 @@ impl BigPictureView {
                         }
                         match info_res {
                             Ok(info) => {
+                                if !user_changed
+                                    && let Some(default_dir) = info
+                                        .as_ref()
+                                        .and_then(|i| i.default_install_dir.as_ref())
+                                        .filter(|p| !p.as_os_str().is_empty())
+                                {
+                                    sheet.set_custom_path(default_dir.clone());
+                                }
                                 sheet.info = info;
                                 sheet.error = None;
                             }

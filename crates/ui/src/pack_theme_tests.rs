@@ -345,6 +345,42 @@ fn backdrop_resolver_handles_solid_gradient_image_game_art_and_legibility() {
         ),
         ResolvedDesktopBackdrop::Image { path, .. } if path == Path::new("/home/user/bg.png")
     ));
+
+    // User LibraryBackgroundBlur preference controls GameArt wallpaper when pack omits blur_px.
+    let auto_blur_pack = sample_pack(
+        "community.gameart-auto",
+        Some(WallpaperSpec::GameArt {
+            blur_px: None,
+            dim: Some(0.3),
+        }),
+        false,
+    );
+    for (pref, expected) in [
+        (irori_core::settings::LibraryBackgroundBlur::Sharp, 0.0),
+        (irori_core::settings::LibraryBackgroundBlur::Standard, 16.0),
+        (irori_core::settings::LibraryBackgroundBlur::Soft, 32.0),
+    ] {
+        let p = UiPrefs {
+            library_background_blur: pref,
+            ..UiPrefs::default()
+        };
+        assert_eq!(
+            resolve_desktop_backdrop(
+                &auto_blur_pack,
+                &BackdropInputs {
+                    bg,
+                    inks: &inks,
+                    image_tones: None,
+                    prefs: &p,
+                    reduce_transparency: false,
+                },
+            ),
+            ResolvedDesktopBackdrop::GameArt {
+                blur_px: expected,
+                dim: 0.3,
+            }
+        );
+    }
 }
 
 #[gpui_kit::test]

@@ -19,11 +19,17 @@ fn aspects_path_in(images_dir: &Path) -> PathBuf {
     images_dir.join("aspects.json")
 }
 
+fn is_hex_digest(s: &str) -> bool {
+    s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_valid_aspect_key(k: &str) -> bool {
+    is_hex_digest(k) || k.strip_prefix("logo:").is_some_and(is_hex_digest)
+}
+
 fn sanitize(raw: HashMap<String, f32>) -> HashMap<String, f32> {
     raw.into_iter()
-        .filter(|(k, v)| {
-            k.len() == 24 && k.bytes().all(|b| b.is_ascii_hexdigit()) && v.is_finite() && *v > 0.0
-        })
+        .filter(|(k, v)| is_valid_aspect_key(k) && v.is_finite() && *v > 0.0)
         .take(MAX_ASPECT_ENTRIES)
         .collect()
 }
@@ -43,7 +49,12 @@ pub fn load_aspects() -> HashMap<String, f32> {
 
 /// Atomically persist `aspects` under `images_dir/aspects.json`.
 fn save_aspects_to(images_dir: &Path, aspects: &HashMap<String, f32>) -> Result<()> {
-    let clean = sanitize(aspects.clone());
+    let clean: HashMap<&str, f32> = aspects
+        .iter()
+        .filter(|(k, v)| is_valid_aspect_key(k) && v.is_finite() && **v > 0.0)
+        .take(MAX_ASPECT_ENTRIES)
+        .map(|(k, &v)| (k.as_str(), v))
+        .collect();
     let path = aspects_path_in(images_dir);
     irori_core::json_store::write_compact(&path, &clean)
 }
@@ -54,44 +65,5 @@ pub fn save_aspects(aspects: &HashMap<String, f32>) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hex_digest(n: usize) -> String {
-        format!("{n:024x}")
-    }
-
-    #[test]
-    fn aspects_round_trip_and_reject_invalid_entries() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut map = HashMap::new();
-        map.insert(hex_digest(1), 1.5);
-        map.insert(hex_digest(2), 1240.0 / 3840.0);
-        map.insert("short".to_string(), 1.0);
-        map.insert(hex_digest(3), 0.0);
-        map.insert(hex_digest(4), -1.2);
-        map.insert(hex_digest(5), f32::NAN);
-        map.insert(hex_digest(6), f32::INFINITY);
-
-        save_aspects_to(dir.path(), &map).expect("save aspects");
-        let loaded = load_aspects_from(dir.path());
-        assert_eq!(loaded.len(), 2);
-        assert_eq!(loaded.get(&hex_digest(1)), Some(&1.5));
-        assert!((loaded[&hex_digest(2)] - (1240.0 / 3840.0)).abs() < 1e-6);
-    }
-
-    #[test]
-    fn missing_file_returns_empty_map() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        assert!(load_aspects_from(dir.path()).is_empty());
-    }
-
-    #[test]
-    fn sanitize_enforces_entry_cap() {
-        let map: HashMap<String, f32> = (0..(MAX_ASPECT_ENTRIES + 64))
-            .map(|i| (hex_digest(i), 1.5))
-            .collect();
-        let cleaned = sanitize(map);
-        assert_eq!(cleaned.len(), MAX_ASPECT_ENTRIES);
-    }
-}
+#[path = "aspects_tests.rs"]
+mod tests;

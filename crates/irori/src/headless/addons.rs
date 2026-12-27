@@ -1,7 +1,6 @@
 //! Thin CLI shims for `irori pack {new,check,build}` and `irori ext {new,check,build}`.
 
 use std::path::PathBuf;
-use std::str::FromStr as _;
 
 use anyhow::Result;
 
@@ -87,57 +86,5 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
 }
 
 pub(super) fn run_ext_command(args: &[String]) -> Result<irori_extensions::dx::ExtCliOutput> {
-    use irori_extensions::dx::{
-        ExtCliOutput, ExtensionKind, handle_ext_build_to, handle_ext_check, handle_ext_new,
-    };
-    let err = |m: &str| {
-        Ok(ExtCliOutput {
-            exit_code: 2,
-            stdout: String::new(),
-            stderr: format!("irori ext: {m}\n"),
-        })
-    };
-    let Some((sub, rest)) = args.split_first() else {
-        return err("expected subcommand: new, check, or build");
-    };
-    match sub.as_str() {
-        "new" => match first_positional(rest, &["--kind"], "irori ext new") {
-            Ok(dir) => {
-                let kind = match flag_value(rest, "--kind") {
-                    Some(raw) => match ExtensionKind::from_str(raw) {
-                        Ok(k) => k,
-                        Err(e) => return err(&format!("{e:#}")),
-                    },
-                    None => ExtensionKind::default(),
-                };
-                handle_ext_new(&dir, kind)
-            }
-            Err(m) => err(&m),
-        },
-        "check" => {
-            let clean: Vec<String> = rest
-                .iter()
-                .filter(|a| !matches!(a.as_str(), "--hub" | "--json"))
-                .cloned()
-                .collect();
-            match first_positional(&clean, &[], "irori ext check") {
-                Ok(target) => handle_ext_check(
-                    &target,
-                    rest.iter().any(|a| a == "--hub"),
-                    rest.iter().any(|a| a == "--json"),
-                ),
-                Err(m) => err(&m),
-            }
-        }
-        "build" => match first_positional(rest, &["--output", "-o"], "irori ext build") {
-            Ok(dir) => {
-                let out = flag_value(rest, "--output")
-                    .or_else(|| flag_value(rest, "-o"))
-                    .map(PathBuf::from);
-                handle_ext_build_to(&dir, out.as_deref())
-            }
-            Err(m) => err(&m),
-        },
-        _ => err("unknown subcommand (expected: new, check, build)"),
-    }
+    irori_extensions::dx::run_ext_cli(args)
 }

@@ -18,6 +18,7 @@ default = [
     "feature-controller",
     "feature-discover",
     "feature-emulators",
+    "feature-extensions",
     "feature-graphics-tuning",
     "feature-hud",
     "feature-mods",
@@ -28,7 +29,10 @@ default = [
     "services-discover",
     "services-media-tuning",
     "services-mods",
+    "services-prefixes",
+    "steam-controller",
     "store-amazon",
+    "store-battlenet",
     "store-emulation",
     "store-epic",
     "store-gamejolt",
@@ -42,21 +46,29 @@ default = [
     "store-zoom",
 ]
 feature-bp-store = ["dep:irori-bp-store", "services-backups"]
-feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning"]
+feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning", "services-prefixes"]
 feature-controller = ["dep:irori-controller", "services-media-tuning"]
 feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
+feature-extensions = ["dep:irori-extensions-ui"]
 feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
 feature-hud = ["dep:irori-hud", "services-media-tuning"]
 feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot", "irori-bp-store?/feature-mods"]
 feature-stats = ["dep:irori-stats"]
-feature-wine = ["dep:irori-wine"]
+feature-wine = ["dep:irori-wine", "services-prefixes"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 services-backups = ["dep:irori-services-backups"]
 services-discover = ["dep:irori-services-discover"]
 services-media-tuning = ["dep:irori-services-media-tuning"]
 services-mods = ["dep:irori-services-mods"]
+services-prefixes = ["dep:irori-services-prefixes"]
+steam-controller = [
+    "irori-bp-overlay/steam-controller",
+    "irori-services-media-tuning?/steam-controller",
+    "irori-controller?/steam-controller",
+]
 store-amazon = ["dep:irori-amazon"]
+store-battlenet = ["dep:irori-battlenet"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]
 store-gamejolt = ["dep:irori-gamejolt"]
@@ -82,6 +94,7 @@ irori-services-backups = { workspace = true, optional = true }
 irori-services-discover = { workspace = true, optional = true }
 irori-services-media-tuning = { workspace = true, optional = true }
 irori-services-mods = { workspace = true, optional = true }
+irori-services-prefixes = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-import-dialogs.workspace = true
 irori-runtime.workspace = true
@@ -99,6 +112,7 @@ irori-launchers = { workspace = true, optional = true }
 irori-steam = { workspace = true, optional = true }
 irori-itch = { workspace = true, optional = true }
 irori-gamejolt = { workspace = true, optional = true }
+irori-battlenet = { workspace = true, optional = true }
 irori-xbox = { workspace = true, optional = true }
 irori-recomp = { workspace = true, optional = true }
 irori-psn = { workspace = true, optional = true }
@@ -111,6 +125,7 @@ irori-emulators = { workspace = true, optional = true }
 irori-wine = { workspace = true, optional = true }
 irori-backups-ui.workspace = true
 irori-settings.workspace = true
+irori-extensions-ui = { workspace = true, optional = true }
 irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }
 irori-controller = { workspace = true, optional = true }
@@ -138,7 +153,6 @@ uuid = { workspace = true, features = ["v5"] }
 libc = "0.2"
 image.workspace = true
 resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
-zstd.workspace = true
 
 [dev-dependencies]
 irori-helper-ipc.workspace = true
@@ -176,9 +190,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
 ] }
 
-[build-dependencies]
-zstd.workspace = true
-
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true
 
@@ -201,6 +212,7 @@ suggests = "irori-session, wine, umu-launcher, gamemode, mangohud"
 assets = [
     ["target/release/irori", "usr/bin/", "755"],
     ["target/release/irori-ext-host", "usr/bin/", "755"],
+    ["target/release/irori-bnet-gamelogin.exe", "usr/libexec/irori/", "644"],
     ["../../packaging/app.irori.Irori.desktop", "usr/share/applications/", "644"],
     ["../../packaging/app.irori.Irori.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/app.irori.Irori.metainfo.xml", "usr/share/metainfo/", "644"],
@@ -212,6 +224,7 @@ url = "https://irori.app"
 assets = [
     { source = "target/release/irori", dest = "/usr/bin/irori", mode = "755" },
     { source = "target/release/irori-ext-host", dest = "/usr/bin/irori-ext-host", mode = "755" },
+    { source = "target/release/irori-bnet-gamelogin.exe", dest = "/usr/libexec/irori/irori-bnet-gamelogin.exe", mode = "644" },
     { source = "packaging/app.irori.Irori.desktop", dest = "/usr/share/applications/app.irori.Irori.desktop", mode = "644" },
     { source = "packaging/app.irori.Irori.svg", dest = "/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg", mode = "644" },
     { source = "packaging/linux/app.irori.Irori.metainfo.xml", dest = "/usr/share/metainfo/app.irori.Irori.metainfo.xml", mode = "644" },

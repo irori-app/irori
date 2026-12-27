@@ -23,6 +23,10 @@ use crate::widgets::{CAPSULE_RADIUS, group_heading};
 use super::sections::PageMatch;
 use super::{GameSection, GameSettingsView};
 
+fn matches_kw(tokens: &[&str], label: &SharedString, en_key: &str, keywords: &str) -> bool {
+    let hay = irori_services::search::fold(&format!("{} {} {}", label, english(en_key), keywords));
+    tokens.iter().all(|tok| hay.contains(tok))
+}
 impl GameSettingsView {
     pub(super) fn step_navigation(
         &mut self,
@@ -38,6 +42,8 @@ impl GameSettingsView {
             let current = match self.section {
                 GameSection::Wine => self.wine_tab,
                 GameSection::DisplayPerformance => self.display_perf_tab,
+                GameSection::Upscaling => "upscalers",
+                GameSection::OptiScaler => "optiscaler",
                 _ => "",
             };
             let idx = subtabs.iter().position(|t| t.id == current).unwrap_or(0);
@@ -56,7 +62,7 @@ impl GameSettingsView {
     }
 
     fn step_section(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let overridden = self.form.read(cx).overridden_count();
+        let overridden = self.form.read(cx).visible_overridden_count(cx);
         let sections: Vec<GameSection> = self
             .sections(cx)
             .into_iter()
@@ -117,7 +123,7 @@ impl GameSettingsView {
         cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
-    fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
+    pub(super) fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
         if self.id.runner != Runner::Steam {
             return false;
         }
@@ -141,7 +147,7 @@ impl GameSettingsView {
         let is_steam = self.id.runner == Runner::Steam;
         let aurelia = self.steam_aurelia_launch(cx);
         crate::registry::FIELDS.iter().any(|f| {
-            f.section == FieldSection::Performance
+            matches!(f.section, FieldSection::Performance | FieldSection::Gpu)
                 && f.supported_on_host()
                 && (!is_steam || f.applies_to_steam_for(aurelia))
                 && crate::layout::game_subtab_of(f) == Some(subtab)
@@ -151,17 +157,20 @@ impl GameSettingsView {
     pub(super) fn wine_tabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
         let is_steam = self.id.runner == Runner::Steam;
         let is_emulation = self.id.runner == Runner::Emulation;
-        if cfg!(windows) || is_steam || is_emulation {
+        if cfg!(windows) || (is_steam && !cfg!(target_os = "linux")) || is_emulation {
             return Vec::new();
         }
         let uses_wine = self.uses_wine(cx);
-        let show_compat = uses_wine || self.has_wine_override(cx);
+        if is_steam && backend(cx).game(&self.id).is_none() {
+            return Vec::new();
+        }
+        let show_compat = self.official_proton(cx) || uses_wine || self.has_wine_override(cx);
         GAME_WINE_TABS
             .iter()
             .copied()
             .filter(|tab| match tab.id {
                 "compatibility" => show_compat,
-                "tools" => uses_wine,
+                "tools" | "prefix-backups" => self.official_proton(cx) || (uses_wine && !is_steam),
                 _ => false,
             })
             .collect()
@@ -226,9 +235,10 @@ impl GameSettingsView {
         let supports_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services_mods::supports_mods(&g));
-        let supports_hex = backend(cx)
-            .game(&self.id)
-            .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
+        let supports_hex = self.id.runner != Runner::Emulation
+            && backend(cx)
+                .game(&self.id)
+                .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
         let supports_cheats = backend(cx).supports_emu_cheats(&self.id);
         let supports_textures = backend(cx).supports_emu_textures(&self.id);
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
@@ -264,6 +274,9 @@ impl GameSettingsView {
                 GameSection::PerformanceHud => has_hud,
                 GameSection::OptiScaler => has_optiscaler,
                 GameSection::FrameGen => has_frame_gen,
+                GameSection::Upscaling => {
+                    self.uses_wine(cx) && self.has_subtab_fields("upscalers", cx)
+                }
                 GameSection::ShadersHdr => has_shaders,
                 GameSection::Replay => has_replay,
                 GameSection::Mods => supports_mods,
@@ -281,19 +294,10 @@ impl GameSettingsView {
             return Vec::new();
         }
         let tokens: Vec<&str> = q.split(' ').filter(|t| !t.is_empty()).collect();
-        let matches_kw = |label: &SharedString, en_key: &str, keywords: &str| {
-            let hay = irori_services::search::fold(&format!(
-                "{} {} {}",
-                label,
-                english(en_key),
-                keywords
-            ));
-            tokens.iter().all(|tok| hay.contains(tok))
-        };
         let applicable = self.sections(cx);
         let mut out = Vec::new();
         let mut push_if = |m: PageMatch, en_key: &str, keywords: &str| {
-            if applicable.contains(&m.section) && matches_kw(&m.label, en_key, keywords) {
+            if applicable.contains(&m.section) && matches_kw(&tokens, &m.label, en_key, keywords) {
                 out.push(m);
             }
         };
@@ -306,7 +310,7 @@ impl GameSettingsView {
             label: section.label(),
         };
 
-        if self.form.read(cx).overridden_count() > 0 {
+        if self.form.read(cx).visible_overridden_count(cx) > 0 {
             push_if(
                 sec_match("changed", GameSection::Changed),
                 GameSection::Changed.label_key(),
@@ -314,15 +318,22 @@ impl GameSettingsView {
             );
         }
         let wine_tabs = self.wine_tabs(cx);
-        if wine_tabs.iter().any(|tab| tab.id == "compatibility") {
+        if self.official_proton(cx) {
             push_if(
                 PageMatch {
-                    id: "compatibility",
-                    section: GameSection::Wine,
-                    subtab: Some("compatibility"),
-                    highlight: None,
                     icon: GameSection::Wine.icon(),
-                    label: GameSection::Wine.label(),
+                    label: t("settings.proton.title"),
+                    subtab: Some("compatibility"),
+                    ..sec_match("proton", GameSection::Wine)
+                },
+                "settings.proton.title",
+                "compatibility steam play proton wine",
+            );
+        } else if wine_tabs.iter().any(|tab| tab.id == "compatibility") {
+            push_if(
+                PageMatch {
+                    subtab: Some("compatibility"),
+                    ..sec_match("compatibility", GameSection::Wine)
                 },
                 GameSection::Wine.label_key(),
                 "compatibility wine proton runner prefix umu dxvk vkd3d esync fsync ntsync wow64 nvapi sdl dll overrides environment sandbox",
@@ -336,12 +347,10 @@ impl GameSettingsView {
         if self.id.runner == Runner::Steam {
             push_if(
                 PageMatch {
-                    id: "steam-launch",
-                    section: GameSection::Launch,
-                    subtab: None,
                     highlight: Some("panel.steamLaunchOptions"),
-                    icon: gpui_kit::assets::IconName::Terminal,
+                    icon: IconName::Terminal,
                     label: t("settings.field.panel_steam_launch.label"),
+                    ..sec_match("steam-launch", GameSection::Launch)
                 },
                 "settings.field.panel_steam_launch.label",
                 "steam launch options %command% localconfig mangohud mangoapp gamescope gamemoderun winedlloverrides",
@@ -353,7 +362,7 @@ impl GameSettingsView {
                     "gamescope compositor resolution upscale fsr nis integer stretch hdr borderless fullscreen cursor vrr adaptive sync mangoapp steam integration wayland sharpness"
                 }
                 "display-gpu" => {
-                    "display monitor gpu graphics prime discrete nvidia amd intel vulkan frame rate fps cap limit vrr pacing vsync sync performance gamemode gamemoderun reflex shader cache wayland hdr dlss fsr4 xess"
+                    "display monitor gpu graphics prime discrete nvidia amd intel vulkan frame rate fps cap limit vrr pacing vsync sync performance gamemode gamemoderun reflex shader cache wayland hdr"
                 }
                 _ => "",
             };
@@ -380,6 +389,11 @@ impl GameSettingsView {
                 "optiscaler",
                 GameSection::OptiScaler,
                 "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher anr apex neural rendering reflex latencyflex antilag anti-lag xell",
+            ),
+            (
+                "upscalers",
+                GameSection::Upscaling,
+                "upscaling fsr fsr4 dlss xess sharpness",
             ),
             (
                 "frame-gen",
@@ -448,10 +462,19 @@ impl GameSettingsView {
                     subtab: Some("tools"),
                     highlight: None,
                     icon: gpui_kit::assets::IconName::Hammer,
-                    label: t("settings.game.section.tools"),
+                    label: t("settings.compat.components"),
                 },
-                "settings.game.section.tools",
-                "tools prefix winecfg regedit winetricks run exe kill dxvk vkd3d wineconsole explorer",
+                "settings.compat.components",
+                "tools prefix winecfg regedit winetricks protontricks run exe kill dxvk vkd3d wineconsole explorer",
+            );
+            push_if(
+                PageMatch {
+                    subtab: Some("prefix-backups"),
+                    label: t("settings.compat.backups"),
+                    ..sec_match("prefix-backups", GameSection::Wine)
+                },
+                "settings.compat.backups",
+                "snapshot backup restore prefix",
             );
         }
         push_if(
@@ -470,27 +493,21 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (section, subtab) = match spec.section {
-            FieldSection::Wine => (GameSection::Wine, Some("compatibility")),
-            FieldSection::Launch => (GameSection::Launch, None),
-            FieldSection::Gpu => (GameSection::DisplayPerformance, Some("display-gpu")),
-            FieldSection::Performance => match crate::layout::game_subtab_of(spec) {
-                Some("gamescope") => (GameSection::DisplayPerformance, Some("gamescope")),
-                Some("hud") => (GameSection::PerformanceHud, None),
-                Some("optiscaler") => (GameSection::OptiScaler, None),
-                Some("replay") => (GameSection::Replay, None),
-                _ if cfg!(windows) && matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") => {
-                    (GameSection::PerformanceHud, None)
-                }
-                _ => (GameSection::DisplayPerformance, Some("display-gpu")),
-            },
-            FieldSection::CloudSaves => (GameSection::CloudSaves, None),
-            FieldSection::Artwork => (GameSection::Artwork, None),
-            _ => (GameSection::Launch, None),
-        };
+        if cfg!(target_os = "linux")
+            && (spec.path == "panel.performance-hud" || spec.group == "settings.group.frame_rate")
+        {
+            self.open_with_subtab(GameSection::PerformanceHud, None, window, cx);
+            self.form
+                .update(cx, |f, cx| f.show_fps_overview(spec.path, cx));
+            return;
+        }
+        let (section, subtab) = super::changed_index::home_for_spec(spec);
         self.open_with_subtab(section, subtab, window, cx);
-        self.form
-            .update(cx, |f, cx| f.reveal_field(spec, window, cx));
+        self.form.update(cx, |f, cx| {
+            if f.reveal_field(spec, window, cx) {
+                f.focus_text(spec.path, window, cx);
+            }
+        });
     }
 
     pub(super) fn search_matches_highlight_changed(&self) -> bool {
@@ -624,7 +641,24 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !searching && self.section == GameSection::Mods {
+        if !searching
+            && self.section == GameSection::Launch
+            && self.official_proton(cx)
+            && self.uses_wine(cx)
+        {
+            v_flex()
+                .gap_3()
+                .child(
+                    Button::new("launch-proton-link")
+                        .icon(IconName::Layers)
+                        .label(t("settings.proton.title"))
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.set_section("compatibility", w, cx)),
+                        ),
+                )
+                .child(self.form.clone())
+                .into_any_element()
+        } else if !searching && self.section == GameSection::Mods {
             self.mods_quick
                 .as_ref()
                 .map(|m| m.view.clone().into_any_element())
@@ -651,9 +685,16 @@ impl GameSettingsView {
                 .unwrap_or_else(|| div().into_any_element())
         } else if !searching && self.section == GameSection::ShadersHdr {
             self.render_reshade(window, cx)
-        } else if !searching && self.section == GameSection::Wine && self.wine_tab == "tools" {
-            self.render_tools(window, cx)
-        } else if !searching && self.section == GameSection::Changed && overridden == 0 {
+        } else if !searching
+            && self.section == GameSection::Wine
+            && (self.wine_tab != "compatibility" || self.official_proton(cx))
+        {
+            self.render_compatibility(window, cx)
+        } else if !searching
+            && self.section == GameSection::Changed
+            && overridden == 0
+            && !self.form.read(cx).has_undo(cx)
+        {
             EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
                 .description(t("settings.game.changed.none"))
                 .into_any_element()

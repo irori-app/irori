@@ -2,10 +2,7 @@
 //! 2-column Bento (`Frame generation` + `Scaling & display`) and collapsible
 //! `Advanced` compatibility & pacing disclosure.
 
-use gpui_kit::component::v_flex;
-use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-};
+use gpui_kit::{AnyElement, Context, ElementId, IntoElement as _, SharedString};
 use irori_core::LsfgSettings;
 use irori_ui::components::SettingRow;
 use irori_ui::i18n::t;
@@ -57,7 +54,7 @@ impl FrameGenPanel {
         &self,
         lsfg: &LsfgSettings,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, AnyElement, AnyElement) {
         let off_label = t("settings.framegen.method.none");
 
         // --- Left Bento Column: Frame Generation ---
@@ -330,105 +327,7 @@ impl FrameGenPanel {
             self.section_card(Some(t("settings.framegen.mako.card.display")), display_rows);
 
         // --- Advanced Disclosure (2-column Bento) ---
-        let fg_model = if lsfg
-            .fg_model
-            .trim()
-            .eq_ignore_ascii_case("lossless-scaling")
-        {
-            "lossless-scaling"
-        } else {
-            ""
-        };
-        let mut pacing_rows: Vec<AnyElement> = vec![Self::chip_row(
-            "mako-model",
-            t("settings.framegen.mako.fg_model"),
-            Some(t("settings.framegen.mako.fg_model_help")),
-            &[
-                (SharedString::new_static("MAKO FG"), ""),
-                (
-                    SharedString::new_static("Lossless Scaling"),
-                    "lossless-scaling",
-                ),
-            ],
-            fg_model,
-            |this, v, cx| this.update_lsfg(cx, |s| s.fg_model = v.into()),
-            cx,
-        )];
-        if self.has_amd_gpu() || lsfg.gpu_headroom_percent > 0 {
-            pacing_rows.push(Self::chip_row(
-                "mako-headroom",
-                t("settings.framegen.mako.gpu_headroom"),
-                Some(t("settings.framegen.mako.gpu_headroom_help")),
-                &[
-                    (off_label.clone(), 0u8),
-                    ("5%".into(), 5),
-                    ("10%".into(), 10),
-                    ("15%".into(), 15),
-                    ("20%".into(), 20),
-                ],
-                lsfg.gpu_headroom_percent,
-                |this, v, cx| {
-                    this.update_lsfg(cx, |s| {
-                        s.gpu_headroom_percent = v;
-                        if v > 0 {
-                            s.dynamic_cadence_recovery = false;
-                        }
-                    })
-                },
-                cx,
-            ));
-        }
-        pacing_rows.extend([
-            self.toggle_row(
-                "fg-mako-recovery",
-                t("settings.framegen.mako.dynamic_recovery"),
-                t("settings.framegen.mako.dynamic_recovery_help"),
-                lsfg.dynamic_cadence_recovery,
-                |this, on, cx| {
-                    this.update_lsfg(cx, |s| {
-                        s.dynamic_cadence_recovery = on;
-                        if on {
-                            s.gpu_headroom_percent = 0;
-                        }
-                    })
-                },
-                cx,
-            ),
-            Self::chip_row(
-                "mako-base-cap",
-                t("settings.framegen.mako.base_fps_cap"),
-                Some(t("settings.framegen.mako.base_fps_cap_help")),
-                &[
-                    (off_label.clone(), 0u16),
-                    ("30".into(), 30),
-                    ("40".into(), 40),
-                    ("45".into(), 45),
-                    ("60".into(), 60),
-                    ("72".into(), 72),
-                    ("90".into(), 90),
-                ],
-                lsfg.base_fps_cap,
-                |this, v, cx| this.update_lsfg(cx, |s| s.base_fps_cap = v),
-                cx,
-            ),
-            Self::chip_row(
-                "mako-refresh",
-                t("settings.framegen.mako.refresh_threshold"),
-                Some(t("settings.framegen.mako.refresh_threshold_help")),
-                &[
-                    (off_label, 0u16),
-                    ("60 Hz".into(), 60),
-                    ("90 Hz".into(), 90),
-                    ("120 Hz".into(), 120),
-                    ("144 Hz".into(), 144),
-                ],
-                lsfg.refresh_threshold,
-                |this, v, cx| this.update_lsfg(cx, |s| s.refresh_threshold = v),
-                cx,
-            ),
-        ]);
-        let adv_left =
-            self.section_column(t("settings.framegen.mako.card.pacing"), pacing_rows, cx);
+        let adv_left = self.mako_pacing(lsfg, cx);
 
         let mut compat_rows: Vec<AnyElement> = vec![
             self.toggle_row(
@@ -504,7 +403,9 @@ impl FrameGenPanel {
         let adv_right =
             self.section_column(t("settings.framegen.mako.card.compat"), compat_rows, cx);
         let adv_overrides = [
-            !fg_model.is_empty(),
+            lsfg.fg_model
+                .trim()
+                .eq_ignore_ascii_case("lossless-scaling"),
             lsfg.gpu_headroom_percent > 0,
             lsfg.dynamic_cadence_recovery,
             lsfg.base_fps_cap > 0,
@@ -518,16 +419,128 @@ impl FrameGenPanel {
         .filter(|&b| b)
         .count();
 
-        v_flex()
-            .w_full()
-            .gap_3p5()
-            .child(bento_pair(fg_card, display_card))
-            .child(self.advanced_disclosure(
+        (
+            fg_card,
+            display_card,
+            self.advanced_disclosure(
                 "fg-mako-advanced",
                 adv_overrides,
                 bento_pair(adv_left, adv_right).into_any_element(),
                 cx,
-            ))
-            .into_any_element()
+            ),
+        )
+    }
+}
+
+impl FrameGenPanel {
+    fn mako_pacing(&self, lsfg: &LsfgSettings, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let off_label = t("settings.framegen.method.none");
+        let fg_model = if lsfg
+            .fg_model
+            .trim()
+            .eq_ignore_ascii_case("lossless-scaling")
+        {
+            "lossless-scaling"
+        } else {
+            ""
+        };
+        let mut pacing_rows: Vec<AnyElement> = vec![Self::chip_row(
+            "mako-model",
+            t("settings.framegen.mako.fg_model"),
+            Some(t("settings.framegen.mako.fg_model_help")),
+            &[
+                (SharedString::new_static("MAKO FG"), ""),
+                (
+                    SharedString::new_static("Lossless Scaling"),
+                    "lossless-scaling",
+                ),
+            ],
+            fg_model,
+            |this, v, cx| this.update_lsfg(cx, |s| s.fg_model = v.into()),
+            cx,
+        )];
+        if self.has_amd_gpu() || lsfg.gpu_headroom_percent > 0 {
+            pacing_rows.push(Self::chip_row(
+                "mako-headroom",
+                t("settings.framegen.mako.gpu_headroom"),
+                Some(t("settings.framegen.mako.gpu_headroom_help")),
+                &[
+                    (off_label.clone(), 0u8),
+                    ("5%".into(), 5),
+                    ("10%".into(), 10),
+                    ("15%".into(), 15),
+                    ("20%".into(), 20),
+                ],
+                lsfg.gpu_headroom_percent,
+                |this, v, cx| {
+                    this.update_lsfg(cx, |s| {
+                        s.gpu_headroom_percent = v;
+                        if v > 0 {
+                            s.dynamic_cadence_recovery = false;
+                        }
+                    })
+                },
+                cx,
+            ));
+        }
+        if lsfg.gpu_headroom_percent > 0 || lsfg.dynamic_cadence_recovery {
+            let key = if lsfg.dynamic_cadence_recovery {
+                "settings.framegen.mako.dynamic_recovery_help"
+            } else {
+                "settings.framegen.mako.gpu_headroom_help"
+            };
+            pacing_rows.push(irori_ui::settings_widgets::muted(t(key), cx).into_any_element());
+        }
+        pacing_rows.extend([
+            self.toggle_row(
+                "fg-mako-recovery",
+                t("settings.framegen.mako.dynamic_recovery"),
+                t("settings.framegen.mako.dynamic_recovery_help"),
+                lsfg.dynamic_cadence_recovery,
+                |this, on, cx| {
+                    this.update_lsfg(cx, |s| {
+                        s.dynamic_cadence_recovery = on;
+                        if on {
+                            s.gpu_headroom_percent = 0;
+                        }
+                    })
+                },
+                cx,
+            ),
+            Self::chip_row(
+                "mako-base-cap",
+                t("settings.framegen.mako.base_fps_cap"),
+                Some(t("settings.framegen.mako.base_fps_cap_help")),
+                &[
+                    (off_label.clone(), 0u16),
+                    ("30".into(), 30),
+                    ("40".into(), 40),
+                    ("45".into(), 45),
+                    ("60".into(), 60),
+                    ("72".into(), 72),
+                    ("90".into(), 90),
+                ],
+                lsfg.base_fps_cap,
+                |this, v, cx| this.update_lsfg(cx, |s| s.base_fps_cap = v),
+                cx,
+            ),
+            Self::chip_row(
+                "mako-refresh",
+                t("settings.framegen.mako.refresh_threshold"),
+                Some(t("settings.framegen.mako.refresh_threshold_help")),
+                &[
+                    (off_label, 0u16),
+                    ("60 Hz".into(), 60),
+                    ("90 Hz".into(), 90),
+                    ("120 Hz".into(), 120),
+                    ("144 Hz".into(), 144),
+                ],
+                lsfg.refresh_threshold,
+                |this, v, cx| this.update_lsfg(cx, |s| s.refresh_threshold = v),
+                cx,
+            ),
+        ]);
+
+        self.section_column(t("settings.framegen.mako.card.pacing"), pacing_rows, cx)
     }
 }

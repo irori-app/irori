@@ -16,6 +16,7 @@ url.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
+tempfile = "3"
 tokio.workspace = true
 
 [lints]

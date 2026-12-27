@@ -56,7 +56,7 @@ impl LogViewer {
         id_prefix: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let can_copy = self.can_copy();
+        let share = cx.entity();
         let is_copied = self.copied_report;
         let entity = cx.entity();
 
@@ -78,9 +78,36 @@ impl LogViewer {
                     } else {
                         t("ui.logs.share")
                     })
-                    .tooltip(t("ui.logs.copy_report_tooltip"))
-                    .disabled(!can_copy)
-                    .on_click(cx.listener(|this, _, window, cx| this.copy_bug_report(window, cx))),
+                    .disabled(!self.can_copy() && !self.can_upload())
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                        let v = share.read(cx);
+                        let review = share.clone();
+                        let copy = share.clone();
+                        let upload = share.clone();
+                        menu.item(
+                            PopupMenuItem::new(t("ui.logs.review"))
+                                .icon(IconName::FileText)
+                                .disabled(!v.can_copy())
+                                .on_click(move |_, w, cx| {
+                                    review.update(cx, |v, cx| v.review_report(w, cx))
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t("ui.logs.copy_raw_log"))
+                                .icon(IconName::Copy)
+                                .disabled(!v.can_copy())
+                                .on_click(move |_, w, cx| copy.update(cx, |v, cx| v.copy(w, cx))),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(t("ui.logs.upload"))
+                                .icon(IconName::Upload)
+                                .disabled(!v.can_upload())
+                                .on_click(move |_, w, cx| {
+                                    upload.update(cx, |v, cx| v.confirm_upload(w, cx))
+                                }),
+                        )
+                    }),
             )
             .child(
                 Button::new(ElementId::Name(format!("{id_prefix}-more").into()))
@@ -91,40 +118,16 @@ impl LogViewer {
                     .accessibility_label(t("ui.logs.more_actions"))
                     .tooltip(t("ui.logs.more_actions"))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
-                        let (can_copy, can_upload, is_uploading, loaded, uploads, deleting) = {
+                        let (loaded, uploads, deleting) = {
                             let v = entity.read(cx);
                             (
-                                v.can_copy(),
-                                v.can_upload(),
-                                v.is_uploading(),
                                 matches!(v.state, LoadState::Loaded),
                                 v.uploads.clone(),
                                 v.deleting_uploads.clone(),
                             )
                         };
-                        let e_upload = entity.clone();
-                        let e_copy = entity.clone();
                         let e_editor = entity.clone();
-
                         menu = menu
-                            .item(
-                                PopupMenuItem::new(t("ui.logs.upload"))
-                                    .icon(IconName::Upload)
-                                    .disabled(!can_upload || is_uploading)
-                                    .on_click(move |_, window, cx| {
-                                        e_upload
-                                            .update(cx, |this, cx| this.confirm_upload(window, cx));
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(t("ui.logs.copy_raw_log"))
-                                    .icon(IconName::Copy)
-                                    .disabled(!can_copy)
-                                    .on_click(move |_, window, cx| {
-                                        e_copy.update(cx, |this, cx| this.copy(window, cx));
-                                    }),
-                            )
-                            .separator()
                             .item(
                                 PopupMenuItem::new(t("ui.logs.open_in_editor"))
                                     .icon(IconName::ExternalLink)

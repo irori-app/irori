@@ -126,6 +126,7 @@ pub enum QuickRow {
     GameRemapEnabled,
     GameRemapProfile,
     VirtualXboxPad,
+    SteamControllerMode,
     DsuServer,
     ConfigureDsuEmulators,
     DisconnectController(String, String),

@@ -242,6 +242,7 @@ pub struct AmbientMediaController {
     pub(super) bgm_settle: Option<Task<()>>,
     pub(super) bgm_task: Option<Task<()>>,
     pub(super) bgm_pending_key: Option<String>,
+    pub(super) last_active_source_key: Option<String>,
     pub(super) bgm_gen: u64,
     pub(super) bgm_failures: usize,
     pub(in crate::ambient_media) saved_positions: HashMap<String, SavedPos>,
@@ -426,6 +427,16 @@ impl AmbientMediaController {
         label: SharedString,
         cx: &mut Context<Self>,
     ) {
+        self.start_audition_with_main_track(req, label, None, cx);
+    }
+
+    pub fn start_audition_with_main_track(
+        &mut self,
+        req: LocalMediaRequest,
+        label: SharedString,
+        main_track: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.stop_audition(cx);
         self.disarm_game_preview(cx);
         self.stop_bgm(true);
@@ -445,7 +456,11 @@ impl AmbientMediaController {
             let resolve = run_infallible(cx, async move {
                 let probe = b.probe_local_media(path.clone()).await;
                 let track = if probe.is_dir {
-                    b.list_audio_folder(path).await.into_iter().next()
+                    let mut queue = FolderQueue::new(b.list_audio_folder(path).await);
+                    match main_track {
+                        Some(name) => queue.start_with_main_track(&name),
+                        None => queue.next_track(),
+                    }
                 } else if probe.exists {
                     Some(path)
                 } else {
@@ -624,9 +639,20 @@ impl AmbientMediaController {
         self.sync_preview_audio(cx);
         let gain = self.effective_music_gain(&prefs);
         let desired_unmuted = self.desired_bgm_ignoring_mute(&prefs);
+        let clear_last_if_uninterrupted = |this: &mut Self| {
+            if !this.is_blocked_by_scene()
+                && !this.audio_suppressed_ignoring_mute()
+                && this.preview.as_ref().is_none_or(|p| !p.has_audio)
+            {
+                this.last_active_source_key = None;
+            }
+        };
         if self.session_muted {
             if let Some((src, path, lbl)) = desired_unmuted {
                 let key = src.key();
+                if self.last_active_source_key.as_deref() != Some(key.as_str()) {
+                    self.last_active_source_key = None;
+                }
                 if let Some(bgm) = &self.bgm
                     && bgm.source_key == key
                     && bgm.source_path == path
@@ -641,10 +667,11 @@ impl AmbientMediaController {
                     can_skip: self
                         .folder_queues
                         .get(&path)
-                        .is_some_and(|q| q.tracks.len() >= 2),
+                        .is_some_and(|q| q.tracks().len() >= 2),
                     kind: src.kind(),
                 });
             } else {
+                clear_last_if_uninterrupted(self);
                 self.paused_pill = None;
             }
             self.stop_bgm(true);
@@ -653,6 +680,7 @@ impl AmbientMediaController {
         }
 
         let Some((source, path, label)) = desired_unmuted else {
+            clear_last_if_uninterrupted(self);
             self.paused_pill = None;
             self.stop_bgm(true);
             cx.notify();
@@ -660,30 +688,18 @@ impl AmbientMediaController {
         };
         let key = source.key();
         let kind = source.kind();
-        let is_theme = matches!(kind, MusicSourceKind::Theme(_));
         if let Some(bgm) = &self.bgm
             && bgm.source_key == key
             && bgm.source_path == path
         {
+            self.last_active_source_key = Some(key);
             bgm.set_control(Some(gain), Some(false));
             return;
         }
         if self.bgm_pending_key.as_deref() == Some(key.as_str()) {
             return;
         }
-        self.bgm_failures = 0;
-        self.stop_bgm(true);
-        self.bgm_pending_key = Some(key.clone());
-        let settle = Duration::from_millis(if is_theme { 120 } else { BGM_SETTLE_MS });
-        self.bgm_settle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(settle).await;
-            this.update(cx, |this, cx| {
-                this.bgm_pending_key = None;
-                this.spawn_bgm(key, path, label, kind, true, cx);
-            })
-            .ok();
-        }));
-        cx.notify();
+        self.schedule_bgm(key, path, label, kind, cx);
     }
 }
 

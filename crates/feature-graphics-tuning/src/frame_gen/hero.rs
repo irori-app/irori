@@ -15,7 +15,7 @@ use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_domain::visible_frame_gen_methods;
-use irori_ui::style::{KeyboardFocusable as _, caption};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::{hairline_strong, hover_wash};
 
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
@@ -124,29 +124,127 @@ impl FrameGenPanel {
         current: Method,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let methods =
+        let mut methods =
             visible_frame_gen_methods(self.has_amd_gpu(), self.has_nvidia_gpu(), true, current);
-        v_flex()
-            .w_full()
+        methods.sort_by_key(|method| match method {
+            Method::Off => 0,
+            Method::Mako => 1,
+            Method::LsfgVk => 2,
+            Method::Afmf => 3,
+            Method::SmoothMotion => 4,
+        });
+        let unavailable = self.graphics().is_some() && !methods.contains(&Method::SmoothMotion);
+        let mut choices = irori_ui::settings_widgets::group_panel(cx)
+            .rounded_xl()
+            .p_3()
             .gap_2()
             .child(
-                div()
-                    .px_1()
-                    .child(caption(t("settings.framegen.engine.heading"), cx)),
-            )
-            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .pb_2()
+                    .child(irori_ui::surface::icon_halo(
+                        IconName::FastForward,
+                        cx.theme().primary,
+                        rems(2.),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .font_semibold()
+                            .child(t("settings.framegen.engine.heading")),
+                    ),
+            );
+        for target in methods {
+            choices = choices.child(self.render_engine_tile(
+                target,
+                current == target && !(target == Method::Off && self.opti_generating(cx)),
+                cx,
+            ));
+            if target == Method::Off && self.opti.as_ref().is_some_and(|o| o.read(cx).applies(cx)) {
+                let selected = self.opti_generating(cx);
+                let c = UiColors::of(cx);
+                let hover = hover_wash(cx);
+                let detail = self
+                    .optiscaler_fg_display
+                    .as_ref()
+                    .and_then(|get| get(cx))
+                    .unwrap_or_else(|| SharedString::new_static("OptiFG · Apex Neural Rendering"));
+                choices = choices.child(
+                    h_flex()
+                        .id("fg-opti-method")
+                        .w_full()
+                        .gap_2p5()
+                        .items_center()
+                        .keyboard_focusable(cx)
+                        .cursor_pointer()
+                        .rounded(cx.theme().radius_lg)
+                        .p_3()
+                        .bg(if selected {
+                            c.primary.opacity(0.08)
+                        } else {
+                            c.secondary.opacity(0.45)
+                        })
+                        .border_1()
+                        .border_color(if selected {
+                            c.primary.opacity(0.55)
+                        } else {
+                            c.hairline
+                        })
+                        .hover(move |s| s.bg(hover))
+                        .child(irori_ui::surface::icon_halo(
+                            IconName::Sparkles,
+                            c.info,
+                            rems(2.),
+                            cx,
+                        ))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(div().text_sm().font_semibold().child("OptiScaler FG"))
+                                .child(div().text_xs().text_color(c.muted).child(detail)),
+                        )
+                        .child(
+                            Icon::new(if selected {
+                                IconName::Check
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .small(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.show_opti_editor(true, cx))),
+                );
+            }
+        }
+        if unavailable {
+            choices = choices.child(
                 h_flex()
                     .w_full()
-                    .flex_wrap()
+                    .items_center()
                     .gap_2p5()
-                    .items_stretch()
-                    .children(
-                        methods
-                            .into_iter()
-                            .map(|target| self.render_engine_tile(target, current == target, cx)),
+                    .p_3()
+                    .rounded(cx.theme().radius_lg)
+                    .bg(cx.theme().secondary.opacity(0.3))
+                    .children(method_logo(Method::SmoothMotion, rems(2.)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(method_display_name(Method::SmoothMotion)),
+                            )
+                            .child(div().text_xs().child(t("settings.needs.nvidia"))),
                     ),
-            )
-            .into_any_element()
+            );
+        }
+        choices.child(self.inheritance_row(cx)).into_any_element()
     }
 
     fn render_engine_tile(
@@ -183,12 +281,12 @@ impl FrameGenPanel {
         });
         let (dot_color, status_text) = self.engine_status_label(target, cx);
 
-        v_flex()
+        h_flex()
             .id(id)
             .debug_selector(move || id.to_string())
-            .flex_1()
-            .min_w(rems(8.75))
-            .min_h(rems(6.0))
+            .w_full()
+            .min_w_0()
+            .items_center()
             .p_3()
             .gap_2p5()
             .rounded(cx.theme().radius_lg)
@@ -208,31 +306,13 @@ impl FrameGenPanel {
             .when(!active, |d| {
                 d.hover(move |s| s.bg(hover).border_color(strong_border))
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.set_method(target, cx)))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .justify_between()
-                    .gap_2()
-                    .child(emblem)
-                    .when(active, |row| {
-                        row.child(
-                            div()
-                                .size(rems(1.25))
-                                .flex_shrink_0()
-                                .rounded_full()
-                                .bg(c.primary)
-                                .text_color(primary_fg)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(Icon::new(IconName::Check).xsmall()),
-                        )
-                    }),
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.request_method(target, window, cx)),
             )
+            .child(emblem)
             .child(
                 v_flex()
+                    .flex_1()
                     .min_w_0()
                     .gap_0p5()
                     .child(
@@ -267,6 +347,21 @@ impl FrameGenPanel {
                             ),
                     ),
             )
+            .child(if active {
+                div()
+                    .size(rems(1.25))
+                    .rounded_full()
+                    .bg(c.primary)
+                    .text_color(primary_fg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Check).xsmall())
+            } else {
+                div()
+                    .text_color(c.muted)
+                    .child(Icon::new(IconName::ChevronRight).small())
+            })
             .into_any_element()
     }
 

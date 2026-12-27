@@ -6,6 +6,12 @@
 
 use serde::{Deserialize, Serialize};
 
+mod game_page;
+mod subtypes;
+
+pub use game_page::*;
+pub use subtypes::*;
+
 #[cfg(doc)]
 use super::AppSettings;
 
@@ -308,6 +314,7 @@ impl PackSlotsPrefs {
     }
 }
 
+pub use super::ui_types::AnimatedArtworkMode;
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -336,6 +343,9 @@ pub struct UiPrefs {
     /// Width in rem of the game drawer beside the grid (`libraryDrawerWidth`).
     pub library_drawer_width: f32,
     pub reduce_motion: bool,
+    /// When optional animated game artwork (`GIF`/`WebP`) plays (`animatedArtwork`).
+    #[serde(default)]
+    pub animated_artwork: AnimatedArtworkMode,
     /// Hold the middle mouse button and move the mouse to scroll what is
     /// under it (`middleClickScroll`, off unless turned on).
     pub middle_click_scroll: bool,
@@ -439,6 +449,12 @@ pub struct UiPrefs {
     pub library_background_strength: u32,
     /// How much of the theme's background is laid over it, in percent.
     pub library_background_dim: u32,
+    /// Blur preset for the library background (`libraryBackgroundBlur`).
+    pub library_background_blur: LibraryBackgroundBlur,
+    /// Game page hero banner visibility in percent (`heroBannerStrength`, 0 hides banner art).
+    pub hero_banner_strength: u32,
+    /// Show game logo artwork above the action bar on game pages (`showHeroLogos`).
+    pub show_hero_logos: bool,
     /// Render the library's Focus game pane and Grid details drawer over a solid
     /// theme background instead of translucent art/glass (`libraryInfoPanelSolid`).
     pub library_info_panel_solid: bool,
@@ -496,11 +512,23 @@ pub struct UiPrefs {
     /// ProtonDB tier and Steam Deck badge on covers of not-installed games
     /// (`coverCompatBadges`, on by default on Linux, opt-in elsewhere).
     pub cover_compat_badges: bool,
+    /// ProtonDB tier and Steam Deck ratings on game pages, sticky bar, and
+    /// library drawer (`showGamePageCompatBadges`, on by default on Linux,
+    /// opt-in elsewhere).
+    pub show_game_page_compat_badges: bool,
+    /// Maximum height of the game page's About description before clamping
+    /// behind "Read more" (`aboutSectionSize`).
+    pub about_section_size: AboutSize,
     /// Kinds of rows the game page's Details leave out (`hiddenDetailRows`,
     /// ids such as `publisher`); ids a later Irori adds stay as written.
     pub hidden_detail_rows: Vec<String>,
     /// Data columns shown in the library's List view (`libraryListColumns`).
     pub library_list_columns: ListColumns,
+    /// Optional column priority and width adjustments in half-rem steps.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_order: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_widths: Vec<i8>,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
     /// Hide all launch, play, install, update, repair, uninstall, and shortcut
@@ -515,89 +543,6 @@ pub struct UiPrefs {
     /// Active declarative theme/layout/icon/glyph/sound pack slots (`packSlots`).
     #[serde(default)]
     pub pack_slots: PackSlotsPrefs,
-}
-
-/// Card layout mode for `Stores -> Recomp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecompLayout {
-    Wide,
-    List,
-    /// Last, so any layout added by a newer Irori falls back to the portrait grid.
-    #[default]
-    #[serde(other)]
-    Grid,
-}
-
-/// Sort order for `Stores -> Recomp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecompSortPref {
-    Downloads,
-    Rating,
-    Updated,
-    Alpha,
-    /// Last, so any sort added by a newer Irori falls back to Popular.
-    #[default]
-    #[serde(other)]
-    Popular,
-}
-
-/// Persisted view, filter, and favorite defaults for `Stores -> Recomp` (`ui.recomps`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RecompStorePrefs {
-    pub layout: RecompLayout,
-    pub sort: RecompSortPref,
-    pub native_only: bool,
-    pub hide_installed: bool,
-    pub consoles_only: bool,
-    pub steam_deck_only: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub favorites: Vec<String>,
-}
-
-/// Row height in the library's List view (`libraryListRowSize`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ListRowSize {
-    Compact,
-    Large,
-    /// Last, so a size a newer Irori writes reads as this one.
-    #[default]
-    #[serde(other)]
-    Medium,
-}
-
-/// Which data columns the library's List view shows (`libraryListColumns`).
-/// Title and actions always stay; narrow windows still drop columns from the
-/// chosen set so the title stays readable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ListColumns {
-    pub store: bool,
-    pub size: bool,
-    pub playtime: bool,
-    pub last_played: bool,
-    pub status: bool,
-    /// ProtonDB compatibility column ("On Linux").
-    pub compat: bool,
-    /// Critic review score column.
-    pub score: bool,
-}
-
-impl Default for ListColumns {
-    fn default() -> Self {
-        Self {
-            store: true,
-            size: false,
-            playtime: true,
-            last_played: true,
-            status: true,
-            compat: cfg!(target_os = "linux"),
-            score: false,
-        }
-    }
 }
 
 /// Shader cache room games get unless the user changes it, in GiB.
@@ -724,6 +669,7 @@ impl Default for UiPrefs {
             tile_size: 11.0,
             library_drawer_width: 26.0,
             reduce_motion: false,
+            animated_artwork: AnimatedArtworkMode::Off,
             middle_click_scroll: false,
             show_store_badges: true,
             cover_categories: false,
@@ -763,6 +709,9 @@ impl Default for UiPrefs {
             library_background_picture: String::new(),
             library_background_strength: 70,
             library_background_dim: 20,
+            library_background_blur: LibraryBackgroundBlur::Standard,
+            hero_banner_strength: 70,
+            show_hero_logos: true,
             library_info_panel_solid: false,
             big_picture_fullscreen: true,
             cover_corners: CoverCorners::Rounded,
@@ -784,8 +733,12 @@ impl Default for UiPrefs {
             show_age_ratings: true,
             age_rating_board: String::new(),
             cover_compat_badges: cfg!(target_os = "linux"),
+            show_game_page_compat_badges: cfg!(target_os = "linux"),
+            about_section_size: AboutSize::Default,
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
+            library_column_order: Vec::new(),
+            library_column_widths: Vec::new(),
             library_list_row_size: ListRowSize::Medium,
             viewer_mode: false,
             recomps: RecompStorePrefs::default(),

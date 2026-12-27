@@ -11,6 +11,7 @@
 //! Mode. Before each write the previous file is kept as
 //! `<file>.irori-backup`, and the new one replaces it atomically.
 
+mod guide_overlay;
 mod launch_options;
 pub(crate) mod login_switch;
 pub(crate) mod mapping;
@@ -28,6 +29,17 @@ pub use launch_options::{
 };
 pub(crate) use login_switch::prepare_account_for_launch;
 pub use tools::{CompatTool, ToolSource};
+
+/// Steam Guide/Home button focus and global Steam Overlay state across every
+/// account's `localconfig.vdf` under `userdata/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SteamGuideOverlayState {
+    pub available: bool,
+    pub accounts: usize,
+    pub disabled: bool,
+    pub steam_running: bool,
+    pub can_close_steam: bool,
+}
 
 /// What a game's launch options in Steam show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +230,82 @@ fn write_launch_options(file: &Path, app_id: &str, line: Option<&str>) -> Result
         tracing::info!("Steam app {app_id}: launch options changed");
     }
     Ok(changed)
+}
+
+/// Read the Guide button focus and global Steam Overlay state across all Steam
+/// account `localconfig.vdf` files under `steam_dir`.
+pub(crate) async fn guide_overlay_state(steam_dir: &Path) -> Result<SteamGuideOverlayState> {
+    let dir = steam_dir.to_path_buf();
+    let (accounts, disabled) = irori_core::task::spawn_blocking(move || {
+        let files = guide_overlay::all_localconfig_files(&dir);
+        let accounts = files.len();
+        let disabled = accounts > 0
+            && files.iter().all(|f| {
+                std::fs::read_to_string(f)
+                    .ok()
+                    .is_some_and(|text| guide_overlay::read_prefs(&text).is_disabled())
+            });
+        (accounts, disabled)
+    })
+    .await?;
+    Ok(SteamGuideOverlayState {
+        available: accounts > 0,
+        accounts,
+        disabled,
+        steam_running: steam_running().await?,
+        can_close_steam: !irori_core::platform::in_steam_gamepad_ui(),
+    })
+}
+
+/// Enable or disable Steam's Guide button focus and global in-game overlay
+/// across every account's `localconfig.vdf`. Fails with [`SteamRunning`] while
+/// Steam runs.
+pub(crate) async fn set_guide_overlay_disabled(steam_dir: &Path, disabled: bool) -> Result<usize> {
+    if steam_running().await? {
+        return Err(SteamRunning.into());
+    }
+    let dir = steam_dir.to_path_buf();
+    irori_core::task::spawn_blocking(move || write_guide_overlay_all(&dir, disabled)).await?
+}
+
+fn write_guide_overlay_all(steam_dir: &Path, disabled: bool) -> Result<usize> {
+    let files = guide_overlay::all_localconfig_files(steam_dir);
+    if files.is_empty() {
+        bail!("Steam has no account on this computer yet. Sign in to Steam once and try again.");
+    }
+    let mut updated = 0usize;
+    for file in &files {
+        let backup = file.with_file_name("localconfig.vdf.irori-backup");
+        if edit_file(file, &backup, |text| {
+            guide_overlay::set_disabled(text, disabled)
+        })? {
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        tracing::info!(
+            accounts = files.len(),
+            updated,
+            disabled,
+            "updated Steam Guide button focus and global in-game overlay across accounts"
+        );
+    }
+    Ok(files.len())
+}
+
+impl crate::SteamStore {
+    /// Steam Guide/Home button focus and global in-game overlay state across
+    /// all local Steam accounts.
+    pub async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
+        guide_overlay_state(&self.steam_dir()).await
+    }
+
+    /// Disable or re-enable Steam's Guide/Home button focus and global in-game
+    /// overlay across all local Steam accounts. Fails with [`SteamRunning`]
+    /// while Steam runs.
+    pub async fn set_guide_overlay_disabled(&self, disabled: bool) -> Result<usize> {
+        set_guide_overlay_disabled(&self.steam_dir(), disabled).await
+    }
 }
 
 /// How long Steam gets to close.

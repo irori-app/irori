@@ -143,6 +143,7 @@ pub struct EditGameDialog {
     art: [Option<String>; 6],
     preview_video: Option<String>,
     preview_audio: Option<String>,
+    preview_audio_main_track: Option<String>,
     hide_from_home: bool,
     video_probe: SlotProbe,
     audio_probe: SlotProbe,
@@ -197,6 +198,8 @@ impl EditGameDialog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        let preview_audio_main_track =
+            irori_core::game::sanitize_track_filename(current.preview_audio_main_track.as_deref());
         let art = ART_SLOTS.map(|kind| {
             override_of(&current, kind)
                 .map(|s| s.trim().to_string())
@@ -244,6 +247,7 @@ impl EditGameDialog {
             art,
             preview_video,
             preview_audio,
+            preview_audio_main_track,
             hide_from_home,
             video_probe: SlotProbe::default(),
             audio_probe: SlotProbe::default(),
@@ -307,12 +311,10 @@ impl EditGameDialog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        o.preview_audio = self
-            .preview_audio
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
+        o.set_preview_audio(self.preview_audio.clone());
+        if o.preview_audio.is_some() {
+            o.set_preview_audio_main_track(self.preview_audio_main_track.as_deref());
+        }
         o.hide_from_home = self.hide_from_home;
         o
     }
@@ -421,13 +423,17 @@ impl EditGameDialog {
             || data.igdb_id.is_some()
             || data.gamedb_id.is_some()
             || data.launchbox_id.is_some()
-            || data.lutris_slug.is_some();
+            || data.lutris_slug.is_some()
+            || data.vndb_id.is_some()
+            || data.wiki_url.is_some();
         if has_structured_pin {
             self.pending_steam_link = data.steam_app_id;
             self.pending_igdb_id = data.igdb_id;
             self.pending_fetched_extra.gamedb_id = data.gamedb_id;
             self.pending_fetched_extra.launchbox_id = data.launchbox_id;
             self.pending_fetched_extra.lutris_slug = data.lutris_slug;
+            self.pending_fetched_extra.vndb_id = data.vndb_id;
+            self.pending_fetched_extra.wiki_url = data.wiki_url;
         }
         if data.release_date.is_some() {
             self.pending_fetched_extra.release_date = data.release_date;
@@ -555,6 +561,7 @@ impl EditGameDialog {
         self.art = Default::default();
         self.preview_video = None;
         self.preview_audio = None;
+        self.preview_audio_main_track = None;
         self.hide_from_home = false;
         self.video_probe = SlotProbe::default();
         self.audio_probe = SlotProbe::default();

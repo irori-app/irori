@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use futures::StreamExt as _;
@@ -17,7 +18,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::disk_cache;
-use crate::stream::{StreamReader, StreamingSegment};
+use crate::stream::{SegmentPayload, StreamReader, StreamingSegment};
 use crate::{MediaPlaylist, http_client};
 
 const MAX_SEGMENT_CACHE_BYTES: usize = 48 * 1024 * 1024;
@@ -38,8 +39,9 @@ struct SegmentEntry {
 }
 
 struct CacheEntry {
-    data: Arc<[u8]>,
+    data: SegmentPayload,
     last_used: u64,
+    last_used_at: Instant,
 }
 
 pub(crate) struct SegmentCache {
@@ -57,18 +59,38 @@ impl SegmentCache {
         }
     }
 
-    pub(crate) fn get(&mut self, url: &str) -> Option<Arc<[u8]>> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub(crate) fn get(&mut self, url: &str) -> Option<SegmentPayload> {
+        self.get_at(url, Instant::now())
+    }
+
+    pub(crate) fn get_at(&mut self, url: &str, now: Instant) -> Option<SegmentPayload> {
         let entry = self.entries.get_mut(url)?;
         self.tick = self.tick.wrapping_add(1);
         entry.last_used = self.tick;
-        Some(Arc::clone(&entry.data))
+        entry.last_used_at = now;
+        Some(entry.data.clone())
     }
 
-    pub(crate) fn insert(&mut self, url: String, data: Arc<[u8]>) {
-        self.insert_with_budget(url, data, MAX_SEGMENT_CACHE_BYTES);
+    pub(crate) fn insert(&mut self, url: String, data: SegmentPayload) {
+        self.insert_with_budget_at(url, data, MAX_SEGMENT_CACHE_BYTES, Instant::now());
     }
 
-    pub(crate) fn insert_with_budget(&mut self, url: String, data: Arc<[u8]>, budget: usize) {
+    #[cfg(test)]
+    pub(crate) fn insert_with_budget(&mut self, url: String, data: SegmentPayload, budget: usize) {
+        self.insert_with_budget_at(url, data, budget, Instant::now());
+    }
+
+    pub(crate) fn insert_with_budget_at(
+        &mut self,
+        url: String,
+        data: SegmentPayload,
+        budget: usize,
+        now: Instant,
+    ) {
         let len = data.len();
         if len > budget {
             return;
@@ -80,6 +102,7 @@ impl SegmentCache {
             CacheEntry {
                 data,
                 last_used: tick,
+                last_used_at: now,
             },
         ) {
             self.total_bytes = self.total_bytes.saturating_sub(old.data.len());
@@ -99,10 +122,30 @@ impl SegmentCache {
             }
         }
     }
+
+    /// Evict entries whose `last_used_at` is at least `keep_recent` older than
+    /// `now` unless `keep_url(url)` returns `true` (e.g. active `in_flight`
+    /// streams). Returns the number of payload bytes freed.
+    pub(crate) fn clear_older_than(
+        &mut self,
+        now: Instant,
+        keep_recent: Duration,
+        mut keep_url: impl FnMut(&str) -> bool,
+    ) -> usize {
+        let before = self.total_bytes;
+        self.entries.retain(|url, entry| {
+            keep_url(url) || now.saturating_duration_since(entry.last_used_at) < keep_recent
+        });
+        self.total_bytes = self.entries.values().map(|e| e.data.len()).sum();
+        if self.entries.is_empty() {
+            self.entries.shrink_to_fit();
+        }
+        before.saturating_sub(self.total_bytes)
+    }
 }
 
 pub(crate) enum SegmentSource {
-    Ready(Arc<[u8]>),
+    Ready(SegmentPayload),
     Stream(StreamReader),
 }
 
@@ -119,6 +162,7 @@ pub(crate) struct ProxyState {
     url_to_segment: Mutex<HashMap<String, u64>>,
     pub(crate) cache: Mutex<SegmentCache>,
     in_flight: Mutex<HashMap<String, Arc<StreamingSegment>>>,
+    last_activity: Mutex<Option<Instant>>,
 }
 
 pub(crate) struct LocalProxy {
@@ -141,7 +185,61 @@ impl ProxyState {
             url_to_segment: Mutex::new(HashMap::new()),
             cache: Mutex::new(SegmentCache::new()),
             in_flight: Mutex::new(HashMap::new()),
+            last_activity: Mutex::new(None),
         })
+    }
+
+    fn touch_activity(&self) {
+        *self.last_activity.lock() = Some(Instant::now());
+    }
+
+    fn has_recent_activity(&self, now: Instant, keep_recent: Duration) -> bool {
+        self.last_activity
+            .lock()
+            .is_some_and(|at| now.saturating_duration_since(at) < keep_recent)
+    }
+
+    /// Release stale cached RAM segments older than `keep_recent` while
+    /// preserving any active `in_flight` streams and recent playback segments.
+    /// When completely idle, also drops registered playlists and segment
+    /// lookup tables, re-checking activity under each table lock.
+    pub(crate) fn clear_volatile_at(&self, now: Instant, keep_recent: Duration) -> bool {
+        let (in_flight_empty, cache_empty) = {
+            let in_flight = self.in_flight.lock();
+            let mut cache = self.cache.lock();
+            let _freed =
+                cache.clear_older_than(now, keep_recent, |url| in_flight.contains_key(url));
+            (in_flight.is_empty(), cache.is_empty())
+        };
+        if !in_flight_empty || !cache_empty || self.has_recent_activity(now, keep_recent) {
+            return false;
+        }
+        {
+            let mut pls = self.playlists.lock();
+            let mut order = self.playlist_order.lock();
+            if self.has_recent_activity(now, keep_recent) {
+                return false;
+            }
+            pls.clear();
+            pls.shrink_to_fit();
+            order.clear();
+            order.shrink_to_fit();
+        }
+        {
+            let mut by_url = self.url_to_segment.lock();
+            let mut segs = self.segments.lock();
+            let mut order = self.segment_order.lock();
+            if self.has_recent_activity(now, keep_recent) {
+                return false;
+            }
+            by_url.clear();
+            by_url.shrink_to_fit();
+            segs.clear();
+            segs.shrink_to_fit();
+            order.clear();
+            order.shrink_to_fit();
+        }
+        true
     }
 
     fn validate_segment_url(&self, url: &str) -> Result<()> {
@@ -156,9 +254,10 @@ impl ProxyState {
     }
 }
 
+static PROXY_STATE: OnceLock<Arc<ProxyState>> = OnceLock::new();
+
 pub(crate) fn proxy_state() -> &'static Arc<ProxyState> {
-    static STATE: OnceLock<Arc<ProxyState>> = OnceLock::new();
-    STATE.get_or_init(|| {
+    PROXY_STATE.get_or_init(|| {
         #[cfg(test)]
         {
             ProxyState::new_instance(false)
@@ -168,6 +267,10 @@ pub(crate) fn proxy_state() -> &'static Arc<ProxyState> {
             ProxyState::new_instance()
         }
     })
+}
+
+pub(crate) fn try_proxy_state() -> Option<&'static Arc<ProxyState>> {
+    PROXY_STATE.get()
 }
 
 async fn bind_proxy(state: Arc<ProxyState>) -> Result<LocalProxy> {
@@ -224,6 +327,7 @@ impl ProxyState {
         next: Vec<String>,
     ) -> u64 {
         let mut by_url = self.url_to_segment.lock();
+        self.touch_activity();
         if let Some(&id) = by_url.get(url) {
             if let Some(entry) = self.segments.lock().get_mut(&id) {
                 if cacheable {
@@ -266,6 +370,7 @@ impl ProxyState {
         let id = self.next_playlist_id.fetch_add(1, Ordering::Relaxed);
         let mut pls = self.playlists.lock();
         let mut order = self.playlist_order.lock();
+        self.touch_activity();
         pls.insert(id, body);
         order.push_back(id);
         while order.len() > MAX_REGISTERED_PLAYLISTS {
@@ -316,6 +421,7 @@ impl ProxyState {
         cacheable: bool,
         persist_lead: bool,
     ) -> SegmentSource {
+        self.touch_activity();
         if let Some(hit) = self.cache.lock().get(url) {
             return SegmentSource::Ready(hit);
         }
@@ -327,9 +433,7 @@ impl ProxyState {
         }
         if persist_lead && let Some(disk_hit) = disk_cache::read_lead(url).await {
             if cacheable {
-                self.cache
-                    .lock()
-                    .insert(url.to_string(), Arc::clone(&disk_hit));
+                self.cache.lock().insert(url.to_string(), disk_hit.clone());
             }
             return SegmentSource::Ready(disk_hit);
         }
@@ -363,7 +467,7 @@ impl ProxyState {
         url: &str,
         cacheable: bool,
         persist_lead: bool,
-    ) -> Result<Arc<[u8]>> {
+    ) -> Result<SegmentPayload> {
         match self.open_segment(url, cacheable, persist_lead).await {
             SegmentSource::Ready(bytes) => Ok(bytes),
             SegmentSource::Stream(reader) => reader.wait_complete().await,
@@ -436,23 +540,18 @@ async fn stream_upstream_into(state: &ProxyState, url: &str, seg: &StreamingSegm
         bail!("upstream segment truncated: expected {expected} bytes, got {total_bytes}");
     }
 
-    let chunks_snapshot = seg.chunks_snapshot();
-    let mut assembled = Vec::with_capacity(total_bytes);
-    for chunk in &chunks_snapshot {
-        assembled.extend_from_slice(chunk);
-    }
-    let full: Arc<[u8]> = Arc::from(assembled);
+    let full = seg.build_payload();
 
     let should_persist = {
         let mut in_flight = state.in_flight.lock();
-        let (cacheable, persist) = seg.mark_done(Arc::clone(&full));
+        let (cacheable, persist) = seg.completion_flags();
         if cacheable {
-            state
-                .cache
-                .lock()
-                .insert(url.to_string(), Arc::clone(&full));
+            state.cache.lock().insert(url.to_string(), full.clone());
         }
         in_flight.remove(url);
+        // Publish completion only after RAM cache insertion and `in_flight`
+        // cleanup so any reader observing `Done` / EOF sees the cached entry.
+        seg.mark_done(full.clone());
         persist
     };
     seg.notify_waiters();
@@ -477,6 +576,34 @@ async fn write_response(
     );
     writer.write_all(header.as_bytes()).await?;
     writer.write_all(body).await?;
+    writer.flush().await?;
+    Ok(())
+}
+
+async fn write_payload_response(
+    writer: &mut tokio::net::tcp::WriteHalf<'_>,
+    content_type: &str,
+    payload: &SegmentPayload,
+    close: bool,
+) -> Result<()> {
+    let conn = if close { "close" } else { "keep-alive" };
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: {conn}\r\n\r\n",
+        payload.len()
+    );
+    writer.write_all(header.as_bytes()).await?;
+    match payload {
+        SegmentPayload::Contiguous(buf) => {
+            writer.write_all(buf).await?;
+        }
+        SegmentPayload::Chunked { chunks, .. } => {
+            for chunk in chunks.iter() {
+                if !chunk.is_empty() {
+                    writer.write_all(chunk).await?;
+                }
+            }
+        }
+    }
     writer.flush().await?;
     Ok(())
 }
@@ -600,6 +727,7 @@ async fn serve_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()>
             .and_then(|p| p.strip_suffix(".m3u8"))
             && let Ok(pid) = pid_raw.parse::<u64>()
         {
+            state.touch_activity();
             let body = state.playlists.lock().get(&pid).cloned();
             match body {
                 Some(pl) => {
@@ -636,8 +764,8 @@ async fn serve_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()>
                         .open_segment(&seg.url, seg.cacheable, seg.persist_lead)
                         .await
                     {
-                        SegmentSource::Ready(bytes) => {
-                            write_response(&mut write_half, "200 OK", "video/mp4", &bytes, close)
+                        SegmentSource::Ready(payload) => {
+                            write_payload_response(&mut write_half, "video/mp4", &payload, close)
                                 .await?;
                         }
                         SegmentSource::Stream(reader) => {

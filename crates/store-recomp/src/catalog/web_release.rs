@@ -220,12 +220,17 @@ pub async fn resolve_direct_catalog_asset(
         return None;
     }
     let (owner, repo) = entry.github_repo()?;
-    let tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let tag = entry.tag_for_os(os)?;
     let file_digest = entry.files.get(os.catalog_key())?;
+    if file_digest.is_blocked_unverified() {
+        tracing::debug!(
+            "skipping unverified direct RecompLauncher asset for {} ({:?}): scan={:?}",
+            entry.id,
+            os,
+            file_digest.scan
+        );
+        return None;
+    }
     let name = file_digest
         .name
         .as_deref()
@@ -252,11 +257,7 @@ pub async fn resolve_direct_assets_entry(
         return None;
     }
     let (owner, repo) = entry.github_repo()?;
-    let tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let tag = entry.tag_for_os(os)?;
     let name = entry
         .assets
         .get(os.catalog_key())
@@ -292,19 +293,15 @@ pub async fn resolve_web_release(
         CheckKind::Manual => MANUAL_REUSE_SECS,
     };
 
-    if let Some(mut rel) = cached.clone()
-        && file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+    if file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+        && let Some(mut rel) = cached.clone()
         && let Some((asset, kind)) =
             pick_and_probe_release(&mut rel, pattern, os, boot_kind, &cache_path).await
     {
         return Some((rel, asset, kind));
     }
 
-    let catalog_tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty() && is_safe_tag(t));
+    let catalog_tag = entry.tag_for_os(os).filter(|t| is_safe_tag(t));
 
     let base = web_base(layout);
     let mut parsed = if let Some(tag) = catalog_tag {
@@ -364,7 +361,7 @@ async fn pick_and_probe_release(
         updated_cache = true;
     }
 
-    if updated_cache && let Err(e) = json_store::write(cache_path, release) {
+    if updated_cache && let Err(e) = json_store::write_compact(cache_path, release) {
         tracing::warn!("saving Recomp web release cache: {e:#}");
     }
     Some((asset, kind))

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui_kit::{AnyView, App, Window};
+use gpui_kit::{AnyView, App, Entity, Window};
 use irori_core::{GameId, Runner};
 use irori_services::LaunchParams;
 
@@ -162,8 +162,18 @@ pub struct SteamLibraryHint {
     pub dismiss: Arc<dyn Fn(&mut App)>,
 }
 
+pub(super) type FolderImport = Arc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+pub(super) type InstallForImport = Arc<dyn Fn(irori_engines::EngineRef, bool, &mut App)>;
 pub(super) type ImportFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<ImportSummary>>>;
-pub(super) type GamePanelFn = Arc<dyn Fn(GameId, GamePanel, &mut Window, &mut App) -> AnyView>;
+pub(super) type GamePanelFn = Arc<
+    dyn Fn(
+        GameId,
+        GamePanel,
+        Option<Entity<crate::art::LruImageCache>>,
+        &mut Window,
+        &mut App,
+    ) -> AnyView,
+>;
 pub(super) type GameSettingsFn = Arc<dyn Fn(GameId, CloseFn, &mut Window, &mut App) -> AnyView>;
 pub(super) type LutrisFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<LutrisSummary>>>;
 pub(super) type OpenFn = Arc<dyn Fn(&mut Window, &mut App)>;
@@ -234,3 +244,6 @@ pub(super) type RunnerAppFn = Arc<dyn Fn(Runner, &mut App)>;
 pub(super) type LauncherKindAppFn = Arc<dyn Fn(LauncherKind, &mut App)>;
 pub(super) type StaticStrAppFn = Arc<dyn Fn(&'static str, &mut App)>;
 pub(super) type RunnerWindowFn = Arc<dyn Fn(Runner, &mut Window, &mut App)>;
+pub(super) type PrefixDetailViewFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App) -> AnyView>;
+pub(super) type AddGameInPrefixFn =
+    Arc<dyn Fn(PathBuf, Option<irori_core::WineInstallation>, bool, &mut Window, &mut App)>;

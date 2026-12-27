@@ -22,7 +22,6 @@ use irori_ui::style::{KeyboardFocusable as _, caption, panel};
 use irori_ui::surface::{hairline, hover_wash};
 
 use super::discoveries::Discoveries;
-use super::heatmap_view;
 use super::hero::{
     abs_fill, between, capsule_tabs, chip, col_grow, cover_backdrop, cover_thumb, dot, flex_center,
     game_title, h_line, hairline_btn, inset_row, label_stack, mono_xs, progress_bar, row_mid,
@@ -51,10 +50,9 @@ impl StatsView {
         let top = o.games.iter().find_map(|g| library.get(&g.id).cloned());
         let headline = self.render_overview_headline(
             top.as_ref().map(|g| g.title.as_str()),
-            self.period_achievements_summary(o.period, &library),
+            self.cached_period_achievements_summary(),
             cx,
         );
-        let summary_text = period_summary(&o, self.discoveries.as_deref(), &library);
         let copy_btn = hairline_btn(
             "stats-copy-summary",
             IconName::Copy,
@@ -62,13 +60,18 @@ impl StatsView {
             Some(c.bg.opacity(0.68)),
             cx,
         )
-        .on_click(move |_, window, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(summary_text.clone()));
+        .on_click(cx.listener(|this, _, window, cx| {
+            let Some(o) = this.overview.as_ref() else {
+                return;
+            };
+            let library = models(cx).library.read(cx).snapshot.clone();
+            let summary_text = period_summary(o, this.discoveries.as_deref(), &library);
+            cx.write_to_clipboard(ClipboardItem::new_string(summary_text));
             window.push_notification(
                 Notification::success(t("library.stats.discoveries.copied")),
                 cx,
             );
-        })
+        }))
         .into_any_element();
         let art = top.as_ref().and_then(|g| g.hero_art()).map(str::to_owned);
         let hero = self.render_hero(
@@ -117,13 +120,7 @@ impl StatsView {
             .collect();
         let heatmap_data = self
             .overview_heatmap
-            .then(|| {
-                self.history.as_ref().map(|h| {
-                    heatmap_view::compute(h, self.heatmap_year(), Self::today(), |id| {
-                        library.get(id).is_some()
-                    })
-                })
-            })
+            .then_some(self.overview_heatmap_data.as_deref())
             .flatten();
         let peak = if let Some(hm) = &heatmap_data {
             hm.busiest_day
@@ -146,6 +143,16 @@ impl StatsView {
                     &[("when", &when), ("duration", &text::duration(seconds))],
                 ),
                 c.primary,
+            )
+        });
+        let month_manual_badge = (heatmap_data.is_none() && o.month_only_seconds > 0).then(|| {
+            chip(
+                Some(IconName::CalendarDays),
+                t_args(
+                    "library.stats.chart.month_manual_note",
+                    &[("duration", &text::duration(o.month_only_seconds))],
+                ),
+                c.muted,
             )
         });
         let body =
@@ -247,6 +254,8 @@ impl StatsView {
             |this, to_hm, cx| {
                 if this.overview_heatmap != to_hm {
                     this.overview_heatmap = to_hm;
+                    let snapshot = models(cx).library.read(cx).snapshot.clone();
+                    this.recompute_overview_heatmap(&snapshot, Self::today());
                     cx.notify();
                 }
             },
@@ -260,7 +269,8 @@ impl StatsView {
                 between(
                     wrap_row(0.5)
                         .child(caption(t("library.stats.overview.rhythm"), cx))
-                        .children(peak_badge),
+                        .children(peak_badge)
+                        .children(month_manual_badge),
                     toggle,
                 )
                 .flex_wrap(),

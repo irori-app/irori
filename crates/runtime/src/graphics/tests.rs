@@ -75,6 +75,35 @@ fn cards_come_from_drm_and_pci_ids() {
 }
 
 #[test]
+fn amdgpu_ids_refines_shared_pci_id_by_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let drm = dir.path();
+    write_card(
+        drm,
+        "card0",
+        "DRIVER=amdgpu\nPCI_ID=1002:7550\nPCI_SLOT_NAME=0000:03:00.0\n",
+        Some("1\n"),
+    );
+    std::fs::write(drm.join("card0/device/revision"), "0xc0\n").unwrap();
+
+    let pci_ids = "\
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+\t7550  Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]
+";
+    let amdgpu_ids = "\
+# List of AMDGPU IDs
+1.0.0
+7550,\tC0,\tAMD Radeon RX 9070 XT
+7550,\tC1,\tAMD Radeon RX 9070
+";
+    let generic = adapters_in(drm, Some(pci_ids));
+    assert_eq!(generic[0].name(), "AMD Radeon RX 9070/9070 XT/9070 GRE");
+
+    let resolved = adapters_in_with_ids(drm, Some(pci_ids), Some(amdgpu_ids));
+    assert_eq!(resolved[0].name(), "AMD Radeon RX 9070 XT");
+}
+
+#[test]
 fn pci_ids_lookup_stays_within_the_vendor() {
     let names = model_names(PCI_IDS_SAMPLE, &[(0x1002, 0x164e), (0x10de, 0x2684)]);
     assert_eq!(names[&(0x1002, 0x164e)], "Raphael");
@@ -460,4 +489,23 @@ fn maps_host_graphics_into_status() {
     assert_eq!(s2.lsfg_vk_update_available, None);
     assert_eq!(s2.mako_update_available, None);
     assert_eq!(s2.afmf_update_available, None);
+}
+
+#[test]
+fn streaming_model_names_stops_early_after_finding_targets() {
+    let mut data = String::from(
+        "10de  NVIDIA Corporation\n\
+         \t2684  AD102 [GeForce RTX 4090]\n",
+    );
+    let stop_pos = data.len();
+    for i in 0..200u32 {
+        data.push_str(&format!("{:04x}  Extra Vendor {i}\n", 0x3000 + i));
+    }
+    let mut cursor = Cursor::new(data.as_bytes());
+    let names = model_names_from_reader(&mut cursor, &[(0x10de, 0x2684)]);
+    assert_eq!(
+        names.get(&(0x10de, 0x2684)).map(String::as_str),
+        Some("AD102 [GeForce RTX 4090]")
+    );
+    assert_eq!(cursor.position() as usize, stop_pos);
 }

@@ -253,3 +253,30 @@ fn pulse_envelope_stays_strictly_below_duration_for_all_ms() {
         );
     }
 }
+
+#[test]
+fn telemetry_deadline_sleeps_indefinitely_when_waker_supported_and_idle() {
+    let now = Instant::now();
+    let last_sent = now;
+
+    // Telemetry off -> never schedules a wake deadline.
+    assert_eq!(telemetry_deadline(false, false, last_sent, now, true), None);
+    assert_eq!(telemetry_deadline(false, true, last_sent, now, false), None);
+
+    // Linux (has_waker = true): idle sleeps indefinitely (0 wakeups/s), dirty throttles to 60Hz.
+    assert_eq!(telemetry_deadline(true, false, last_sent, now, true), None);
+    assert_eq!(
+        telemetry_deadline(true, true, last_sent, now, true),
+        Some(last_sent + TELEMETRY_INTERVAL)
+    );
+
+    // Non-Linux (has_waker = false): retains bounded fallback wake while idle.
+    assert_eq!(
+        telemetry_deadline(true, false, last_sent, now, false),
+        Some(now + TELEMETRY_WAKE)
+    );
+    assert_eq!(
+        telemetry_deadline(true, true, last_sent, now, false),
+        Some(last_sent + TELEMETRY_INTERVAL)
+    );
+}

@@ -25,16 +25,14 @@ use super::{ChoiceItem, FormFilter, FormTarget, PairEditor, SettingsForm, WinePi
 impl SettingsForm {
     pub(super) fn visible_fields(&self) -> impl Iterator<Item = &'static FieldSpec> + '_ {
         self.fields.iter().copied().filter(move |f| {
-            if matches!(f.kind, FieldKind::Panel(PanelKind::LaunchBox))
-                && self.compact
-                && !self.launchbox_visible
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Panel(PanelKind::ArtworkBacklog))
-                && self.compact
-                && !self.artwork_backlog_visible
-            {
+            if match f.kind {
+                FieldKind::Panel(PanelKind::LaunchBox) => self.compact && !self.launchbox_visible,
+                FieldKind::Panel(PanelKind::ArtworkBacklog) => {
+                    self.compact && !self.artwork_backlog_visible
+                }
+                FieldKind::Panel(PanelKind::RemovedGames) => !self.removed_games_visible,
+                _ => false,
+            } {
                 return false;
             }
             // Per-store sandbox defaults belong only on Settings -> Game defaults.
@@ -67,10 +65,13 @@ impl SettingsForm {
             {
                 return false;
             }
-            // Per-game frame generation is owned by the dedicated `FrameGenPanel`
-            // (LSFG-VK, MAKO, AFMF, Smooth Motion); keep the registry rows only on
-            // `Settings -> Game defaults -> Graphics` while keeping them in
-            // `self.fields` so `unmatched_overridden_keys()` routes overrides to `Changed`.
+            if matches!(self.target, FormTarget::Defaults)
+                && let Some(parent) = crate::layout::legacy_graphics_parent(f)
+                && !self.bool_value(parent)
+            {
+                return false;
+            }
+            // Per-game frame generation has a dedicated FrameGenPanel.
             if matches!(self.target, FormTarget::Game(_))
                 && f.group == "settings.group.frame_generation"
             {
@@ -79,6 +80,20 @@ impl SettingsForm {
             // The defaults reach native builds too, so only a game that isn't
             // one leaves native-only fields out.
             if f.native_only && matches!(self.target, FormTarget::Game(_)) && !self.native {
+                return false;
+            }
+            if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Emulation)
+                && matches!(
+                    f.path,
+                    "panel.launchPresets"
+                        | "targetExe"
+                        | "steamRuntime"
+                        | "iroriSteamOverlay"
+                        | "iroriSteamAppId"
+                        | "panel.howItStarts"
+                )
+                && !matches!(self.filter, FormFilter::Changed)
+            {
                 return false;
             }
             // A game started without Wine has no use for the Wine fields.
@@ -146,7 +161,8 @@ impl SettingsForm {
                     {
                         return false;
                     }
-                    !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
+                    f.path.starts_with("iroriAmbientMedia.")
+                        || !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
                 FormFilter::Query(q) => self.matches_search_query(f, q),
                 FormFilter::Changed => self.is_overridden(f),
@@ -190,11 +206,30 @@ impl SettingsForm {
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
-                let overrides = b.settings.overrides(id);
-                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner.clone());
+                use irori_services_prefixes::PrefixServiceExt as _;
+                let mut overrides = b.settings.overrides(id);
+                if let Some(draft) = &self.gamescope_draft {
+                    draft.apply_to(&mut overrides);
+                }
+                let prov = b.game_prefix_provenance(id);
+                self.shared_build_conflict = b.check_shared_build_override(id, None);
+                self.defaults = prov
+                    .as_ref()
+                    .map(|p| p.base_with_prefix.clone())
+                    .unwrap_or_else(|| {
+                        crate::store_sandbox::game_defaults_for(&app, id.runner.clone())
+                    });
+                self.prefix_provenance = prov;
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();
+                self.pinned_fields.clear();
+                for group in ["gamescope", "iroriReplay"] {
+                    if let Some(Value::Object(fields)) = overrides.0.get(group) {
+                        self.pinned_fields
+                            .extend(fields.keys().map(|k| format!("{group}.{k}")));
+                    }
+                }
                 self.overridden = effective_overrides(&self.defaults, &overrides)
                     .into_iter()
                     .collect();
@@ -214,7 +249,9 @@ impl SettingsForm {
     pub(super) fn is_overridden(&self, spec: &FieldSpec) -> bool {
         matches!(self.target, FormTarget::Game(_))
             && self.overridden.contains(spec.override_key())
-            && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
+            && (spec.path == spec.override_key()
+                || self.pinned_fields.contains(spec.path)
+                || get_path(&self.defaults_json, spec.path) != self.value(spec.path))
     }
 
     /// Whether this field should be highlighted as differing from its baseline
@@ -230,17 +267,56 @@ impl SettingsForm {
         }
     }
 
-    pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
-        let need = NeedContext {
+    fn need_context(&self) -> NeedContext<'_> {
+        NeedContext {
             host: irori_core::HostPlatform::current(),
             graphics: self.graphics.as_deref(),
             chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
             native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
             gamemode_available: self.gamemode_available,
             use_game_mode: self.bool_value("useGameMode"),
-        };
+        }
+    }
+
+    // A previously enabled global feature must remain switchable off even
+    // after the required GPU or Vulkan layer has been removed.
+    fn can_disable_legacy_default(&self, spec: &FieldSpec) -> bool {
+        matches!(self.target, FormTarget::Defaults)
+            && crate::layout::legacy_graphics_parent(spec) == Some(spec.path)
+            && self.bool_value(spec.path)
+    }
+
+    pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
+        if self.can_disable_legacy_default(spec) {
+            return None;
+        }
+        if spec.path.starts_with("iroriAmbientMedia.") && spec.path != "iroriAmbientMedia.scope" {
+            if self
+                .value("iroriAmbientMedia.scope")
+                .and_then(Value::as_str)
+                == Some("off")
+            {
+                return Some(t("settings.media.requires_scope"));
+            }
+            if spec.path == "iroriAmbientMedia.musicVolume"
+                && !self.bool_value("iroriAmbientMedia.collectionMusic")
+                && !self.bool_value("iroriAmbientMedia.themeMusic")
+            {
+                return Some(t("settings.media.requires_music"));
+            }
+        }
+        let need = self.need_context();
         if let Some(reason) = spec.needs.iter().find_map(|n| n.blocker(&need)) {
             return Some(t(reason));
+        }
+        // A manual installation uses this version even when automatic installation is off.
+        if self.prefix_actions
+            && cfg!(target_os = "linux")
+            && matches!(spec.path, "iroriDxvkVersion" | "iroriVkd3dVersion")
+            && !self.effective.wine_version.is_proton()
+            && !self.bool_value("iroriNoWine")
+        {
+            return None;
         }
         spec.requires
             .iter()
@@ -249,14 +325,10 @@ impl SettingsForm {
     }
 
     pub(super) fn hardware_blocked(&self, spec: &FieldSpec) -> bool {
-        let need = NeedContext {
-            host: irori_core::HostPlatform::current(),
-            graphics: self.graphics.as_deref(),
-            chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
-            native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
-            gamemode_available: self.gamemode_available,
-            use_game_mode: self.bool_value("useGameMode"),
-        };
+        if self.can_disable_legacy_default(spec) {
+            return false;
+        }
+        let need = self.need_context();
         spec.needs.iter().any(|n| n.blocker(&need).is_some())
     }
 
@@ -347,6 +419,7 @@ impl SettingsForm {
                             | PanelKind::GameRemaps
                             | PanelKind::ControllerTest
                             | PanelKind::Overlay
+                            | PanelKind::SteamGuideOverlay
                     ) {
                         self.build_panel(spec, kind, window, cx);
                     }
@@ -391,7 +464,12 @@ impl SettingsForm {
     }
 
     fn choice_index(&self, options: &[ChoiceOption], path: &str) -> Option<IndexPath> {
-        let v = self.value(path).cloned().unwrap_or(Value::Null);
+        // Both Wine and Steam export strength 2 when maxSharpness is unset.
+        // Reflect that choice without pinning an inherited value on disk.
+        let v = match self.value(path) {
+            None | Some(Value::Null) if path == "maxSharpness" => Value::from(2),
+            value => value.cloned().unwrap_or(Value::Null),
+        };
         options
             .iter()
             .position(|o| o.value.matches(&v))
@@ -520,7 +598,12 @@ impl SettingsForm {
                 self.panels.insert(spec.path, view.into());
             }
             CustomKind::PrefixProfile => {
-                let target = self.target.clone();
+                let target = match &self.target {
+                    crate::form::FormTarget::Game(id) => {
+                        irori_prefix_ui::ProfileTarget::Game(id.clone())
+                    }
+                    _ => irori_prefix_ui::ProfileTarget::Defaults,
+                };
                 let view = cx
                     .new(|cx| crate::prefix_profiles::PrefixProfilePicker::new(target, window, cx));
                 self.panels.insert(spec.path, view.into());
@@ -530,10 +613,13 @@ impl SettingsForm {
                     CustomKind::FontSize => (12., 24., 1.),
                     _ => (0., 100., 5.),
                 };
-                let current = self
-                    .value(spec.path)
-                    .and_then(Value::as_f64)
-                    .unwrap_or(min as f64) as f32;
+                let current = self.value(spec.path).and_then(Value::as_f64).unwrap_or(
+                    if spec.path == "iroriBigPicture.backdropOpacity" {
+                        100.0
+                    } else {
+                        min as f64
+                    },
+                ) as f32;
                 let state = cx.new(|_| {
                     SliderState::new()
                         .min(min)
@@ -631,11 +717,15 @@ impl SettingsForm {
             if self.slider_writes.contains_key(path) {
                 continue;
             }
-            if let Some(v) = get_path(&self.snapshot, path).and_then(Value::as_f64) {
-                let v = v as f32;
-                if (slider.read(cx).value().start() - v).abs() > f32::EPSILON {
-                    slider.update(cx, |s, cx| s.set_value(v, window, cx));
-                }
+            let next = match get_path(&self.snapshot, path).and_then(Value::as_f64) {
+                Some(v) => Some(v as f32),
+                None if *path == "iroriBigPicture.backdropOpacity" => Some(100.0),
+                None => None,
+            };
+            if let Some(v) = next
+                && (slider.read(cx).value().start() - v).abs() > f32::EPSILON
+            {
+                slider.update(cx, |s, cx| s.set_value(v, window, cx));
             }
         }
         self.sync_wine_select(window, cx);

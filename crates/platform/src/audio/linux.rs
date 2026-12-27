@@ -54,23 +54,54 @@ async fn sink_inputs() -> Result<Vec<SinkInput>> {
 
 /// Every process's parent and group, from `/proc`.
 fn process_table() -> HashMap<u32, (u32, u32)> {
+    use std::fmt::Write as _;
+    use std::io::Read as _;
+
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return HashMap::new();
     };
-    dir.flatten()
-        .filter_map(|entry| {
-            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-            Some((pid, parse_stat(&stat)?))
-        })
-        .collect()
+    let mut table = HashMap::new();
+    let mut path = String::with_capacity(32);
+    let mut buf = [0u8; 512];
+    for entry in dir.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        path.clear();
+        if write!(&mut path, "/proc/{pid}/stat").is_err() {
+            continue;
+        }
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            continue;
+        };
+        let Ok(n) = file.read(&mut buf) else {
+            continue;
+        };
+        if let Some(slice) = buf.get(..n)
+            && let Some(stat) = std::str::from_utf8(slice).ok().or_else(|| {
+                // Fallback when comm contains non-UTF-8 bytes: everything after ')' is ASCII.
+                let close = slice.iter().rposition(|&b| b == b')')?;
+                std::str::from_utf8(slice.get(close..)?).ok()
+            })
+            && let Some(parsed) = parse_stat(stat)
+        {
+            table.insert(pid, parsed);
+        }
+    }
+    table
 }
 
 async fn streams_of(game: &GameProcess) -> Result<Vec<SinkInput>> {
-    let inputs = sink_inputs().await?;
-    let procs = irori_core::task::spawn_blocking(process_table)
-        .await
-        .unwrap_or_default();
+    let (inputs, procs) = tokio::join!(
+        sink_inputs(),
+        irori_core::task::spawn_blocking(process_table),
+    );
+    let inputs = inputs?;
+    let procs = procs.unwrap_or_default();
     let mut roots = Vec::with_capacity(1 + game.extra_pids.len());
     roots.push(game.pid);
     roots.extend_from_slice(&game.extra_pids);
@@ -112,8 +143,14 @@ impl Device {
 }
 
 async fn level(device: Device) -> Result<Volume> {
-    let volume = pactl(&[&device.command("get", "volume"), device.name()]).await?;
-    let mute = pactl(&[&device.command("get", "mute"), device.name()]).await?;
+    let vol_cmd = device.command("get", "volume");
+    let mute_cmd = device.command("get", "mute");
+    let name = device.name();
+    let vol_args = [vol_cmd.as_str(), name];
+    let mute_args = [mute_cmd.as_str(), name];
+    let (volume, mute) = tokio::join!(pactl(&vol_args), pactl(&mute_args));
+    let volume = volume?;
+    let mute = mute?;
     Ok(Volume {
         // The text format is the same for sinks and sources.
         percent: parse_sink_volume(&volume).context("Could not read the volume")?,
@@ -144,13 +181,14 @@ async fn change_level(device: Device, change: Change) -> Result<()> {
 }
 
 pub(super) async fn audio(game: Option<GameProcess>) -> Result<GameAudio> {
-    let system = system().await;
+    let (system, microphone, streams) = tokio::join!(system(), level(Device::Source), async {
+        match game.as_ref() {
+            Some(game) => streams_of(game).await.unwrap_or_default(),
+            None => Vec::new(),
+        }
+    });
     // No microphone is no error: many computers have none.
-    let microphone = level(Device::Source).await.ok();
-    let streams = match game.as_ref() {
-        Some(game) => streams_of(game).await.unwrap_or_default(),
-        None => Vec::new(),
-    };
+    let microphone = microphone.ok();
     if let (Err(e), true) = (&system, streams.is_empty()) {
         bail!("{e:#}");
     }
@@ -199,8 +237,12 @@ pub(super) async fn change(
 }
 
 pub(super) async fn outputs() -> Result<Vec<AudioOutput>> {
-    let default = pactl(&["get-default-sink"]).await.unwrap_or_default();
-    if let Ok(text) = pactl(&["-f", "json", "list", "sinks"]).await
+    let (default_res, json_res) = tokio::join!(
+        pactl(&["get-default-sink"]),
+        pactl(&["-f", "json", "list", "sinks"]),
+    );
+    let default = default_res.unwrap_or_default();
+    if let Ok(text) = json_res
         && let Some(outputs) = parse_sinks_json(&text, &default)
     {
         return Ok(outputs);
@@ -227,8 +269,12 @@ pub(super) async fn set_output(game: Option<GameProcess>, id: String) -> Result<
 }
 
 pub(super) async fn inputs() -> Result<Vec<AudioOutput>> {
-    let default = pactl(&["get-default-source"]).await.unwrap_or_default();
-    if let Ok(text) = pactl(&["-f", "json", "list", "sources"]).await
+    let (default_res, json_res) = tokio::join!(
+        pactl(&["get-default-source"]),
+        pactl(&["-f", "json", "list", "sources"]),
+    );
+    let default = default_res.unwrap_or_default();
+    if let Ok(text) = json_res
         && let Some(inputs) = parse_sources_json(&text, &default)
     {
         return Ok(inputs);

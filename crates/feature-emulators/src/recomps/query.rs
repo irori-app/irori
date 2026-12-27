@@ -143,11 +143,10 @@ impl StoreSnapshot {
 /// Active storefront filter and sort criteria.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FilterState<'a> {
-    pub selected_origin: Option<&'a str>,
+    pub selected_origins: &'a [String],
     pub query: &'a str,
     pub sort: RecompSort,
     pub native_only: bool,
-    pub consoles_only: bool,
 }
 
 pub(crate) fn is_console_entry(entry: &CatalogEntry) -> bool {
@@ -394,25 +393,33 @@ pub(crate) fn filter_and_sort<'a>(
     origin_names: &HashMap<String, String>,
     filter: &FilterState<'_>,
 ) -> Vec<&'a DisplayGroup> {
+    let mut out = matching_groups(groups, origin_names, filter);
+    sort_groups(&mut out, filter.sort);
+    out
+}
+
+pub(super) fn matching_groups<'a>(
+    groups: &'a [DisplayGroup],
+    origin_names: &HashMap<String, String>,
+    filter: &FilterState<'_>,
+) -> Vec<&'a DisplayGroup> {
     let terms: Vec<String> = filter
         .query
         .split_whitespace()
         .map(|part| part.to_lowercase())
         .collect();
 
-    let mut out: Vec<&DisplayGroup> = groups
+    groups
         .iter()
         .filter(|g| {
-            if let Some(orig) = filter.selected_origin
-                && !g
-                    .primary
-                    .origin
-                    .as_deref()
-                    .is_some_and(|o| o.eq_ignore_ascii_case(orig))
+            if !filter.selected_origins.is_empty()
+                && !g.primary.origin.as_deref().is_some_and(|o| {
+                    filter
+                        .selected_origins
+                        .iter()
+                        .any(|orig| o.eq_ignore_ascii_case(orig))
+                })
             {
-                return false;
-            }
-            if filter.consoles_only && !is_console_entry(&g.primary) {
                 return false;
             }
             if filter.native_only && !is_native_on_host(&g.primary) {
@@ -423,11 +430,13 @@ pub(crate) fn filter_and_sort<'a>(
             }
             true
         })
-        .collect();
+        .collect()
+}
 
+fn sort_groups(out: &mut [&DisplayGroup], sort: RecompSort) {
     let stars = |g: &DisplayGroup| g.primary.stars.unwrap_or(0);
     let dls = |g: &DisplayGroup| g.primary.downloads.unwrap_or(0);
-    match filter.sort {
+    match sort {
         RecompSort::Popular => out.sort_by(|a, b| {
             stars(b)
                 .cmp(&stars(a))
@@ -461,7 +470,6 @@ pub(crate) fn filter_and_sort<'a>(
                 .cmp(&b.title.to_ascii_lowercase())
         }),
     }
-    out
 }
 
 #[cfg(test)]
@@ -569,11 +577,10 @@ mod tests {
 
     fn default_filter<'a>() -> FilterState<'a> {
         FilterState {
-            selected_origin: None,
+            selected_origins: &[],
             query: "",
             sort: RecompSort::Popular,
             native_only: false,
-            consoles_only: false,
         }
     }
 
@@ -618,7 +625,8 @@ mod tests {
         assert_eq!(ids, vec!["gt4-recomp", "shipwright", "openra"]);
 
         let mut consoles = default_filter();
-        consoles.consoles_only = true;
+        let selected = ["n64".to_owned(), "ps2".to_owned()];
+        consoles.selected_origins = &selected;
         let ids: Vec<&str> = filter_and_sort(&groups, &origins, &consoles)
             .into_iter()
             .map(|g| g.primary.id.as_str())

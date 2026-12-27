@@ -152,11 +152,23 @@ impl RawPad {
 
     /// Whether anything is still pressed or deflected, so releasing the grab
     /// now would hand the game a release it never saw pressed.
+    #[cfg(test)]
     pub(crate) fn any_held(&self) -> bool {
         !self.keys.is_empty()
             || self.hat != (0, 0)
             || self.stick_held.iter().any(|h| *h)
             || self.trigger_held.iter().any(|h| *h)
+    }
+
+    /// Abandon edges from a previous diversion, keeping calibration.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn reset(&mut self) {
+        self.keys.clear();
+        self.hat = (0, 0);
+        self.trigger_held = [false; 2];
+        self.stick_held = [false; 2];
+        self.stick_x = StickAxis::default();
+        self.stick_y = StickAxis::default();
     }
 
     /// Feed one event; returns the inputs it presses and releases.

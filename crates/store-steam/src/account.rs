@@ -379,7 +379,7 @@ impl AccountFiles {
     }
 
     pub fn write_library(&self, cache: &LibraryCache) -> Result<()> {
-        json_store::write(&self.library, cache)
+        json_store::write_compact(&self.library, cache)
     }
 }
 

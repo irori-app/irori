@@ -61,11 +61,13 @@ STRICT_RATIO_SLACK = 0.05
 UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
 FORBID_UNSAFE_CRATES = frozenset({
+    "crates/battlenet",
     "crates/ext-host",
     "crates/extensions",
     "crates/feature-bigpicture",
     "crates/feature-bp-store",
     "crates/feature-bp-tuning",
+    "crates/feature-extensions",
     "crates/framegen",
     "crates/helper-ipc",
     "crates/media-hls",
@@ -77,7 +79,11 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-emulation",
     "crates/services-media-tuning",
     "crates/services-mods",
+    "crates/services-prefixes",
+    "crates/steam-controller",
+    "crates/store-battlenet",
     "crates/store-extension",
+    "crates/tact",
     "crates/ui-bigpicture",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
@@ -86,6 +92,7 @@ LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text"
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
+    "crates/battlenet",
     "crates/epic",
     "crates/gamejolt",
     "crates/gog",
@@ -99,6 +106,7 @@ LAYER_2_PROTOCOL = frozenset({
     "crates/retroachievements",
     "crates/romm",
     "crates/steam",
+    "crates/tact",
     "crates/xbox",
 })
 LAYER_3_DOMAIN = frozenset({
@@ -118,6 +126,7 @@ LAYER_3_DOMAIN = frozenset({
     "crates/rtss",
     "crates/runtime",
     "crates/scripts",
+    "crates/steam-controller",
     "crates/sunshine",
     "crates/sync",
     "crates/troubleshoot",
@@ -126,6 +135,7 @@ LAYER_3_DOMAIN = frozenset({
 })
 LAYER_4_STORE_ADAPTERS = frozenset({
     "crates/store-amazon",
+    "crates/store-battlenet",
     "crates/store-emulation",
     "crates/store-epic",
     "crates/store-extension",
@@ -147,9 +157,10 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-emulation",
     "crates/services-media-tuning",
     "crates/services-mods",
+    "crates/services-prefixes",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui"})
+LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -158,7 +169,12 @@ ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bp-store",
     "crates/irori",
 })
-LAYER_5_STANDALONE = frozenset({"crates/ext-host", "crates/session", "crates/sign-in"})
+LAYER_5_STANDALONE = frozenset({
+    "crates/bnet-gamelogin",
+    "crates/ext-host",
+    "crates/session",
+    "crates/sign-in",
+})
 ALLOWED_STANDALONE_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "crates/ext-host": frozenset({"irori-helper-ipc"}),
 }

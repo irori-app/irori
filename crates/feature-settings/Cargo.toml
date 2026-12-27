@@ -8,12 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+irori-prefix-ui.workspace = true
+irori-settings-registry.workspace = true
 irori-core.workspace = true
+irori-extensions.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-emulation.workspace = true
 irori-services-media-tuning.workspace = true
 irori-services-mods.workspace = true
+irori-services-prefixes.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
@@ -21,10 +25,8 @@ gpui-kit.workspace = true
 image.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-once_cell.workspace = true
 url.workspace = true
 
 [dev-dependencies]

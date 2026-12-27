@@ -141,9 +141,8 @@ impl Backend {
         if !sfx::begin_playback_slot(cue) {
             return;
         }
-        self.spawn(async move {
-            sfx::play_cue_async(cue).await;
-        });
+        // Capture the cancellation generation before yielding to the runtime.
+        self.spawn(sfx::play_cue_async(cue));
     }
 
     /// Stop any currently playing shuffle sound effect.

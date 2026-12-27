@@ -504,3 +504,96 @@ fn mods_quick_panel_renders_standalone_and_embedded(cx: &mut TestAppContext) {
     });
     draw_twice(&mut vcx);
 }
+
+#[gpui_kit::test]
+fn frame_gen_exposes_installed_anr_without_leaving_the_page(cx: &mut TestAppContext) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let _guard = crate::lock_test_settings();
+    let (handle, _host, _id, _tmp) =
+        open_at_with_win_game(1024., 768., "anr-editor", cx, |id, w, cx| {
+            let panel = cx.new(|cx| OptiscalerPanel::new(id.clone(), w, cx));
+            let config = OptiscalerConfig {
+                enable_anr_fg: true,
+                ..Default::default()
+            };
+            let status = OptiscalerStatus {
+                manifest: Some(sample_optiscaler_manifest(config, true)),
+                ..Default::default()
+            };
+            panel.update(cx, |p, cx| p.set_status_for_test(status, w, cx));
+            FrameGenPanel::new(id).with_optiscaler(Some(panel))
+        });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    let button = vcx
+        .debug_bounds("fg-opti-editor")
+        .expect("OptiScaler editor");
+    assert_bounds_in_viewport("fg-opti-editor", button, 1024., 768.);
+    // The selector is a vertical list, with the ANR action alongside it.
+    let native = vcx.debug_bounds("fg-method-none").expect("native frames");
+    let mako = vcx.debug_bounds("fg-method-mako").expect("MAKO");
+    assert_eq!(native.origin.x, mako.origin.x);
+    assert!(mako.origin.y >= native.origin.y + native.size.height);
+    assert!(button.origin.x >= native.origin.x + native.size.width);
+    vcx.simulate_click(button.center(), Modifiers::default());
+    draw_twice(&mut vcx);
+    assert!(vcx.debug_bounds("optiscaler-anr-max-auto").is_some());
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn graphics_review_exposes_anr_action_for_enabled_stable_installation(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, _host, _id, _tmp) =
+        open_at_with_win_game(1024., 768., "anr-review", cx, |id, w, cx| {
+            let panel = cx.new(|cx| OptiscalerPanel::new(id.clone(), w, cx));
+            let status = OptiscalerStatus {
+                manifest: Some(sample_optiscaler_manifest(
+                    OptiscalerConfig::default(),
+                    true,
+                )),
+                ..Default::default()
+            };
+            panel.update(cx, |p, cx| p.set_status_for_test(status, w, cx));
+            FrameGenPanel::new(id).with_optiscaler(Some(panel))
+        });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    let action = vcx
+        .debug_bounds("fg-anr-enable")
+        .expect("direct Nightly review");
+    assert_bounds_in_viewport("fg-anr-enable", action, 1024., 768.);
+    assert!(vcx.debug_bounds("fg-opti-editor").is_some());
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn graphics_review_restoring_vkbasalt_effects_keeps_activation_and_shortcut(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let id = GameId::new(Runner::Sideload, "vkb-review-game");
+    let check = id.clone();
+    let (handle, panel) = open_at(960., 600., cx, move |w, cx| VkBasaltPanel::new(id, w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.update_settings(cx, |s| {
+                s.enabled = true;
+                s.toggle_key = "F10".into();
+                s.dls = 56;
+                s.builtin_order = vec!["dls".into()];
+                s.effects = vec!["Vibrance".into()];
+            });
+            p.reset_settings(w, cx);
+        });
+    });
+    let restored = vcx.read(|cx| irori_ui::backend(cx).settings.game(&check).vkbasalt);
+    assert!(restored.enabled);
+    assert_eq!(restored.toggle_key, "F10");
+    assert!(restored.builtin_order.is_empty());
+    assert_eq!(restored.dls, irori_core::VkBasaltSettings::default().dls);
+    assert!(restored.effects.is_empty());
+}

@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
+use irori_core::process::CancellationToken;
 use irori_core::{Event, Paths, json_store};
+use irori_extensions::FeedItemRecord;
 use irori_extras::news_feeds::{
     self, ArticleContent, FeedArticle, FeedFetchResult, NewsFeedsConfig,
 };
@@ -172,7 +174,14 @@ impl Svc<'_> {
                 failed_sources: Vec::new(),
             };
         }
-        let result = crate::news_progressive::fetch_feeds_with_preview(&cfg, force, preview).await;
+        let (mut result, ext_items) = futures::join!(
+            crate::news_progressive::fetch_feeds_with_preview(&cfg, force, preview),
+            self.ext_host
+                .fetch_feed_items(false, CancellationToken::new()),
+        );
+        if !ext_items.is_empty() {
+            result.articles = merge_extension_feed_items(result.articles, ext_items);
+        }
         self.bus.emit(Event::NewsChanged);
         result
     }
@@ -321,6 +330,147 @@ impl Svc<'_> {
     }
 }
 
+fn parse_extension_timestamp(raw: Option<&str>) -> u64 {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return 0;
+    };
+    if let Ok(num) = trimmed.parse::<u64>() {
+        // Normalize JavaScript millisecond epochs (`Date.now()`) to seconds.
+        return if num >= 100_000_000_000 {
+            num / 1_000
+        } else {
+            num
+        };
+    }
+    irori_core::util::parse_date_time(trimmed)
+        .and_then(|ts| u64::try_from(ts).ok())
+        .unwrap_or(0)
+}
+
+fn escape_html_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn feed_item_to_article(item: FeedItemRecord) -> FeedArticle {
+    let source_name = item
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| item.ext_id.clone());
+    let id = {
+        let trimmed = item.id.trim();
+        if trimmed.is_empty() {
+            item.url.clone()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let summary = item.summary.unwrap_or_default();
+    let body_html = if summary.is_empty() {
+        String::new()
+    } else {
+        format!("<p>{}</p>", escape_html_text(&summary))
+    };
+
+    FeedArticle {
+        id,
+        source_id: format!("ext:{}", item.ext_id),
+        source_name,
+        title: item.title,
+        url: item.url,
+        published_at: parse_extension_timestamp(item.published_at.as_deref()),
+        author: String::new(),
+        summary,
+        body_html,
+        image_url: item.image_url,
+    }
+}
+
+fn normalize_article_dedup_key(article: &FeedArticle) -> String {
+    let raw_url = article.url.trim();
+    if raw_url.is_empty() {
+        return format!("id:{}", article.id.trim());
+    }
+    let without_fragment = raw_url
+        .split_once('#')
+        .map_or(raw_url, |(before, _)| before);
+    let Some((scheme, rest)) = without_fragment.split_once("://") else {
+        return without_fragment.to_ascii_lowercase();
+    };
+    let scheme_lower = scheme.to_ascii_lowercase();
+    let (authority, path_and_query) = match rest.find(['/', '?']) {
+        Some(idx) => (
+            rest.get(..idx).unwrap_or(rest),
+            rest.get(idx..).unwrap_or(""),
+        ),
+        None => (rest, ""),
+    };
+    let auth_lower = authority.to_ascii_lowercase();
+    let normalized_auth = match scheme_lower.as_str() {
+        "https" => auth_lower.strip_suffix(":443").unwrap_or(&auth_lower),
+        "http" => auth_lower.strip_suffix(":80").unwrap_or(&auth_lower),
+        _ => auth_lower.as_str(),
+    };
+    let (path, query) = match path_and_query.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (path_and_query, None),
+    };
+    let trimmed_path = path.trim_end_matches('/');
+    match query {
+        Some(q) => format!("{scheme_lower}://{normalized_auth}{trimmed_path}?{q}"),
+        None => format!("{scheme_lower}://{normalized_auth}{trimmed_path}"),
+    }
+}
+
+fn merge_extension_feed_items(
+    native_articles: Vec<FeedArticle>,
+    ext_items: Vec<FeedItemRecord>,
+) -> Vec<FeedArticle> {
+    let mut ext_articles: Vec<FeedArticle> =
+        ext_items.into_iter().map(feed_item_to_article).collect();
+    irori_core::util::sort_by(&mut ext_articles, |a, b| {
+        b.published_at
+            .cmp(&a.published_at)
+            .then_with(|| a.title.cmp(&b.title))
+    });
+
+    let mut seen = HashSet::with_capacity(native_articles.len() + ext_articles.len());
+    let mut merged = Vec::with_capacity(native_articles.len() + ext_articles.len());
+
+    // Native RSS/Atom articles take precedence when URLs match so richer RSS
+    // metadata (author, full body_html) is preserved.
+    for article in native_articles {
+        if seen.insert(normalize_article_dedup_key(&article)) {
+            merged.push(article);
+        }
+    }
+    for article in ext_articles {
+        if seen.insert(normalize_article_dedup_key(&article)) {
+            merged.push(article);
+        }
+    }
+
+    irori_core::util::sort_by(&mut merged, |a, b| {
+        b.published_at
+            .cmp(&a.published_at)
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,5 +542,135 @@ mod tests {
             new_this_week.iter().map(|i| i.appid).collect::<Vec<_>>(),
             vec![5, 10, 6]
         );
+    }
+
+    #[test]
+    fn converts_and_merges_extension_feed_items_sorted_and_deduplicated() {
+        let native = vec![
+            FeedArticle {
+                id: "rps-1".into(),
+                source_id: "rps".into(),
+                source_name: "Rock Paper Shotgun".into(),
+                title: "Native Older".into(),
+                url: "https://www.rockpapershotgun.com/hades-patch/".into(),
+                published_at: 1_764_200_000,
+                author: "RPS Staff".into(),
+                summary: "Native summary".into(),
+                body_html: "<p>Full native RSS body</p>".into(),
+                image_url: None,
+            },
+            FeedArticle {
+                id: "gol-1".into(),
+                source_id: "gamingonlinux".into(),
+                source_name: "GamingOnLinux".into(),
+                title: "Native Newest".into(),
+                url: "https://www.gamingonlinux.com/proton-10".into(),
+                published_at: 1_764_300_000,
+                ..Default::default()
+            },
+        ];
+
+        let ext_items = vec![
+            // Duplicate of native RPS URL with uppercase host, :443, and fragment.
+            FeedItemRecord {
+                ext_id: "community.feeds".into(),
+                id: "ext-dup".into(),
+                title: "Duplicate Hades Patch".into(),
+                url: "https://WWW.ROCKPAPERSHOTGUN.COM:443/hades-patch#comments".into(),
+                source: Some("Community Wire".into()),
+                summary: Some("Dup summary".into()),
+                image_url: None,
+                published_at: Some("1764200000".into()),
+            },
+            // Middle timestamp via RFC 3339, with HTML characters in summary.
+            FeedItemRecord {
+                ext_id: "community.feeds".into(),
+                id: "ext-mid".into(),
+                title: "Extension Middle Story".into(),
+                url: "https://news.example.com/middle-story".into(),
+                source: Some("Indie Radar".into()),
+                summary: Some("Patch <script>alert(1)</script> & fixes".into()),
+                image_url: Some("https://cdn.example.com/mid.png".into()),
+                published_at: Some("2025-11-27T06:00:00Z".into()),
+            },
+            // Newest overall via JS millisecond timestamp, omitting source -> falls back to ext_id.
+            FeedItemRecord {
+                ext_id: "community.breaking".into(),
+                id: "ext-top".into(),
+                title: "Extension Breaking Story".into(),
+                url: "https://news.example.com/breaking".into(),
+                source: None,
+                summary: Some("Just announced".into()),
+                image_url: None,
+                published_at: Some("1764400000000".into()),
+            },
+            // Duplicate of ext-mid URL with trailing slash (older timestamp).
+            FeedItemRecord {
+                ext_id: "community.other".into(),
+                id: "ext-mid-dup".into(),
+                title: "Older Mirror".into(),
+                url: "https://news.example.com/middle-story/".into(),
+                source: Some("Mirror".into()),
+                summary: None,
+                image_url: None,
+                published_at: Some("2025-11-26".into()),
+            },
+        ];
+
+        let merged = merge_extension_feed_items(native, ext_items);
+        let titles: Vec<&str> = merged.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec![
+                "Extension Breaking Story",
+                "Native Newest",
+                "Extension Middle Story",
+                "Native Older",
+            ]
+        );
+
+        // Native article wins on URL collision, preserving author and body_html.
+        let rps = merged.iter().find(|a| a.id == "rps-1").unwrap();
+        assert_eq!(rps.author, "RPS Staff");
+        assert_eq!(rps.body_html, "<p>Full native RSS body</p>");
+
+        // Extension source fallback and HTML-escaped body_html.
+        let breaking = &merged[0];
+        assert_eq!(breaking.source_id, "ext:community.breaking");
+        assert_eq!(breaking.source_name, "community.breaking");
+        assert_eq!(breaking.published_at, 1_764_400_000);
+
+        let middle = &merged[2];
+        assert_eq!(middle.source_id, "ext:community.feeds");
+        assert_eq!(middle.source_name, "Indie Radar");
+        assert_eq!(
+            middle.image_url.as_deref(),
+            Some("https://cdn.example.com/mid.png")
+        );
+        assert_eq!(
+            middle.body_html,
+            "<p>Patch &lt;script&gt;alert(1)&lt;/script&gt; &amp; fixes</p>"
+        );
+    }
+
+    #[test]
+    fn dedup_falls_back_to_id_when_url_is_empty() {
+        let native = vec![FeedArticle {
+            id: "shared-id".into(),
+            title: "Native".into(),
+            published_at: 10,
+            ..Default::default()
+        }];
+        let ext = vec![FeedItemRecord {
+            ext_id: "community.feed".into(),
+            id: "shared-id".into(),
+            title: "Ext".into(),
+            url: String::new(),
+            published_at: Some("20".into()),
+            ..Default::default()
+        }];
+        let merged = merge_extension_feed_items(native, ext);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].title, "Native");
     }
 }

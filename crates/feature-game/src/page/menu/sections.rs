@@ -129,7 +129,7 @@ fn append_manage_submenu(
     items.push_owned(
         sm && matches!(
             r,
-            Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt
+            Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt | Runner::BattleNet
         ),
         "game.menu.modify",
         IconName::Layers,
@@ -233,6 +233,12 @@ fn append_troubleshoot_wine_shortcuts(
             ops::open_prefix_folder,
         ));
     }
+    wine.push_owned(
+        uses_wine,
+        "game.menu.move_to_prefix",
+        IconName::FolderInput,
+        irori_ui::hooks::open_move_to_prefix,
+    );
     wine.push_ref(
         uses_wine,
         "game.menu.run_exe",

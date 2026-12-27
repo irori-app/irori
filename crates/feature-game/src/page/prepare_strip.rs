@@ -1,6 +1,8 @@
 //! Game page install-state loading and hero status strip (including first-launch
 //! bundled redistributable offers).
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
@@ -9,7 +11,8 @@ use gpui_kit::{
     ParentElement, SharedString, StatefulInteractiveElement as _, Styled, WeakEntity, Window, div,
     rems,
 };
-use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
+use irori_core::{ExtraInfo, GameId, GameInfo, InstallPlatform, Runner, StatusKind};
+use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -20,7 +23,120 @@ use super::overlay::{self, EosOverlayPanel};
 use super::ui::sm;
 use crate::ops;
 
+/// Cached per-game install/prefix display state resolved off the GPUI UI thread
+/// so [`GamePage::render`] performs zero synchronous `settings.game()` reads or
+/// `prefix_display_name()` canonicalizations per frame.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct InstallDisplayCache {
+    pub(crate) wine_name: Option<SharedString>,
+    pub(crate) prefix_path: Option<PathBuf>,
+    pub(crate) prefix_display_name: Option<SharedString>,
+    pub(crate) auto_sync_saves: bool,
+    pub(crate) has_target_exe: bool,
+    pub(crate) hidden_detail_rows: Vec<String>,
+}
+
+fn compute_install_display(
+    b: &irori_services::Backend,
+    id: &GameId,
+    game: &GameInfo,
+) -> InstallDisplayCache {
+    let settings = b.settings.game(id);
+    let app = b.settings.app();
+    let wine_name = settings
+        .wine_version
+        .is_set()
+        .then(|| SharedString::from(settings.wine_version.name.clone()));
+    let auto_sync_saves = settings.auto_sync_saves;
+    let has_target_exe = !settings.target_exe.trim().is_empty();
+    let proton = cfg!(target_os = "linux") && id.runner == Runner::Steam;
+    let managed_wine = id.runner.manages_installs()
+        && game
+            .install
+            .as_ref()
+            .is_some_and(|i| game.is_installed && i.platform.needs_wine());
+    let offers_wine = super::menu::offers_wine_submenu(
+        id.runner.clone(),
+        game.installed_platform(),
+        irori_core::HostPlatform::current(),
+    );
+    let prefix_path = if offers_wine || managed_wine {
+        Some(irori_runtime::prefix_path(&app, &settings, game))
+    } else if proton {
+        game.install_path()
+            .and_then(|p| irori_runtime::protontricks::prefix_of(&p, &id.app_name))
+    } else {
+        None
+    };
+    let prefix_display_name = (!proton)
+        .then(|| {
+            prefix_path
+                .as_deref()
+                .and_then(|p| b.prefix_display_name(p).map(SharedString::from))
+        })
+        .flatten();
+    let hidden_detail_rows = b
+        .settings
+        .overrides(id)
+        .hidden_detail_rows()
+        .unwrap_or_else(|| app.ui.hidden_detail_rows.clone());
+    InstallDisplayCache {
+        wine_name,
+        prefix_path,
+        prefix_display_name,
+        auto_sync_saves,
+        has_target_exe,
+        hidden_detail_rows,
+    }
+}
+
 impl GamePage {
+    /// Resolve `InstallDisplayCache` off the UI thread, seeding
+    /// `hidden_detail_rows` synchronously from in-memory cached settings so
+    /// row visibility toggles update immediately without disk I/O.
+    pub(super) fn load_install_display_cache(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.install_display.hidden_detail_rows =
+            crate::detail_rows::effective_hidden(&self.id, cx);
+        let Some(game) = self.game.clone() else {
+            self.install_display.wine_name = None;
+            self.install_display.prefix_path = None;
+            self.install_display.prefix_display_name = None;
+            self.install_display.auto_sync_saves = false;
+            self.install_display.has_target_exe = false;
+            return;
+        };
+        self.install_display_gen = self.install_display_gen.wrapping_add(1);
+        let generation = self.install_display_gen;
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move {
+            let b2 = b.clone();
+            b.spawn_blocking(move || compute_install_display(&b2, &id, &game))
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        self.spawn_task(
+            task,
+            move |this, res, _, _| {
+                if this.install_display_gen == generation
+                    && let Ok(next) = res
+                {
+                    this.install_display = next;
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_display_for_test(&self) -> &InstallDisplayCache {
+        &self.install_display
+    }
     /// Refresh install-derived state (disk size, availability, shortcuts,
     /// redistributables, launch options) when `is_installed` flips or when an
     /// installed game's install path or executable changes.
@@ -193,12 +309,7 @@ impl GamePage {
                 .install
                 .as_ref()
                 .is_some_and(|i| i.executable_ambiguous && !i.executable_user_chosen)
-            && backend(cx)
-                .settings
-                .game(&self.id)
-                .target_exe
-                .trim()
-                .is_empty()
+            && !self.install_display.has_target_exe
         {
             let id = self.id.clone();
             return Some(
@@ -458,216 +569,4 @@ fn render_sideload_uninstalled_status(game: &GameInfo, c: UiColors) -> AnyElemen
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Requirement, Runner};
-
-    use super::{can_install_in_windows_bottle, needs_mac_steam_bottle_cta};
-
-    fn steam_game() -> GameInfo {
-        GameInfo {
-            runner: Some(Runner::Steam),
-            app_name: "1245620".into(),
-            title: "ELDEN RING".into(),
-            platforms: vec![InstallPlatform::Mac],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn shows_cta_only_for_windows_only_steam_games_on_macos_without_bottle() {
-        let game = steam_game();
-        let win_only = ExtraInfo {
-            supported_platforms: vec![InstallPlatform::Windows],
-            ..Default::default()
-        };
-        let mac_and_win = ExtraInfo {
-            supported_platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
-            ..Default::default()
-        };
-
-        assert!(needs_mac_steam_bottle_cta(
-            true,
-            &game,
-            Some(&win_only),
-            false
-        ));
-        assert!(!needs_mac_steam_bottle_cta(
-            false,
-            &game,
-            Some(&win_only),
-            false
-        ));
-        assert!(!needs_mac_steam_bottle_cta(
-            true,
-            &game,
-            Some(&win_only),
-            true
-        ));
-        assert!(!needs_mac_steam_bottle_cta(
-            true,
-            &game,
-            Some(&mac_and_win),
-            false
-        ));
-
-        // Falls back to store requirements when supported_platforms is absent.
-        let req_win_only = ExtraInfo {
-            requirements: vec![Requirement {
-                title: "Windows".into(),
-                minimum: "Windows 10".into(),
-                recommended: String::new(),
-            }],
-            ..Default::default()
-        };
-        assert!(needs_mac_steam_bottle_cta(
-            true,
-            &game,
-            Some(&req_win_only),
-            false
-        ));
-
-        // Non-Steam games never show the Steam bottle CTA.
-        let gog = GameInfo {
-            runner: Some(Runner::Gog),
-            ..game
-        };
-        assert!(!needs_mac_steam_bottle_cta(
-            true,
-            &gog,
-            Some(&win_only),
-            false
-        ));
-    }
-
-    #[test]
-    fn offers_secondary_bottle_install_only_for_dual_platform_uninstalled_steam_on_macos() {
-        let game = steam_game();
-        let mac_and_win = ExtraInfo {
-            supported_platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
-            ..Default::default()
-        };
-        let mac_only = ExtraInfo {
-            supported_platforms: vec![InstallPlatform::Mac],
-            ..Default::default()
-        };
-        let win_only = ExtraInfo {
-            supported_platforms: vec![InstallPlatform::Windows],
-            ..Default::default()
-        };
-        let empty_extra = ExtraInfo::default();
-
-        // Dual-platform Steam game on macOS with active bottle -> offered.
-        assert!(can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&mac_and_win),
-            true
-        ));
-
-        // Requirements fallback when supported_platforms is absent.
-        let req_mac_and_win = ExtraInfo {
-            requirements: vec![
-                Requirement {
-                    title: "Windows".into(),
-                    minimum: "Windows 10".into(),
-                    recommended: String::new(),
-                },
-                Requirement {
-                    title: "macOS".into(),
-                    minimum: "macOS 13".into(),
-                    recommended: String::new(),
-                },
-            ],
-            ..Default::default()
-        };
-        assert!(can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&req_mac_and_win),
-            true
-        ));
-
-        // Mac-only, Windows-only, and unknown platform are excluded.
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&mac_only),
-            true
-        ));
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&win_only),
-            true
-        ));
-        assert!(!can_install_in_windows_bottle(true, &game, None, true));
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&empty_extra),
-            true
-        ));
-        let unknown_game = GameInfo {
-            platforms: Vec::new(),
-            ..game.clone()
-        };
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &unknown_game,
-            None,
-            true
-        ));
-
-        // Non-macOS, bottle inactive, already installed, and non-Steam are excluded.
-        assert!(!can_install_in_windows_bottle(
-            false,
-            &game,
-            Some(&mac_and_win),
-            true
-        ));
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &game,
-            Some(&mac_and_win),
-            false
-        ));
-        let installed = GameInfo {
-            is_installed: true,
-            ..game.clone()
-        };
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &installed,
-            Some(&mac_and_win),
-            true
-        ));
-        let gog = GameInfo {
-            runner: Some(Runner::Gog),
-            ..game
-        };
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &gog,
-            Some(&mac_and_win),
-            true
-        ));
-
-        // Empty ExtraInfo falls back to game.platforms; Mac-only ExtraInfo overrides dual game.platforms.
-        let dual_game = GameInfo {
-            platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
-            ..steam_game()
-        };
-        assert!(can_install_in_windows_bottle(
-            true,
-            &dual_game,
-            Some(&empty_extra),
-            true
-        ));
-        assert!(!can_install_in_windows_bottle(
-            true,
-            &dual_game,
-            Some(&mac_only),
-            true
-        ));
-    }
-}
+mod tests;

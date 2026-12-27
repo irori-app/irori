@@ -66,6 +66,9 @@ pub struct ModsQuickPanel {
     pub(super) updates_checked: bool,
     pub(super) updates: HashMap<String, StoreModUpdateInfo>,
     pub(super) images: Option<Entity<LruImageCache>>,
+    collections: Option<gpui_kit::AnyView>,
+    config_paths: HashMap<String, std::path::PathBuf>,
+    refresh: Option<Task<()>>,
     _events: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -89,6 +92,9 @@ impl ModsQuickPanel {
             updates_checked: false,
             updates: HashMap::new(),
             images: None,
+            collections: None,
+            config_paths: HashMap::new(),
+            refresh: None,
             _events: None,
             _subscriptions: Vec::new(),
         }
@@ -180,18 +186,36 @@ impl ModsQuickPanel {
         }
         let b = backend(cx).clone();
         let id = self.id.clone();
-        let task = run(cx, async move { b.mods(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
+        let extended = !self.embedded && irori_ui::hooks::has_mod_store(cx);
+        self.collections = irori_ui::hooks::mod_hooks(cx)
+            .collections
+            .filter(|_| extended)
+            .map(|make| make(id.clone(), window, cx));
+        let task = run(cx, async move {
+            let result = b.mods(&id).await?;
+            let mut paths = HashMap::new();
+            if extended && !result.list.mods.is_empty() {
+                match b.list_mod_configs(&id).await {
+                    Ok(files) => {
+                        for f in files {
+                            if let Some(name) = f.package {
+                                paths.entry(name).or_insert(f.path);
+                            }
+                        }
+                    }
+                    Err(err) => tracing::debug!(?err, "mod configuration shortcuts unavailable"),
+                }
+            }
+            Ok((result, paths))
+        });
+        self.refresh = Some(cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, _, cx| {
                 this.load = match res {
-                    Ok(v) => {
+                    Ok((v, paths)) => {
+                        this.config_paths = paths;
                         if v.conflicts.is_empty() && this.filter == ModFilter::Conflicts {
                             this.filter = ModFilter::All;
-                        }
-                        if v.list.mods.len() < 6 {
-                            this.filter = ModFilter::All;
-                            this.query.clear();
                         }
                         Load::Ready(Arc::new(v))
                     }
@@ -199,8 +223,7 @@ impl ModsQuickPanel {
                 };
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     /// Apply an immediate optimistic update to the rendered `ModsView`; the
@@ -271,12 +294,46 @@ impl Render for ModsQuickPanel {
                 let mods_card = (!view.list.mods.is_empty())
                     .then(|| self.render_mods_card(&view, running, window, cx));
                 let deployment = self.render_deployment_disclosure(&view, running, cx);
+                let side = v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .w_full()
+                    .gap_3()
+                    .child(self.render_profile_card(&view, running, cx))
+                    .children(self.render_conflict_review(&view, cx))
+                    .children(self.collections.clone())
+                    .children(deployment);
+                let wide = !self.embedded
+                    && irori_ui::style::visible_size(window).width >= window.rem_size() * 74.0;
+                let body = if let Some(list) = mods_card {
+                    if wide {
+                        h_flex()
+                            .w_full()
+                            .gap_3()
+                            .items_start()
+                            .child(
+                                v_flex()
+                                    .w(gpui_kit::relative(0.56))
+                                    .flex_shrink_0()
+                                    .min_w_0()
+                                    .child(list),
+                            )
+                            .child(side)
+                    } else {
+                        v_flex()
+                            .w_full()
+                            .gap_3()
+                            .child(list)
+                            .child(side.flex_none())
+                    }
+                } else {
+                    side.flex_none()
+                };
                 v_flex()
                     .w_full()
                     .gap_3()
                     .child(hero)
-                    .children(mods_card)
-                    .children(deployment)
+                    .child(body)
                     .into_any_element()
             }
         };

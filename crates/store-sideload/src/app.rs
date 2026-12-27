@@ -165,23 +165,29 @@ impl SideloadApp {
             .or_else(|| self.executable.as_deref().and_then(default_install_dir))
     }
 
-    /// Trim and validate the user's input. Browser apps get a complete URL and
-    /// lose executable fields; other apps need an absolute executable path and
-    /// lose browser fields.
-    pub fn normalized(mut self) -> Result<Self> {
+    fn normalize_common(&mut self) -> Result<()> {
         self.title = self.title.trim().to_string();
         if self.title.is_empty() {
             bail!("Enter a title for the app");
         }
-        self.cover_art = non_empty(self.cover_art);
-        self.background_art = non_empty(self.background_art);
-        self.icon_art = non_empty(self.icon_art);
-        self.description = non_empty(self.description);
-        self.developer = non_empty(self.developer);
-        self.release_date = non_empty(self.release_date);
-        self.genres = (self.genres.into_iter())
+        self.cover_art = non_empty(self.cover_art.take());
+        self.background_art = non_empty(self.background_art.take());
+        self.icon_art = non_empty(self.icon_art.take());
+        self.description = non_empty(self.description.take());
+        self.developer = non_empty(self.developer.take());
+        self.release_date = non_empty(self.release_date.take());
+        self.genres = std::mem::take(&mut self.genres)
+            .into_iter()
             .filter_map(|g| non_empty(Some(g)))
             .collect();
+        Ok(())
+    }
+
+    /// Trim and validate the user's input. Browser apps get a complete URL and
+    /// lose executable fields; other apps need an absolute executable path and
+    /// lose browser fields.
+    pub fn normalized(mut self) -> Result<Self> {
+        self.normalize_common()?;
         self.launcher_args = self.launcher_args.replace('\0', "").trim().to_string();
         self.launch_link = non_empty(self.launch_link);
         self.command = non_empty(self.command);
@@ -307,19 +313,7 @@ impl SideloadApp {
     /// command, or launch link: they stay unlinked until the user points them
     /// at a local program on this computer.
     pub fn normalized_synced(mut self) -> Result<Self> {
-        self.title = self.title.trim().to_string();
-        if self.title.is_empty() {
-            bail!("Enter a title for the app");
-        }
-        self.cover_art = non_empty(self.cover_art);
-        self.background_art = non_empty(self.background_art);
-        self.icon_art = non_empty(self.icon_art);
-        self.description = non_empty(self.description);
-        self.developer = non_empty(self.developer);
-        self.release_date = non_empty(self.release_date);
-        self.genres = (self.genres.into_iter())
-            .filter_map(|g| non_empty(Some(g)))
-            .collect();
+        self.normalize_common()?;
         self.remote_path_hint = non_empty(self.remote_path_hint);
         self.executable = None;
         self.install_folder = None;
@@ -343,6 +337,28 @@ impl SideloadApp {
                 self.launch_fullscreen = false;
             }
         }
+        Ok(self)
+    }
+
+    /// Trim and validate a manually tracked app saved without a local
+    /// executable yet. Web apps cannot be saved as uninstalled.
+    pub fn normalized_uninstalled(mut self) -> Result<Self> {
+        self.normalize_common()?;
+        if self.platform == SideloadPlatform::Browser {
+            bail!("Web apps cannot be saved as uninstalled");
+        }
+        self.remote_path_hint = None;
+        self.executable = None;
+        self.install_folder = None;
+        self.command = None;
+        self.launch_link = None;
+        self.flatpak_id = None;
+        self.ms_store_aumid = None;
+        self.track = SessionTrack::Auto;
+        self.launcher_args.clear();
+        self.browser_url = None;
+        self.custom_user_agent = None;
+        self.launch_fullscreen = false;
         Ok(self)
     }
 }
@@ -370,10 +386,11 @@ pub(crate) const LIBRARY_VERSION: u32 = 1;
 
 /// Compact fields of [`StoredApp`] not already carried by [`GameInfo`].
 /// Omitted from `State::extras` when every field is default/empty.
+/// (`explicit_install_folder` is tracked separately in a 1-bit-per-game bitset
+/// on `State` so games whose `install_folder` matches `executable.parent()`
+/// allocate zero `AppExtras` entries.)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AppExtras {
-    /// `true` when `install_folder` was explicitly set equal to `install.install_path`.
-    pub explicit_install_folder: bool,
     /// Explicit `install_folder` when it differs from `install.install_path`.
     pub install_folder: Option<PathBuf>,
     pub launcher_args: String,
@@ -390,8 +407,7 @@ pub(crate) struct AppExtras {
 
 impl AppExtras {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.explicit_install_folder
-            && self.install_folder.is_none()
+        self.install_folder.is_none()
             && self.launcher_args.is_empty()
             && self.launch_link.is_none()
             && self.command.is_none()
@@ -402,70 +418,117 @@ impl AppExtras {
     }
 }
 
+/// Move a `PathBuf` into a `String` without copying when valid UTF-8.
+fn path_into_string_lossy(path: PathBuf) -> String {
+    match path.into_os_string().into_string() {
+        Ok(s) => s,
+        Err(os) => os.to_string_lossy().into_owned(),
+    }
+}
+
+/// Convert `raw` to its `GameInfo` art URL and return `Some(raw)` only when
+/// `art_from_url` would not recover `raw` identically, avoiding a second
+/// `Url::parse` pass for normal absolute paths and `https://` URLs.
+fn art_url_and_raw(raw: String) -> (String, Option<String>) {
+    let path = expand_home(&raw);
+    if path.is_absolute()
+        && let Ok(url) = url::Url::from_file_path(&path)
+    {
+        let roundtrips = url
+            .to_file_path()
+            .ok()
+            .is_some_and(|p| p.as_os_str() == raw.as_str());
+        let converted = url.into();
+        let keep_raw = (!roundtrips).then_some(raw);
+        return (converted, keep_raw);
+    }
+    let keep_raw = if raw
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+        && art_from_url(&raw) != raw
+    {
+        Some(raw.clone())
+    } else {
+        None
+    };
+    (raw, keep_raw)
+}
+
 /// Reverse [`art_url`] for local `file://` URLs; pass other URLs through unchanged.
 fn art_from_url(url: &str) -> String {
     if let Ok(parsed) = url::Url::parse(url)
         && parsed.scheme() == "file"
         && let Ok(path) = parsed.to_file_path()
     {
-        return path.to_string_lossy().into_owned();
+        return path_into_string_lossy(path);
     }
     url.to_string()
 }
 
 impl StoredApp {
     /// Convert this stored app into its published [`GameInfo`] by move (avoiding
-    /// string/Vec clones) plus optional [`AppExtras`] for fields not on `GameInfo`.
-    pub(crate) fn into_game_info_and_extras(self, present: bool) -> (GameInfo, Option<AppExtras>) {
+    /// string/Vec clones), whether `install_folder` was explicitly set equal to
+    /// `install.install_path`, and optional boxed [`AppExtras`] for remaining fields.
+    pub(crate) fn into_game_info_and_extras(
+        self,
+        present: bool,
+    ) -> (GameInfo, bool, Option<Box<AppExtras>>) {
         let StoredApp {
             app_name,
             prefix_name,
             app,
         } = self;
         let platform = app.platform.install_platform();
-        let install_dir = app.install_dir();
-        let install_path = install_dir
-            .as_deref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let (explicit_install_folder, extra_install_folder) = match app.install_folder {
-            Some(dir) if !install_path.is_empty() && Path::new(&install_path) == dir => {
-                (true, None)
-            }
-            other => (false, other),
-        };
+        let (install_path, folder_name, explicit_install_folder, extra_install_folder) =
+            match app.install_folder {
+                Some(dir) => {
+                    let folder_name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                    match dir.into_os_string().into_string() {
+                        Ok(install_path) => {
+                            let explicit = !install_path.is_empty();
+                            let extra = (!explicit).then(|| PathBuf::from(&install_path));
+                            (install_path, folder_name, explicit, extra)
+                        }
+                        Err(os) => (
+                            os.to_string_lossy().into_owned(),
+                            folder_name,
+                            false,
+                            Some(PathBuf::from(os)),
+                        ),
+                    }
+                }
+                None => match app.executable.as_deref().and_then(default_install_dir) {
+                    Some(dir) => {
+                        let folder_name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                        (path_into_string_lossy(dir), folder_name, false, None)
+                    }
+                    None => (String::new(), None, false, None),
+                },
+            };
         let (cover, cover_art_raw) = match app.cover_art {
             Some(raw) => {
-                let converted = art_url(&raw);
-                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
-                (Some(converted), keep_raw)
+                let (c, r) = art_url_and_raw(raw);
+                (Some(c), r)
             }
             None => (None, None),
         };
         let (background, background_art_raw) = match app.background_art {
             Some(raw) => {
-                let converted = art_url(&raw);
-                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
-                (Some(converted), keep_raw)
+                let (c, r) = art_url_and_raw(raw);
+                (Some(c), r)
             }
             None => (None, None),
         };
         let (icon, icon_art_raw) = match app.icon_art {
             Some(raw) => {
-                let converted = art_url(&raw);
-                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
-                (Some(converted), keep_raw)
+                let (c, r) = art_url_and_raw(raw);
+                (Some(c), r)
             }
             None => (None, None),
         };
-        let folder_name = install_dir
-            .as_deref()
-            .and_then(Path::file_name)
-            .map(|n| n.to_string_lossy().into_owned());
         let executable = app
             .executable
-            .as_deref()
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(path_into_string_lossy)
             .unwrap_or_default();
         let game = GameInfo {
             runner: Some(Runner::Sideload),
@@ -504,7 +567,6 @@ impl StoredApp {
         }
         .finalize();
         let extras = AppExtras {
-            explicit_install_folder,
             install_folder: extra_install_folder,
             launcher_args: app.launcher_args,
             launch_link: app.launch_link,
@@ -514,11 +576,20 @@ impl StoredApp {
             background_art_raw,
             icon_art_raw,
         };
-        (game, (!extras.is_empty()).then_some(extras))
+        (
+            game,
+            explicit_install_folder,
+            (!extras.is_empty()).then(|| Box::new(extras)),
+        )
     }
 
-    /// Reconstruct a [`StoredApp`] losslessly from its [`GameInfo`] and optional [`AppExtras`].
-    pub(crate) fn from_game_info(game: &GameInfo, extras: Option<&AppExtras>) -> Self {
+    /// Reconstruct a [`StoredApp`] losslessly from its [`GameInfo`], explicit
+    /// install-folder flag, and optional [`AppExtras`].
+    pub(crate) fn from_game_info(
+        game: &GameInfo,
+        explicit_install_folder: bool,
+        extras: Option<&AppExtras>,
+    ) -> Self {
         let install = game.install.as_ref();
         let platform = install
             .map(|i| i.platform)
@@ -529,17 +600,13 @@ impl StoredApp {
             .map(|i| i.executable.as_str())
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
-        let install_folder = extras.and_then(|e| {
-            if let Some(dir) = &e.install_folder {
-                Some(dir.clone())
-            } else if e.explicit_install_folder {
+        let install_folder = extras.and_then(|e| e.install_folder.clone()).or_else(|| {
+            explicit_install_folder.then(|| {
                 install
                     .map(|i| i.install_path.as_str())
                     .filter(|s| !s.is_empty())
                     .map(PathBuf::from)
-            } else {
-                None
-            }
+            })?
         });
         let cover_art = extras
             .and_then(|e| e.cover_art_raw.clone())
@@ -589,14 +656,9 @@ impl StoredApp {
 
 /// Art reference as a URL: local paths become `file://` URLs, everything
 /// else is kept.
+#[cfg(test)]
 pub(crate) fn art_url(value: &str) -> String {
-    let path = expand_home(value);
-    if path.is_absolute()
-        && let Ok(url) = url::Url::from_file_path(&path)
-    {
-        return url.to_string();
-    }
-    value.to_string()
+    art_url_and_raw(value.to_string()).0
 }
 
 /// Complete and validate a web app address (`example.com` → `https://example.com/`).
