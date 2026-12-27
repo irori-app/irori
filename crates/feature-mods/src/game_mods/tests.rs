@@ -668,21 +668,21 @@ fn mod_store_lists_recomp_games_and_renders_loader_hints(cx: &mut TestAppContext
             s.select_game_offline_for_test(soh_id.clone(), window, cx);
         });
     });
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         draw_visual(&mut vcx);
         let loaded = vcx.update(|_, cx| {
-            section
-                .read(cx)
-                .recomp_hint_for_test()
-                .is_some_and(|h| h.loader == RecompLoaderKind::OtrO2r)
+            let s = section.read(cx);
+            s.has_mods_view_for_test()
+                && s.recomp_hint_for_test()
+                    .is_some_and(|h| h.loader == RecompLoaderKind::OtrO2r)
         });
         if loaded {
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "shipwright recomp hint timed out"
+            "shipwright recomp hint or installed view timed out"
         );
         settle();
     }

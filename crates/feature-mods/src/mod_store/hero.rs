@@ -604,6 +604,11 @@ impl ModStoreSection {
     }
 
     #[cfg(test)]
+    pub(crate) fn has_mods_view_for_test(&self) -> bool {
+        self.mods_view.is_some()
+    }
+
+    #[cfg(test)]
     pub(crate) fn game_ids_for_test(&self) -> Vec<irori_core::GameId> {
         self.games.iter().map(|g| g.id()).collect()
     }
