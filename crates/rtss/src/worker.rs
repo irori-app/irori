@@ -1,4 +1,5 @@
-//! Background telemetry, edge-triggered hotkey, and OSD push loop for RTSS.
+//! Background telemetry, edge-triggered hotkey, and `RTSSSharedMemoryV2` OSD
+//! slot push loop for external, user-managed RTSS.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -15,11 +16,10 @@ use irori_runtime::hud::rtss_osd::{
 use parking_lot::Mutex;
 
 use super::hardware_windows::WindowsHudEnv;
-use super::helpers::{build_live_props, flush_benchmark_csv};
+use super::helpers::flush_benchmark_csv;
 use super::hotkeys::{HotkeyEdgeTracker, RtssHotkeyAction, RtssHotkeyBindings};
 use super::shared_memory::{
-    RtssAccessState, apply_live_profile_via_hooks, clear_osd_slot, foreground_window_pid,
-    read_active_app_entry, write_osd_slot,
+    RtssAccessState, clear_osd_slot, foreground_window_pid, read_active_app_entry, write_osd_slot,
 };
 use super::telemetry::WindowsTelemetryCollector;
 use super::{BenchmarkSession, RtssRuntimeInner};
@@ -30,8 +30,6 @@ const STATS_WARMUP: Duration = Duration::from_secs(3);
 struct LoopSessionSnapshot {
     sess: super::ActiveGameSession,
     theme_colors: Option<irori_core::ThemeHudColors>,
-    rtss_dir: Option<std::path::PathBuf>,
-    prev_vp: (u32, u32),
     toggle_log: bool,
     visibility_changed: bool,
 }
@@ -80,8 +78,6 @@ fn take_session_snapshot(
     Some(LoopSessionSnapshot {
         sess,
         theme_colors: st.theme_colors.clone(),
-        rtss_dir: st.active_rtss_dir.clone(),
-        prev_vp: st.last_viewport,
         toggle_log,
         visibility_changed,
     })
@@ -121,7 +117,9 @@ fn push_osd_frame(
         clear_osd_slot(IRORI_RTSS_SLOT_OWNER);
     } else {
         let formatted = format_rtss_osd(&sess.profile, sample, theme_colors);
-        match write_osd_slot(IRORI_RTSS_SLOT_OWNER, &formatted) {
+        let access = write_osd_slot(IRORI_RTSS_SLOT_OWNER, &formatted);
+        inner.lock().last_access = access;
+        match access {
             RtssAccessState::ElevationBlocked => {
                 inner.lock().elevation_blocked = true;
                 *was_rtss_down = false;
@@ -135,6 +133,7 @@ fn push_osd_frame(
                 }
             }
             RtssAccessState::Connected => {
+                inner.lock().elevation_blocked = false;
                 if *was_rtss_down {
                     tracing::info!("RTSSSharedMemoryV2 reconnected");
                     *was_rtss_down = false;
@@ -166,8 +165,6 @@ pub(super) fn telemetry_loop(
         let Some(LoopSessionSnapshot {
             sess,
             theme_colors,
-            rtss_dir,
-            prev_vp,
             toggle_log,
             visibility_changed,
         }) = take_session_snapshot(&inner, fg_pid)
@@ -180,19 +177,6 @@ pub(super) fn telemetry_loop(
                 clear_osd_slot(IRORI_RTSS_SLOT_OWNER);
             } else {
                 last_osd_push = Instant::now() - Duration::from_secs(10);
-            }
-            if let Some(ref dir) = rtss_dir {
-                let props = build_live_props(
-                    &sess.profile,
-                    theme_colors.as_ref(),
-                    sess.fps_limit,
-                    sess.limiter,
-                    sess.hidden,
-                    prev_vp,
-                );
-                if !apply_live_profile_via_hooks(dir, props) {
-                    tracing::debug!("RTSS hooks unavailable on visibility toggle");
-                }
             }
         }
 
@@ -281,27 +265,6 @@ pub(super) fn telemetry_loop(
                     frametimes.pop_front();
                 }
                 frametimes.push_back(tel.frametime_ms);
-            }
-
-            // Update dynamic center anchor when game viewport changes.
-            if tel.resolution_w > 0
-                && tel.resolution_h > 0
-                && (tel.resolution_w, tel.resolution_h) != prev_vp
-            {
-                inner.lock().last_viewport = (tel.resolution_w, tel.resolution_h);
-                if let Some(ref dir) = rtss_dir {
-                    let props = build_live_props(
-                        &sess.profile,
-                        theme_colors.as_ref(),
-                        sess.fps_limit,
-                        sess.limiter,
-                        sess.hidden,
-                        (tel.resolution_w, tel.resolution_h),
-                    );
-                    if !apply_live_profile_via_hooks(dir, props) {
-                        tracing::debug!("RTSS hooks unavailable on viewport update");
-                    }
-                }
             }
         }
 

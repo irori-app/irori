@@ -39,6 +39,9 @@ impl SteamPort for FakeSteamPort {
     async fn set_launch_options(&self, _: &str, _: Option<String>) -> Result<()> {
         Ok(())
     }
+    fn steam_library_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
         Ok(SteamGuideOverlayState {
             available: true,

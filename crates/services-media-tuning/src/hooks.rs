@@ -135,7 +135,7 @@ impl LaunchHook for MediaTuningLaunchHook {
     }
 
     fn on_session_pid(&self, backend: &Backend, id: &GameId, pid: u32) {
-        Svc(backend.clone()).rtss().set_session_pid(id, pid);
+        Svc(backend.clone()).on_rtss_session_pid(id, pid);
     }
 
     fn on_session_started(
@@ -233,8 +233,7 @@ impl TuningSyncHook for MediaTuningSyncHook {
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
-        let svc = Svc(backend.clone());
-        let rtss = svc.rtss();
+        let rtss = Svc(backend.clone()).rtss();
         let app = app.clone();
         backend
             .spawn_blocking(move || {
@@ -242,7 +241,6 @@ impl TuningSyncHook for MediaTuningSyncHook {
             })
             .await
             .context("synchronizing global RTSS HUD settings")?;
-        svc.ensure_rtss_started_mid_game().await;
         Ok(())
     }
 
@@ -254,8 +252,7 @@ impl TuningSyncHook for MediaTuningSyncHook {
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
-        let svc = Svc(backend.clone());
-        let rtss = svc.rtss();
+        let rtss = Svc(backend.clone()).rtss();
         let target_id = id.clone();
         let prof = profile.clone();
         backend
@@ -264,7 +261,6 @@ impl TuningSyncHook for MediaTuningSyncHook {
             })
             .await
             .context("synchronizing per-game RTSS HUD settings")?;
-        svc.ensure_rtss_started_mid_game().await;
         Ok(())
     }
 
@@ -339,17 +335,13 @@ pub fn register(backend: &Backend) {
     let svc = Svc(backend.clone());
     #[cfg(feature = "steam-controller")]
     let _steam_controller = svc.steam_controller();
-    let rtss = svc.rtss();
+    let _rtss = svc.rtss();
     let _sunshine = svc.sunshine();
     let _replay = svc.replay_state();
     backend.register_launch_hook(Arc::new(MediaTuningLaunchHook));
     backend.register_periodic_task(Arc::new(MediaTuningPeriodicTask));
     backend.register_tuning_sync_hook(Arc::new(MediaTuningSyncHook));
 
-    if !backend.is_isolated() && cfg!(windows) {
-        rtss.reconcile_on_startup();
-        svc.spawn_rtss_auto_update_if_due();
-    }
     if !backend.is_isolated() && cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         svc.spawn_frame_gen_auto_updates_if_due();
     }

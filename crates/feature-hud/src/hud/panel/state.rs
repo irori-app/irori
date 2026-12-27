@@ -311,9 +311,9 @@ impl HudPanel {
         }
     }
 
-    /// Whether a live HUD preview test or RTSS operation is active.
+    /// Whether a live HUD preview test is active.
     pub(crate) fn has_active_work(&self, cx: &App) -> bool {
-        self.preview.read(cx).has_active_work() || self.rtss.has_active_work()
+        self.preview.read(cx).has_active_work()
     }
 
     fn individual_color(&self, slot: ColorSlot) -> Option<&'static str> {

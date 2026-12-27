@@ -49,9 +49,6 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
         (SettingsSection::PerformanceHud, "appearance") => {
             return Some("settings.hud.tab.appearance");
         }
-        (SettingsSection::PerformanceHud, "rtss") => {
-            return Some("settings.hud.tab.rtss");
-        }
         _ => {}
     }
     let tabs: &[SubTab] = match section {
@@ -325,14 +322,6 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "settings.hud.tab.appearance",
         "fps overlay mangohud rtss appearance colors palette opacity alpha font size corners hardware",
     );
-    if irori_core::HudBackend::current() == irori_core::HudBackend::Rtss {
-        push(
-            "hud/rtss",
-            SettingsSection::PerformanceHud,
-            "settings.hud.tab.rtss",
-            "rtss rivatuner overlay fps cap limiter stealth detection install update windows",
-        );
-    }
     push(
         "storage/cleanup",
         SettingsSection::Storage,

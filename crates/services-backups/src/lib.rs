@@ -49,7 +49,7 @@ pub use prefix_backup::*;
 pub use prefix_snapshots::PrefixSnapshot;
 pub use removed_games::{
     RemovalReport, RemovedEntry, RemovedGamesServiceExt, has_removed_games, parse_removed_keys,
-    removed_entries,
+    removed_entries, store_display_name,
 };
 pub use save_snapshots::SaveSnapshot;
 pub use sync::copies::{CopyKind, CopyReport, CopySize, CopyStatus};

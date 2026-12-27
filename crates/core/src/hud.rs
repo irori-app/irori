@@ -7,10 +7,7 @@
 //! `target_os`.
 
 pub mod rtss;
-pub use rtss::{
-    RtssDetectionLevel, RtssFramePacing, RtssLimiterOptions, RtssLocalState, RtssSessionMarker,
-    RtssSettings, RtssSource, is_newer_version, parse_rtss_version,
-};
+pub use rtss::{RtssFramePacing, RtssLimiterOptions, RtssLocalState, RtssSettings};
 
 use serde::{Deserialize, Serialize};
 

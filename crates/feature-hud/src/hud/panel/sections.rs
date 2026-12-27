@@ -440,14 +440,10 @@ impl HudPanel {
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let show_rtss_tab =
-            self.backend == HudBackend::Rtss && matches!(self.scope, HudPanelScope::Global);
         let selected = match self.active_tab {
             HudTab::Metrics => 0,
             HudTab::Layout => 1,
             HudTab::Appearance => 2,
-            HudTab::Rtss if show_rtss_tab => 3,
-            HudTab::Rtss => 0,
         };
         let total = self
             .visible_counts(cx)
@@ -463,14 +459,10 @@ impl HudPanel {
             tabs = tabs
                 .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette));
         }
-        if show_rtss_tab {
-            tabs = tabs.child(CapsuleTab::new(t("settings.hud.tab.rtss")).icon(IconName::Wrench));
-        }
-        let tabs = tabs.on_click(cx.listener(move |this, ix: &usize, _, cx| {
+        let tabs = tabs.on_click(cx.listener(|this, ix: &usize, _, cx| {
             let next = match ix {
                 1 => HudTab::Layout,
                 2 => HudTab::Appearance,
-                3 if show_rtss_tab => HudTab::Rtss,
                 _ => HudTab::Metrics,
             };
             if next != HudTab::Appearance {

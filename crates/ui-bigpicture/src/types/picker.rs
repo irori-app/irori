@@ -353,11 +353,7 @@ pub fn perf_row_icon(row: &PerfRow) -> IconName {
         PerfRow::SteamApply => IconName::RefreshCw,
         PerfRow::HudEnabled | PerfRow::MetricFps | PerfRow::MetricFps1Low => IconName::Gauge,
         PerfRow::MetricFrametimeGraph => IconName::ChartColumn,
-        PerfRow::FpsLimit
-        | PerfRow::FpsLimitMethod
-        | PerfRow::RtssFramePacing
-        | PerfRow::RtssMaxPrecision
-        | PerfRow::BgFpsCap => IconName::Timer,
+        PerfRow::FpsLimit | PerfRow::FpsLimitMethod | PerfRow::BgFpsCap => IconName::Timer,
         PerfRow::Vsync => IconName::RefreshCw,
         PerfRow::MetricGpu => IconName::Gpu,
         PerfRow::MetricCpu => IconName::Cpu,
@@ -388,10 +384,8 @@ pub fn perf_row_icon(row: &PerfRow) -> IconName {
         | PerfRow::OptiFgInput
         | PerfRow::OptiFgOutput
         | PerfRow::OptiMlfgRdna3 => IconName::Layers,
-        PerfRow::RtssInstall
-        | PerfRow::FgInstall(_)
-        | PerfRow::ShaderPack(_)
-        | PerfRow::OptiInstall => IconName::Download,
+        PerfRow::RtssStatus => IconName::Activity,
+        PerfRow::FgInstall(_) | PerfRow::ShaderPack(_) | PerfRow::OptiInstall => IconName::Download,
         PerfRow::VkBasaltEnabled
         | PerfRow::VkCas
         | PerfRow::VkFxaa

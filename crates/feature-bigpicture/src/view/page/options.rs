@@ -142,8 +142,8 @@ pub(super) fn options_perf_section(
             {
                 Some(t("bigpicture.perf.tab.system"))
             }
-            PerfRow::RtssInstall | PerfRow::HudEnabled
-                if !matches!(prev, Some(PerfRow::RtssInstall)) =>
+            PerfRow::RtssStatus | PerfRow::HudEnabled
+                if !matches!(prev, Some(PerfRow::RtssStatus)) =>
             {
                 Some(t("bigpicture.options.section.overlay"))
             }

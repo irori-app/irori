@@ -2,16 +2,20 @@
 
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, IntoElement, ParentElement as _, Styled as _, Window, div};
-use irori_core::GameId;
+use irori_core::{GameId, RemoveArgs};
+use irori_services_backups::RemovedGamesServiceExt as _;
 use irori_ui::backend;
 use irori_ui::components::{
-    CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
+    CapsuleBtn, ConfirmModalSpec, ModalShellSpec, close_modal_button, modal_footer,
+    open_confirm_modal, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::nav::{Route, navigate};
 
-use super::title_of;
+use super::{run_reporting, title_of};
 
 /// Ask how to stop a running install: keep the partial download (resumable)
 /// or delete it.
@@ -54,4 +58,68 @@ pub fn open_cancel_download_dialog(id: GameId, window: &mut Window, cx: &mut App
         )
     });
     open_modal_shell(spec, body, Some(footer), window, cx);
+}
+
+/// Confirm removing a RomM or store game from the library without uninstalling
+/// files on disk.
+pub fn open_remove_from_library_dialog(id: GameId, window: &mut Window, cx: &mut App) {
+    let Some(game) = backend(cx).game(&id) else {
+        return;
+    };
+    let title = game.title.clone();
+    let romm = crate::is_romm_game(&id);
+    let spec = if romm {
+        ConfirmModalSpec::new(
+            "remove-romm",
+            IconName::Trash,
+            t_args("game.romm.remove_title", &[("title", &title)]),
+            t("game.romm.remove_description"),
+            t("game.common.cancel"),
+            t("game.romm.remove_confirm"),
+        )
+    } else {
+        let store = backend(cx)
+            .stores_registry()
+            .descriptor(&id.runner)
+            .map(|d| d.display_name)
+            .unwrap_or_else(|| id.runner.store_name().to_string());
+        ConfirmModalSpec::new(
+            "remove-store-game",
+            IconName::ListX,
+            t_args("game.store_remove.title", &[("title", &title)]),
+            t_args("game.store_remove.description", &[("store", &store)]),
+            t("game.common.cancel"),
+            t("game.store_remove.confirm"),
+        )
+    }
+    .danger(true);
+    let failure = if romm {
+        t_args("game.romm.remove_failed", &[("title", &title)])
+    } else {
+        t_args("game.store_remove.failed", &[("title", &title)])
+    };
+    open_confirm_modal(
+        spec,
+        Rc::new(move |window, cx| {
+            let (b, id) = (backend(cx), id.clone());
+            let removal = async move {
+                if romm {
+                    let args = RemoveArgs {
+                        delete_files: false,
+                        ..Default::default()
+                    };
+                    return b.uninstall(&id, args).await;
+                }
+                let report = b.remove_from_library(std::slice::from_ref(&id));
+                anyhow::ensure!(report.removed == 1, "{report:?}");
+                Ok(())
+            };
+            run_reporting(window, cx, failure.clone(), removal, |_, _, cx| {
+                navigate(Route::Library, cx)
+            })
+            .detach();
+        }),
+        window,
+        cx,
+    );
 }

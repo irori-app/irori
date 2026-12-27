@@ -639,56 +639,119 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     });
     let hud_on = cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_enabled);
     if !hud_on {
+        let hud_ix = cx.read(|cx| {
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio_rows(cx)
+                .iter()
+                .position(|r| *r == PerfRow::HudEnabled)
+                .expect("HudEnabled row present on Hud tab")
+        });
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = hud_ix;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
         cx.dispatch_action(handle, gamepad::Confirm);
     }
     wait_for(cx, |cx| view.read(cx).perf_snapshot(cx).hud_enabled);
     draw_window(cx, handle);
 
-    // Stepper/Choice picker: select FpsLimit row -> Confirm opens PerfChoice -> pick next -> apply.
-    let fps_ix = cx.read(|cx| {
-        view.read(cx)
-            .tuning_view()
-            .read(cx)
-            .perf_studio_rows(cx)
+    // Stepper/Choice picker: select FpsLimit (Linux/macOS) or HudOrientation
+    // (Windows, where Irori does not mutate external RTSS profiles for FPS
+    // limits) -> Confirm opens PerfChoice -> pick next -> apply.
+    if cfg!(target_os = "windows") {
+        let rows = cx.read(|cx| view.read(cx).tuning_view().read(cx).perf_studio_rows(cx));
+        assert!(rows.contains(&PerfRow::RtssStatus));
+        assert!(!rows.contains(&PerfRow::FpsLimit));
+        let initial_orientation =
+            cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_profile.orientation);
+        let orient_ix = rows
             .iter()
-            .position(|r| *r == PerfRow::FpsLimit)
-            .expect("FpsLimit row present")
-    });
-    view.update(cx, |v, cx| {
-        v.tuning_view().update(cx, |t, cx| {
-            if let Some(st) = t.perf_studio.as_mut() {
-                st.ix = fps_ix;
-            }
+            .position(|r| *r == PerfRow::HudOrientation)
+            .expect("HudOrientation row present");
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = orient_ix;
+                }
+                cx.notify();
+            });
             cx.notify();
         });
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Confirm);
-    draw_window(cx, handle);
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
-        assert!(matches!(
+        cx.dispatch_action(handle, gamepad::Confirm);
+        draw_window(cx, handle);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert!(matches!(
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| &p.kind),
+                Some(PickerKind::PerfChoice {
+                    row: PerfChoiceRow::HudOrientation
+                })
+            ));
+        });
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+        wait_for(cx, |cx| {
+            view.read(cx).perf_snapshot(cx).hud_profile.orientation != initial_orientation
+        });
+    } else {
+        let fps_ix = cx.read(|cx| {
             view.read(cx)
                 .tuning_view()
                 .read(cx)
-                .picker
-                .as_ref()
-                .map(|p| &p.kind),
-            Some(PickerKind::PerfChoice {
-                row: PerfChoiceRow::FpsLimit
-            })
-        ));
-    });
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
-    wait_for(cx, |cx| {
-        view.read(cx)
-            .perf_snapshot(cx)
-            .hud_profile
-            .fps_limit
-            .is_some()
-    });
+                .perf_studio_rows(cx)
+                .iter()
+                .position(|r| *r == PerfRow::FpsLimit)
+                .expect("FpsLimit row present")
+        });
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = fps_ix;
+                }
+                cx.notify();
+            });
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        draw_window(cx, handle);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert!(matches!(
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| &p.kind),
+                Some(PickerKind::PerfChoice {
+                    row: PerfChoiceRow::FpsLimit
+                })
+            ));
+        });
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+        wait_for(cx, |cx| {
+            view.read(cx)
+                .perf_snapshot(cx)
+                .hud_profile
+                .fps_limit
+                .is_some()
+        });
+    }
 
     // Slider modal: open FontScale slider, step coarse (+5 / -5) and fine (+1 / -1), then Confirm.
     let initial_font_scale =

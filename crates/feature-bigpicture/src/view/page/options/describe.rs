@@ -273,7 +273,9 @@ impl BigPictureView {
                 badge: Some((label, installed)),
             },
         };
-        let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
+        let subtitle = if matches!(perf_row, PerfRow::RtssStatus) {
+            page_snap.as_ref().and_then(|s| s.rtss_status_desc.clone())
+        } else if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
             if page_snap
                 .as_ref()
                 .is_some_and(|s| s.snap.gamescope.is_enabled())

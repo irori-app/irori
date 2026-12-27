@@ -18,7 +18,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | `Route::WinePrefix` | `irori://wine-prefix/<path>` | None | `PrefixDetailView` (`crates/feature-wine/src/wine/prefix_detail.rs`) | `irori-wine` | Per-prefix detail page (games, tools, prefix-level settings, Wine tools, linked folders, backups); backed by `crates/services-prefixes`. |
 | `Route::Emulators` | `irori://emulators` | `Ctrl+7` | `SettingsView` (`emulators` section) | `irori-settings` | Opens inside `SettingsView` (`crates/feature-settings/src/view.rs`); backed by `crates/engines`. |
 | `Route::Stats` | `irori://stats` | `Ctrl+6` | `StatsView` (`crates/feature-stats/src/stats/mod.rs`) | `irori-stats` | Optional (`feature-stats` default-on); rebuilt on each visit for fresh totals. |
-| `Route::YearInReview` | `irori://stats/year[/<year>]` | None | `YearReviewView` (`crates/feature-stats/src/stats/year_view.rs`) | `irori-stats` | Optional (`feature-stats` default-on); rebuilt on each visit. `None` opens the default review year. |
+| `Route::YearInReview` | `irori://stats/year[/<year>]` | None | `YearReviewView` (`crates/feature-stats/src/stats/year/view.rs`) | `irori-stats` | Optional (`feature-stats` default-on); rebuilt on each visit. `None` opens the default review year. |
 | `Route::BigPicture` | `irori://bigpicture`, `irori://console` | `Ctrl+Shift+B` | `BigPictureView` (`crates/feature-bigpicture/src/view/mod.rs`) | `irori-bigpicture` | Rebuilt on each visit; auto-entered on `gamescope` or `SteamGamepadUI=1` (`crates/core/src/platform.rs`). |
 | `Route::Onboarding` | None | None | `OnboardingView` (`crates/feature-onboarding/src/onboarding/mod.rs`) | `irori-onboarding` | First-run welcome and setup flow; rebuilt per visit. |
 

@@ -546,7 +546,7 @@ pub fn visible_frame_gen_methods(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PerfRow {
     SteamApply,
-    RtssInstall,
+    RtssStatus,
     HudEnabled,
     HudPreset,
     HudPosition,
@@ -554,8 +554,6 @@ pub enum PerfRow {
     HudOrientation,
     FpsLimit,
     FpsLimitMethod,
-    RtssFramePacing,
-    RtssMaxPrecision,
     Vsync,
     FontScale,
     BgAlpha,
