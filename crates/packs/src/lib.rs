@@ -469,7 +469,7 @@ impl PacksService {
     /// Resolve one slot without reading unrelated manifests. Never join an
     /// unchecked ID to a filesystem path, even for locally saved preferences.
     pub fn get_installed(&self, id: &str) -> Option<InstalledPack> {
-        if !is_valid_hub_pack_id(id) || !self.has_real_root() {
+        if !is_valid_pack_id(id) || !self.has_real_root() {
             return None;
         }
         Self::read_installed(self.packs_root.join(id))
@@ -535,7 +535,15 @@ impl PacksService {
                 Some(dir_name),
                 discovered.as_ref(),
             );
-            manifest.validate_for_profile(ValidationProfile::HubStrict)?;
+            // The v1 installer allowed single-segment IDs. Validate these
+            // existing records without generating draft IDs or versions.
+            // New archives still go through HubStrict.
+            let profile = if manifest.manifest_version == PACK_MANIFEST_VERSION_V1 {
+                ValidationProfile::LocalDraft
+            } else {
+                ValidationProfile::HubStrict
+            };
+            manifest.validate_for_profile(profile)?;
             Ok(manifest)
         })();
         match parse_res {
