@@ -323,11 +323,36 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
                 side: OverlaySide::Right,
                 physical_keyboard: false,
                 x11_window: None,
+                metrics: metrics::DisplayMetrics::initial(cx),
             },
             cx,
         );
         assert!(is_open(cx));
     });
+
+    #[cfg(target_os = "linux")]
+    {
+        handle
+            .update(cx, |drawer, _, _| {
+                drawer.stack.move_focus(1, 3);
+                drawer.osk_text = "draft".into();
+            })
+            .unwrap();
+        cx.simulate_display_added(2.into(), None);
+        cx.simulate_window_scale_factor_change(handle.into(), 1.5);
+        cx.simulate_display_removed(2.into());
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let open = cx.global::<DrawerGlobal>().open.as_ref().unwrap();
+            assert_eq!(open.window, handle.into());
+            assert_eq!(open.meta.metrics.scale_factor, 1.5);
+            assert_eq!(open.meta.side, OverlaySide::Right);
+            assert_eq!(open.view.read(cx).stack.focused_row(), 1);
+            assert_eq!(open.view.read(cx).osk_text, "draft");
+            assert!(Rc::ptr_eq(&open.lease, &lease));
+            assert!(router.is_active());
+        });
+    }
 
     // Simulate compositor closing the LayerShell surface externally.
     cx.update_window(handle.into(), |_, window, _| {
@@ -353,9 +378,12 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
 fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut TestAppContext) {
     use gpui_kit::WindowKind;
     use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer};
-    let opts = cx
-        .read(|cx| wayland_drawer_options(OverlaySide::Right, false, cx))
-        .expect("options built");
+    let metrics = metrics::DisplayMetrics {
+        id: Some(2.into()),
+        ..cx.read(metrics::DisplayMetrics::initial)
+    };
+    let opts = wayland_drawer_options(OverlaySide::Right, false, metrics);
+    assert_eq!(opts.display_id, metrics.id);
     assert!(!opts.focus, "must not steal focus by default");
     match opts.kind {
         WindowKind::LayerShell(ls) => {
@@ -367,9 +395,7 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         other => panic!("expected LayerShell, got {other:?}"),
     }
 
-    let on_demand = cx
-        .read(|cx| wayland_drawer_options(OverlaySide::Left, true, cx))
-        .expect("on-demand options built");
+    let on_demand = wayland_drawer_options(OverlaySide::Left, true, metrics);
     assert!(on_demand.focus);
     match on_demand.kind {
         WindowKind::LayerShell(ls) => {
@@ -380,9 +406,8 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         other => panic!("expected LayerShell, got {other:?}"),
     }
 
-    let x11_opts = cx
-        .read(|cx| surface::x11_drawer_options(OverlaySide::Right, false, cx))
-        .expect("X11 options built");
+    let x11_opts = surface::x11_drawer_options(OverlaySide::Right, false, metrics);
+    assert_eq!(x11_opts.display_id, None);
     assert!(!x11_opts.focus);
     assert!(matches!(x11_opts.kind, WindowKind::PopUp));
 }

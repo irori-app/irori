@@ -8,6 +8,15 @@ pub use irori_platform::game_window::*;
 
 use crate::Backend;
 
+impl GameWindowSource for Backend {
+    fn window_process(&self, id: &GameId) -> Option<crate::audio::GameProcess> {
+        if self.isolated {
+            return None;
+        }
+        self.game_process(id)
+    }
+}
+
 impl Backend {
     /// Bring the running game `id`'s window to the front. Fails when the
     /// game isn't running or the desktop refused.

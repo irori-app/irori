@@ -31,9 +31,11 @@ which.workspace = true
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "inhibit", "network_monitor", "screenshot"] }
 # Active-monitor screenshots on KDE Plasma (`org.kde.KWin.ScreenShot2`).
 zbus = { version = "5", default-features = false, features = ["async-io"] }
+# Wait on x11rb's descriptor using the same reactor as the portal.
+async-io = "2"
 # Global shortcut key grabs on X11 sessions without the portal (`XGrabKey`),
-# plus XTest key injection for the in-game OSK; pure-Rust connection, no libxcb.
-x11rb = { version = "0.13.1", default-features = false, features = ["xtest"] }
+# XTest key injection for the OSK and RandR outputs for the in-game drawer.
+x11rb = { version = "0.13.1", default-features = false, features = ["xtest", "randr"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

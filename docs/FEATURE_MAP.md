@@ -44,6 +44,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Pure UI primitives | `crates/ui-kit/src/lib.rs` | Backend-free GPUI controls, `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, and `tooltip` (`gpui-kit` only; re-exported by `irori-ui`). |
 | Shared UI components | `crates/ui/src/components/mod.rs` | Domain-aware components (logos, covers, backdrops, dialogs) plus re-exports of `irori-ui-kit` (`UiColors` in `crates/ui/src/theme.rs`). |
 | Sign-in helper | `crates/sign-in/src/main.rs` | Standalone Wry/Tao OAuth and web-session helper (Microsoft, Battle.net, Game Jolt, PSN, store windows; separate process on Linux to keep WebKitGTK out of `irori`). |
+| In-game Quick Access | `crates/feature-bp-overlay/src/overlay/drawer.rs` | Linux follows the running game's monitor using X11 RandR 1.5 or logical window geometry where Hyprland, Sway or KWin expose it. Ambiguous windows use the drawer's output, then the primary. With neither available, Wayland chooses. A forced compositor close releases input. |
 | Linux gaming session | `crates/session/src/main.rs` | Standalone Wayland session launcher (`kwin_wayland`, `sway`, `gamescope`). |
 
 ## Global Keyboard Shortcuts

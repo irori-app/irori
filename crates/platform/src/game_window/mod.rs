@@ -30,6 +30,20 @@ use anyhow::Result;
 use serde_json::Value;
 
 #[cfg(target_os = "linux")]
+mod monitor;
+#[cfg(target_os = "linux")]
+pub use monitor::{watch_wayland_game, watch_x11_popup};
+
+/// Supply the current launch of just the requested game. Resolve this off
+/// the UI thread since a launcher handoff can involve a process lookup.
+pub trait GameWindowSource {
+    fn window_process(&self, id: &irori_core::GameId) -> Option<crate::audio::GameProcess>;
+}
+
+mod geometry;
+pub use geometry::WindowRect;
+
+#[cfg(target_os = "linux")]
 mod open_linux;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
