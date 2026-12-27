@@ -1,7 +1,11 @@
 //! Holding the controllers from the game while the in-game overlay is open.
 //!
-//! On Linux each controller's event device is opened again and grabbed
-//! (`EVIOCGRAB`): while grabbed, only that file sees the device's events, so
+//! In-game Guide capture uses `EVIOCGRAB` on the existing gilrs queue.
+//! The router hands that grab to a drawer or OSK lease, so the original
+//! reader keeps the same mapping, timestamp, chords and release edges.
+//!
+//! For other controllers Linux opens and grabs each event device again.
+//! While grabbed, only that file sees the device's events, so
 //! neither the game nor gilrs gets the overlay's presses. A thread of its
 //! own reads the grabbed devices ([`super::evdev::RawPad`]) and sends what
 //! they press down the reader's channel, so the overlay is driven exactly as
@@ -22,6 +26,12 @@
     expect(unsafe_code, reason = "Linux evdev ioctl, pipe2, and poll FFI")
 )]
 
+#[cfg(target_os = "linux")]
+pub(crate) mod guide;
+#[cfg(target_os = "linux")]
+pub(crate) mod guide_file;
+#[cfg(target_os = "linux")]
+pub use guide::GuideDispatch;
 mod router;
 
 pub use router::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
@@ -56,17 +66,10 @@ impl Grab {
             return None;
         }
         let (read, write) = linux::pipe()?;
-        shared
-            .focus_changes
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let spawned = std::thread::Builder::new()
             .name("irori-overlay-grab".into())
             .spawn(move || {
-                let finish = shared.clone();
                 linux::run(devices, read, shared, tx);
-                finish
-                    .focus_changes
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             });
         match spawned {
             Ok(_) => Some(Self { stop: Some(write) }),
@@ -120,12 +123,12 @@ mod linux {
 
     /// `EVIOCGRAB`, `_IOW('E', 0x90, int)`, in the generic ioctl encoding
     /// of x86-64 and arm64, the architectures Irori ships for.
-    const EVIOCGRAB: u64 = 0x4004_4590;
+    pub(super) const EVIOCGRAB: u64 = 0x4004_4590;
     const GRAB: libc::c_int = 1;
     const UNGRAB: libc::c_int = 0;
 
     /// `EVIOCGABS(axis)`, `_IOR('E', 0x40 + axis, struct input_absinfo)`.
-    fn eviocgabs(axis: u16) -> u64 {
+    pub(super) fn eviocgabs(axis: u16) -> u64 {
         let size = std::mem::size_of::<libc::input_absinfo>() as u64;
         (2 << 30) | (size << 16) | (u64::from(b'E') << 8) | (0x40 + u64::from(axis))
     }
@@ -231,6 +234,11 @@ mod linux {
         if held.is_empty() {
             return;
         }
+        // Only a confirmed worker grab can divert events from gilrs.
+        // Clear pending Select+Start on both sides of that handoff.
+        shared
+            .focus_changes
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let (initial, interval) = shared.timing();
         let mut repeater = Repeater::new(initial, interval);
         let mut guide = GuideTap::default();
@@ -370,6 +378,9 @@ mod linux {
                 break;
             }
         }
+        shared
+            .focus_changes
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         for device in &held {
             // SAFETY: EVIOCGRAB with 0 lets go of the grab on this open device.
             unsafe {

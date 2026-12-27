@@ -168,7 +168,7 @@ impl TelemetryBridge {
         *self.waker.lock() = Some(waker);
     }
 
-    fn wake_reader(&self) {
+    pub(crate) fn wake_reader(&self) {
         if let Some(waker) = self.waker.lock().as_ref() {
             waker.wake();
         }

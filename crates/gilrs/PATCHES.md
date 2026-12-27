@@ -50,6 +50,11 @@ Now:
   queued pre-start messages (such as `SetListenerPosition`) after `Message::Open`,
   and spawns the `"gilrs-ff"` worker thread on first rumble use.
 
+### Linux evdev ownership (`src/gamepad.rs`)
+
+Forward the patched `gilrs-core` Linux extension's borrowed evdev descriptor
+and dropped-report count. Irori can grab the same queue that saw Guide down.
+
 ### Cross-thread `Waker` re-export (`src/gamepad.rs`, `src/lib.rs`)
 
 - Exposed `Gilrs::waker(&self) -> Waker` (re-exporting `gilrs_core::Waker`) so

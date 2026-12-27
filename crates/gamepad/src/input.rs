@@ -456,6 +456,13 @@ impl GuideTap {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn held(&self, device: usize, now: Instant) -> bool {
+        self.pressed.iter().any(|held| {
+            held.device == device && now.saturating_duration_since(held.last) <= Self::STALE
+        })
+    }
+
     /// Forget Guide on a controller that went away.
     pub fn forget(&mut self, device: usize) {
         self.pressed.retain(|held| held.device != device);

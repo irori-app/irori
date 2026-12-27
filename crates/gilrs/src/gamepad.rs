@@ -1020,6 +1020,15 @@ impl LinuxGamepadExt for Gamepad<'_> {
     fn devpath(&self) -> &Path {
         self.inner.devpath()
     }
+
+    // Irori patch: keep the same reader queue across an in-game Guide grab.
+    fn event_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        self.inner.event_fd()
+    }
+
+    fn dropped_reports(&self) -> u64 {
+        self.inner.dropped_reports()
+    }
 }
 
 #[derive(Debug)]

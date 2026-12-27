@@ -145,7 +145,10 @@ pub fn install(cx: &mut App) {
             shared
                 .repeat_ms
                 .store(app.gamepad_repeat_delay, Ordering::Relaxed);
-            shared.set_chords(overlay_shortcuts(app));
+            let shortcuts = overlay_shortcuts(app);
+            shared.set_chords(shortcuts);
+            #[cfg(target_os = "linux")]
+            update_guide_capture(&shared, cx);
         })
         .detach();
     }
@@ -160,6 +163,21 @@ pub fn install(cx: &mut App) {
         cx,
     );
 
+    #[cfg(target_os = "linux")]
+    if let Some(models) = cx.try_global::<irori_ui::Models>() {
+        let statuses = models.statuses.clone();
+        let mut game = crate::overlay::running_game(cx);
+        update_guide_capture(&shared, cx);
+        let shared = shared.clone();
+        cx.observe(&statuses, move |_, cx| {
+            let next = crate::overlay::running_game(cx);
+            if next != game {
+                game = next;
+                update_guide_capture(&shared, cx);
+            }
+        })
+        .detach();
+    }
     #[cfg(windows)]
     watch_back_start(shared.clone(), tx.clone(), cx);
     #[cfg(not(target_os = "linux"))]
@@ -249,10 +267,45 @@ fn watch_back_start(
     cx.observe(&settings, move |_, cx| update(cx)).detach();
 }
 
+#[cfg(target_os = "linux")]
+fn guide_wanted(
+    prefs: &irori_core::settings::OverlayPrefs,
+    chords: Chords,
+    in_steam: bool,
+    running: bool,
+    focused: bool,
+) -> bool {
+    // Like dispatch_input and Chords::from_prefs, use the effective
+    // shortcuts. The legacy overlay.enabled defaults to false.
+    running
+        && !focused
+        && (prefs.effective_toggle_trigger(in_steam)
+            == irori_core::settings::OverlayToggleTrigger::Guide
+            || chords.clip.is_some()
+            || chords.screenshot.is_some()
+            || chords.moment.is_some()
+            || chords.volume.is_some()
+            || chords.osk.is_some())
+}
+
+#[cfg(target_os = "linux")]
+fn update_guide_capture(shared: &SharedConfig, cx: &App) {
+    shared.set_guide_in_game(guide_wanted(
+        &crate::overlay::prefs(cx),
+        shared.chords(),
+        irori_core::platform::in_steam_game_mode(),
+        game_running(cx),
+        cx.active_window().is_some(),
+    ));
+}
+
 /// One of Irori's windows gained or lost the focus: the reader lets go of a
 /// held Guide, whose release another program may have taken.
 fn focus_changed(cx: &App) {
     if let Some(shared) = irori_ui::gamepad::shared_config(cx) {
+        #[cfg(target_os = "linux")]
+        update_guide_capture(&shared, cx);
+        #[cfg(not(target_os = "linux"))]
         shared.focus_changes.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -362,6 +415,32 @@ fn on_message(
                 }
             });
             capture::deliver(button, kind, identity, cx);
+        }
+        #[cfg(target_os = "linux")]
+        Message::InGameGuide {
+            kind,
+            chord,
+            focus,
+            dispatch,
+        } => {
+            if !disabled
+                && !capture::is_capturing(cx)
+                && dispatch.as_ref().is_none_or(|d| d.is_current())
+                && shared_config(cx)
+                    .is_some_and(|s| s.focus_changes.load(Ordering::Acquire) == focus)
+            {
+                let action = if let Some(chord) = chord {
+                    Message::Chord(chord)
+                } else {
+                    Message::Input {
+                        input: GamepadInput::Guide,
+                        kind,
+                    }
+                };
+                // The ordinary handlers acquire the drawer/OSK lease before
+                // this dispatch guard drops, even on a very fast Guide tap.
+                on_message(action, disabled, watch, model, echoes, cx);
+            }
         }
         Message::Chord(chord) => {
             if !capture::is_capturing(cx) {
@@ -494,15 +573,11 @@ fn on_chord(chord: Chord, cx: &mut App) {
             }
         }
         Chord::Screenshot => {
-            let game = cx
-                .try_global::<irori_ui::Models>()
-                .and_then(|m| m.statuses.read(cx).playing().next().cloned());
+            let game = crate::overlay::running_game(cx);
             backend.take_screenshot(game);
         }
         Chord::MarkMoment => {
-            let game = cx
-                .try_global::<irori_ui::Models>()
-                .and_then(|m| m.statuses.read(cx).playing().next().cloned());
+            let game = crate::overlay::running_game(cx);
             if let Some(game) = game {
                 crate::overlay::mark_moment(game, cx);
             }
