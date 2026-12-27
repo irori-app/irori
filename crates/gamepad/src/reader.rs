@@ -7,6 +7,8 @@ mod events;
 #[cfg(target_os = "linux")]
 mod guide;
 mod probe;
+#[cfg(target_os = "linux")]
+pub(crate) mod steam;
 mod trigger;
 use batch::StickSampleBatch;
 use trigger::TriggerLatch;
@@ -27,7 +29,6 @@ use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 use super::input::{
     Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldTimer, PadButton,
     PadIdentity, Repeater, RightStickScroll, SelectStartChord, SteamIgnoreList, StickAxis,
-    is_ignored_device, is_steam_virtual_gamepad,
 };
 use super::telemetry::{CIRCULARITY_SECTORS, LivePadSnapshot, PollingRateMeter, TelemetryBridge};
 use super::{Battery, ControllerInfo};
@@ -74,6 +75,8 @@ pub struct SharedConfig {
     pub disabled: AtomicBool,
     #[cfg(target_os = "linux")]
     guide_in_game: AtomicBool,
+    #[cfg(target_os = "linux")]
+    steam: steam::Requests,
     pub initial_ms: AtomicU32,
     pub repeat_ms: AtomicU32,
     /// The active Guide + button chords, lock-free packed by [`pack_chords`].
@@ -110,6 +113,8 @@ impl SharedConfig {
             disabled: AtomicBool::new(disabled),
             #[cfg(target_os = "linux")]
             guide_in_game: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            steam: Default::default(),
             initial_ms: AtomicU32::new(initial_ms),
             repeat_ms: AtomicU32::new(repeat_ms),
             chords: AtomicU64::new(pack_chords(chords)),
@@ -269,6 +274,7 @@ struct Device {
     kind: ControllerKind,
     identity: PadIdentity,
     ignored: bool,
+    route: Route,
     stick_x: StickAxis,
     stick_y: StickAxis,
     right_stick_x: f32,
@@ -329,6 +335,10 @@ struct Reader {
     guide: GuideTap,
     #[cfg(target_os = "linux")]
     grabs: guide::GuideGrabs,
+    #[cfg(target_os = "linux")]
+    mirror: Option<steam::Mirror>,
+    #[cfg(target_os = "linux")]
+    retired_mirror: Option<steam::Retired<GamepadId>>,
     hold: HoldTimer,
     /// [`SharedConfig::focus_changes`] when last looked at.
     focus_seen: u64,
@@ -383,6 +393,10 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         guide: GuideTap::default(),
         #[cfg(target_os = "linux")]
         grabs: guide::GuideGrabs::default(),
+        #[cfg(target_os = "linux")]
+        mirror: None,
+        #[cfg(target_os = "linux")]
+        retired_mirror: None,
         hold: HoldTimer::default(),
         focus_seen: 0,
         holding: None,
@@ -429,6 +443,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         let deadline = [
             #[cfg(target_os = "linux")]
             reader.grabs.deadline(),
+            #[cfg(target_os = "linux")]
+            reader.mirror.as_ref().and_then(steam::Mirror::deadline),
             reader.repeater.deadline(),
             reader.right_scroll.deadline(),
             battery_due,
@@ -461,7 +477,10 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
 
         let now = Instant::now();
         #[cfg(target_os = "linux")]
-        reader.settle_guides(&gilrs, now);
+        {
+            reader.settle_guides(&gilrs, now);
+            reader.settle_mirror(&gilrs, now);
+        }
         let telemetry_active = reader.shared.telemetry.is_active();
         if reader
             .active_rumble
@@ -600,6 +619,8 @@ impl Reader {
         let mut devices = HashMap::new();
         for (id, pad) in gilrs.gamepads() {
             let (vendor, product, name) = (pad.vendor_id(), pad.product_id(), pad.name());
+            let route =
+                Route::classify(vendor, product, [name, pad.os_name()], &self.steam_ignored);
             let previous = self.devices.remove(&id);
             let (
                 stick_x,
@@ -657,8 +678,8 @@ impl Reader {
                         product,
                         name: name.to_string(),
                     },
-                    ignored: is_ignored_device(vendor, product, name)
-                        || self.steam_ignored.ignores(vendor, product),
+                    route,
+                    ignored: route.ignored(false),
                     stick_x,
                     stick_y,
                     right_stick_x,
@@ -673,27 +694,6 @@ impl Reader {
                 },
             );
         }
-        // When Steam runs in the background on desktop, it creates a virtual
-        // uinput mirror ("Steam Virtual Gamepad", 28de:11ff) alongside the real
-        // physical pad. Ignore the mirror whenever a real physical controller is
-        // already visible, while preserving it on Steam Deck Gaming Mode / Remote
-        // Play where Steam hides the physical device via SteamIgnoreList.
-        let has_physical = devices.values().any(|d| {
-            !d.ignored
-                && !is_steam_virtual_gamepad(
-                    d.identity.vendor,
-                    d.identity.product,
-                    &d.identity.name,
-                )
-        });
-        if has_physical {
-            for d in devices.values_mut() {
-                if is_steam_virtual_gamepad(d.identity.vendor, d.identity.product, &d.identity.name)
-                {
-                    d.ignored = true;
-                }
-            }
-        }
         for gone in self.devices.keys() {
             if !devices.contains_key(gone) {
                 self.right_scroll.forget_device(usize::from(*gone));
@@ -704,6 +704,12 @@ impl Reader {
             }
         }
         self.devices = devices;
+        let has_source = self.devices.values().any(|d| d.route == Route::Source);
+        for d in self.devices.values_mut() {
+            d.ignored = d.route.ignored(has_source);
+        }
+        #[cfg(target_os = "linux")]
+        self.classify_steam(gilrs, has_source);
         self.select_start
             .retain(|id, _| self.devices.contains_key(id));
         self.publish_paths(gilrs);

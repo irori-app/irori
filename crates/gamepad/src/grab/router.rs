@@ -249,6 +249,8 @@ impl InGameInputRouter {
         let was_empty = state.leases.is_empty();
         state.leases.push((id, owner));
         if was_empty {
+            #[cfg(target_os = "linux")]
+            self.shared.set_mirror_overlay(true);
             if let Some(ext) = state.external_owner.as_ref() {
                 ext.set_overlay_diversion(true);
                 state.external_diverted = true;
@@ -314,7 +316,10 @@ impl InGameInputRouter {
         state.leases.retain(|(lease_id, _)| *lease_id != id);
         if state.leases.is_empty() {
             #[cfg(target_os = "linux")]
-            self.close_guides(&mut state);
+            {
+                self.shared.set_mirror_overlay(false);
+                self.close_guides(&mut state);
+            }
             if let Some(ext) = state.external_owner.as_ref()
                 && state.external_diverted
             {

@@ -392,7 +392,7 @@ impl Reader {
     pub(super) fn handle(&mut self, ev: gilrs::Event, gilrs: &Gilrs) {
         let (id, event) = (ev.id, ev.event);
         #[cfg(target_os = "linux")]
-        if self.filter_guide_event(&ev, gilrs) {
+        if self.filter_mirror_event(&ev) || self.filter_guide_event(&ev, gilrs) {
             return;
         }
         // A Guide whose release may have gone elsewhere is let go (see
@@ -449,6 +449,9 @@ impl Reader {
                     let Some(device) = self.devices.get_mut(&id) else {
                         return;
                     };
+                    if device.ignored {
+                        return;
+                    }
                     let fixed = face_fix(raw, device.swap_north_west);
                     (fixed, device.kind, device.identity.clone())
                 };

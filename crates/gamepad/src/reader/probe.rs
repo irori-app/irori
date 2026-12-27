@@ -3,8 +3,51 @@
 #[cfg(target_os = "linux")]
 use gilrs::LinuxGamepadExt as _;
 
-use super::super::input::PadButton;
+use super::super::input::{
+    PadButton, SteamIgnoreList, is_ignored_device, is_steam_virtual_gamepad,
+};
 use super::super::{Battery, ConnectionKind};
+
+/// The SDL mapping can rename Irori's virtual Xbox pad. Check both names
+/// before selecting UI and uinput sources. A Steam hint suffices to suppress
+/// duplicate navigation but does not authorize an additional EVIOCGRAB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Route {
+    Excluded,
+    Hidden,
+    Source,
+    Steam,
+}
+
+impl Route {
+    pub(super) fn classify(
+        vid: Option<u16>,
+        pid: Option<u16>,
+        names: [&str; 2],
+        list: &SteamIgnoreList,
+    ) -> Self {
+        if names.iter().any(|name| is_ignored_device(vid, pid, name)) {
+            Self::Excluded
+        } else if list.ignores(vid, pid) {
+            Self::Hidden
+        } else if names
+            .iter()
+            .any(|name| is_steam_virtual_gamepad(vid, pid, name))
+        {
+            Self::Steam
+        } else {
+            Self::Source
+        }
+    }
+
+    pub(super) fn ignored(self, has_source: bool) -> bool {
+        match self {
+            Self::Excluded | Self::Hidden => true,
+            Self::Steam => has_source,
+            Self::Source => false,
+        }
+    }
+}
 
 /// Whether a pad's top and left face buttons must be swapped back.
 ///
