@@ -15,7 +15,7 @@ use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
-use super::{OnboardingStep, OnboardingView, STEPS, hub, icon_badge, inset_bg, language_index};
+use super::{OnboardingStep, OnboardingView, hub, icon_badge, inset_bg, language_index};
 
 impl OnboardingView {
     pub(super) fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -25,11 +25,17 @@ impl OnboardingView {
             irori_ui::surface::hover_wash(cx),
         );
         let success_fg = legible(c.success, &[c.secondary], ICON_CONTRAST, cx);
+        let steps = self.steps();
+        let max_width = if steps.len() > 3 {
+            rems(35.)
+        } else {
+            rems(27.)
+        };
 
         h_flex()
             .flex_1()
             .min_w_0()
-            .max_w(rems(27.))
+            .max_w(max_width)
             .items_center()
             .p_0p5()
             .gap_0p5()
@@ -37,11 +43,12 @@ impl OnboardingView {
             .bg(c.secondary)
             .border_1()
             .border_color(c.hairline)
-            .children(STEPS.iter().enumerate().map(|(i, s)| {
+            .children(steps.iter().enumerate().map(|(i, s)| {
                 let (done, active) = (i < self.ix, i == self.ix);
                 let label = match s {
                     OnboardingStep::Sources => t("manage.onboarding.steps.sources"),
                     OnboardingStep::InstallFolder => t("manage.onboarding.steps.folder"),
+                    OnboardingStep::GoogleDrive => t("manage.onboarding.steps.gdrive"),
                     OnboardingStep::Done => t("manage.onboarding.steps.done"),
                 };
                 let badge: AnyElement = if done {
@@ -110,10 +117,9 @@ impl OnboardingView {
             .into_any_element()
     }
 
-    pub(super) fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_summary_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let (secondary_hover, radius, bg, hover_wash) = (
-            cx.theme().secondary_hover,
+        let (radius, bg, hover_wash) = (
             cx.theme().radius,
             inset_bg(cx),
             irori_ui::surface::hover_wash(cx),
@@ -144,6 +150,7 @@ impl OnboardingView {
                             cx: &mut Context<Self>| {
             v_flex()
                 .id(id)
+                .debug_selector(move || id.into())
                 .flex_1()
                 .min_w(rems(10.))
                 .gap_1()
@@ -164,6 +171,59 @@ impl OnboardingView {
                         .child(value),
                 )
         };
+
+        h_flex()
+            .w_full()
+            .overflow_hidden()
+            .rounded(radius)
+            .border_1()
+            .border_color(c.hairline)
+            .bg(bg)
+            .child(summary_cell(
+                "onboarding-summary-sources",
+                t("manage.onboarding.done.summary_sources"),
+                sources_value,
+                !has_sources,
+                Some(0),
+                cx,
+            ))
+            .child(irori_ui::surface::hairline_vertical(cx))
+            .child(summary_cell(
+                "onboarding-summary-folder",
+                t("manage.onboarding.done.summary_folder"),
+                folder_value.into(),
+                false,
+                Some(1),
+                cx,
+            ))
+            .when(self.gdrive_oauth_configured, |row| {
+                let (gdrive_val, gdrive_dim) = self.gdrive_summary_value();
+                row.child(irori_ui::surface::hairline_vertical(cx))
+                    .child(summary_cell(
+                        "onboarding-summary-gdrive",
+                        t("manage.onboarding.done.summary_gdrive"),
+                        gdrive_val,
+                        gdrive_dim,
+                        Some(2),
+                        cx,
+                    ))
+            })
+            .child(irori_ui::surface::hairline_vertical(cx))
+            .child(summary_cell(
+                "onboarding-summary-language",
+                t("manage.onboarding.done.summary_language"),
+                lang_name.into(),
+                false,
+                None,
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    pub(super) fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let (secondary_hover, radius, bg) =
+            (cx.theme().secondary_hover, cx.theme().radius, inset_bg(cx));
 
         let action_card = |id: &'static str,
                            icon: IconName,
@@ -228,41 +288,7 @@ impl OnboardingView {
                             .child(t("manage.onboarding.done.title")),
                     ),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .overflow_hidden()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(c.hairline)
-                    .bg(bg)
-                    .child(summary_cell(
-                        "onboarding-summary-sources",
-                        t("manage.onboarding.done.summary_sources"),
-                        sources_value,
-                        !has_sources,
-                        Some(0),
-                        cx,
-                    ))
-                    .child(irori_ui::surface::hairline_vertical(cx))
-                    .child(summary_cell(
-                        "onboarding-summary-folder",
-                        t("manage.onboarding.done.summary_folder"),
-                        folder_value.into(),
-                        false,
-                        Some(1),
-                        cx,
-                    ))
-                    .child(irori_ui::surface::hairline_vertical(cx))
-                    .child(summary_cell(
-                        "onboarding-summary-language",
-                        t("manage.onboarding.done.summary_language"),
-                        lang_name.into(),
-                        false,
-                        None,
-                        cx,
-                    )),
-            )
+            .child(self.render_summary_bar(cx))
             .child(
                 h_flex()
                     .flex_wrap()

@@ -15,7 +15,9 @@ use std::sync::Arc;
 use anyhow::Result as AnyResult;
 use gpui_kit::{AssetSource, Global, Result, SharedString};
 use irori_packs::{DiscoveredAssets, validate_svg_bytes};
-use irori_ui::components::{MARK_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, WORDMARK_SVG};
+use irori_ui::components::{
+    GOOGLE_SVG, MARK_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, WORDMARK_SVG,
+};
 use parking_lot::RwLock;
 
 /// Asset path prefix covering Lucide icons, `StoreLogo`, `SystemLogo`, and brand marks.
@@ -439,6 +441,7 @@ impl IroriAssets {
             "icons/brand/mark.svg" => return Ok(Some(Cow::Borrowed(MARK_SVG.as_bytes()))),
             "icons/brand/wordmark.svg" => return Ok(Some(Cow::Borrowed(WORDMARK_SVG.as_bytes()))),
             "icons/brand/protondb.svg" => return Ok(Some(Cow::Borrowed(PROTONDB_SVG))),
+            "icons/brand/google.svg" => return Ok(Some(Cow::Borrowed(GOOGLE_SVG))),
             _ => {}
         }
         if let Some(bytes) = IroriIcons.load(path)? {

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
@@ -464,15 +464,10 @@ impl SyncPanel {
         }
         self.commit_texts(cx);
         let user = login.username.clone();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.set_webdav_login(Some(login)))
-                .await?
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+        self.run_gdrive_blocking(
+            "save-webdav-login",
+            move |b| b.set_webdav_login(Some(login)),
+            move |this, res, window, cx| match res {
                 Ok(()) => {
                     this.saved_user = Some(user);
                     this.username
@@ -489,9 +484,10 @@ impl SyncPanel {
                     Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn confirm_forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -514,14 +510,10 @@ impl SyncPanel {
     }
 
     pub(super) fn forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.set_webdav_login(None)).await?
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+        self.run_gdrive_blocking(
+            "forget-webdav-login",
+            |b| b.set_webdav_login(None),
+            |this, res, window, cx| match res {
                 Ok(()) => {
                     this.saved_user = None;
                     cx.notify();
@@ -530,9 +522,10 @@ impl SyncPanel {
                     Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     /// Sync now; `tell` reports success too, not just failure.
@@ -734,19 +727,12 @@ impl Render for SyncPanel {
         v_flex()
             .w_full()
             .gap_1()
-            .child(
-                h_flex()
-                    .w_full()
-                    .pb_1()
-                    .gap_1()
-                    .items_center()
-                    .child(irori_ui::style::caption(t("settings.sync.title"), cx))
-                    .child(irori_ui::tooltip::info_tip(
-                        "sync-overview-desc",
-                        t("settings.sync.description"),
-                        cx,
-                    )),
-            )
+            .child(irori_ui::components::gdrive_sync::sync_overview_header(
+                t("settings.sync.title"),
+                "sync-overview-desc",
+                t("settings.sync.description"),
+                cx,
+            ))
             .child(self.render_connection_card(&prefs, busy, cx))
             .when(mode != SyncMode::Off, |col| {
                 col.when_some(self.render_sideloads_section(cx), |col, section| {

@@ -15,6 +15,7 @@ pub mod drag;
 pub mod empty;
 pub mod ext_slot;
 pub mod form_controls;
+pub mod gdrive_sync;
 pub mod layout;
 pub mod logo_backdrop;
 pub mod media_card;
@@ -29,6 +30,7 @@ pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
 pub mod status_card;
+pub mod sync_widgets;
 pub mod track_select;
 
 pub use action_button::{
@@ -43,8 +45,8 @@ pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
 };
 pub use brand::{
-    BrandMark, BrandWordmark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG, clear_wordmark_cache,
-    protondb_icon,
+    BrandMark, BrandWordmark, GOOGLE_SVG, GoogleMark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG,
+    clear_wordmark_cache, google_sign_in_button, protondb_icon,
 };
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,

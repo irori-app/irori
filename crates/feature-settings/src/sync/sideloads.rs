@@ -2,26 +2,21 @@
 //! that are not yet present here, with one-click Add, Add all, Hide, and
 //! post-add Open navigation.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
 };
 use irori_core::{GameId, InstallPlatform};
 use irori_services_backups::{BackupsServiceExt as _, RemoteSideload};
-use irori_ui::components::{Pill, PillTone, pill_div};
+use irori_ui::components::gdrive_sync::{
+    SideloadHeaderActions, sync_sideloads_card, sync_sideloads_header_actions,
+};
+use irori_ui::components::sync_widgets::{
+    sync_sideload_added_actions, sync_sideload_pending_actions, sync_sideload_row,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::max_h_scroll;
-use irori_ui::{Route, UiColors, backend, navigate};
-
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use irori_ui::{Route, backend, navigate};
 
 use super::{SyncPanel, counted, section_header};
 
@@ -146,46 +141,30 @@ impl SyncPanel {
         if pending.is_empty() && self.added_sideloads.is_empty() && dismissed == 0 {
             return None;
         }
-        let c = UiColors::of(cx);
-        let mono = cx.theme().mono_font_family.clone();
         let busy = self.adding_sideload.is_some() || self.adding_all_sideloads;
 
-        let mut actions = h_flex().gap_1p5().items_center().flex_wrap();
-        if dismissed > 0 {
-            actions = actions.child(
-                Button::new("sync-sideloads-show-hidden")
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Eye)
-                    .label(t_args(
-                        "settings.sync.sideloads.show_hidden",
-                        &[("count", &dismissed.to_string())],
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| this.restore_dismissed_sideloads(cx))),
-            );
-        }
-        if pending.len() >= 2 {
-            actions = actions.child(
-                Button::new("sync-sideloads-add-all")
-                    .outline()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Plus)
-                    .label(t("settings.sync.sideloads.add_all"))
-                    .loading(self.adding_all_sideloads)
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.add_all_remote_sideloads(window, cx);
-                    })),
-            );
-        }
-
+        let actions = sync_sideloads_header_actions(SideloadHeaderActions {
+            dismissed,
+            pending_len: pending.len(),
+            adding_all: self.adding_all_sideloads,
+            busy,
+            show_hidden_label: t_args(
+                "settings.sync.sideloads.show_hidden",
+                &[("count", &dismissed.to_string())],
+            ),
+            add_all_label: t("settings.sync.sideloads.add_all"),
+            on_restore: Box::new(
+                cx.listener(|this, _, _, cx| this.restore_dismissed_sideloads(cx)),
+            ),
+            on_add_all: Box::new(
+                cx.listener(|this, _, window, cx| this.add_all_remote_sideloads(window, cx)),
+            ),
+        });
         let header = section_header(
             t("settings.sync.sideloads.title"),
             "sync-sideloads-desc",
             t("settings.sync.sideloads.description"),
-            actions.into_any_element(),
+            actions,
             cx,
         );
 
@@ -197,84 +176,42 @@ impl SyncPanel {
             let is_adding = self.adding_sideload.as_deref() == Some(item.app_name.as_str());
             let item_for_add = item.clone();
             let app_for_dismiss = item.app_name.clone();
-            let trailing = h_flex()
-                .flex_shrink_0()
-                .gap_1()
-                .items_center()
-                .child(
-                    Button::new(("sync-sideload-add", row_ix))
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Plus)
-                        .label(t("settings.sync.sideloads.add"))
-                        .loading(is_adding)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.add_remote_sideload(item_for_add.clone(), window, cx);
-                        })),
-                )
-                .child(
-                    Button::new(("sync-sideload-hide", row_ix))
-                        .ghost()
-                        .xsmall()
-                        .compact()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::X)
-                        .accessibility_label(t("settings.sync.sideloads.hide"))
-                        .tooltip(t("settings.sync.sideloads.hide"))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.dismiss_remote_sideload(app_for_dismiss.clone(), cx);
-                        })),
-                )
-                .into_any_element();
-            rows_col = rows_col.child(render_sideload_row(row_ix, item, &mono, c, trailing, cx));
+            let trailing = sync_sideload_pending_actions(
+                row_ix,
+                t("settings.sync.sideloads.add"),
+                t("settings.sync.sideloads.hide"),
+                is_adding,
+                busy,
+                Box::new(cx.listener(move |this, _, window, cx| {
+                    this.add_remote_sideload(item_for_add.clone(), window, cx);
+                })),
+                Box::new(cx.listener(move |this, _, _, cx| {
+                    this.dismiss_remote_sideload(app_for_dismiss.clone(), cx);
+                })),
+            );
+            rows_col = rows_col.child(render_sideload_row(row_ix, item, trailing, cx));
             row_ix += 1;
         }
 
         for (item, game_id) in &self.added_sideloads {
             let nav_id: GameId = game_id.clone();
-            let trailing = h_flex()
-                .flex_shrink_0()
-                .gap_1p5()
-                .items_center()
-                .child(pill_div(
-                    t("settings.sync.sideloads.added"),
-                    PillTone::Success,
-                    Some(IconName::Check),
-                    false,
-                    cx,
-                ))
-                .child(
-                    Button::new(("sync-sideload-open", row_ix))
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::ArrowRight)
-                        .label(t("settings.sync.sideloads.open"))
-                        .on_click(move |_, _, cx| navigate(Route::Game(nav_id.clone()), cx)),
-                )
-                .into_any_element();
-            rows_col = rows_col.child(render_sideload_row(row_ix, item, &mono, c, trailing, cx));
+            let trailing = sync_sideload_added_actions(
+                row_ix,
+                t("settings.sync.sideloads.added"),
+                t("settings.sync.sideloads.open"),
+                Box::new(move |_, _, cx| navigate(Route::Game(nav_id.clone()), cx)),
+                cx,
+            );
+            rows_col = rows_col.child(render_sideload_row(row_ix, item, trailing, cx));
             row_ix += 1;
         }
 
-        let card = if total_rows == 0 {
-            group_panel(cx).child(
-                div()
-                    .px_4()
-                    .py_3()
-                    .text_sm()
-                    .text_color(c.muted)
-                    .child(t("settings.sync.sideloads.all_hidden")),
-            )
-        } else if total_rows > 12 {
-            group_panel(cx).child(max_h_scroll("sync-sideloads-scroll", rems(26.0), rows_col))
-        } else {
-            group_panel(cx).child(rows_col)
-        };
-
+        let card = sync_sideloads_card(
+            total_rows,
+            t("settings.sync.sideloads.all_hidden"),
+            rows_col,
+            cx,
+        );
         Some(
             v_flex()
                 .w_full()
@@ -289,10 +226,8 @@ impl SyncPanel {
 fn render_sideload_row(
     row_ix: usize,
     item: &RemoteSideload,
-    mono: &SharedString,
-    c: UiColors,
     trailing: AnyElement,
-    _cx: &Context<SyncPanel>,
+    cx: &Context<SyncPanel>,
 ) -> impl IntoElement {
     let device_label = if item.device_name.trim().is_empty() {
         t("settings.sync.another_computer")
@@ -303,60 +238,20 @@ fn render_sideload_row(
         "settings.sync.sideloads.on_device",
         &[("device", &device_label)],
     );
-
-    let mut left = v_flex().flex_1().min_w_0().gap_0p5().child(
-        h_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .flex_wrap()
-            .items_center()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .font_medium()
-                    .child(item.title.clone()),
-            )
-            .child(Pill::neutral(platform_label(item.platform)))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(c.muted)
-                    .child(on_device),
-            ),
-    );
-    if let Some(hint) = &item.hint {
+    let hint = item.hint.as_ref().map(|h| {
         let tip = t_args(
             "settings.sync.sideloads.path_tooltip",
-            &[("device", &device_label), ("path", hint)],
+            &[("device", &device_label), ("path", h)],
         );
-        left = left.child(
-            div()
-                .id(("sync-sideload-hint", row_ix))
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .font_family(mono.clone())
-                .text_color(c.muted)
-                .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
-                .child(hint.clone()),
-        );
-    }
-
-    h_flex()
-        .w_full()
-        .px_4()
-        .py_2p5()
-        .gap_3()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .when(row_ix > 0, |r| r.border_t_1().border_color(c.hairline))
-        .child(left)
-        .child(trailing)
+        (SharedString::from(h.clone()), tip)
+    });
+    sync_sideload_row(
+        row_ix,
+        item.title.clone().into(),
+        platform_label(item.platform),
+        on_device,
+        hint,
+        trailing,
+        cx,
+    )
 }

@@ -6,6 +6,7 @@
 mod done;
 mod folder;
 pub(crate) mod found;
+mod gdrive;
 pub(crate) mod hub;
 mod hub_badge;
 pub(crate) mod launchers;
@@ -29,7 +30,9 @@ use gpui_kit::{
     Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
+use irori_core::process::CancellationToken;
 use irori_core::{LauncherPaths, Paths, Runner, json_store};
+use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 #[cfg(test)]
@@ -137,18 +140,27 @@ pub enum OnboardingEvent {
     Finished,
 }
 
-/// One page of the fixed 3-step desktop onboarding flow.
+/// One page of the desktop onboarding flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnboardingStep {
     Sources,
     InstallFolder,
+    GoogleDrive,
     Done,
 }
 
-/// Pages in fixed order so background detection never shifts the step count.
+/// Default pages when Google Drive OAuth is not configured in this build.
 pub(crate) const STEPS: [OnboardingStep; 3] = [
     OnboardingStep::Sources,
     OnboardingStep::InstallFolder,
+    OnboardingStep::Done,
+];
+
+/// Pages when Google Drive OAuth is configured (inserting Google Drive before Summary).
+pub(crate) const STEPS_WITH_GDRIVE: [OnboardingStep; 4] = [
+    OnboardingStep::Sources,
+    OnboardingStep::InstallFolder,
+    OnboardingStep::GoogleDrive,
     OnboardingStep::Done,
 ];
 
@@ -229,7 +241,22 @@ pub struct OnboardingView {
     pub(super) install_path: String,
     pub(super) drives: Vec<DriveChoice>,
     pub(super) language: Entity<LanguageSelect>,
+    pub(super) gdrive_oauth_configured: bool,
+    pub(super) gdrive_account: Option<String>,
+    pub(super) gdrive_signing_in: Option<CancellationToken>,
+    gdrive_sign_in_seq: u64,
+    pub(super) gdrive_saves: bool,
+    pub(super) gdrive_screenshots: bool,
+    pub(super) gdrive_signing_out: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Drop for OnboardingView {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.gdrive_signing_in.take() {
+            cancel.cancel();
+        }
+    }
 }
 
 impl EventEmitter<OnboardingEvent> for OnboardingView {}
@@ -247,29 +274,7 @@ impl OnboardingView {
         // Probe launchers independently of ROM folders and drives so detected
         // launchers appear immediately without blocking on slow mounts.
         this.probe_launchers(window, cx);
-        let b = backend(cx);
-        let probe = irori_ui::run(cx, async move {
-            let statuses = b.engine_statuses().await;
-            let installed_engines = statuses.iter().filter(|s| s.is_installed()).count();
-            let rom_systems = b.rom_sources().await.1.add.len();
-            let drives = b
-                .spawn_blocking(move || folder::probe_drives(default_path))
-                .await
-                .unwrap_or_default();
-            Ok((rom_systems, installed_engines, drives))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let (rom_systems, installed_engines, drives) = probe.await.unwrap_or_default();
-            if let Err(e) = this.update(cx, |this, cx| {
-                this.rom_systems = rom_systems;
-                this.installed_engines = installed_engines;
-                this.drives = drives;
-                cx.notify();
-            }) {
-                tracing::debug!("onboarding view dropped before startup probe finished: {e:#}");
-            }
-        })
-        .detach();
+        this.probe_startup(default_path, window, cx);
         this
     }
 
@@ -344,6 +349,7 @@ impl OnboardingView {
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
         ];
+        let gdrive_oauth_configured = backend(cx).gdrive_has_builtin_oauth();
         Self {
             focus: cx.focus_handle(),
             ix: 0,
@@ -358,6 +364,13 @@ impl OnboardingView {
             install_path: app_snapshot.default_install_path.clone(),
             drives: Vec::new(),
             language,
+            gdrive_oauth_configured,
+            gdrive_account: None,
+            gdrive_signing_in: None,
+            gdrive_sign_in_seq: 0,
+            gdrive_saves: false,
+            gdrive_screenshots: false,
+            gdrive_signing_out: false,
             _subscriptions: subscriptions,
         }
     }
@@ -367,12 +380,26 @@ impl OnboardingView {
         self.drives = drives;
     }
 
+    pub(crate) fn steps(&self) -> &'static [OnboardingStep] {
+        if self.gdrive_oauth_configured {
+            &STEPS_WITH_GDRIVE
+        } else {
+            &STEPS
+        }
+    }
+
     pub(crate) fn step(&self) -> OnboardingStep {
-        STEPS.get(self.ix).copied().unwrap_or(OnboardingStep::Done)
+        self.steps()
+            .get(self.ix)
+            .copied()
+            .unwrap_or(OnboardingStep::Done)
     }
 
     pub(crate) fn next(&mut self, cx: &mut Context<Self>) {
-        if self.ix + 1 < STEPS.len() {
+        if self.step() == OnboardingStep::GoogleDrive {
+            self.commit_gdrive_step(cx);
+        }
+        if self.ix + 1 < self.steps().len() {
             self.ix += 1;
             cx.notify();
         } else {
@@ -388,7 +415,10 @@ impl OnboardingView {
     }
 
     fn go_to_step(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if ix < STEPS.len() && ix != self.ix {
+        if ix < self.steps().len() && ix != self.ix {
+            if self.step() == OnboardingStep::GoogleDrive && ix > self.ix {
+                self.commit_gdrive_step(cx);
+            }
             self.ix = ix;
             cx.notify();
         }
@@ -578,11 +608,16 @@ impl Render for OnboardingView {
         let content = match step {
             OnboardingStep::Sources => self.render_sources(window, cx),
             OnboardingStep::InstallFolder => self.render_folder(cx),
+            OnboardingStep::GoogleDrive => self.render_gdrive(cx),
             OnboardingStep::Done => self.render_done(cx),
         };
-        let last = self.ix + 1 == STEPS.len();
+        let last = self.ix + 1 == self.steps().len();
+        let hide_footer_skip = last || step == OnboardingStep::GoogleDrive;
         let next_label = match step {
             OnboardingStep::Done => t("manage.onboarding.finish"),
+            OnboardingStep::GoogleDrive if self.gdrive_account.is_some() => {
+                t("manage.onboarding.gdrive.continue_summary")
+            }
             _ => t("manage.onboarding.continue"),
         };
         let top_bar = self.render_top_bar(cx);
@@ -667,7 +702,7 @@ impl Render for OnboardingView {
                                     .flex_shrink_0()
                                     .items_center()
                                     .gap_2p5()
-                                    .when(!last, |row| {
+                                    .when(!hide_footer_skip, |row| {
                                         row.child(
                                             nav_btn("onboarding-skip", t("manage.onboarding.skip"))
                                                 .ghost()
@@ -717,6 +752,27 @@ impl OnboardingView {
 
     pub(crate) fn install_path_for_test(&self) -> &str {
         &self.install_path
+    }
+
+    pub(crate) fn set_gdrive_oauth_configured_for_test(
+        &mut self,
+        configured: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.gdrive_oauth_configured = configured;
+        if self.ix >= self.steps().len() {
+            self.ix = self.steps().len() - 1;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_gdrive_signed_in_for_test(
+        &mut self,
+        email: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.gdrive_account = email;
+        cx.notify();
     }
 }
 

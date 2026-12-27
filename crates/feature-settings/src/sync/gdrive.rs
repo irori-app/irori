@@ -1,24 +1,29 @@
-//! Native Google Drive sync UI and async OAuth handlers for [`SyncPanel`].
+//! Native Google Drive sync state, async OAuth handlers, and thin UI binding
+//! for [`SyncPanel`]. Presentational widgets live in `irori_ui::components::gdrive_sync`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, Subscription, Window, div,
 };
+use irori_core::CopyMode;
 use irori_core::process::CancellationToken;
+use irori_core::util::format_bytes;
+use irori_services::Backend;
+use irori_services_backups::sync::copies::CopyKind;
 use irori_services_backups::{BackupsServiceExt as _, GDriveOAuthApp};
-use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _};
+use irori_ui::components::gdrive_sync::{
+    GDriveAdvancedProps, GDriveCopyOption, GDriveExpiredProps, GDrivePostLoginPickerProps,
+    PostLoginCopyPicker, gdrive_advanced_section, gdrive_expired_row, gdrive_post_login_picker,
+    gdrive_signed_in_row, gdrive_signed_out_row, gdrive_waiting_row,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{BackendTask, UiColors, backend};
 
-use crate::widgets::{
-    ConfirmDialogSpec, capsule_input_shell, disclosure_row, label_with_tooltip, muted,
-    open_confirm_dialog,
-};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 use super::SyncPanel;
 
@@ -28,8 +33,7 @@ struct GDriveSnapshot {
     custom_client_id: Option<String>,
 }
 
-/// Google Drive sync UI state owned by [`SyncPanel`]. Cancels any active OAuth
-/// sign-in token when dropped.
+/// Google Drive sync UI state owned by [`SyncPanel`].
 pub(crate) struct GDriveState {
     pub(crate) folder: Entity<InputState>,
     pub(crate) client_id: Entity<InputState>,
@@ -45,6 +49,7 @@ pub(crate) struct GDriveState {
     pub(crate) load_gen: u64,
     pub(crate) saving_oauth: bool,
     pub(crate) signing_out: bool,
+    pub(crate) post_login_picker: Option<PostLoginCopyPicker>,
 }
 
 impl Drop for GDriveState {
@@ -61,7 +66,7 @@ impl GDriveState {
         window: &mut Window,
         cx: &mut Context<SyncPanel>,
     ) -> (Self, Vec<Subscription>) {
-        let mut mk = |ph: SharedString, val: &str, masked: bool, cx: &mut Context<SyncPanel>| {
+        let mut mk = |ph, val: &str, masked, cx: &mut Context<SyncPanel>| {
             let val = val.to_string();
             cx.new(|cx| {
                 InputState::new(window, cx)
@@ -112,6 +117,7 @@ impl GDriveState {
             load_gen: 0,
             saving_oauth: false,
             signing_out: false,
+            post_login_picker: None,
         };
         (state, subs)
     }
@@ -145,45 +151,8 @@ impl GDriveState {
     }
 }
 
-fn input_box(state: &Entity<InputState>, id: &'static str, label: SharedString, cx: &App) -> Div {
-    let input = Input::new(state).id(id).appearance(false);
-    capsule_input_shell(cx).child(input.aria_label(label).w_full())
-}
-
-fn flex_input(state: &Entity<InputState>, id: &'static str, label: SharedString, cx: &App) -> Div {
-    input_box(state, id, label, cx).flex_1().min_w_40()
-}
-
-fn error_toast(title: SharedString, err: anyhow::Error, w: &mut Window, cx: &mut App) {
+fn error_toast(title: SharedString, err: anyhow::Error, w: &mut Window, cx: &mut gpui_kit::App) {
     w.push_notification(Notification::error(format!("{err:#}")).title(title), cx);
-}
-
-fn status_row(icon: IconName, color: Hsla, text: SharedString, subtle: bool, c: UiColors) -> Div {
-    let ic = Icon::new(icon).small().flex_shrink_0().text_color(color);
-    let label = div().flex_1().min_w_0().truncate().child(text);
-    let label = if subtle {
-        label.text_xs().text_color(c.muted)
-    } else {
-        label.text_sm().font_medium()
-    };
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .gap_2()
-        .items_center()
-        .child(ic)
-        .child(label)
-}
-
-fn action_row(left: impl IntoElement, right: impl IntoElement) -> Div {
-    h_flex()
-        .w_full()
-        .gap_2()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .child(left)
-        .child(div().flex_shrink_0().child(right))
 }
 
 impl SyncPanel {
@@ -207,7 +176,22 @@ impl SyncPanel {
         .detach();
     }
 
-    /// Load Google Drive account and OAuth configuration off the UI thread.
+    pub(super) fn run_gdrive_blocking<T: Send + 'static>(
+        &self,
+        label: &'static str,
+        work: impl FnOnce(Backend) -> anyhow::Result<T> + Send + 'static,
+        on_done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            let b2 = b.clone();
+            b.spawn_blocking(move || work(b2)).await?
+        });
+        self.finish_gdrive(task, label, on_done, window, cx);
+    }
+
     pub(super) fn load_gdrive_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (gen_id, b) = (self.gdrive.bump_load_gen(), backend(cx));
         let task = irori_ui::state::run_infallible(cx, async move {
@@ -260,6 +244,38 @@ impl SyncPanel {
         }
     }
 
+    pub(crate) fn on_gdrive_signed_in(
+        &mut self,
+        email: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.gdrive.bump_load_gen();
+        self.gdrive.account = Some(email);
+        if let Some(last) = &mut self.status.last
+            && last.session_expired
+        {
+            last.session_expired = false;
+            last.error = None;
+        }
+        window.push_notification(
+            Notification::success(t("settings.sync.gdrive_signed_in")),
+            cx,
+        );
+        self.measure_copies(cx);
+        let copies = backend(cx).settings.app().sync.copies.clone();
+        if copies.backups == CopyMode::Off
+            && copies.saves == CopyMode::Off
+            && copies.screenshots == CopyMode::Off
+        {
+            self.gdrive.post_login_picker = Some(PostLoginCopyPicker::default());
+        } else {
+            self.gdrive.post_login_picker = None;
+            self.sync_now(false, window, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn start_gdrive_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.gdrive.signing_in.is_some() || !self.gdrive.oauth_configured() {
             return;
@@ -279,16 +295,26 @@ impl SyncPanel {
                     this.gdrive.signing_in = None;
                 }
                 match result {
-                    Ok(email) => {
-                        this.gdrive.bump_load_gen();
-                        this.gdrive.account = Some(email);
-                        let ok = Notification::success(t("settings.sync.gdrive_signed_in"));
-                        w.push_notification(ok, cx);
-                        this.measure_copies(cx);
-                        this.sync_now(false, w, cx);
-                    }
+                    Ok(email) => this.on_gdrive_signed_in(email, w, cx),
                     Err(_) if cancel.is_cancelled() => {}
                     Err(e) => error_toast(t("settings.sync.gdrive_sign_in_failed"), e, w, cx),
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn reopen_gdrive_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.gdrive.signing_in.is_none() {
+            return;
+        }
+        self.run_gdrive_blocking(
+            "reopen-browser",
+            |b| b.reopen_gdrive_sign_in_browser(),
+            |_, res, w, cx| {
+                if let Err(e) = res {
+                    error_toast(t("settings.sync.gdrive_sign_in_failed"), e, w, cx);
                 }
             },
             window,
@@ -303,18 +329,46 @@ impl SyncPanel {
         }
     }
 
+    pub(crate) fn apply_post_login_copies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.gdrive.post_login_picker.take() else {
+            return;
+        };
+        let mode = |on| {
+            if on {
+                CopyMode::Automatic
+            } else {
+                CopyMode::Off
+            }
+        };
+        backend(cx).settings.update_app(|s| {
+            s.sync.copies.backups = mode(p.backups);
+            s.sync.copies.saves = mode(p.saves);
+            s.sync.copies.screenshots = mode(p.screenshots);
+        });
+        self.sync_now(true, window, cx);
+        if p.backups || p.saves || p.screenshots {
+            self.send_copies(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn dismiss_post_login_copies(&mut self, cx: &mut Context<Self>) {
+        if self.gdrive.post_login_picker.take().is_some() {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn confirm_sign_out_gdrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
-        let spec = ConfirmDialogSpec {
-            id_prefix: "sync-gdrive-sign-out",
-            icon: IconName::LogOut,
-            title: t("settings.sync.gdrive_sign_out_title"),
-            description: t("settings.sync.gdrive_sign_out_description"),
-            confirm_label: t("settings.sync.gdrive_sign_out"),
-            danger: true,
-        };
         open_confirm_dialog(
-            spec,
+            ConfirmDialogSpec {
+                id_prefix: "sync-gdrive-sign-out",
+                icon: IconName::LogOut,
+                title: t("settings.sync.gdrive_sign_out_title"),
+                description: t("settings.sync.gdrive_sign_out_description"),
+                confirm_label: t("settings.sync.gdrive_sign_out"),
+                danger: true,
+            },
             move |w, cx| {
                 if let Err(e) = weak.update(cx, |this, cx| this.sign_out_gdrive(w, cx)) {
                     tracing::debug!("SyncPanel closed before Google Drive sign-out: {e:#}");
@@ -331,20 +385,16 @@ impl SyncPanel {
         }
         self.gdrive.signing_out = true;
         cx.notify();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.sign_out_gdrive()).await?
-        });
-        self.finish_gdrive(
-            task,
+        self.run_gdrive_blocking(
             "sign-out",
-            |this, result, w, cx| {
+            |b| b.sign_out_gdrive(),
+            |this, res, w, cx| {
                 this.gdrive.signing_out = false;
-                match result {
+                match res {
                     Ok(()) => {
                         this.gdrive.bump_load_gen();
                         this.gdrive.account = None;
+                        this.gdrive.post_login_picker = None;
                     }
                     Err(e) => error_toast(t("settings.sync.gdrive_sign_out_failed"), e, w, cx),
                 }
@@ -359,16 +409,94 @@ impl SyncPanel {
         if client_id.is_empty() {
             return;
         }
-        let secret = self.gdrive.client_secret.read(cx).value();
-        let app = GDriveOAuthApp {
-            client_id,
-            client_secret: secret.trim().to_string(),
-        };
-        self.update_gdrive_oauth(Some(app), window, cx);
+        let client_secret = self
+            .gdrive
+            .client_secret
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        self.update_gdrive_oauth(
+            Some(GDriveOAuthApp {
+                client_id,
+                client_secret,
+            }),
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn clear_gdrive_oauth(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_gdrive_oauth(None, window, cx);
+    }
+
+    pub(crate) fn import_gdrive_oauth_file(
+        &mut self,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.gdrive.saving_oauth {
+            return;
+        }
+        self.gdrive.saving_oauth = true;
+        cx.notify();
+        self.run_gdrive_blocking(
+            "import-json",
+            move |b| b.import_gdrive_oauth_json_file(&path),
+            |this, res, w, cx| {
+                this.gdrive.saving_oauth = false;
+                match res {
+                    Ok(cid) => this.apply_oauth_saved(Some(cid), w, cx),
+                    Err(e) => error_toast(t("settings.sync.gdrive_import_json_failed"), e, w, cx),
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn pick_gdrive_oauth_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt_path(
+            true,
+            t("settings.sync.gdrive_import_json"),
+            |this, path, w, cx| this.import_gdrive_oauth_file(path, w, cx),
+            window,
+            cx,
+        );
+    }
+
+    fn apply_oauth_saved(
+        &mut self,
+        saved_id: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.gdrive.bump_load_gen();
+        self.gdrive
+            .client_secret
+            .update(cx, |s, cx| s.set_value("", w, cx));
+        let (has_custom, next_id, expanded, msg) = match saved_id {
+            Some(cid) => (
+                true,
+                cid,
+                Some(false),
+                t("settings.sync.gdrive_oauth_saved"),
+            ),
+            None => (
+                false,
+                String::new(),
+                None,
+                t("settings.sync.gdrive_oauth_cleared"),
+            ),
+        };
+        self.gdrive.has_custom = has_custom;
+        self.gdrive.custom_client_id = has_custom.then(|| next_id.clone());
+        self.gdrive.byok_expanded = expanded;
+        self.gdrive
+            .client_id
+            .update(cx, |s, cx| s.set_value(next_id, w, cx));
+        w.push_notification(Notification::success(msg), cx);
     }
 
     fn update_gdrive_oauth(
@@ -382,39 +510,14 @@ impl SyncPanel {
         }
         self.gdrive.saving_oauth = true;
         cx.notify();
-        let (saved_id, b) = (app.as_ref().map(|a| a.client_id.clone()), backend(cx));
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.set_gdrive_oauth_app(app))
-                .await?
-        });
-        self.finish_gdrive(
-            task,
+        let saved_id = app.as_ref().map(|a| a.client_id.clone());
+        self.run_gdrive_blocking(
             "oauth-update",
-            move |this, result, w, cx| {
+            move |b| b.set_gdrive_oauth_app(app),
+            move |this, res, w, cx| {
                 this.gdrive.saving_oauth = false;
-                match result {
-                    Ok(()) => {
-                        this.gdrive.bump_load_gen();
-                        this.gdrive
-                            .client_secret
-                            .update(cx, |s, cx| s.set_value("", w, cx));
-                        let msg = if let Some(cid) = saved_id {
-                            this.gdrive.has_custom = true;
-                            this.gdrive.custom_client_id = Some(cid);
-                            this.gdrive.byok_expanded = Some(false);
-                            t("settings.sync.gdrive_oauth_saved")
-                        } else {
-                            this.gdrive.has_custom = false;
-                            this.gdrive.custom_client_id = None;
-                            this.gdrive
-                                .client_id
-                                .update(cx, |s, cx| s.set_value("", w, cx));
-                            this.gdrive.byok_expanded = None;
-                            t("settings.sync.gdrive_oauth_cleared")
-                        };
-                        w.push_notification(Notification::success(msg), cx);
-                    }
+                match res {
+                    Ok(()) => this.apply_oauth_saved(saved_id, w, cx),
                     Err(e) => error_toast(t("settings.sync.gdrive_oauth_failed"), e, w, cx),
                 }
             },
@@ -423,71 +526,128 @@ impl SyncPanel {
         );
     }
 
-    /// Render the Google Drive connection section and collapsible BYOK OAuth disclosure.
-    pub(super) fn render_gdrive(&self, c: UiColors, cx: &Context<Self>) -> AnyElement {
-        let tip = |id, text| Some((SharedString::new_static(id), text));
-        let account = if let Some(email) = &self.gdrive.account {
-            let label = t("settings.sync.gdrive_folder_label");
-            let status_txt = t_args("settings.sync.gdrive_signed_in_as", &[("email", email)]);
-            let status = status_row(IconName::CircleCheck, c.success_fg, status_txt, false, c);
-            let sign_out =
-                CapsuleBtn::ghost("sync-gdrive-sign-out", t("settings.sync.gdrive_sign_out"))
-                    .btn_icon(IconName::LogOut)
-                    .busy(self.gdrive.signing_out)
-                    .on_press(cx.listener(|this, _, w, cx| this.confirm_sign_out_gdrive(w, cx)));
-            let folder =
-                input_box(&self.gdrive.folder, "sync-gdrive-folder", label.clone(), cx).w_full();
-            let folder_lbl = label_with_tooltip(
-                label,
-                tip(
-                    "sync-gdrive-folder-hint",
-                    t("settings.sync.gdrive_folder_hint"),
-                ),
-                c.muted,
-            );
-            v_flex()
-                .w_full()
-                .gap_2p5()
-                .debug_selector(|| "sync-gdrive-signed-in".into())
-                .child(action_row(status, sign_out))
-                .child(v_flex().w_full().gap_1().child(folder_lbl).child(folder))
-                .into_any_element()
+    fn copy_size_label(&self, kind: CopyKind) -> Option<SharedString> {
+        let s = self.sizes.as_ref()?.iter().find(|s| s.kind == kind)?;
+        Some(if s.files == 0 {
+            t("settings.sync.copies.size_empty")
         } else {
-            let row = if self.gdrive.signing_in.is_some() {
-                let wait_txt = t("settings.sync.gdrive_waiting_browser");
-                let waiting = status_row(IconName::ExternalLink, c.muted, wait_txt, true, c);
-                let cancel = CapsuleBtn::outline("sync-gdrive-cancel", t("settings.common.cancel"))
-                    .btn_icon(IconName::X)
-                    .on_press(cx.listener(|this, _, _, cx| this.cancel_gdrive_sign_in(cx)));
-                action_row(waiting, cancel).debug_selector(|| "sync-gdrive-waiting".into())
-            } else {
-                let sign_in =
-                    CapsuleBtn::primary("sync-gdrive-sign-in", t("settings.sync.gdrive_sign_in"))
-                        .btn_icon(IconName::LogIn)
-                        .off(!self.gdrive.oauth_configured())
-                        .on_press(cx.listener(|this, _, w, cx| this.start_gdrive_sign_in(w, cx)));
-                let acct_lbl = label_with_tooltip(
-                    t("settings.sync.gdrive_account_label"),
-                    tip("sync-gdrive-hint", t("settings.sync.gdrive_hint")),
-                    c.muted,
-                );
-                action_row(acct_lbl, sign_in)
-            };
-            div()
-                .w_full()
-                .debug_selector(|| "sync-gdrive-signed-out".into())
-                .child(row)
-                .into_any_element()
-        };
-        v_flex()
-            .w_full()
-            .child(div().w_full().px_4().py_3().child(account))
-            .child(self.render_gdrive_byok(c, cx))
-            .into_any_element()
+            format_bytes(s.bytes).into()
+        })
     }
 
-    fn render_gdrive_byok(&self, c: UiColors, cx: &Context<Self>) -> AnyElement {
-        let expanded = self.gdrive.is_byok_expanded();
+    pub(super) fn render_gdrive(&self, c: UiColors, cx: &Context<Self>) -> AnyElement {
+        let expired = self.is_gdrive_session_expired();
+        let account = if self.gdrive.signing_in.is_some() {
+            gdrive_waiting_row(
+                t("settings.sync.gdrive_waiting_browser"),
+                t("settings.sync.gdrive_reopen_browser"),
+                t("settings.common.cancel"),
+                cx.listener(|this, _, w, cx| this.reopen_gdrive_browser(w, cx)),
+                cx.listener(|this, _, _, cx| this.cancel_gdrive_sign_in(cx)),
+                cx,
+            )
+        } else if let Some(email) = &self.gdrive.account {
+            if expired {
+                gdrive_expired_row(
+                    GDriveExpiredProps {
+                        expired_label: t("settings.sync.gdrive_session_expired"),
+                        reconnect_label: t("settings.sync.gdrive_sign_in_again"),
+                        sign_out_label: t("settings.sync.gdrive_sign_out"),
+                        warn_fg: c.warn_fg,
+                        oauth_configured: self.gdrive.oauth_configured(),
+                        signing_out: self.gdrive.signing_out,
+                        on_reconnect: Box::new(
+                            cx.listener(|this, _, w, cx| this.start_gdrive_sign_in(w, cx)),
+                        ),
+                        on_sign_out: Box::new(
+                            cx.listener(|this, _, w, cx| this.confirm_sign_out_gdrive(w, cx)),
+                        ),
+                    },
+                    cx,
+                )
+            } else {
+                gdrive_signed_in_row(
+                    t_args("settings.sync.gdrive_signed_in_as", &[("email", email)]),
+                    t("settings.sync.gdrive_sign_out"),
+                    self.gdrive.signing_out,
+                    cx.listener(|this, _, w, cx| this.confirm_sign_out_gdrive(w, cx)),
+                    cx,
+                )
+            }
+        } else {
+            gdrive_signed_out_row(
+                t("settings.sync.gdrive_account_label"),
+                t("settings.sync.gdrive_hint"),
+                t("settings.sync.gdrive_continue"),
+                self.gdrive.oauth_configured(),
+                cx.listener(|this, _, w, cx| this.start_gdrive_sign_in(w, cx)),
+                cx,
+            )
+        };
+
+        let mut col = v_flex()
+            .w_full()
+            .child(div().w_full().px_4().py_3().child(account));
+        if self.gdrive.account.is_some()
+            && !expired
+            && let Some(picker) = self.gdrive.post_login_picker
+        {
+            let items = [
+                (
+                    "sync-gdrive-pick-backups",
+                    CopyKind::Backups,
+                    "settings.sync.gdrive_pick_backups",
+                    picker.backups,
+                ),
+                (
+                    "sync-gdrive-pick-saves",
+                    CopyKind::Saves,
+                    "settings.sync.gdrive_pick_saves",
+                    picker.saves,
+                ),
+                (
+                    "sync-gdrive-pick-screenshots",
+                    CopyKind::Screenshots,
+                    "settings.sync.gdrive_pick_screenshots",
+                    picker.screenshots,
+                ),
+            ]
+            .into_iter()
+            .map(|(id, kind, key, checked)| GDriveCopyOption {
+                id,
+                label: t(key),
+                size_badge: self.copy_size_label(kind),
+                checked,
+                on_toggle: Box::new(cx.listener(move |this, on: &bool, _, cx| {
+                    if let Some(p) = &mut this.gdrive.post_login_picker {
+                        match kind {
+                            CopyKind::Backups => p.backups = *on,
+                            CopyKind::Saves => p.saves = *on,
+                            CopyKind::Screenshots => p.screenshots = *on,
+                        }
+                        cx.notify();
+                    }
+                })),
+            })
+            .collect();
+            col = col.child(gdrive_post_login_picker(
+                GDrivePostLoginPickerProps {
+                    title: t("settings.sync.gdrive_first_sync_title"),
+                    items,
+                    quota_note: t("settings.sync.gdrive_quota_note"),
+                    apply_label: t("settings.sync.gdrive_apply_and_sync"),
+                    skip_label: t("settings.sync.gdrive_not_now"),
+                    on_apply: Box::new(
+                        cx.listener(|this, _, w, cx| this.apply_post_login_copies(w, cx)),
+                    ),
+                    on_skip: Box::new(
+                        cx.listener(|this, _, _, cx| this.dismiss_post_login_copies(cx)),
+                    ),
+                },
+                cx,
+            ));
+        }
+
         let summary = match (
             self.gdrive.has_custom,
             self.gdrive.loaded && !self.gdrive.has_builtin,
@@ -496,71 +656,38 @@ impl SyncPanel {
             (false, true) => Some(t("settings.sync.gdrive_oauth_needed")),
             _ => None,
         };
-        let disc = disclosure_row(
-            "sync-gdrive-byok-disclosure",
-            Some(IconName::KeyRound),
-            t("settings.sync.gdrive_oauth_title"),
-            summary,
-            expanded,
+        let adv = gdrive_advanced_section(
+            GDriveAdvancedProps {
+                title: t("settings.sync.gdrive_advanced_title"),
+                summary,
+                expanded: self.gdrive.is_byok_expanded(),
+                folder_label: t("settings.sync.gdrive_folder_label"),
+                folder_hint: t("settings.sync.gdrive_folder_hint"),
+                folder: &self.gdrive.folder,
+                client_id_label: t("settings.sync.gdrive_client_id"),
+                client_id: &self.gdrive.client_id,
+                client_secret_label: t("settings.sync.gdrive_client_secret"),
+                client_secret: &self.gdrive.client_secret,
+                oauth_help: (!self.gdrive.oauth_configured())
+                    .then(|| t("settings.sync.gdrive_oauth_help")),
+                import_json_label: t("settings.sync.gdrive_import_json"),
+                save_label: t("settings.common.save"),
+                clear_label: t("settings.sync.clear"),
+                id_empty: self.gdrive.client_id.read(cx).value().trim().is_empty(),
+                saving_oauth: self.gdrive.saving_oauth,
+                has_custom: self.gdrive.has_custom,
+                on_toggle: Box::new(cx.listener(|this, _, _, cx| {
+                    this.gdrive.byok_expanded = Some(!this.gdrive.is_byok_expanded());
+                    cx.notify();
+                })),
+                on_import_json: Box::new(
+                    cx.listener(|this, _, w, cx| this.pick_gdrive_oauth_json(w, cx)),
+                ),
+                on_save: Box::new(cx.listener(|this, _, w, cx| this.save_gdrive_oauth(w, cx))),
+                on_clear: Box::new(cx.listener(|this, _, w, cx| this.clear_gdrive_oauth(w, cx))),
+            },
             cx,
-            cx.listener(|this, _, _, cx| {
-                this.gdrive.byok_expanded = Some(!this.gdrive.is_byok_expanded());
-                cx.notify();
-            }),
         );
-        let mut col = v_flex()
-            .w_full()
-            .border_t_1()
-            .border_color(c.hairline)
-            .child(
-                div()
-                    .w_full()
-                    .debug_selector(|| "sync-gdrive-byok-disclosure".into())
-                    .child(disc),
-            );
-        if expanded {
-            let id_empty = self.gdrive.client_id.read(cx).value().trim().is_empty();
-            let save = CapsuleBtn::outline("sync-gdrive-oauth-save", t("settings.common.save"))
-                .btn_icon(IconName::Check)
-                .busy(self.gdrive.saving_oauth)
-                .off(id_empty)
-                .on_press(cx.listener(|this, _, w, cx| this.save_gdrive_oauth(w, cx)));
-            let buttons = h_flex()
-                .gap_1p5()
-                .items_center()
-                .flex_shrink_0()
-                .child(save)
-                .when(self.gdrive.has_custom, |row| {
-                    let clear =
-                        CapsuleBtn::ghost("sync-gdrive-oauth-clear", t("settings.sync.clear"))
-                            .off(self.gdrive.saving_oauth)
-                            .on_press(cx.listener(|this, _, w, cx| this.clear_gdrive_oauth(w, cx)));
-                    row.child(clear)
-                });
-            let (id_lbl, sec_lbl) = (
-                t("settings.sync.gdrive_client_id"),
-                t("settings.sync.gdrive_client_secret"),
-            );
-            let id_in = flex_input(&self.gdrive.client_id, "sync-gdrive-client-id", id_lbl, cx);
-            let sec_in = flex_input(
-                &self.gdrive.client_secret,
-                "sync-gdrive-client-secret",
-                sec_lbl,
-                cx,
-            );
-            let mut fields = v_flex()
-                .w_full()
-                .px_4()
-                .pb_3()
-                .pt_1()
-                .gap_2()
-                .debug_selector(|| "sync-gdrive-byok-fields".into());
-            if !self.gdrive.oauth_configured() {
-                fields = fields.child(muted(t("settings.sync.gdrive_oauth_help"), cx));
-            }
-            let row = h_flex().w_full().gap_2().flex_wrap().items_center();
-            col = col.child(fields.child(row.child(id_in).child(sec_in).child(buttons)));
-        }
-        col.into_any_element()
+        col.child(adv).into_any_element()
     }
 }
