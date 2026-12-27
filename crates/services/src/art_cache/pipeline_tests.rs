@@ -300,3 +300,120 @@ async fn fetch_art_bytes_rejects_oversized_response() {
     assert!(format!("{err_chunked:#}").contains("exceeds 16 B"));
     server.await.expect("server join");
 }
+
+#[test]
+fn jpeg_quality_reduces_thumb_and_ambient_disk_size_and_skips_redundant_ambient_resize() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    // Detailed textured synthetic image (non-trivial DCT frequency content).
+    let textured = image::RgbImage::from_fn(640, 480, |x, y| {
+        let r = ((x.wrapping_mul(7) ^ y.wrapping_mul(13)) & 0xFF) as u8;
+        let g = ((x.wrapping_mul(3).wrapping_add(y.wrapping_mul(5))) & 0xFF) as u8;
+        let b = ((x.wrapping_mul(11).wrapping_add(y.wrapping_mul(17))) & 0xFF) as u8;
+        image::Rgb([r, g, b])
+    });
+    let src = dir.path().join("textured.png");
+    textured.save(&src).expect("save textured png");
+
+    // Thumbnail at 320px (Q=85) vs legacy Q=90 baseline of the same resized buffer.
+    let thumb_out = dir.path().join("thumb-320.jpg");
+    resize(&src, 320, false, &thumb_out).expect("resize thumb");
+    let expected_resized = image::DynamicImage::ImageRgb8(textured.clone())
+        .resize(320, 640, image::imageops::FilterType::Triangle)
+        .into_rgb8();
+    let mut legacy_q90 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut legacy_q90, 90)
+        .encode_image(&expected_resized)
+        .expect("encode legacy q90");
+    let thumb_bytes = std::fs::read(&thumb_out).expect("read thumb");
+    assert!(
+        thumb_bytes.len() < legacy_q90.len(),
+        "Q=85 thumb ({} B) must be smaller than Q=90 ({} B)",
+        thumb_bytes.len(),
+        legacy_q90.len()
+    );
+    let decoded = image::load_from_memory(&thumb_bytes)
+        .expect("decode thumb")
+        .into_rgb8();
+    assert_eq!(decoded.dimensions(), expected_resized.dimensions());
+
+    // Pre-sized 480x270 JPEG input hits the zero-resize path in `write_ambient`.
+    let fit_src = dir.path().join("fit-480.png");
+    let fit_img = image::RgbImage::from_fn(480, 270, |x, y| {
+        let r = ((x.wrapping_mul(5) ^ y.wrapping_mul(11)) & 0xFF) as u8;
+        let g = ((x.wrapping_mul(9).wrapping_add(y.wrapping_mul(3))) & 0xFF) as u8;
+        let b = ((x.wrapping_mul(13).wrapping_add(y.wrapping_mul(7))) & 0xFF) as u8;
+        image::Rgb([r, g, b])
+    });
+    fit_img.save(&fit_src).expect("save fit png");
+
+    let std_img = dir.path().join("amb-std.jpg");
+    let std_rgb = dir.path().join("amb-std.rgb");
+    let soft_img = dir.path().join("amb-soft.jpg");
+    let soft_rgb = dir.path().join("amb-soft.rgb");
+    let sharp_img = dir.path().join("amb-sharp.jpg");
+    let sharp_rgb = dir.path().join("amb-sharp.rgb");
+
+    let amb_std = write_ambient(&fit_src, AmbientBlur::Standard, &std_img, &std_rgb).expect("std");
+    let amb_soft = write_ambient(&fit_src, AmbientBlur::Soft, &soft_img, &soft_rgb).expect("soft");
+    let amb_sharp =
+        write_ambient(&fit_src, AmbientBlur::Sharp, &sharp_img, &sharp_rgb).expect("sharp");
+    assert_eq!(image::image_dimensions(&std_img).expect("dims"), (480, 270));
+    assert_eq!(
+        image::image_dimensions(&soft_img).expect("dims"),
+        (480, 270)
+    );
+    assert_eq!(
+        image::image_dimensions(&sharp_img).expect("dims"),
+        (480, 270)
+    );
+    assert_eq!(read_ambient(&std_img, &std_rgb), Some(amb_std));
+    assert_eq!(read_ambient(&soft_img, &soft_rgb), Some(amb_soft));
+    assert_eq!(read_ambient(&sharp_img, &sharp_rgb), Some(amb_sharp));
+
+    // Blurred Q=75/Q=72 must be smaller than legacy Q=80 on the same blurred output.
+    let blurred_std = image::imageops::fast_blur(&fit_img, AmbientBlur::Standard.sigma());
+    let mut legacy_amb_q80 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut legacy_amb_q80, 80)
+        .encode_image(&blurred_std)
+        .expect("encode legacy ambient q80");
+    let std_len = std::fs::metadata(&std_img).expect("meta std").len() as usize;
+    let soft_len = std::fs::metadata(&soft_img).expect("meta soft").len() as usize;
+    assert!(
+        std_len < legacy_amb_q80.len(),
+        "Standard ambient Q=75 ({std_len} B) must be smaller than Q=80 ({} B)",
+        legacy_amb_q80.len()
+    );
+    assert!(
+        soft_len < std_len,
+        "Soft ambient Q=72 ({soft_len} B) must be smaller than Standard Q=75 ({std_len} B)"
+    );
+}
+
+#[tokio::test]
+async fn resolve_thumb_passthroughs_smaller_bigger_thumb_without_reencode() {
+    crate::tests::isolate_paths();
+    let url = "https://example.invalid/passthrough-bigger-thumb.jpg";
+    forget_files(&[url.to_string()]);
+
+    // Seed a 300x200 JPEG at the 480px bucket (as if previously passthrough-linked from orig).
+    let bigger = thumb_path(url, 480, false);
+    std::fs::create_dir_all(bigger.parent().expect("thumbs dir")).expect("mkdir");
+    let img = image::RgbImage::from_fn(300, 200, |x, y| {
+        image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8])
+    });
+    img.save_with_format(&bigger, image::ImageFormat::Jpeg)
+        .expect("write bigger thumb");
+    let orig_bytes = std::fs::read(&bigger).expect("read bigger bytes");
+
+    let resolved = resolve_thumb(url, 320, false, no_download_expected)
+        .await
+        .expect("resolve 320 from 300px 480.jpg");
+    assert!(!resolved.from_disk);
+    assert_eq!(resolved.path, thumb_path(url, 320, false));
+    assert_eq!(
+        std::fs::read(&resolved.path).expect("read resolved"),
+        orig_bytes,
+        "300px source in 480.jpg must passthrough to 320.jpg without re-encoding"
+    );
+    forget_files(&[url.to_string()]);
+}

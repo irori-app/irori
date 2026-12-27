@@ -59,6 +59,14 @@ impl AmbientBlur {
             AmbientBlur::Standard | AmbientBlur::Soft => AMBIENT_WIDTH,
         }
     }
+
+    pub(crate) fn jpeg_quality(self) -> u8 {
+        match self {
+            AmbientBlur::Standard => 75,
+            AmbientBlur::Soft => 72,
+            AmbientBlur::Sharp => super::encode::THUMB_JPEG_QUALITY,
+        }
+    }
 }
 
 /// The blurred backdrop and dominant colour of one image.
@@ -151,24 +159,39 @@ pub fn write_ambient(
     // without allocating an intermediate `src_width * dst_height` image; clamp
     // to the source width so smaller artwork is never upscaled.
     let target_w = blur.width().min(img.width().max(1));
-    let small = img
-        .thumbnail(target_w, max_thumb_height(target_w))
-        .into_rgb8();
-    drop(img);
-    let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
-    let output = if blur.sigma() > 0.0 {
-        image::imageops::fast_blur(&small, blur.sigma())
-    } else {
-        small
+    let max_h = max_thumb_height(target_w);
+    let (rgb, output) = {
+        let small = if img.width() <= target_w && img.height() <= max_h {
+            img.into_rgb8()
+        } else {
+            img.thumbnail(target_w, max_h).into_rgb8()
+        };
+        let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
+        let output = if blur.sigma() > 0.0 {
+            image::imageops::fast_blur(&small, blur.sigma())
+        } else {
+            small
+        };
+        (rgb, output)
     };
     let (darkest, lightest) = tonal_range(&output);
-    let quality = if blur.sigma() > 0.0 { 80 } else { 88 };
     write_atomic(image, |tmp| {
         let file = std::io::BufWriter::new(std::fs::File::create(tmp)?);
-        image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality).encode_image(&output)?;
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, blur.jpeg_quality())
+            .encode_image(&output)?;
         Ok(())
     })?;
-    let palette = hex::encode([rgb, darkest, lightest].concat());
+    let palette = hex::encode([
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        darkest[0],
+        darkest[1],
+        darkest[2],
+        lightest[0],
+        lightest[1],
+        lightest[2],
+    ]);
     write_atomic(rgb_path, |tmp| Ok(std::fs::write(tmp, &palette)?))?;
     Ok(Ambient {
         backdrop: image.into(),

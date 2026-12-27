@@ -11,6 +11,8 @@ use super::paths::write_atomic;
 const MAX_PASSTHROUGH_BYTES: u64 = 512 * 1024;
 /// Maximum file size eligible for zero-decode passthrough on large hero buckets (`>= 1920`).
 const MAX_PASSTHROUGH_LARGE_BYTES: u64 = 2 * 1024 * 1024;
+/// JPEG quality for resized disk thumbnails (matches CDN visual fidelity at ~25% smaller size).
+pub(crate) const THUMB_JPEG_QUALITY: u8 = 85;
 
 /// Maximum thumbnail height allowed for a given physical width bucket.
 pub fn max_thumb_height(width: u32) -> u32 {
@@ -76,7 +78,8 @@ pub fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result
         } else {
             let rgb = img.into_rgb8();
             let file = std::io::BufWriter::new(std::fs::File::create(tmp)?);
-            image::codecs::jpeg::JpegEncoder::new_with_quality(file, 90).encode_image(&rgb)?;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(file, THUMB_JPEG_QUALITY)
+                .encode_image(&rgb)?;
         }
         Ok(())
     })

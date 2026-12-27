@@ -340,13 +340,9 @@ where
 
     let path = match source_kind {
         LocalThumbSource::BiggerThumb(bigger_src) => {
-            let _decode = DECODES.clone().acquire_owned().await?;
-            let out = thumb.clone();
-            let resized = irori_core::task::spawn_blocking(move || {
-                resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
-            })
-            .await?;
-            if let Ok(done) = resized {
+            if let Ok(done) =
+                produce_from_source(bigger_src, width, keep_alpha, thumb.clone()).await
+            {
                 done
             } else {
                 let source = original(url, acquire_download).await?;

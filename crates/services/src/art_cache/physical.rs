@@ -51,13 +51,17 @@ pub fn validate_and_trim_cutout(bytes: &[u8], max_w: u32, max_h: u32) -> Result<
     if !decoded.color().has_alpha() {
         bail!("physical media image has no alpha channel");
     }
-    let rgba = decoded.to_rgba8();
+    let rgba = decoded.into_rgba8();
     if !has_clear_edge(&rgba) {
         bail!("physical media image has an opaque background");
     }
     let (min_x, min_y, crop_w, crop_h) = visible_bounds(&rgba)
         .ok_or_else(|| anyhow::anyhow!("physical media image has no visible pixels"))?;
-    let trimmed = image::imageops::crop_imm(&rgba, min_x, min_y, crop_w, crop_h).to_image();
+    let trimmed = if min_x == 0 && min_y == 0 && crop_w == w && crop_h == h {
+        rgba
+    } else {
+        image::imageops::crop_imm(&rgba, min_x, min_y, crop_w, crop_h).to_image()
+    };
     let img = DynamicImage::ImageRgba8(trimmed);
     let (tw, th) = img.dimensions();
     if tw > max_w || th > max_h {
