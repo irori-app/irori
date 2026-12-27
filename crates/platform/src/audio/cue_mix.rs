@@ -46,23 +46,7 @@ pub(crate) enum Command<T> {
     Stop(CueGroup),
 }
 
-/// Drop every cue that a later one of its group follows in the same batch, so
-/// cues that waited for a slow device don't all sound at once.
-pub(crate) fn latest_per_group<T>(mut batch: Vec<Command<T>>) -> Vec<Command<T>> {
-    let mut seen = Vec::new();
-    batch.reverse();
-    batch.retain(|command| match command {
-        Command::Play(group, _) if seen.contains(group) => false,
-        Command::Play(group, _) => {
-            seen.push(*group);
-            true
-        }
-        _ => true,
-    });
-    batch.reverse();
-    batch
-}
-
+#[derive(Clone)]
 struct Voice {
     group: CueGroup,
     samples: Arc<[f32]>,
@@ -150,6 +134,57 @@ impl CueMixer {
     /// Whether the output has no reason left to stay open.
     pub(crate) fn finished(&self, now: Instant) -> bool {
         self.voices.is_empty() && now.saturating_duration_since(self.last_activity) >= LINGER
+    }
+}
+
+/// Prepare a packet without consuming any voices until the device accepts
+/// it. Both deques reuse their capacity. Only the cursors and Arc handles are
+/// copied, never the PCM data.
+pub(super) struct PacketMixer {
+    active: CueMixer,
+    staged: CueMixer,
+}
+
+impl PacketMixer {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            active: CueMixer::new(now),
+            staged: CueMixer::new(now),
+        }
+    }
+
+    pub fn finished(&self, now: Instant) -> bool {
+        self.active.finished(now)
+    }
+
+    pub fn write(
+        &mut self,
+        commands: &[Command<super::cue_queue::Sound>],
+        out: &mut [f32],
+        now: Instant,
+        release: impl FnOnce(bool) -> Result<()>,
+    ) -> Result<()> {
+        if commands.is_empty() && self.active.voices.is_empty() {
+            return release(false);
+        }
+        self.staged.last_activity = self.active.last_activity;
+        self.staged
+            .voices
+            .extend(self.active.voices.iter().cloned());
+        for command in commands {
+            let next = match command {
+                Command::Play(group, sound) => Command::Play(*group, sound.samples.clone()),
+                Command::Warm => Command::Warm,
+                Command::Stop(group) => Command::Stop(*group),
+            };
+            self.staged.apply(next, now);
+        }
+        let result = release(self.staged.render(out, now));
+        if result.is_ok() {
+            std::mem::swap(&mut self.active, &mut self.staged);
+        }
+        self.staged.voices.clear();
+        result
     }
 }
 

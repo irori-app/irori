@@ -1,4 +1,5 @@
 use super::*;
+use crate::audio::cue_queue::{CueQueue, Dispatch, Sound};
 use crate::audio::sfx::{ShuffleSfx, samples, wav};
 
 /// `ms` of a constant stereo level.
@@ -103,20 +104,155 @@ fn decodes_what_sound_packs_may_hold_and_refuses_the_rest() {
     assert!(decode_wav(b"RIFF").is_err());
 }
 
+fn play(queue: &CueQueue, group: CueGroup, name: &str) -> Command<Sound> {
+    Command::Play(
+        group,
+        Sound {
+            request: queue.request(group),
+            samples: tone(22, 0.25),
+            path: name.into(),
+        },
+    )
+}
+
 #[test]
 fn cues_that_waited_for_the_device_do_not_burst() {
-    let batch = vec![
-        Command::Play(CueGroup::Shuffle, 1),
-        Command::Warm,
-        Command::Play(CueGroup::Navigation, 2),
-        Command::Play(CueGroup::Shuffle, 3),
-    ];
-    let left: Vec<i32> = latest_per_group(batch)
+    let mut queue = CueQueue::new();
+    let now = Instant::now();
+    queue.submit(play(&queue, CueGroup::Shuffle, "first"), now);
+    queue.submit(play(&queue, CueGroup::Navigation, "move"), now);
+    for _ in 0..100 {
+        queue.submit(Command::Warm, now);
+        queue.submit(play(&queue, CueGroup::Shuffle, "last"), now);
+    }
+    let batch = queue.take();
+    assert_eq!(batch.len(), 3);
+    let left: Vec<_> = batch
         .into_iter()
         .filter_map(|c| match c {
-            Command::Play(_, id) => Some(id),
+            Command::Play(_, sound) => Some(sound.path),
             _ => None,
         })
         .collect();
-    assert_eq!(left, [2, 3]);
+    assert_eq!(
+        left,
+        [std::path::Path::new("move"), std::path::Path::new("last")]
+    );
+}
+
+#[test]
+fn repeated_mouse_input_cannot_spin_up_workers_during_backoff() {
+    let now = Instant::now();
+    let mut queue = CueQueue::new();
+    let mut starts = 0;
+    for i in 0..60 {
+        let at = now + Duration::from_millis(10 * i);
+        if matches!(queue.submit(Command::Warm, at), Dispatch::Start) {
+            starts += 1;
+            assert!(queue.failed(at).is_none());
+        }
+    }
+    assert_eq!(starts, 1);
+    let Dispatch::Fallback(sound) = queue.submit(
+        play(&queue, CueGroup::Shuffle, "land"),
+        now + Duration::from_millis(600),
+    ) else {
+        panic!("real sounds still use fallback");
+    };
+    assert_eq!(sound.request.group, CueGroup::Shuffle);
+    assert!(!queue.has_pending());
+    for second in [1, 3, 7, 15, 31, 61, 91] {
+        let at = now + Duration::from_secs(second);
+        assert!(matches!(
+            queue.submit(Command::Warm, at - Duration::from_millis(1)),
+            Dispatch::Done
+        ));
+        assert!(matches!(queue.submit(Command::Warm, at), Dispatch::Start));
+        if second == 91 {
+            queue.ready();
+        }
+        assert!(queue.failed(at).is_none());
+    }
+    assert!(matches!(
+        queue.submit(Command::Warm, now + Duration::from_secs(92)),
+        Dispatch::Start
+    ));
+    assert!(!queue.close_if_empty());
+    assert_eq!(queue.take().len(), 1);
+    assert!(queue.close_if_empty());
+}
+
+#[test]
+fn stop_before_open_failure_invalidates_only_its_group() {
+    let mut queue = CueQueue::new();
+    let now = Instant::now();
+    let intro = queue.request(CueGroup::Intro);
+    queue.submit(play(&queue, CueGroup::Intro, "intro"), now);
+    queue.submit(play(&queue, CueGroup::Shuffle, "tick"), now);
+    queue.stop(CueGroup::Shuffle);
+    let sound = queue.failed(now).unwrap();
+    assert_eq!(sound.request, intro);
+    queue.stop(CueGroup::Intro);
+    assert!(!queue.accepts(sound.request), "stop racing the fallback");
+}
+
+#[test]
+fn muted_shuffle_cannot_restart_from_a_slow_decode_or_a_failed_packet() {
+    let now = Instant::now();
+    let mut queue = CueQueue::new();
+    let late = play(&queue, CueGroup::Shuffle, "late");
+    queue.submit(play(&queue, CueGroup::Shuffle, "queued"), now);
+    let writing = queue.take();
+    queue.stop(CueGroup::Shuffle);
+    queue.restore(writing);
+    queue.submit(late, now);
+    assert!(queue.failed(now).is_none());
+    assert!(matches!(
+        queue.submit(play(&queue, CueGroup::Shuffle, "new spin"), now),
+        Dispatch::Fallback(_)
+    ));
+}
+
+#[test]
+fn failed_device_write_preserves_new_and_partially_played_sounds() {
+    let now = Instant::now();
+    let mut mixer = PacketMixer::new(now);
+    let queue = CueQueue::new();
+    let mut out = vec![0.; MIX_CHANNELS * 48 * 10];
+    let opening = [play(&queue, CueGroup::Navigation, "move")];
+    mixer.write(&opening, &mut out, now, |_| Ok(())).unwrap();
+    let tick = [play(&queue, CueGroup::Shuffle, "tick")];
+    // A single failed 30 ms packet could swallow the whole 22 ms tick.
+    out.resize(MIX_CHANNELS * 48 * 30, 0.);
+    assert!(
+        mixer
+            .write(&tick, &mut out, now, |_| bail!("device lost"))
+            .is_err()
+    );
+    let rejected = out.clone();
+    mixer
+        .write(&tick, &mut out, now, |audible| {
+            assert!(audible);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(out, rejected);
+    assert_eq!(out[0], 0.5);
+    assert_eq!(out[48 * MIX_CHANNELS * 12], 0.25);
+    assert_eq!(out[48 * MIX_CHANNELS * 22], 0.);
+    assert!(mixer.finished(now + LINGER));
+}
+
+#[test]
+fn a_new_stop_then_play_survives_packet_rollback_in_order() {
+    let now = Instant::now();
+    let mut queue = CueQueue::new();
+    queue.submit(play(&queue, CueGroup::Intro, "old"), now);
+    let batch = queue.take();
+    queue.stop(CueGroup::Intro);
+    queue.submit(play(&queue, CueGroup::Intro, "new"), now);
+    queue.restore(batch);
+    assert!(
+        matches!(queue.take().as_slice(), [Command::Stop(CueGroup::Intro), Command::Play(CueGroup::Intro, sound)] if sound.path == std::path::Path::new("new"))
+    );
 }

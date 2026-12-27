@@ -232,14 +232,24 @@ async fn play_file(path: &Path) {
     }
 }
 
+/// Capture the current shuffle session before scheduling any file work.
+/// Both cache preparation and decode run on the same blocking worker.
 #[cfg(windows)]
-async fn play_file(path: &Path) {
-    use super::{CueGroup, play_cue_file};
-    let path = path.to_path_buf();
-    if let Err(e) =
-        irori_core::task::spawn_blocking(move || play_cue_file(&path, CueGroup::Shuffle)).await
-    {
-        tracing::debug!("shuffle sfx: {e}");
+pub fn play_cue_async(cue: ShuffleSfx) -> impl Future<Output = ()> {
+    let request = super::begin_cue(super::CueGroup::Shuffle);
+    async move {
+        let result = irori_core::task::spawn_blocking(move || {
+            let path = cache_file(cue);
+            ensure_wav(&path, cue)?;
+            request.play_file(&path);
+            Ok::<_, anyhow::Error>(())
+        })
+        .await;
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::debug!("shuffle sfx: {e:#}"),
+            Err(e) => tracing::debug!("shuffle sfx: {e}"),
+        }
     }
 }
 
@@ -295,6 +305,7 @@ pub fn end_playback_slot() {
 }
 
 /// Synthesise (if not cached) and play `cue` asynchronously on `tokio`.
+#[cfg(not(windows))]
 pub async fn play_cue_async(cue: ShuffleSfx) {
     let path = cache_file(cue);
     let written = {

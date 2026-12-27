@@ -50,8 +50,6 @@ use crate::audio::{GainControl, PCM_CHANNELS, PCM_RATE};
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 const BYTES_PER_FRAME: usize = PCM_CHANNELS as usize * 4;
 const PIPE_BUF_BYTES: u32 = 64 * 1024;
-/// 60 ms shared-mode WASAPI buffer (in 100 ns units).
-const BUFFER_DURATION_100NS: i64 = 600_000;
 static PIPE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct OwnedHandle(HANDLE);
@@ -415,16 +413,23 @@ impl Read for AsyncChannelReader {
 /// A started shared-mode stream (`f32le`, 48 kHz, stereo) on the default
 /// output. COM must be initialized on the thread that opens and uses it.
 pub(super) struct RenderStream {
+    // Release the renderer and client before closing the event they use.
+    pub(super) render: IAudioRenderClient,
     pub(super) client: IAudioClient,
     audio_ev: OwnedHandle,
     pub(super) buffer_frames: u32,
-    pub(super) render: IAudioRenderClient,
-    /// Endpoint id of the output it plays on.
-    pub(super) output_id: String,
 }
 
 impl RenderStream {
-    pub(super) fn open() -> Result<Self> {
+    /// Only cues follow output changes. Keep endpoint ID queries off the
+    /// music path, where an unavailable ID must not prevent playback.
+    pub(super) fn open_for_cues() -> Result<(Self, String)> {
+        let device = default_output()?;
+        let id = output_id(&device)?;
+        Ok((Self::open(&device)?, id))
+    }
+
+    fn open(device: &IMMDevice) -> Result<Self> {
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
             nChannels: PCM_CHANNELS,
@@ -434,8 +439,6 @@ impl RenderStream {
             wBitsPerSample: 32,
             cbSize: 0,
         };
-        let device = default_output()?;
-        let output_id = output_id(&device)?;
         // SAFETY: COM calls on live interfaces that stay on this thread.
         unsafe {
             let client: IAudioClient = device
@@ -448,7 +451,9 @@ impl RenderStream {
                 .Initialize(
                     AUDCLNT_SHAREMODE_SHARED,
                     flags,
-                    BUFFER_DURATION_100NS,
+                    // Shared event-driven streams let the audio engine pick
+                    // both the buffer duration and period (IAudioClient::Initialize).
+                    0,
                     0,
                     &format,
                     None,
@@ -468,7 +473,6 @@ impl RenderStream {
                 audio_ev,
                 buffer_frames,
                 render,
-                output_id,
             })
         }
     }
@@ -524,7 +528,7 @@ fn pump_wasapi_with_ready(
     mut opened: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
     let _com = Com::init();
-    let stream = match RenderStream::open() {
+    let stream = match default_output().and_then(|device| RenderStream::open(&device)) {
         Ok(ready) => {
             if let Some(tx) = opened.take() {
                 tx.send(Ok(())).ok();

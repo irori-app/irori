@@ -1,34 +1,8 @@
 //! Platform audio playback helpers kept in `irori-ui` so `irori-ui-bigpicture`
 //! stays free of platform audio code.
 
+#[cfg(not(windows))]
 use std::path::Path;
-
-#[cfg(windows)]
-use irori_platform::audio::{CueGroup, play_cue_file, stop_cues};
-
-/// Play a navigation cue's WAV file. Call it from a blocking thread.
-#[cfg(windows)]
-pub fn play_navigation_cue(path: &Path) {
-    play_cue_file(path, CueGroup::Navigation);
-}
-
-/// Stop the navigation cues sounding now.
-#[cfg(windows)]
-pub fn stop_navigation_cues() {
-    stop_cues(CueGroup::Navigation);
-}
-
-/// Play the startup jingle's WAV file. Call it from a blocking thread.
-#[cfg(windows)]
-pub fn play_intro_cue(path: &Path) {
-    play_cue_file(path, CueGroup::Intro);
-}
-
-/// Stop the startup jingle and leave the navigation cues alone.
-#[cfg(windows)]
-pub fn stop_intro_cue() {
-    stop_cues(CueGroup::Intro);
-}
 
 /// Wake the sound output, or keep it awake, because cues may follow. Only
 /// Windows needs it; elsewhere the system's own player opens the output.

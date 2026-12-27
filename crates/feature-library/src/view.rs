@@ -212,6 +212,10 @@ impl LibraryView {
         crate::init(cx);
         let m = models(cx).clone();
         let ui = m.settings.read(cx).app.ui.clone();
+        #[cfg(all(windows, not(test)))]
+        if window.is_window_active() {
+            helpers::warm_surprise_me(cx);
+        }
 
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("library.search.placeholder")));
@@ -1191,8 +1195,10 @@ impl Render for LibraryView {
                 )
                 .on_action(cx.listener(|this, _: &fz::NextTab, w, cx| this.step_view_tab(1, w, cx)))
             })
-            .on_mouse_move(|_, _, cx| helpers::warm_surprise_me(cx))
-            .capture_key_down(|_, _, cx| helpers::warm_surprise_me(cx))
+            .when(cfg!(all(windows, not(test))), |el| {
+                el.on_mouse_move(|_, _, cx| helpers::warm_surprise_me(cx))
+                    .capture_key_down(|_, _, cx| helpers::warm_surprise_me(cx))
+            })
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()
             .min_h_0()

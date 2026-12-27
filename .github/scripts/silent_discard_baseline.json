@@ -455,7 +455,7 @@
   "crates/store-zoom/src/test_server.rs": 1,
   "crates/store-zoom/src/windows_install.rs": 4,
   "crates/sync/src/rclone.rs": 1,
-  "crates/ui-bigpicture/src/nav_sound.rs": 4,
+  "crates/ui-bigpicture/src/nav_sound.rs": 3,
   "crates/ui/src/app_update.rs": 3,
   "crates/ui/src/components/match_dialog.rs": 2,
   "crates/ui/src/cosmic.rs": 1,

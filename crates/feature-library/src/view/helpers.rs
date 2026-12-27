@@ -309,10 +309,8 @@ impl LibraryView {
 /// me" sounds are off. Some hardware needs over a second to wake, longer than
 /// the whole reel spins, so waking it on the click is too late.
 pub(super) fn warm_surprise_me(cx: &App) {
-    if !cfg!(test) {
-        let sounds = models(cx).settings.read(cx).app.ui.shuffle_sounds;
-        irori_services::audio::sfx::warm_shuffle_sfx(!sounds);
-    }
+    let sounds = models(cx).settings.read(cx).app.ui.shuffle_sounds;
+    irori_services::audio::sfx::warm_shuffle_sfx(!sounds);
 }
 
 #[cfg(test)]
