@@ -3,6 +3,7 @@
 
 use gpui_kit::{DisplayChanges, DisplayEvent, DisplayId, Task};
 use irori_services::game_window::{WindowRect, watch_wayland_game, watch_x11_popup};
+use tokio::sync::watch;
 
 use super::metrics::{self, DisplayMetrics};
 use super::*;
@@ -11,18 +12,28 @@ pub(super) struct Tracking {
     _display: Subscription,
     _bounds: Subscription,
     _outputs: Subscription,
+    _theme: Subscription,
     requested: Option<DisplayId>,
-    worker: Option<Task<()>>,
+    worker: Option<Worker>,
+}
+
+struct Worker {
+    _task: Task<()>,
+    popup_layout: Option<watch::Sender<DisplayMetrics>>,
 }
 
 pub(super) fn attach(
     handle: AnyWindowHandle,
     view: &Entity<OverlayDrawerView>,
-    meta: &DrawerSurfaceMeta,
+    meta: &mut DrawerSurfaceMeta,
     cx: &mut App,
 ) -> Option<Tracking> {
     let (display, bounds, scale) = handle
         .update(cx, |_, window, cx| {
+            // GPUI draws once before the surface metadata is installed.
+            if window.rem_size() != meta.metrics.rem() {
+                window.refresh();
+            }
             let display = window.observe_window_display(move |_, cx| refresh(handle, cx));
             let bounds = view.update(cx, |_, cx| {
                 cx.observe_window_bounds(window, move |_, _, cx| refresh(handle, cx))
@@ -30,6 +41,8 @@ pub(super) fn attach(
             (display, bounds, window.scale_factor())
         })
         .ok()?;
+    meta.metrics.scale_factor = scale;
+    let theme = cx.observe_global::<gpui_kit::component::Theme>(move |cx| refresh(handle, cx));
     let outputs = cx.observe_displays(move |event, cx| {
         if topology_changed(event) {
             cx.defer(move |cx| {
@@ -37,7 +50,7 @@ pub(super) fn attach(
                     return;
                 };
                 if open.meta.x11_window.is_none() {
-                    let worker = watch(handle, &open.meta, scale, cx);
+                    let worker = watch(handle, &open.meta, cx);
                     if let Some(track) = global_state(cx)
                         .open
                         .as_mut()
@@ -57,8 +70,9 @@ pub(super) fn attach(
         _display: display,
         _bounds: bounds,
         _outputs: outputs,
+        _theme: theme,
         requested: meta.metrics.id,
-        worker: watch(handle, meta, scale, cx),
+        worker: watch(handle, meta, cx),
     })
 }
 
@@ -70,7 +84,7 @@ fn topology_changed(event: DisplayEvent) -> bool {
     }
 }
 
-fn current(handle: AnyWindowHandle, cx: &App) -> Option<&OpenDrawer> {
+pub(super) fn current(handle: AnyWindowHandle, cx: &App) -> Option<&OpenDrawer> {
     cx.try_global::<DrawerGlobal>()?
         .open
         .as_ref()
@@ -81,27 +95,27 @@ fn refresh(handle: AnyWindowHandle, cx: &mut App) {
     cx.defer(move |cx| update(handle, None, cx));
 }
 
-fn watch(
-    handle: AnyWindowHandle,
-    meta: &DrawerSurfaceMeta,
-    scale: f32,
-    cx: &App,
-) -> Option<Task<()>> {
+fn watch(handle: AnyWindowHandle, meta: &DrawerSurfaceMeta, cx: &App) -> Option<Worker> {
     let popup = meta.x11_window;
     if popup.is_none() && cx.displays().len() < 2 {
         return None;
     }
-    let (tx, mut rx) = tokio::sync::watch::channel(None);
+    let (tx, mut rx) = watch::channel(None);
     let source = irori_ui::backend(cx);
     if source.is_isolated() {
         return None;
     }
     let game = meta.game_id.clone();
     let side = meta.side;
+    let popup_layout = popup.map(|_| watch::Sender::new(meta.metrics));
+    let layout = popup_layout.as_ref().map(watch::Sender::subscribe);
     let worker = irori_ui::state::run_infallible(cx, async move {
-        let result = if let Some(popup) = popup {
-            let place = move |output| DisplayMetrics::native(output, scale).native_drawer(side);
-            watch_x11_popup(source, game, popup, place, tx).await
+        let result = if let Some((popup, layout)) = popup.zip(layout) {
+            let place = move |output, metrics: DisplayMetrics| {
+                DisplayMetrics::native(output, metrics.scale_factor, metrics.base_rem)
+                    .native_drawer(side)
+            };
+            watch_x11_popup(source, game, popup, layout, place, tx).await
         } else {
             watch_wayland_game(source, game, tx).await
         };
@@ -110,16 +124,25 @@ fn watch(
         }
     })
     .abort_on_drop();
-    Some(cx.spawn(async move |cx| {
+    let task = cx.spawn(async move |cx| {
         let _worker = worker;
         while rx.changed().await.is_ok() {
             let rect = *rx.borrow_and_update();
             cx.update(|cx| update(handle, rect, cx));
         }
-    }))
+    });
+    Some(Worker {
+        _task: task,
+        popup_layout,
+    })
 }
 
 fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
+    let Ok((surface, scale)) = handle.update(cx, |_, window, cx| {
+        (window.display(cx).map(|d| d.id()), window.scale_factor())
+    }) else {
+        return;
+    };
     let Some(open) = current(handle, cx) else {
         return;
     };
@@ -127,14 +150,14 @@ fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
     let requested = open.tracking.as_ref().and_then(|t| t.requested);
     let side = open.meta.side;
     let x11 = open.meta.x11_window.is_some();
-    let Ok((surface, scale)) = handle.update(cx, |_, window, cx| {
-        (window.display(cx).map(|d| d.id()), window.scale_factor())
-    }) else {
-        return;
-    };
+    let base_rem = metrics::base_rem(cx);
+    let rescale_popup = x11 && (old.scale_factor != scale || old.base_rem != base_rem);
     let next = if x11 {
-        let Some(output) = rect else { return };
-        DisplayMetrics::native(output, scale)
+        // A DPI or text-size change can arrive without a RandR event.
+        if rect.is_none() && !rescale_popup {
+            return;
+        }
+        DisplayMetrics::native(rect.unwrap_or_else(|| old.native_bounds()), scale, base_rem)
     } else {
         let outputs: Vec<_> = cx
             .displays()
@@ -143,6 +166,7 @@ fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
                 id: Some(d.id()),
                 bounds: d.visible_bounds(),
                 scale_factor: scale,
+                base_rem,
             })
             .filter(|d| d.bounds.size.width > px(0.) && d.bounds.size.height > px(0.))
             .collect();
@@ -165,6 +189,20 @@ fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
         next
     };
     if old == next {
+        return;
+    }
+    if rescale_popup
+        && let Some(layout) = open
+            .tracking
+            .as_ref()
+            .and_then(|t| t.worker.as_ref())
+            .and_then(|w| w.popup_layout.as_ref())
+        && layout.send(next).is_err()
+        && old.native_drawer(side) != next.native_drawer(side)
+    {
+        // Without RandR, resize alone would leave a right-hand popup at
+        // its old origin. Reuse the view and lease at the new bounds.
+        replace(None, None, Some(next), cx);
         return;
     }
     if let Some(open) = global_state(cx).open.as_mut() {

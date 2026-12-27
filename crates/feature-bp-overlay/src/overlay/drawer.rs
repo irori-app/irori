@@ -161,7 +161,7 @@ fn install_open_drawer(
     window: AnyWindowHandle,
     view: Entity<OverlayDrawerView>,
     lease: Rc<RefCell<Option<InputLease>>>,
-    #[cfg(target_os = "linux")] meta: DrawerSurfaceMeta,
+    #[cfg(target_os = "linux")] mut meta: DrawerSurfaceMeta,
     cx: &mut App,
 ) {
     let window_id = window.window_id();
@@ -180,7 +180,7 @@ fn install_open_drawer(
         }
     });
     #[cfg(target_os = "linux")]
-    let tracking = tracking::attach(window, &view, &meta, cx);
+    let tracking = tracking::attach(window, &view, &mut meta, cx);
     global_state(cx).open = Some(OpenDrawer {
         window,
         view,
@@ -340,6 +340,7 @@ pub struct OverlayDrawerView {
     pub(super) side: OverlaySide,
     pub(super) stack: DrawerStack,
     pub(super) scroll: ScrollHandle,
+    last_layout: Option<(gpui_kit::Size<gpui_kit::Pixels>, gpui_kit::Pixels)>,
     pub(super) focus: FocusHandle,
     pub(super) restart_needed: bool,
     pub(super) osk: OskState,
@@ -463,6 +464,7 @@ impl OverlayDrawerView {
             side,
             stack: DrawerStack::new(DrawerTab::Menu),
             scroll: ScrollHandle::new(),
+            last_layout: None,
             focus: cx.focus_handle(),
             restart_needed: false,
             osk: OskState::default(),

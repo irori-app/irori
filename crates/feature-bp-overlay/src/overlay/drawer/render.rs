@@ -11,9 +11,9 @@ use gpui_kit::{
 use irori_core::settings::OverlaySide;
 use irori_ui::i18n::t;
 
-use super::OverlayDrawerView;
 use super::rows::RowAccessory;
 use super::state::{DrawerItem, DrawerPane, DrawerRow, DrawerTab};
+use super::{OverlayDrawerView, metrics};
 use crate::gamepad::GamepadInput;
 use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::glyphs::{active_kind, glyph};
@@ -23,21 +23,39 @@ use irori_ui_bigpicture::row_helpers::{
 };
 use irori_ui_bigpicture::tab_rail::{bp_modal_surface, bp_progress_bar};
 
-/// Width of the in-game overlay drawer panel, in rem (~30 rem per roadmap).
-pub(crate) const DRAWER_WIDTH_REM: f32 = 30.0;
-
 impl OverlayDrawerView {
     pub(super) fn render_drawer(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The component root restores theme zoom every frame. Override it on
+        // this window only, using the same logical height as the surface.
+        let visible = irori_ui::style::visible_size(window);
+        let fallback = || metrics::drawer_rem(visible.height, metrics::base_rem(cx));
+        #[cfg(target_os = "linux")]
+        let rem = super::tracking::current(window.window_handle(), cx)
+            .map_or_else(fallback, |open| open.meta.metrics.rem());
+        #[cfg(not(target_os = "linux"))]
+        let rem = fallback();
+        window.set_rem_size(rem);
+
         let c = Colors::base(cx);
         let side = self.side;
         let pane = self.stack.current();
         let items = self.current_items(cx);
         self.stack.clamp_focus(items.len());
         let focused_ix = self.stack.focused_row();
+        let layout = (visible, rem);
+        if !items.is_empty() && self.last_layout.replace(layout) != Some(layout) && focused_ix > 0 {
+            // ScrollHandle only knows the new viewport after this layout pass.
+            cx.on_next_frame(window, move |this, _, cx| {
+                if this.stack.current() == pane {
+                    this.scroll.scroll_to_item(this.stack.focused_row());
+                    cx.notify();
+                }
+            });
+        }
         let kind = active_kind(cx);
 
         let header = self.render_header(pane, c, cx);
@@ -46,11 +64,14 @@ impl OverlayDrawerView {
         let status = self.status_banner.as_ref().map(|(msg, is_err)| {
             let tint = if *is_err { c.danger } else { c.primary };
             bp_h_box(0.55, tint.opacity(0.16), tint.opacity(0.45))
+                .debug_selector(|| "overlay-status".into())
                 .px_3()
                 .py_1p5()
                 .child(
                     div()
                         .text_xs()
+                        .min_w_0()
+                        .line_clamp(2)
                         .font_medium()
                         .text_color(c.foreground)
                         .child(msg.clone()),
@@ -61,8 +82,8 @@ impl OverlayDrawerView {
         let mut panel = div()
             .id("irori-ingame-overlay-drawer")
             .track_focus(&self.focus)
-            .w(rems(DRAWER_WIDTH_REM))
-            .h_full()
+            .debug_selector(|| "overlay-panel".into())
+            .size_full()
             .flex()
             .flex_col()
             .bg(bp_modal_surface(c, 0.96, 0.98, cx))
@@ -71,6 +92,9 @@ impl OverlayDrawerView {
             .when(side == OverlaySide::Left, |d| d.border_r_1())
             .p_4()
             .gap_3()
+            .when(visible.height / rem < metrics::COMPACT_HEIGHT_REM, |d| {
+                d.p_2().gap_1p5()
+            })
             .child(header)
             .children(tab_rail)
             .child(bp_divider(c))
@@ -90,9 +114,6 @@ impl OverlayDrawerView {
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
-            .flex()
-            .when(side != OverlaySide::Left, |d| d.justify_end())
-            .when(side == OverlaySide::Left, |d| d.justify_start())
             .child(panel)
             .into_any_element()
     }
@@ -171,6 +192,7 @@ impl OverlayDrawerView {
                     .child(
                         h_flex()
                             .id("overlay-drawer-close")
+                            .debug_selector(|| "overlay-close".into())
                             .cursor_pointer()
                             .size(rems(2.0))
                             .justify_center()
@@ -256,6 +278,7 @@ impl OverlayDrawerView {
             let row_el = self.render_row(ix, &item.row, ix == focused_ix, c, cx);
             match item.section {
                 Some(section) => v_flex()
+                    .flex_shrink_0()
                     .gap_1()
                     .when(ix > 0, |d| d.pt_1p5())
                     .child(
@@ -312,6 +335,7 @@ impl OverlayDrawerView {
             .role(Role::MenuItem)
             .aria_selected(focused)
             .w_full()
+            .flex_shrink_0()
             .h(rems(2.95))
             .px_3()
             .gap_2p5()
@@ -362,7 +386,9 @@ impl OverlayDrawerView {
             t("bigpicture.hint.back")
         };
         h_flex()
+            .debug_selector(|| "overlay-footer".into())
             .w_full()
+            .flex_shrink_0()
             .items_center()
             .justify_between()
             .gap_2()

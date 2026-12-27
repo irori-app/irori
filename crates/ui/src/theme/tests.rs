@@ -715,3 +715,19 @@ fn idle_switch_track_separates_thumb_from_settings_backgrounds(cx: &mut TestAppC
         });
     }
 }
+
+#[gpui_kit::test]
+fn unzoomed_size_retains_text_preferences_across_desktop_and_big_picture(cx: &mut TestAppContext) {
+    setup(cx);
+    cx.update(|cx| {
+        let mut custom = prefs(ThemePreference::Dark, "");
+        custom.font_size = 20.;
+        apply(&custom, None, cx);
+        set_text_scale(1.25, cx);
+        assert_eq!(unzoomed_font_size(cx), Some(px(25.)));
+        assert_eq!(cx.theme().font_size, px(25. * DESKTOP_INTERFACE_SCALE));
+        set_zoom(Some(2.), cx);
+        assert_eq!(unzoomed_font_size(cx), Some(px(25.)));
+        assert_eq!(cx.theme().font_size, px(50.));
+    });
+}
