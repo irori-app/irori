@@ -10,8 +10,8 @@ use irori_extensions::{
 use irori_services::Backend;
 
 use crate::model::{
-    AddonsSnapshot, AddonsTab, LocalAddonKind, capability_items, classify_local_addon_path,
-    is_safe_addon_id, short_sha256,
+    AddonsTab, LocalAddonKind, capability_items, classify_local_addon_path, is_safe_addon_id,
+    short_sha256,
 };
 use crate::ops::{self, ToggleOutcome};
 
@@ -177,7 +177,9 @@ fn consent_install_per_host_revocation_and_safe_mode_inventory_work_offline() {
 }
 
 #[gpui_kit::test]
-fn addons_view_renders_empty_and_filters_tabs_and_safe_mode(cx: &mut TestAppContext) {
+async fn addons_view_renders_empty_and_filters_tabs_and_safe_mode(cx: &mut TestAppContext) {
+    // The real inventory scan wakes GPUI from the backend's Tokio runtime.
+    cx.executor().allow_parking();
     ensure_test_paths();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
@@ -187,28 +189,21 @@ fn addons_view_renders_empty_and_filters_tabs_and_safe_mode(cx: &mut TestAppCont
     });
 
     let view = cx.add_window(crate::AddonsView::new);
-    cx.run_until_parked();
+    let root = view.root(cx).expect("addons root");
+    cx.condition(&root, |v, _| !v.loading).await;
+    assert_eq!(cx.read(|cx| root.read(cx).tab()), AddonsTab::All);
+    for tab in [AddonsTab::Extensions, AddonsTab::Packs, AddonsTab::All] {
+        view.update(cx, |v, _, cx| v.set_tab(tab, cx))
+            .expect("switch addons tab");
+        cx.run_until_parked();
+        assert_eq!(cx.read(|cx| root.read(cx).tab()), tab);
+    }
 
-    view.update(cx, |v, _, cx| {
-        assert_eq!(v.tab(), AddonsTab::All);
-        v.set_tab(AddonsTab::Extensions, cx);
-        assert_eq!(v.tab(), AddonsTab::Extensions);
-        v.set_tab(AddonsTab::Packs, cx);
-        assert_eq!(v.tab(), AddonsTab::Packs);
-    })
-    .expect("update addons view");
-
-    // Flip safe-mode suppression on ext_host and reload: snapshot reflects suppressed = true.
     backend.ext_host.set_suppressed(true);
-    view.update(cx, |v, _, cx| {
-        // Trigger reload on next update.
-        v.set_tab(AddonsTab::All, cx);
-    })
-    .expect("reset tab");
-    let snap: AddonsSnapshot = backend
-        .runtime()
-        .block_on(ops::load_snapshot(backend.clone()));
-    assert!(snap.suppressed);
+    view.update(cx, |v, window, cx| v.reload(window, cx))
+        .expect("reload suppressed addons");
+    cx.condition(&root, |v, _| !v.loading).await;
+    assert!(cx.read(|cx| root.read(cx).snapshot().suppressed));
     backend.ext_host.set_suppressed(false);
 }
 
