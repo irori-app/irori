@@ -18,6 +18,28 @@ const MAX_AUTO_RATIO: f32 = 1.65;
 /// Maximum number of cached covers sampled per shelf/view for the median.
 const MAX_ASPECT_SAMPLES: usize = 25;
 
+/// Widest art drawn whole on a wide cover (`height / width`, 2.4:1). Wider
+/// pictures are hero banners standing in for a cover, which carry no title.
+const WIDEST_COVER: f32 = 1.0 / 2.4;
+/// Share of a wide picture a cover may cut off before it is drawn whole over
+/// a blurred copy instead. Steam's 616×353 capsules in 16:9 stay below it.
+const CROP_ALLOWED: f32 = 0.03;
+
+/// `height / width` of a wide cover sized to its art, `aspect`: 16:9 for art
+/// that is not known yet, not wide, or a hero banner.
+pub fn wide_cover_ratio(aspect: Option<f32>) -> f32 {
+    let usual = CoverShape::Landscape.ratio();
+    aspect
+        .filter(|a| (WIDEST_COVER..usual).contains(a))
+        .unwrap_or(usual)
+}
+
+/// Whether a wide picture of `aspect` loses too much of its sides, where the
+/// title often is, when it fills a cover of `ratio` (both `height / width`).
+pub fn wide_art_is_cut(aspect: Option<f32>, ratio: f32) -> bool {
+    wide_cover_ratio(aspect) < ratio * (1.0 - CROP_ALLOWED)
+}
+
 /// Default authentic `height / width` box-art ratio for an emulated system id
 /// when no cached cover dimensions exist yet.
 pub fn system_default_cover_ratio(system_id: &str) -> f32 {
@@ -154,6 +176,28 @@ mod tests {
             art_cover: cover.map(str::to_owned),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn wide_covers_follow_the_shape_of_wide_art() {
+        let usual = CoverShape::Landscape.ratio();
+        for (w, h) in [(920.0, 430.0), (460.0, 215.0)] {
+            assert_eq!(wide_cover_ratio(Some(h / w)), h / w);
+            assert!(wide_art_is_cut(Some(h / w), usual));
+            assert!(!wide_art_is_cut(Some(h / w), h / w));
+        }
+        // 16:9, Steam's capsule, a hero banner, box art and unknown art.
+        for aspect in [
+            Some(1080.0 / 1920.0),
+            Some(353.0 / 616.0),
+            Some(620.0 / 1920.0),
+            Some(1.5),
+            Some(f32::NAN),
+            None,
+        ] {
+            assert_eq!(wide_cover_ratio(aspect), usual, "{aspect:?}");
+            assert!(!wide_art_is_cut(aspect, usual), "{aspect:?}");
+        }
     }
 
     #[test]

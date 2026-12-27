@@ -6,7 +6,6 @@
   "crates/engines/src/launch.rs::command": 211,
   "crates/feature-backups-ui/src/save_backups/render.rs::render_ready_summary": 215,
   "crates/feature-bigpicture/src/view/chrome.rs::render_top_bar": 307,
-  "crates/feature-bigpicture/src/view/compact.rs::render_compact": 202,
   "crates/feature-bigpicture/src/view/mod.rs::new": 247,
   "crates/feature-bigpicture/src/view/page/achievements.rs::render_full_achievement_row": 237,
   "crates/feature-bigpicture/src/view/page/achievements.rs::render_full_achievements": 243,
