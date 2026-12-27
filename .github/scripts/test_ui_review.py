@@ -89,3 +89,11 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(rules.main(args + ["--body", body]), 1)
             visual = body + "\n## UI review" + VISUAL.split("## UI review")[1]
             self.assertEqual(rules.main(args + ["--body", visual]), 0)
+
+    def test_workflow_checks_out_pr_merge_ref_on_review_events(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" / "pr-rules.yml").read_text(encoding="utf-8")
+        self.assertIn("pull_request_review:", workflow)
+        self.assertIn(
+            "ref: ${{ github.event_name == 'pull_request_review' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}",
+            workflow,
+        )
