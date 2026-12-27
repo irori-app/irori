@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -23,80 +24,10 @@ use irori_ui::theme::UiColors;
 use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
 
-/// A store's website.
-pub(crate) struct StoreSite {
-    pub url: &'static str,
-    pub blurb: SharedString,
-}
+mod sites;
 
-pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
-    Some(match runner {
-        Runner::Legendary => StoreSite {
-            url: "https://store.epicgames.com/",
-            blurb: t("manage.stores.blurb.epic"),
-        },
-        Runner::Gog => StoreSite {
-            url: "https://www.gog.com/",
-            blurb: t("manage.stores.blurb.gog"),
-        },
-        Runner::Nile => StoreSite {
-            url: "https://gaming.amazon.com/",
-            blurb: t("manage.stores.blurb.amazon"),
-        },
-        Runner::Zoom => StoreSite {
-            url: "https://www.zoom-platform.com/",
-            blurb: t("manage.stores.blurb.zoom"),
-        },
-        Runner::Itch => StoreSite {
-            url: "https://itch.io/",
-            blurb: t("manage.stores.blurb.itch"),
-        },
-        Runner::GameJolt => StoreSite {
-            url: "https://gamejolt.com/",
-            blurb: t("manage.stores.blurb.gamejolt"),
-        },
-        Runner::Xbox => StoreSite {
-            url: "https://www.xbox.com/games/store",
-            blurb: t("manage.stores.blurb.xbox"),
-        },
-        Runner::Psn => StoreSite {
-            url: "https://store.playstation.com/",
-            blurb: t("manage.stores.blurb.psn"),
-        },
-        Runner::BattleNet => StoreSite {
-            url: "https://shop.battle.net/",
-            blurb: t("manage.stores.blurb.battlenet"),
-        },
-        // Steam's games come from its own client and store opens in the browser.
-        Runner::Steam
-        | Runner::Sideload
-        | Runner::Emulation
-        | Runner::Launchers
-        | Runner::Recomp
-        | Runner::Extension(_) => {
-            return None;
-        }
-    })
-}
-
-pub(crate) fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, SharedString)> {
-    if runner == Runner::Steam {
-        return Some((
-            "https://store.steampowered.com/",
-            t("manage.stores.blurb.steam"),
-        ));
-    }
-    store_site(runner).map(|s| (s.url, s.blurb))
-}
-
-/// Open `runner`'s storefront home page in the user's default browser.
-pub fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
-    if let Some((url, _)) = website_url_and_blurb(runner)
-        && let Some(valid) = irori_ui::web_url(url)
-    {
-        cx.open_url(&valid);
-    }
-}
+pub use sites::open_store_in_browser;
+pub(crate) use sites::{store_site, website_url_and_blurb};
 
 /// Whether the user wants deals on the Stores page (`iroriDeals`).
 fn deals_shown(cx: &gpui_kit::App) -> bool {
@@ -118,6 +49,11 @@ fn mod_store_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.mod_store && irori_ui::hooks::has_mod_store(cx)
 }
 
+/// Whether the Addons / Extensions tab is available on the Stores page.
+fn addons_shown(cx: &gpui_kit::App) -> bool {
+    irori_ui::hooks::addons::has_addons(cx)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StoresTab {
     Stores,
@@ -125,6 +61,7 @@ enum StoresTab {
     News,
     Recomp,
     Mods,
+    Addons,
 }
 
 impl StoresTab {
@@ -135,6 +72,7 @@ impl StoresTab {
             StoresTab::News => "stores-tab-news",
             StoresTab::Recomp => "stores-tab-recomp",
             StoresTab::Mods => "stores-tab-mods",
+            StoresTab::Addons => "stores-tab-addons",
         }
     }
 
@@ -145,6 +83,7 @@ impl StoresTab {
             StoresTab::News => t("manage.stores.tab.news"),
             StoresTab::Recomp => t("manage.stores.tab.recomp"),
             StoresTab::Mods => t("manage.stores.tab.mods"),
+            StoresTab::Addons => t("manage.stores.tab.addons"),
         }
     }
 
@@ -155,6 +94,7 @@ impl StoresTab {
             StoresTab::News => IconName::Newspaper,
             StoresTab::Recomp => IconName::Cpu,
             StoresTab::Mods => IconName::Puzzle,
+            StoresTab::Addons => IconName::Package,
         }
     }
 
@@ -165,6 +105,7 @@ impl StoresTab {
             "news" => Some(StoresTab::News),
             "recomp" | "recomps" => Some(StoresTab::Recomp),
             "mods" | "mod-store" => Some(StoresTab::Mods),
+            "addons" | "extensions" | "packs" => Some(StoresTab::Addons),
             _ => None,
         }
     }
@@ -216,8 +157,8 @@ fn post_tab_request(req: StoresTabRequest, cx: &mut gpui_kit::App) {
 }
 
 /// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`,
-/// `"news"`, `"recomp"`, or `"mods"`), used by `irori://stores/<tab>`,
-/// `irori://accounts`, and shortcuts.
+/// `"news"`, `"recomp"`, `"mods"`, or `"addons"`), used by
+/// `irori://stores/<tab>`, `irori://accounts`, palette actions, and shortcuts.
 pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     let (tab_key, deals_wishlist) = if tab.eq_ignore_ascii_case("deals/wishlist") {
         ("deals", true)
@@ -360,6 +301,9 @@ pub struct StoresView {
     /// Built lazily only when the user opens `Stores > Mods` while
     /// `iroriModStore` is on.
     mod_store: Option<ModStoreTabHandle>,
+    /// Built lazily only when the user opens `Stores > Addons` while addons
+    /// hooks are wired.
+    addons: Option<CacheableTabHandle>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -396,6 +340,7 @@ impl StoresView {
             news: None,
             recomps: None,
             mod_store: None,
+            addons: None,
             _subscriptions: subscriptions,
         };
         if let Some(req) = sig.update(cx, |p, _| p.take()) {
@@ -430,6 +375,7 @@ impl StoresView {
             StoresTab::News => news_shown(cx),
             StoresTab::Recomp => recomps_shown(cx),
             StoresTab::Mods => mod_store_shown(cx),
+            StoresTab::Addons => addons_shown(cx),
         };
         if !allowed {
             return;
@@ -503,6 +449,11 @@ impl StoresView {
                     self.mod_store = Some(mods);
                 }
             }
+            StoresTab::Addons => {
+                if self.addons.is_none() {
+                    self.addons = irori_ui::hooks::addons::extensions_manage_tab(window, cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -549,6 +500,13 @@ impl StoresView {
                 irori_ui::rich_text::clear_image_caches_in(window, cx);
                 irori_core::util::release_freed_memory();
             }
+            StoresTab::Addons => {
+                if let Some(addons) = self.addons.take() {
+                    (addons.clear_image_cache)(window, cx);
+                    drop(addons);
+                }
+                irori_core::util::release_freed_memory();
+            }
         }
     }
 
@@ -559,6 +517,7 @@ impl StoresView {
             StoresTab::News,
             StoresTab::Recomp,
             StoresTab::Mods,
+            StoresTab::Addons,
         ] {
             self.evict_tab(tab, window, cx);
         }
@@ -609,11 +568,17 @@ impl StoresView {
                 self.tab = StoresTab::Stores;
             }
         }
+        if !addons_shown(cx) {
+            self.addons = None;
+            if self.tab == StoresTab::Addons {
+                self.tab = StoresTab::Stores;
+            }
+        }
         cx.notify();
     }
 
     fn tabs(&self, cx: &gpui_kit::App) -> Vec<StoresTab> {
-        let mut tabs = Vec::with_capacity(5);
+        let mut tabs = Vec::with_capacity(6);
         tabs.push(StoresTab::Stores);
         if deals_shown(cx) {
             tabs.push(StoresTab::Deals);
@@ -626,6 +591,9 @@ impl StoresView {
         }
         if mod_store_shown(cx) {
             tabs.push(StoresTab::Mods);
+        }
+        if addons_shown(cx) {
+            tabs.push(StoresTab::Addons);
         }
         tabs
     }
@@ -653,6 +621,20 @@ impl Render for StoresView {
                 || div().into_any_element(),
                 |e| e.view.clone().into_any_element(),
             ),
+            StoresTab::Addons => self.addons.as_ref().map_or_else(
+                || div().into_any_element(),
+                |e| {
+                    div()
+                        .id("stores-addons-scroll")
+                        .debug_selector(|| "stores-addons-scroll".into())
+                        .size_full()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .pr_1()
+                        .child(e.view.clone())
+                        .into_any_element()
+                },
+            ),
         };
 
         let mut actions: Vec<AnyElement> = Vec::new();
@@ -677,6 +659,10 @@ impl Render for StoresView {
             && let Some(mods) = &self.mod_store
         {
             actions.extend((mods.render_hub_actions)(window, cx));
+        } else if self.tab == StoresTab::Addons
+            && let Some(addons) = &self.addons
+        {
+            actions.extend((addons.render_hub_actions)(window, cx));
         }
 
         let current_tab = self.tab;
@@ -690,7 +676,7 @@ impl Render for StoresView {
                     let selector = tab.selector();
                     segmented_pill(selector, selected, c.primary, cx)
                         .debug_selector(move || selector.to_string())
-                        .px_3()
+                        .px_2p5()
                         .text_sm()
                         .child(Icon::new(tab.icon()).small())
                         .child(tab.label())

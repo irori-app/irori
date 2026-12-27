@@ -80,12 +80,23 @@ impl BigPictureView {
             return self.overlay_hints(overlay, cx);
         }
         if let Some(editor) = &self.look.editor {
-            let mut out = vec![choose(), select()];
+            let mut out = vec![choose()];
+            if editor.pane == crate::view::editor::EditorPane::Packs {
+                out.push(pair(Left, Right, "bigpicture.hint.change"));
+                out.push(select());
+                out.push(pair(PrevTrigger, NextTrigger, "bigpicture.hint.switch_tab"));
+                out.push(one(Back, "bigpicture.hint.done"));
+                return out;
+            }
+            out.push(select());
             let rows = editor.rows();
             if rows.get(editor.ix) == Some(&crate::view::editor::EditorRow::SoundPack)
                 && editor.sound_pack.is_some()
             {
                 out.push(one(Alt, "bigpicture.osk.clear"));
+            }
+            if self.packs.show_packs_tab(cx) {
+                out.push(pair(PrevTrigger, NextTrigger, "bigpicture.hint.switch_tab"));
             }
             if !editor.history.is_empty() {
                 out.push(one(PrevPage, "bigpicture.hint.undo"));

@@ -1382,3 +1382,43 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         cx.run_until_parked();
     }
 }
+
+#[test]
+fn palette_offers_packs_appearance_and_extensions_catalog_commands() {
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden: None,
+        hidden_pin: None,
+    };
+    let _ = Palette::items(
+        None,
+        None,
+        library,
+        false,
+        &[],
+        (false, false),
+        &mut targets,
+    );
+    assert!(
+        targets.iter().any(
+            |t| matches!(t, PaletteTarget::Route(Route::Settings(s)) if s.as_ref() == "appearance")
+        ),
+        "expected Packs & Appearance command targeting Route::Settings(\"appearance\")"
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|t| matches!(t, PaletteTarget::OpenAddons)),
+        "expected Extensions & Catalog command targeting PaletteTarget::OpenAddons"
+    );
+}

@@ -462,6 +462,9 @@ pub struct ViewFilter {
     /// leaves no key behind for a deleted category's id to come back from.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub smart_categories: BTreeSet<String>,
+    /// Extension-provided dynamic collections (`"<ext_id>:<id>"`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ext_collections: BTreeSet<String>,
     /// Games in any of these categories are left out, whatever else picks
     /// them. A category is picked or left out, never both.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
@@ -775,9 +778,11 @@ impl ViewFilter {
         )
     }
 
-    /// Whether any category of either kind is picked.
+    /// Whether any category of any kind is picked.
     pub fn has_categories(&self) -> bool {
-        !self.categories.is_empty() || !self.smart_categories.is_empty()
+        !self.categories.is_empty()
+            || !self.smart_categories.is_empty()
+            || !self.ext_collections.is_empty()
     }
 
     /// Whether `category` is picked.
@@ -816,6 +821,7 @@ impl ViewFilter {
     pub fn clear_categories(&mut self) {
         self.categories.clear();
         self.smart_categories.clear();
+        self.ext_collections.clear();
         self.excluded_categories.clear();
         self.excluded_smart_categories.clear();
     }
@@ -859,19 +865,8 @@ impl ViewFilter {
             .remove(&CategoryFilter::Named(name.to_string()));
     }
 
-    /// Title for the selected categories: the name of a single one, the
-    /// names of up to three, else a count.
     pub fn category_heading(&self, user: &UserData) -> String {
-        let names = self.category_names(user);
-        match names.len() {
-            0 => String::new(),
-            1..=3 => names.join(&t("library.filter.list_separator")),
-            n => t_args(
-                "library.filter.category_count",
-                &[("count", &n.to_string())],
-            )
-            .to_string(),
-        }
+        crate::ext_collections::category_heading_with_ext(self, user, &[])
     }
 
     /// The service filter for these criteria. `stores` are the stores the
@@ -1054,9 +1049,11 @@ fn passes_age_ratings(ratings: &[irori_core::AgeRating], limit: u8, include_unra
     }
 }
 
-/// Whether `key` passes the category selection (union of the selected
-/// categories; "Uncategorized" matches games in no manual category).
-fn in_categories(selected: &BTreeSet<CategoryFilter>, user: &UserData, key: &str) -> bool {
+pub(crate) fn in_categories(
+    selected: &BTreeSet<CategoryFilter>,
+    user: &UserData,
+    key: &str,
+) -> bool {
     selected.iter().any(|c| match c {
         CategoryFilter::Uncategorized => !user.categories.values().any(|set| set.contains(key)),
         CategoryFilter::Named(name) => user.categories.get(name).is_some_and(|s| s.contains(key)),
@@ -1132,6 +1129,37 @@ pub fn apply_in_with_prefixes(
     ),
 ) -> Vec<Arc<GameInfo>> {
     let (updates, missing, achievements, prefixes) = extras;
+    apply_with_ext(
+        filter,
+        &crate::ext_collections::ExtFilterCtx {
+            stores,
+            library,
+            user,
+            categories,
+            updates,
+            missing,
+            achievements,
+            prefixes,
+            ext_collections: &[],
+        },
+    )
+}
+
+pub(crate) fn apply_with_ext(
+    filter: &ViewFilter,
+    ctx: &crate::ext_collections::ExtFilterCtx<'_>,
+) -> Vec<Arc<GameInfo>> {
+    let &crate::ext_collections::ExtFilterCtx {
+        stores,
+        library,
+        user,
+        categories,
+        updates,
+        missing,
+        achievements,
+        prefixes,
+        ext_collections,
+    } = ctx;
     let mut games = filter
         .to_library_filter(stores)
         .apply(library, user, updates);
@@ -1139,64 +1167,14 @@ pub fn apply_in_with_prefixes(
         let wanted = filter.selected_stores();
         games.retain(|g| wanted.contains(&g.id().runner));
     }
-    // A smart category deleted since it was picked picks nothing.
-    let smart: Vec<&String> = filter
-        .smart_categories
-        .iter()
-        .filter(|id| user.smart_categories.contains_key(*id))
-        .collect();
-    if !filter.categories.is_empty() || !smart.is_empty() {
-        games.retain(|g| {
-            let id = g.id();
-            in_categories(&filter.categories, user, &id.key())
-                || smart.iter().any(|s| categories.contains(s, &id))
-        });
-    }
-    let left_out: Vec<&String> = filter
-        .excluded_smart_categories
-        .iter()
-        .filter(|id| user.smart_categories.contains_key(*id))
-        .collect();
-    if !filter.excluded_categories.is_empty() || !left_out.is_empty() {
-        games.retain(|g| {
-            let id = g.id();
-            !in_categories(&filter.excluded_categories, user, &id.key())
-                && !left_out.iter().any(|s| categories.contains(s, &id))
-        });
-    }
-    // `smart:` and `collection:` search terms: in one of the categories each
-    // names (the index holds every copy of an entry).
-    let parsed_query = irori_services::search::ParsedQuery::new(&filter.query);
-    let terms = parsed_query.smart_ids(user);
-    if !terms.is_empty() {
-        games.retain(|g| {
-            let id = g.id();
-            terms
-                .iter()
-                .all(|any| any.iter().any(|s| categories.contains(s, &id)))
-        });
-    }
-    let col_terms = parsed_query.collection_targets(user);
-    let exc_col_terms = parsed_query.excluded_collection_targets(user);
-    if !col_terms.is_empty() || !exc_col_terms.is_empty() {
-        games.retain(|g| {
-            let id = g.id();
-            let mut copy_keys: Vec<String> =
-                library.copies_of(&id).iter().map(GameId::key).collect();
-            if copy_keys.is_empty() {
-                copy_keys.push(id.key());
-            }
-            let in_target = |(smart_ids, manual_names): &(Vec<String>, Vec<String>)| {
-                smart_ids.iter().any(|s| categories.contains(s, &id))
-                    || manual_names.iter().any(|name| {
-                        user.categories
-                            .get(name)
-                            .is_some_and(|set| copy_keys.iter().any(|k| set.contains(k)))
-                    })
-            };
-            col_terms.iter().all(in_target) && !exc_col_terms.iter().any(in_target)
-        });
-    }
+    crate::ext_collections::retain_collections_and_query_terms(
+        &mut games,
+        filter,
+        library,
+        user,
+        categories,
+        ext_collections,
+    );
     if let Some(account) = &filter.account
         && filter.shown_store(stores) == Some(account.runner.clone())
         && library.owners.keys().any(|id| id.runner == account.runner)
@@ -1322,18 +1300,18 @@ struct CacheKey {
     missing: usize,
     achievements: usize,
     prefixes: usize,
+    ext_rev: u64,
     /// The play history's revision, for sorting by times played.
     plays: u64,
     stores: Vec<Runner>,
     filter: ViewFilter,
 }
 
-/// The filtered, sorted game list for one set of inputs, with its
-/// play-status sections when grouped and an index from game identity to
-/// position (keyboard focus is kept by identity).
 #[derive(Default)]
 pub struct FilteredGames {
     key: Option<CacheKey>,
+    ext_rev: u64,
+    ext_collections: Arc<Vec<crate::ext_collections::ExtCollection>>,
     games: Arc<[Arc<GameInfo>]>,
     groups: Arc<[StatusGroup]>,
     positions: HashMap<GameId, usize>,
@@ -1341,6 +1319,14 @@ pub struct FilteredGames {
 }
 
 impl FilteredGames {
+    pub(crate) fn set_ext_collections(
+        &mut self,
+        rev: u64,
+        ext: Arc<Vec<crate::ext_collections::ExtCollection>>,
+    ) {
+        self.ext_rev = rev;
+        self.ext_collections = ext;
+    }
     /// [`FilteredGames::get_in`] without smart categories (tests).
     #[cfg(test)]
     pub fn get(
@@ -1418,18 +1404,25 @@ impl FilteredGames {
             missing: Arc::as_ptr(missing) as usize,
             achievements: Arc::as_ptr(achievements) as usize,
             prefixes: prefixes.map_or(0, |p| Arc::as_ptr(p) as usize),
+            ext_rev: self.ext_rev,
             plays: irori_services::sessions::stats().revision,
             stores: stores.to_vec(),
             filter: filter.clone(),
         };
         if self.key.as_ref() != Some(&key) {
-            let mut games = apply_in_with_prefixes(
+            let mut games = apply_with_ext(
                 filter,
-                stores,
-                library,
-                user,
-                categories,
-                (updates, missing, achievements, prefixes.map(Arc::as_ref)),
+                &crate::ext_collections::ExtFilterCtx {
+                    stores,
+                    library,
+                    user,
+                    categories,
+                    updates,
+                    missing,
+                    achievements,
+                    prefixes: prefixes.map(Arc::as_ref),
+                    ext_collections: &self.ext_collections,
+                },
             );
             self.groups = match filter.group {
                 Grouping::None => Arc::from(Vec::new()),

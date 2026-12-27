@@ -7,6 +7,8 @@
 
 mod accent;
 mod look_shortcut;
+#[cfg(test)]
+mod packs_tests;
 mod preview;
 mod theme_gallery;
 

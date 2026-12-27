@@ -27,6 +27,7 @@ mod desktop_theme;
 pub mod displays;
 mod engine_problem;
 pub mod exe_picker;
+pub use irori_ui_kit::ext_collections;
 pub mod feedback;
 pub mod file_picker;
 pub mod fix;

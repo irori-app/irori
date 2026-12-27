@@ -228,6 +228,7 @@ impl LibraryView {
             }
         }
 
+        let ext_cols = self.sync_ext_collections(cx);
         let (games, groups) = self.filtered_games_and_groups(
             &filter,
             &stores,
@@ -449,7 +450,7 @@ impl LibraryView {
             _ => false,
         };
         self.frame.heading = if filter.has_categories() {
-            filter.category_heading(&user).into()
+            crate::ext_collections::category_heading_with_ext(&filter, &user, &ext_cols).into()
         } else if filter.favourites_only {
             t("library.heading.favourites")
         } else if filter.install == crate::filter::InstallFilter::Installed {
@@ -480,13 +481,7 @@ impl LibraryView {
             Some(_) => 2 * self.frame.top_card_widths.len(),
             None => 0,
         };
-        let (per_row, row_rem) = match self.layout {
-            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
-                (1, metrics.focus_list_row_rem)
-            }
-            LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
-            LibraryLayout::List => (1, metrics.list_row_rem),
-        };
+        let (per_row, row_rem) = self.image_cache_row_metrics(&metrics);
         let capacity = grid::cached_images(
             per_row,
             row_rem,
@@ -498,6 +493,25 @@ impl LibraryView {
             self.images.update(cx, |images, cx| {
                 images.set_capacity(capacity, Some(window), cx)
             });
+        }
+    }
+
+    fn sync_ext_collections(
+        &mut self,
+        cx: &App,
+    ) -> Arc<Vec<crate::ext_collections::ExtCollection>> {
+        let (rev, cols) = crate::ext_collections::current_with_rev(cx);
+        self.games.set_ext_collections(rev, cols.clone());
+        cols
+    }
+
+    fn image_cache_row_metrics(&self, metrics: &GridMetrics) -> (usize, f32) {
+        match self.layout {
+            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
+                (1, metrics.focus_list_row_rem)
+            }
+            LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
+            LibraryLayout::List => (1, metrics.list_row_rem),
         }
     }
 

@@ -98,11 +98,11 @@ impl SettingsSection {
             | "appearance/theme"
             | "appearance/library"
             | "appearance/accessibility"
+            | "appearance/packs"
             | "accessibility"
+            | "packs"
             | "theme" => SettingsSection::Appearance,
-            "addons" | "addon" | "extensions" | "extension" | "packs" | "pack" => {
-                SettingsSection::Addons
-            }
+            "addons" | "addon" | "extensions" | "extension" | "pack" => SettingsSection::Addons,
             "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
             "media" | "advanced/artwork" | "advanced/media" => SettingsSection::Media,
             "advanced" | "advanced/system" | "advanced/compat" => SettingsSection::Advanced,

@@ -91,6 +91,7 @@ impl SettingsView {
             backup: None,
             about_system: None,
             preview: None,
+            packs_panel: None,
             addons: None,
             storage: None,
             storage_sub: None,
@@ -238,6 +239,12 @@ impl SettingsView {
         self.preview
             .get_or_insert_with(|| cx.new(AppearancePreview::new))
             .clone()
+    }
+
+    pub(super) fn ensure_packs_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.packs_panel.is_none() {
+            self.packs_panel = irori_ui::hooks::addons::packs_settings_panel(window, cx);
+        }
     }
 
     pub(super) fn ensure_storage(

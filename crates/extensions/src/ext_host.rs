@@ -415,6 +415,21 @@ impl ExtHostManager {
         self.enabled.lock().iter().cloned().collect()
     }
 
+    /// Sorted list of manifests for registered extensions that are currently
+    /// enabled and not tripped by the auto-disable kill-switch.
+    pub fn enabled_manifests(&self) -> Vec<ExtensionManifest> {
+        if self.is_suppressed() {
+            return Vec::new();
+        }
+        let enabled = self.enabled.lock().clone();
+        let auto_disabled = self.auto_disabled.lock().clone();
+        self.pool
+            .registered_manifests()
+            .into_iter()
+            .filter(|m| enabled.contains(&m.id) && !auto_disabled.contains(&m.id))
+            .collect()
+    }
+
     /// Sorted, deduplicated union of supervisor-tracked and settings-configured
     /// enabled extension IDs.
     pub fn enabled_extensions_with(&self, configured: &[String]) -> Vec<String> {

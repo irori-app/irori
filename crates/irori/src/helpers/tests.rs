@@ -227,3 +227,43 @@ fn safe_mode_suppresses_pack_slots_and_pack_dev_startup_packs(cx: &mut gpui_kit:
     assert!(backend.boot_guard.is_suppressed());
     assert_eq!(cx.read(irori_ui::pack_theme::active_pack_revision), 0);
 }
+
+#[gpui_kit::test]
+fn apply_boot_safety_recovered_from_trial_crash_preserves_discarded_trial_for_shell_notice(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let (_prev_backend, state_dir) = init_isolated_backend();
+    let trial_id = "community.trial-crash";
+    irori_extensions::BootSentinel::arm_trial(&state_dir, trial_id).expect("arm trial sentinel");
+
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        let cli = crate::cli::Cli::default();
+        apply_boot_safety(
+            &cli,
+            crate::icons::IconOverlayHandle::default(),
+            &backend,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(
+        !backend.boot_guard.is_suppressed(),
+        "trial crash recovery must keep installed packs and extensions intact"
+    );
+    assert!(!backend.ext_host.is_suppressed());
+    assert_eq!(
+        backend.boot_guard.discarded_trial().as_deref(),
+        Some(trial_id),
+        "apply_boot_safety must not consume discarded_trial before AppShell displays the notice"
+    );
+    assert_eq!(
+        backend.boot_guard.take_discarded_trial().as_deref(),
+        Some(trial_id)
+    );
+    assert!(backend.boot_guard.take_discarded_trial().is_none());
+}

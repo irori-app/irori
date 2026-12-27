@@ -32,7 +32,9 @@ impl gpui_kit::Render for StubTabView {
 }
 
 fn install_stub_store_tab_hooks(cx: &mut gpui_kit::App) {
-    use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, Hooks, ModStoreTabHandle};
+    use irori_ui::hooks::{
+        AddonsHooks, CacheableTabHandle, DealsTabHandle, Hooks, ModStoreTabHandle,
+    };
     irori_ui::hooks::install(
         Hooks {
             deals_tab: Some(Arc::new(|_, cx| DealsTabHandle {
@@ -64,6 +66,14 @@ fn install_stub_store_tab_hooks(cx: &mut gpui_kit::App) {
                     render_hub_actions: Rc::new(|_, _| Vec::new()),
                 }
             })),
+            addons: AddonsHooks {
+                extensions_manage_tab: Some(Arc::new(|_, cx| CacheableTabHandle {
+                    view: cx.new(|_| StubTabView).into(),
+                    clear_image_cache: Rc::new(|_, _| {}),
+                    render_hub_actions: Rc::new(|_, _| Vec::new()),
+                })),
+                ..AddonsHooks::default()
+            },
             ..Hooks::default()
         },
         cx,

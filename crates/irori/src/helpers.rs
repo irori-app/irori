@@ -49,7 +49,7 @@ pub(crate) fn apply_boot_safety(
     let mut prefs = b
         .boot_guard
         .begin_startup_prefs(cli.safe_mode, &b.ext_host, ui);
-    if let Some(trial_id) = b.boot_guard.take_discarded_trial()
+    if let Some(trial_id) = b.boot_guard.discarded_trial()
         && irori_packs::is_valid_pack_id(&trial_id)
     {
         let root = irori_core::Paths::get()

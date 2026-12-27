@@ -158,6 +158,11 @@ pub(crate) enum PaletteTarget {
         ready: bool,
     },
     AppUpdateTerminal,
+    OpenAddons,
+    #[cfg(feature = "feature-extensions")]
+    ToggleTrialCompare,
+    #[cfg(feature = "feature-extensions")]
+    DiscardTrial,
 }
 
 /// Library view state surfaced to palette command builders.

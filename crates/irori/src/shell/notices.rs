@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, InteractiveElement as _, SharedString, Window};
 use irori_core::NoticeLevel;
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::nav::{self, Route};
 use irori_ui::toast::Toast;
 
@@ -17,6 +17,7 @@ use super::keyring_notice::{apply_logins_locked_action, is_logins_locked};
 /// taken away when the countdown ends.
 pub(super) struct PowerCountdownNote;
 struct LastCrashNote;
+struct TrialRecoveredNote;
 
 pub(super) type OpenCrashSheet = Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
 
@@ -71,6 +72,29 @@ pub(super) fn last_crash_notification(
         t("shell.notice.crashed_review_action"),
         true,
         move |window, cx| open_sheet(path.clone(), window, cx),
+    )
+    .build(cx)
+}
+
+/// Friendly non-destructive startup notice when `BootGuard` recovered from a
+/// crash during a pack trial while keeping installed packs and extensions intact.
+pub(super) fn trial_recovery_notification(pack_id: &str, cx: &App) -> Notification {
+    let toast = Toast::warning(t_args(
+        "shell.notice.trial_recovered_body",
+        &[("pack", pack_id)],
+    ))
+    .title(t("shell.notice.trial_recovered_title"))
+    .id::<TrialRecoveredNote>()
+    .autohide(false);
+    with_dismiss_action(
+        toast,
+        "trial-recovered-open-appearance",
+        t("shell.notice.trial_recovered_action"),
+        false,
+        |_, cx| {
+            crate::sidebar::clear_active_addon_page(cx);
+            nav::navigate(Route::Settings("appearance".into()), cx);
+        },
     )
     .build(cx)
 }

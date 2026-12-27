@@ -36,7 +36,9 @@ use crate::format::{CardMetadata, CardMetadataOptions};
 use crate::grid;
 use crate::view::menus::game_menu;
 use crate::view::render_list::pick_mark;
-use crate::view::tile_overlays::{COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row};
+use crate::view::tile_overlays::{
+    COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row, tile_ext_badges,
+};
 use crate::view::{LibraryView, caption, store_badges_shown};
 
 const TILE_LIFT_PX: f32 = 3.0;
@@ -297,13 +299,12 @@ impl LibraryView {
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
 
         let c = UiColors::of(cx);
-        let scrim = c.bg.opacity(0.88);
+        let (scrim, muted) = (c.bg.opacity(0.88), self.frame.muted_ink.unwrap_or(c.muted));
         let cover_edge = if cx.theme().mode.is_dark() {
             gpui_kit::white().opacity(0.09)
         } else {
             gpui_kit::black().opacity(0.07)
         };
-        let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let radius = irori_ui::components::cover_radius(corners, cx);
 
         let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
@@ -390,6 +391,7 @@ impl LibraryView {
                         foot_tags,
                         compat_badge,
                         playtime_text: cover_playtime_text,
+                        ext_badges: tile_ext_badges(&id, focus_view, cx),
                         width_rem: width.0,
                     },
                     &key,

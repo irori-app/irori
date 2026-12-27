@@ -350,6 +350,24 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
         .kind(EntryKind::Page),
         P::Route(Route::YearInReview(None)),
     );
+    b.push(
+        cmd(
+            "shell.palette.packs_appearance",
+            "shell.palette.packs_appearance_keywords",
+            I::Palette,
+        )
+        .kind(EntryKind::Page),
+        P::Route(Route::Settings("appearance".into())),
+    );
+    b.push(
+        cmd(
+            "shell.palette.extensions_catalog",
+            "shell.palette.extensions_catalog_keywords",
+            I::Puzzle,
+        )
+        .kind(EntryKind::Page),
+        P::OpenAddons,
+    );
 }
 
 fn push_library_collection_commands(b: &mut CmdList<'_>, library: &LibraryCommands<'_>) {

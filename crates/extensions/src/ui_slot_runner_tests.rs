@@ -367,3 +367,120 @@ fn stale_cancelled_load_cannot_overwrite_newer_sections() {
     assert!(!state.apply_loaded_sections(&first, Vec::new()));
     assert_eq!(state.sections(), fresh.as_slice());
 }
+
+#[tokio::test]
+async fn generic_slot_runners_load_badges_sidebar_pages_and_bp_shelves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let consent = Arc::new(ConsentStore::new(ExtensionStorageLayout::under(tmp.path())));
+
+    install_ext(
+        &consent,
+        "community.hltb-badge",
+        "HLTB Badge",
+        &["game_card_badge"],
+        "// badge",
+    );
+    install_ext(
+        &consent,
+        "community.planner",
+        "Planner Default",
+        &["sidebar_page"],
+        "// sidebar envelope",
+    );
+    install_ext(
+        &consent,
+        "community.tracker",
+        "Tracker",
+        &["sidebar_page"],
+        "// sidebar raw",
+    );
+    install_ext(
+        &consent,
+        "community.short-shelf",
+        "Short Shelf",
+        &["bigpicture_shelf"],
+        "// shelf",
+    );
+
+    let spawns = Arc::new(AtomicUsize::new(0));
+    let seen_timeouts = Arc::new(Mutex::new(Vec::new()));
+    let factory = Arc::new(SlotMockFactory {
+        spawns: Arc::clone(&spawns),
+        seen_timeouts: Arc::clone(&seen_timeouts),
+        handler: Arc::new(|ext_id, hook, _payload| match (ext_id, hook) {
+            ("community.hltb-badge", "ui.slot") => Ok(json!({
+                "type": "badge",
+                "label": "14h",
+                "tone": "accent"
+            })),
+            ("community.planner", "ui.slot") => Ok(json!({
+                "title": "Backlog\nPlanner",
+                "root": {
+                    "type": "column",
+                    "children": [
+                        { "type": "heading", "text": "Queue" },
+                        { "type": "button", "label": "Refresh", "action_id": "refresh" }
+                    ]
+                }
+            })),
+            ("community.tracker", "ui.slot") => Ok(json!({
+                "type": "column",
+                "children": [
+                    { "type": "text", "text": "Ready", "muted": false }
+                ]
+            })),
+            ("community.short-shelf", "ui.slot") => Ok(json!({
+                "type": "shelf",
+                "title": "Quick Sessions",
+                "entries": [
+                    { "runner": "steam", "app_name": "620", "subtitle": "3h" }
+                ]
+            })),
+            _ => Ok(Value::Null),
+        }),
+    });
+
+    let mgr = Arc::new(ExtHostManager::from_parts(
+        None,
+        ExtHostConfig::default(),
+        factory,
+    ));
+    mgr.set_consent_store(Arc::clone(&consent));
+
+    let enabled = vec![
+        "community.hltb-badge".into(),
+        "community.planner".into(),
+        "community.tracker".into(),
+        "community.short-shelf".into(),
+    ];
+
+    let badges = load_badge_slots(
+        Arc::clone(&mgr),
+        enabled.clone(),
+        "steam",
+        "620",
+        "Portal 2",
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(badges.len(), 1);
+    assert_eq!(badges[0].ext_id, "community.hltb-badge");
+    assert!(matches!(badges[0].node, UiSlotNode::Badge { .. }));
+
+    let pages =
+        load_sidebar_page_slots(Arc::clone(&mgr), enabled.clone(), CancellationToken::new()).await;
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].ext_id, "community.planner");
+    assert_eq!(pages[0].ext_name, "Backlog Planner");
+    assert_eq!(pages[1].ext_id, "community.tracker");
+    assert_eq!(pages[1].ext_name, "Tracker");
+
+    let shelves =
+        load_bigpicture_shelf_slots(Arc::clone(&mgr), enabled, CancellationToken::new()).await;
+    assert_eq!(shelves.len(), 1);
+    assert_eq!(shelves[0].ext_id, "community.short-shelf");
+    assert!(matches!(shelves[0].node, UiSlotNode::Shelf { .. }));
+
+    assert_eq!(spawns.load(Ordering::Acquire), 4);
+    mgr.shutdown().await;
+}

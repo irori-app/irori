@@ -15,11 +15,11 @@ irori-services.workspace = true
 irori-ui.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
-serde_json.workspace = true
 tempfile = "3"
 zip.workspace = true
 

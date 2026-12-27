@@ -226,6 +226,7 @@ impl LibraryView {
         }
         let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
         let art = irori_ui::art::art_store(cx);
+        let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
         let (active_tab, initial_prefs) = {
             let saved = saved_views.read(cx).views();
@@ -263,7 +264,7 @@ impl LibraryView {
         let tile_slider = Self::tile_size_slider(tile_rem, cx);
         let grid_focus = cx.focus_handle().tab_stop(true);
         let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&m.library, |this: &mut Self, library, cx| {
                 // A smart category deleted here or on another computer
                 // leaves the filter, and the saved view state, at once.
@@ -324,6 +325,9 @@ impl LibraryView {
                 },
             ),
         ];
+        if let Some(ext) = ext_collections {
+            subscriptions.push(cx.observe(&ext, |_, _, cx| cx.notify()));
+        }
 
         let ambient = Self::init_ambient(window, cx);
         Self {

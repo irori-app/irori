@@ -302,7 +302,8 @@ impl RecentGames {
         );
         let menu_images = self.images.clone();
         let can_play = !collapsed && game.is_installed && !style.viewer_mode;
-        let active = matches!(current, Route::Game(g) if g == id.as_ref());
+        let active = super::active_addon_page(cx).is_none()
+            && matches!(current, Route::Game(g) if g == id.as_ref());
         let thumb = game
             .cover_art()
             .and_then(|url| art_img(url, style.thumb_width, false, cx));
@@ -445,7 +446,10 @@ impl RecentGames {
                         .child(Icon::new(IconName::Play).xsmall()),
                 )
             })
-            .on_click(move |_, _, cx| nav::navigate(Route::Game((*id).clone()), cx))
+            .on_click(move |_, _, cx| {
+                super::clear_active_addon_page(cx);
+                nav::navigate(Route::Game((*id).clone()), cx);
+            })
             .context_menu(move |menu, window, cx| {
                 irori_game::recent_game_menu(menu, &menu_id, menu_images.clone(), window, cx)
             })

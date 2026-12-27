@@ -1,0 +1,356 @@
+//! Off-thread catalog fetch/verification helpers and process-local trial
+//! runtime shared by `trial_bar` and `catalog`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result, bail};
+use gpui_kit::{App, Global, WeakEntity, Window};
+use irori_core::settings::UiPrefs;
+use irori_extensions::{ConsentStore, list_installed_extensions};
+use irori_packs::{
+    ADDONS_TRUST_FILE_NAME, AddonKind, AddonsTrustState, AddonsTrustStore, CATALOG_BASE_URL,
+    CatalogError, DiscoveredAssets, InstalledAddonRef, MAX_CATALOG_ENVELOPE_BYTES,
+    MAX_METRICS_BYTES, MetricsSnapshot, PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest,
+    PackTarget, PackTeardownHooks, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot,
+    TrialSession, VerifiedCatalog, parse_metrics_bytes,
+};
+use irori_ui::hooks::PackApplyCallbacks;
+use irori_ui::pack_theme::{LoadedDesktopPack, load_installed_pack, set_active_pack};
+use irori_ui::surface::clear_backdrop_cache_in;
+
+use super::TrialBarView;
+use crate::state::catalog_state::TrialBarState;
+
+/// Remote endpoints and optional bootstrap trust root for refreshing the signed catalog.
+#[derive(Debug, Clone)]
+pub struct CatalogSourceConfig {
+    pub base_url: String,
+    pub bootstrap_root: Option<RootPayload>,
+}
+
+impl Default for CatalogSourceConfig {
+    fn default() -> Self {
+        Self {
+            base_url: CATALOG_BASE_URL.to_owned(),
+            bootstrap_root: None,
+        }
+    }
+}
+
+pub(crate) enum CatalogRefreshOutcome {
+    Verified(
+        Arc<VerifiedCatalog>,
+        Option<MetricsSnapshot>,
+        Vec<InstalledAddonRef>,
+    ),
+    CatalogError(CatalogError),
+    FetchError(String),
+}
+
+#[derive(Default)]
+pub(super) struct CachedTrialPacks {
+    pub(super) trial: Option<LoadedDesktopPack>,
+    pub(super) original: Option<LoadedDesktopPack>,
+    pub(super) trial_icons: Option<PathBuf>,
+    pub(super) original_icons: Option<PathBuf>,
+    pub(super) rollback: Option<TrialRollbackSnapshot>,
+}
+
+/// Process-local GPUI global coordinating Stage 0 Quick Peek and Stage 1
+/// `TrialSession` state across the catalog, preview modal, and shell `TrialBar`.
+pub(crate) struct TrialRuntime {
+    pub(crate) packs: PacksService,
+    pub(crate) state: TrialBarState,
+    pub(crate) verified_catalog: Option<Arc<VerifiedCatalog>>,
+    pub(crate) trust_root: Option<RootPayload>,
+    pub(super) cached: CachedTrialPacks,
+    pub(super) active_view: Option<WeakEntity<TrialBarView>>,
+}
+
+impl Global for TrialRuntime {}
+
+impl TrialRuntime {
+    fn new_from_paths() -> Self {
+        let p = irori_core::Paths::get();
+        Self {
+            packs: PacksService::with_cache_root(p.data.join("packs"), p.cache.clone()),
+            state: TrialBarState::default(),
+            verified_catalog: None,
+            trust_root: None,
+            cached: CachedTrialPacks::default(),
+            active_view: None,
+        }
+    }
+}
+
+pub(crate) fn ensure_runtime(cx: &mut App) -> &mut TrialRuntime {
+    if !cx.has_global::<TrialRuntime>() {
+        cx.set_global(TrialRuntime::new_from_paths());
+    }
+    cx.global_mut::<TrialRuntime>()
+}
+
+pub(crate) fn cached_verified_catalog(cx: &App) -> Option<Arc<VerifiedCatalog>> {
+    cx.try_global::<TrialRuntime>()
+        .and_then(|rt| rt.verified_catalog.clone())
+}
+
+pub(crate) fn set_cached_verified_catalog(
+    catalog: Arc<VerifiedCatalog>,
+    trust_root: Option<RootPayload>,
+    cx: &mut App,
+) {
+    let rt = ensure_runtime(cx);
+    rt.verified_catalog = Some(catalog);
+    if trust_root.is_some() {
+        rt.trust_root = trust_root;
+    }
+}
+
+pub(crate) fn now_unix_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .unwrap_or(0)
+}
+
+/// Bounded HTTPS GET executed strictly off the GPUI UI thread via `irori_ui::run`.
+pub(crate) async fn fetch_bounded_bytes(
+    url: &str,
+    max_bytes: usize,
+    use_download_client: bool,
+) -> Result<Vec<u8>> {
+    if !url.starts_with("https://") {
+        bail!("catalog URL must use https://");
+    }
+    let client = if use_download_client {
+        irori_core::http::download_client()
+    } else {
+        irori_core::http::client()
+    };
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("fetch {url}"))?
+        .error_for_status()
+        .with_context(|| format!("HTTP error fetching {url}"))?;
+    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+        bail!("response exceeded {max_bytes} byte limit");
+    }
+    let bytes = resp.bytes().await.with_context(|| format!("read {url}"))?;
+    if bytes.len() > max_bytes {
+        bail!("response exceeded {max_bytes} byte limit");
+    }
+    Ok(bytes.to_vec())
+}
+
+/// Fetch and verify `catalog.json` + optional unsigned `metrics.json` off-thread.
+pub(crate) async fn fetch_and_verify_catalog(
+    base_url: &str,
+    state_dir: &Path,
+    bootstrap_root: Option<RootPayload>,
+    packs: &PacksService,
+    consent: Option<Arc<ConsentStore>>,
+) -> CatalogRefreshOutcome {
+    let url = format!("{base_url}/v1/catalog.json");
+    let bytes = match fetch_bounded_bytes(&url, MAX_CATALOG_ENVELOPE_BYTES, false).await {
+        Ok(b) => b,
+        Err(e) => return CatalogRefreshOutcome::FetchError(format!("{e:#}")),
+    };
+    let mut trust = match open_trust_store(state_dir, bootstrap_root) {
+        Ok(s) => s,
+        Err(e) => return CatalogRefreshOutcome::CatalogError(e),
+    };
+    let verified = match trust.verify_and_record_catalog_bytes(&bytes, now_unix_secs()) {
+        Ok(v) => Arc::new(v),
+        Err(e) => return CatalogRefreshOutcome::CatalogError(e),
+    };
+    let m_url = format!("{base_url}/v1/metrics.json");
+    let metrics = fetch_bounded_bytes(&m_url, MAX_METRICS_BYTES, false)
+        .await
+        .ok()
+        .and_then(|b| parse_metrics_bytes(&b).ok());
+    let mut installed: Vec<InstalledAddonRef> = packs
+        .list_installed()
+        .into_iter()
+        .map(|p| InstalledAddonRef {
+            id: p.manifest.id,
+            version: p.manifest.version,
+            kind: AddonKind::Pack,
+        })
+        .collect();
+    if let Some(consent_store) = consent {
+        for ext in list_installed_extensions(&consent_store, &[], &[], false) {
+            installed.push(InstalledAddonRef {
+                id: ext.manifest.id,
+                version: ext.manifest.version,
+                kind: AddonKind::Extension,
+            });
+        }
+    }
+    CatalogRefreshOutcome::Verified(verified, metrics, installed)
+}
+
+/// Build an in-memory [`LoadedDesktopPack`] for 1-frame Stage 0 Quick Peek.
+pub(super) fn synthetic_seed_pack(
+    pack_id: &str,
+    pack_name: &str,
+    version: &str,
+    seed: ThemeSeed,
+) -> LoadedDesktopPack {
+    let manifest = PackManifest {
+        schema: None,
+        manifest_version: PACK_MANIFEST_VERSION_V2,
+        id: pack_id.to_owned(),
+        name: pack_name.to_owned(),
+        description: String::new(),
+        version: version.to_owned(),
+        author: String::new(),
+        license: String::new(),
+        targets: vec![PackTarget::Desktop, PackTarget::Bigpicture],
+        seed: Some(seed),
+        controls: None,
+        desktop: None,
+        bigpicture: None,
+        assets: PackAssets::default(),
+        l10n: BTreeMap::new(),
+        extra: BTreeMap::new(),
+    };
+    LoadedDesktopPack {
+        dir: PathBuf::new(),
+        manifest,
+        discovered: DiscoveredAssets::default(),
+        is_dev: true,
+    }
+}
+
+pub(super) fn loaded_pack_from_trial(s: &TrialSession) -> LoadedDesktopPack {
+    LoadedDesktopPack {
+        dir: s.trial_dir.clone(),
+        manifest: s.manifest.clone(),
+        discovered: s.discovered.clone(),
+        is_dev: true,
+    }
+}
+
+pub(super) fn install_teardown_hooks(packs: &PacksService, pack_apply: &PackApplyCallbacks) {
+    let (a, b, c) = (pack_apply.clone(), pack_apply.clone(), pack_apply.clone());
+    packs.set_teardown_hooks(PackTeardownHooks {
+        stop_pack_ambient_immediate: Some(Arc::new(move |_| a.invalidate_sounds())),
+        stop_nav_sound_immediate: Some(Arc::new(move |_| b.invalidate_sounds())),
+        stop_backdrop_immediate: Some(Arc::new(|t| {
+            tracing::debug!(pack_id = t.pack_id(), "immediate backdrop teardown");
+        })),
+        invalidate_sound_caches: Some(Arc::new(move |_| c.invalidate_sounds())),
+        evict_atlas_prefix: Some(Arc::new(|p| tracing::debug!(prefix = p, "atlas evict"))),
+    });
+}
+
+pub(super) fn begin_teardown_phase(
+    packs: &PacksService,
+    pack_apply: &PackApplyCallbacks,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    install_teardown_hooks(packs, pack_apply);
+    set_active_pack(None, cx);
+    clear_backdrop_cache_in(window, cx);
+    pack_apply.swap_icons(None, cx);
+    pack_apply.invalidate_sounds();
+    sync_runtime_and_notify(cx);
+}
+
+/// Open or bootstrap `<state>/addons_trust.json` without direct `std::fs` calls.
+pub(crate) fn open_trust_store(
+    state_dir: &Path,
+    bootstrap_root: Option<RootPayload>,
+) -> std::result::Result<AddonsTrustStore, CatalogError> {
+    if let Some(root) = bootstrap_root {
+        return AddonsTrustStore::from_state_dir(state_dir, root);
+    }
+    let path = state_dir.join(ADDONS_TRUST_FILE_NAME);
+    let persisted: Option<AddonsTrustState> = irori_core::json_store::read(&path)
+        .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
+    let Some(s) = persisted else {
+        return Err(CatalogError::UnknownKeyId(
+            "addons trust root is not bootstrapped".into(),
+        ));
+    };
+    let issued_at = s.root_keys.iter().map(|k| k.valid_from).min().unwrap_or(0);
+    let expires_at = s
+        .root_keys
+        .iter()
+        .map(|k| k.valid_until)
+        .max()
+        .unwrap_or(i64::MAX);
+    let root = RootPayload {
+        version: s.root_version,
+        issued_at,
+        expires_at,
+        root_keys: s.root_keys,
+        catalog_keys: s.catalog_keys,
+        threshold: s.root_threshold,
+    };
+    AddonsTrustStore::load_or_bootstrap(path, root)
+}
+
+pub(super) fn sync_runtime_and_notify(cx: &mut App) {
+    let (state, weak) = {
+        let rt = ensure_runtime(cx);
+        (rt.state.clone(), rt.active_view.clone())
+    };
+    if let Some(view) = weak.and_then(|w| w.upgrade()) {
+        view.update(cx, |this, cx| {
+            this.sync_from_state(&state);
+            cx.notify();
+        });
+    }
+    cx.refresh_windows();
+}
+
+pub(super) fn apply_pack_and_theme(
+    pack: Option<LoadedDesktopPack>,
+    icon_dir: Option<PathBuf>,
+    prefs: &UiPrefs,
+    pack_apply: &PackApplyCallbacks,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    set_active_pack(pack, cx);
+    pack_apply.swap_icons(icon_dir, cx);
+    pack_apply.invalidate_sounds();
+    irori_ui::theme::apply(prefs, Some(window), cx);
+    sync_runtime_and_notify(cx);
+}
+
+pub(super) fn load_rollback_packs(
+    packs_root: &Path,
+    rollback: &TrialRollbackSnapshot,
+) -> (Option<LoadedDesktopPack>, Option<PathBuf>) {
+    let desktop = rollback
+        .pack_slots
+        .effective_desktop_pack()
+        .and_then(|id| load_installed_pack(packs_root, id));
+    let icons = rollback
+        .pack_slots
+        .effective_icon_pack()
+        .and_then(|id| load_installed_pack(packs_root, id))
+        .map(|p| p.dir);
+    (desktop, icons)
+}
+
+pub(super) fn try_backend_handle(cx: &App) -> Option<irori_services::Backend> {
+    cx.has_global::<irori_ui::state::AppState>()
+        .then(|| irori_ui::backend(cx))
+}
+
+pub(super) fn current_ui_prefs(cx: &App) -> UiPrefs {
+    try_backend_handle(cx)
+        .map(|b| b.settings.app().ui.clone())
+        .unwrap_or_default()
+}

@@ -190,8 +190,13 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (width, scale, ratio, gap) =
-            (cover.width, cover.scale, cover.effective_ratio(), cover.gap);
+        let focus_style = self.look.effective_focus_style();
+        let scale = if (cover.scale - crate::layout::FOCUS_SCALE).abs() < 0.001 {
+            focus_style.scale
+        } else {
+            cover.scale
+        };
+        let (width, ratio, gap) = (cover.width, cover.effective_ratio(), cover.gap);
         let id = cover.id.clone();
         let focused = cover.focused;
         let can_expand = cover.expand_wide
@@ -211,7 +216,12 @@ impl BigPictureView {
                 let base_w = width + (expanded_w - width) * f;
                 let w = base_w * (1.0 + (scale - 1.0) * f);
                 let h = width * ratio * (1.0 + (scale - 1.0) * f);
-                let frame = focus_frame(el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)), c, f);
+                let frame = irori_ui_bigpicture::pack_runtime::focus_frame_styled(
+                    el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)),
+                    c,
+                    f,
+                    focus_style,
+                );
                 if playing && f < 0.5 {
                     frame
                         .border_color(c.green.opacity(0.92))
@@ -455,11 +465,10 @@ pub(super) fn drop_shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxSha
 /// The focused cover's edge and crisp elevation shadow, `f` of the way in
 /// (0 at rest, so a cover at rest draws no shadow).
 pub(super) fn focus_frame(el: Stateful<Div>, c: Colors, f: f32) -> Stateful<Div> {
-    el.border_color(c.foreground.opacity(0.95 * f))
-        .when(f > 0.01, |el| {
-            el.shadow(vec![
-                drop_shadow(c.background.opacity(0.65 * f), 10., 22., 0.),
-                drop_shadow(c.ring.opacity(0.45 * f), 0., 10., 1.),
-            ])
-        })
+    irori_ui_bigpicture::pack_runtime::focus_frame_styled(
+        el,
+        c,
+        f,
+        irori_ui_bigpicture::ResolvedFocusStyle::default(),
+    )
 }

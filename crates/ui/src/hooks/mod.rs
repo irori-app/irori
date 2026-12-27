@@ -4,6 +4,7 @@
 
 use gpui_kit::{App, Global};
 
+pub mod addons;
 pub mod backups;
 mod dialogs;
 pub mod fomod;
@@ -20,6 +21,14 @@ pub(super) fn get<T: Clone>(cx: &App, f: impl FnOnce(&Hooks) -> Option<T>) -> Op
     cx.try_global::<Hooks>().and_then(f)
 }
 
+pub use addons::{
+    AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, AddonsHooks, ArmTrialSentinelFn,
+    BpExtensionShelvesFn, BpPacksPanelFn, ClearTrialSentinelFn, ExtensionsManageTabFn,
+    GameCardBadgesFn, InvalidateSoundPackFn, PackApplyCallbacks, PacksSettingsPanelFn,
+    RenderSidebarPageFn, SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn, bp_extension_shelves,
+    bp_packs_panel, extensions_manage_tab, game_card_badges, has_addons, pack_apply_callbacks,
+    packs_settings_panel, sidebar_pages, trial_bar_view,
+};
 pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
     add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, import_folder,
@@ -222,6 +231,8 @@ pub struct Hooks {
     /// Phase 4B backups UI hooks (`feature-backups-ui`) and FOMOD wizard hook
     /// (`feature-mods`), decoupling `irori-ui` from all `services-*` crates.
     pub backups: BackupsHooks,
+    /// Declarative packs, catalog, trial bar, and UI slot hooks (`feature-extensions`).
+    pub addons: AddonsHooks,
     pub open_fomod_dialog: Option<OpenFomodDialogFn>,
     pub prefix_detail_view: Option<PrefixDetailViewFn>,
     pub open_add_game_in_prefix: Option<AddGameInPrefixFn>,

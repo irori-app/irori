@@ -368,6 +368,7 @@ impl PreviewPane {
             || matches!(
                 row.target,
                 PaletteTarget::Route(_)
+                    | PaletteTarget::OpenAddons
                     | PaletteTarget::Category(_)
                     | PaletteTarget::View(_)
                     | PaletteTarget::OpenStore(_)

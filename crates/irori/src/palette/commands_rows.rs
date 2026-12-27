@@ -340,6 +340,40 @@ fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: 
             P::FindLibraryArtwork,
         );
     }
+    #[cfg(feature = "feature-extensions")]
+    append_trial_commands(b, cx);
+}
+
+#[cfg(feature = "feature-extensions")]
+fn append_trial_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {
+    let state = irori_extensions_ui::trial_bar::current_trial_state(cx);
+    if !state.is_visible() {
+        return;
+    }
+    if state.can_compare() {
+        b.push(
+            cmd(
+                "shell.palette.trial_toggle_compare",
+                "shell.palette.trial_keywords",
+                IconName::ArrowLeftRight,
+            )
+            .kind(EntryKind::Live)
+            .show_when_empty(true)
+            .window_only(),
+            PaletteTarget::ToggleTrialCompare,
+        );
+    }
+    b.push(
+        cmd(
+            "shell.palette.trial_discard",
+            "shell.palette.trial_keywords",
+            IconName::Undo2,
+        )
+        .kind(EntryKind::Live)
+        .show_when_empty(true)
+        .window_only(),
+        PaletteTarget::DiscardTrial,
+    );
 }
 
 /// Command row that toggles Steam's `-silent` launch flag from the Command Palette.

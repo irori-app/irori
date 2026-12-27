@@ -1,0 +1,523 @@
+//! `collection.filter` extension hook dispatch for dynamic extension collections.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use irori_core::process::CancellationToken;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
+
+use super::{CollectionFilterInput, ExtensionCollectionResult};
+
+/// Per-extension deadline for `collection.filter` invocations (3 seconds).
+pub const COLLECTION_FILTER_TIMEOUT_MS: u64 = 3_000;
+/// Maximum dynamic collections accepted from a single extension.
+pub const MAX_COLLECTIONS_PER_EXTENSION: usize = 16;
+/// Maximum validated game keys accepted in a single extension collection.
+pub const MAX_GAMES_PER_COLLECTION: usize = 10_000;
+
+const MAX_COLLECTION_FIELD_CHARS: usize = 128;
+
+#[derive(Serialize)]
+struct CollectionFilterWireGame<'a> {
+    key: String,
+    runner: &'a str,
+    app_name: &'a str,
+    title: &'a str,
+    genres: &'a [String],
+    tags: &'a [String],
+    playtime_mins: u64,
+    is_installed: bool,
+}
+
+impl ExtHostManager {
+    /// Evaluate enabled `collection.filter` extensions against `games`.
+    ///
+    /// Returns immediately with zero worker spawns when safe-mode suppression
+    /// is active, `cancel` is already cancelled, or no enabled extension
+    /// declares `library_read` permission. Each extension runs under a bounded
+    /// 3 s timeout in fail-open mode, capped at [`MAX_COLLECTIONS_PER_EXTENSION`]
+    /// collections and [`MAX_GAMES_PER_COLLECTION`] game keys per collection,
+    /// with returned IDs strictly filtered against `games`.
+    pub async fn eval_collection_filters(
+        &self,
+        games: &[CollectionFilterInput],
+        cancel: CancellationToken,
+    ) -> Vec<ExtensionCollectionResult> {
+        if self.is_suppressed() || cancel.is_cancelled() {
+            return Vec::new();
+        }
+
+        let eligible: Vec<_> = self
+            .enabled_manifests()
+            .into_iter()
+            .filter(|m| m.permissions.library_read)
+            .collect();
+        if eligible.is_empty() {
+            return Vec::new();
+        }
+
+        let (valid_keys, payload) = build_filter_payload(games);
+        let timeout = Duration::from_millis(COLLECTION_FILTER_TIMEOUT_MS);
+        let mut results = Vec::new();
+
+        for manifest in eligible {
+            if cancel.is_cancelled() {
+                break;
+            }
+            let key = WorkerKey::default_slot(&manifest.id);
+            let call = self.invoke_hook_for_slot(
+                &key,
+                "collection.filter",
+                payload.clone(),
+                None,
+                Some(COLLECTION_FILTER_TIMEOUT_MS),
+                cancel.clone(),
+            );
+            match tokio::time::timeout(timeout, call).await {
+                Ok(Ok(Value::Null)) => {}
+                Ok(Ok(value)) => {
+                    results.extend(parse_extension_collections(
+                        &manifest.id,
+                        value,
+                        &valid_keys,
+                    ));
+                }
+                Ok(Err(err)) => {
+                    if CallCancelledError::is_in(&err) {
+                        break;
+                    }
+                    tracing::warn!(
+                        ext_id = %manifest.id,
+                        error = %err,
+                        "collection.filter hook failed; continuing fail-open"
+                    );
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        ext_id = %manifest.id,
+                        timeout_ms = COLLECTION_FILTER_TIMEOUT_MS,
+                        "collection.filter hook timed out; continuing fail-open"
+                    );
+                }
+            }
+        }
+
+        results
+    }
+}
+
+fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Value) {
+    let mut valid_keys = HashSet::with_capacity(games.len());
+    let mut wire_games = Vec::with_capacity(games.len());
+
+    for game in games {
+        let runner = game.runner.trim();
+        let app_name = game.app_name.trim();
+        if runner.is_empty() || app_name.is_empty() {
+            continue;
+        }
+        let key = format!("{runner}:{app_name}");
+        valid_keys.insert(key.clone());
+        wire_games.push(CollectionFilterWireGame {
+            key,
+            runner,
+            app_name,
+            title: game.title.as_str(),
+            genres: game.genres.as_slice(),
+            tags: game.tags.as_slice(),
+            playtime_mins: game.playtime_mins,
+            is_installed: game.is_installed,
+        });
+    }
+
+    (valid_keys, json!({ "games": wire_games }))
+}
+
+fn sanitize_field(raw: &str, max_chars: usize) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(max_chars).collect())
+}
+
+fn extract_game_key(entry: &Value) -> Option<String> {
+    match entry {
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        Value::Object(map) => {
+            let runner = map.get("runner").and_then(Value::as_str)?.trim();
+            let app_name = map.get("app_name").and_then(Value::as_str)?.trim();
+            if runner.is_empty() || app_name.is_empty() {
+                return None;
+            }
+            Some(format!("{runner}:{app_name}"))
+        }
+        _ => None,
+    }
+}
+
+fn parse_extension_collections(
+    ext_id: &str,
+    value: Value,
+    valid_keys: &HashSet<String>,
+) -> Vec<ExtensionCollectionResult> {
+    let raw_items = match value {
+        Value::Array(items) => items,
+        Value::Object(mut obj) => {
+            if let Some(Value::Array(items)) = obj.remove("collections") {
+                items
+            } else if obj.contains_key("id") || obj.contains_key("name") {
+                vec![Value::Object(obj)]
+            } else {
+                tracing::warn!(
+                    ext_id,
+                    "collection.filter returned object without `collections` array"
+                );
+                return Vec::new();
+            }
+        }
+        _ => {
+            tracing::warn!(ext_id, "collection.filter returned unexpected JSON payload");
+            return Vec::new();
+        }
+    };
+
+    let mut out = Vec::new();
+    let mut seen_ids = HashSet::new();
+
+    for item in raw_items {
+        if out.len() >= MAX_COLLECTIONS_PER_EXTENSION {
+            tracing::warn!(
+                ext_id,
+                cap = MAX_COLLECTIONS_PER_EXTENSION,
+                "truncating extension collections to per-extension cap"
+            );
+            break;
+        }
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(id) = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|s| sanitize_field(s, MAX_COLLECTION_FIELD_CHARS))
+        else {
+            continue;
+        };
+        if !seen_ids.insert(id.clone()) {
+            continue;
+        }
+        let Some(name) = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|s| sanitize_field(s, MAX_COLLECTION_FIELD_CHARS))
+        else {
+            continue;
+        };
+
+        let raw_keys = obj
+            .get("game_keys")
+            .or_else(|| obj.get("games"))
+            .or_else(|| obj.get("game_ids"))
+            .and_then(Value::as_array);
+
+        let mut game_keys = Vec::new();
+        let mut seen_game_keys = HashSet::new();
+        if let Some(entries) = raw_keys {
+            for entry in entries {
+                if game_keys.len() >= MAX_GAMES_PER_COLLECTION {
+                    tracing::warn!(
+                        ext_id,
+                        collection_id = %id,
+                        cap = MAX_GAMES_PER_COLLECTION,
+                        "truncating extension collection membership to cap"
+                    );
+                    break;
+                }
+                let Some(candidate) = extract_game_key(entry) else {
+                    continue;
+                };
+                if valid_keys.contains(&candidate) && seen_game_keys.insert(candidate.clone()) {
+                    game_keys.push(candidate);
+                }
+            }
+        }
+
+        out.push(ExtensionCollectionResult {
+            ext_id: ext_id.to_owned(),
+            id,
+            name,
+            game_keys,
+        });
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
+    use parking_lot::Mutex;
+    use serde_json::json;
+
+    use crate::ext_host::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
+    use crate::ext_host::{
+        DEFAULT_SLOT_ID, ExtHostConfig, ExtensionManifest, ExtensionPermissions,
+    };
+
+    use super::*;
+
+    type HookResponder =
+        Arc<dyn Fn(&str, &Value) -> std::result::Result<Value, String> + Send + Sync>;
+    type DelayMap = Arc<Mutex<HashMap<String, u64>>>;
+
+    struct MockCollectionFactory {
+        spawns: Arc<AtomicUsize>,
+        responder: HookResponder,
+        delays_ms: DelayMap,
+    }
+
+    impl WorkerFactory for MockCollectionFactory {
+        fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture {
+            let spawns = self.spawns.clone();
+            let responder = self.responder.clone();
+            let delays_ms = self.delays_ms.clone();
+            let ext_id = key.ext_id.clone();
+            Box::pin(async move {
+                spawns.fetch_add(1, Ordering::AcqRel);
+                let (host_tx, worker_rx) = tokio::io::duplex(64 * 1024);
+                let (worker_tx, host_rx) = tokio::io::duplex(64 * 1024);
+                let (host_client, host_in) =
+                    RpcEndpoint::spawn(host_rx, host_tx, RpcTransportConfig::host());
+                let (worker_client, mut worker_in) =
+                    RpcEndpoint::spawn(worker_rx, worker_tx, RpcTransportConfig::worker());
+
+                tokio::spawn(async move {
+                    while let Some(inc) = worker_in.recv().await {
+                        match inc.request.method.as_str() {
+                            "load_extension" => {
+                                let _ = inc.responder.ok(json!({ "loaded": true })).await;
+                            }
+                            "hook.invoke" => {
+                                let delay = delays_ms.lock().get(&ext_id).copied().unwrap_or(0);
+                                if delay > 0 {
+                                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                                }
+                                let payload = &inc.request.params["payload"];
+                                match responder(&ext_id, payload) {
+                                    Ok(val) => {
+                                        let _ = inc.responder.ok(val).await;
+                                    }
+                                    Err(msg) => {
+                                        let _ = inc.responder.err(-32000, msg).await;
+                                    }
+                                }
+                            }
+                            "shutdown" => {
+                                let _ = inc.responder.ok(json!({ "stopped": true })).await;
+                                worker_client.flush().await;
+                                break;
+                            }
+                            _ => {
+                                let _ = inc.responder.err(-32601, "unknown method").await;
+                            }
+                        }
+                    }
+                });
+
+                Ok(SpawnedWorker {
+                    client: host_client,
+                    incoming: host_in,
+                    child: None,
+                })
+            })
+        }
+    }
+
+    fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
+        ExtensionManifest {
+            manifest_version: 1,
+            id: id.into(),
+            name: format!("Ext {id}"),
+            version: "1.0.0".into(),
+            api_version: "1".into(),
+            entry: "index.js".into(),
+            permissions: ExtensionPermissions {
+                library_read,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn sample_games() -> Vec<CollectionFilterInput> {
+        vec![
+            CollectionFilterInput {
+                runner: "steam".into(),
+                app_name: "620".into(),
+                title: "Portal 2".into(),
+                genres: vec!["Puzzle".into()],
+                tags: vec!["Co-op".into()],
+                playtime_mins: 180,
+                is_installed: true,
+            },
+            CollectionFilterInput {
+                runner: "gog".into(),
+                app_name: "1207658924".into(),
+                title: "Hollow Knight".into(),
+                genres: vec!["Metroidvania".into()],
+                tags: vec!["Indie".into()],
+                playtime_mins: 600,
+                is_installed: false,
+            },
+        ]
+    }
+
+    fn manager_with(responder: HookResponder) -> (ExtHostManager, Arc<AtomicUsize>, DelayMap) {
+        let spawns = Arc::new(AtomicUsize::new(0));
+        let delays_ms = Arc::new(Mutex::new(HashMap::new()));
+        let factory = Arc::new(MockCollectionFactory {
+            spawns: spawns.clone(),
+            responder,
+            delays_ms: delays_ms.clone(),
+        });
+        let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory);
+        (mgr, spawns, delays_ms)
+    }
+
+    #[tokio::test]
+    async fn zero_spawns_when_suppressed_or_no_extension_declares_library_read() {
+        let (mgr, spawns, _) = manager_with(Arc::new(|_, _| Ok(json!([]))));
+
+        // No extensions registered -> zero spawns.
+        assert!(
+            mgr.eval_collection_filters(&sample_games(), CancellationToken::new())
+                .await
+                .is_empty()
+        );
+        assert_eq!(spawns.load(Ordering::Acquire), 0);
+
+        // Extension without library_read -> zero spawns.
+        mgr.register_extension(
+            DEFAULT_SLOT_ID,
+            manifest("ext.no_read", false),
+            String::new(),
+        );
+        assert!(
+            mgr.eval_collection_filters(&sample_games(), CancellationToken::new())
+                .await
+                .is_empty()
+        );
+        assert_eq!(spawns.load(Ordering::Acquire), 0);
+
+        // Extension with library_read, but manager suppressed -> zero spawns.
+        mgr.register_extension(DEFAULT_SLOT_ID, manifest("ext.reader", true), String::new());
+        mgr.set_suppressed(true);
+        assert!(
+            mgr.eval_collection_filters(&sample_games(), CancellationToken::new())
+                .await
+                .is_empty()
+        );
+        assert_eq!(spawns.load(Ordering::Acquire), 0);
+    }
+
+    #[tokio::test]
+    async fn filters_out_bogus_and_duplicate_game_ids() {
+        let (mgr, spawns, _) = manager_with(Arc::new(|_, payload| {
+            assert_eq!(payload["games"].as_array().unwrap().len(), 2);
+            Ok(json!({
+                "collections": [
+                    {
+                        "id": "short-puzzles",
+                        "name": "Short Puzzles",
+                        "game_keys": [
+                            "steam:620",
+                            "steam:620",
+                            "steam:999999",
+                            "evil:injected",
+                            { "runner": "gog", "app_name": "1207658924" },
+                            { "runner": "gog", "app_name": "bogus" }
+                        ]
+                    }
+                ]
+            }))
+        }));
+        mgr.register_extension(DEFAULT_SLOT_ID, manifest("ext.colls", true), String::new());
+
+        let out = mgr
+            .eval_collection_filters(&sample_games(), CancellationToken::new())
+            .await;
+        assert_eq!(spawns.load(Ordering::Acquire), 1);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].ext_id, "ext.colls");
+        assert_eq!(out[0].id, "short-puzzles");
+        assert_eq!(out[0].name, "Short Puzzles");
+        assert_eq!(out[0].game_keys, vec!["steam:620", "gog:1207658924"]);
+        mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn caps_collections_per_extension_and_fails_open() {
+        let (mgr, _, _) = manager_with(Arc::new(|ext_id, _| {
+            if ext_id == "ext.a_broken" {
+                return Err("boom".into());
+            }
+            let items: Vec<Value> = (0..24)
+                .map(|i| {
+                    json!({
+                        "id": format!("c{i}"),
+                        "name": format!("Collection {i}"),
+                        "game_keys": ["steam:620"]
+                    })
+                })
+                .collect();
+            Ok(Value::Array(items))
+        }));
+        mgr.register_extension(
+            DEFAULT_SLOT_ID,
+            manifest("ext.a_broken", true),
+            String::new(),
+        );
+        mgr.register_extension(DEFAULT_SLOT_ID, manifest("ext.b_many", true), String::new());
+
+        let out = mgr
+            .eval_collection_filters(&sample_games(), CancellationToken::new())
+            .await;
+        assert_eq!(out.len(), MAX_COLLECTIONS_PER_EXTENSION);
+        assert!(out.iter().all(|c| c.ext_id == "ext.b_many"));
+        mgr.shutdown().await;
+    }
+
+    #[test]
+    fn parser_enforces_max_games_per_collection_cap() {
+        let total = MAX_GAMES_PER_COLLECTION + 50;
+        let valid_keys: HashSet<String> = (0..total).map(|i| format!("steam:{i}")).collect();
+        let raw_keys: Vec<Value> = (0..total).map(|i| json!(format!("steam:{i}"))).collect();
+        let payload = json!([{
+            "id": "huge",
+            "name": "Huge Collection",
+            "game_keys": raw_keys
+        }]);
+
+        let parsed = parse_extension_collections("ext.big", payload, &valid_keys);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].game_keys.len(), MAX_GAMES_PER_COLLECTION);
+    }
+}

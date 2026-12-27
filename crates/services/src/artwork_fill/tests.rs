@@ -606,6 +606,138 @@ async fn speculative_libretro_cover_is_replaced_and_metadata_persisted_on_bulk_f
     assert_eq!(updated.genres, ["Shooter"]);
 }
 
+#[test]
+fn extension_artwork_hits_fill_only_empty_non_cleared_slots() {
+    use irori_extensions::ExtensionArtworkHit;
+
+    let mut found = ExtraInfo {
+        art_cover: Some("https://store.example/existing-cover.png".into()),
+        ..Default::default()
+    };
+    // Cover already populated, Logo cleared (needed[4] == false); Wide & Icon needed.
+    let needed = [true, false, true, true, false, true];
+    let hits = vec![
+        ExtensionArtworkHit {
+            ext_id: "community.art".into(),
+            slot: "cover".into(),
+            url: "https://cdn.ext.example/override-cover.png".into(),
+            width: Some(600),
+            height: Some(900),
+        },
+        ExtensionArtworkHit {
+            ext_id: "community.art".into(),
+            slot: "wide".into(),
+            url: "https://cdn.ext.example/wide.png".into(),
+            width: Some(920),
+            height: Some(430),
+        },
+        ExtensionArtworkHit {
+            ext_id: "community.art".into(),
+            slot: "logo".into(),
+            url: "https://cdn.ext.example/logo.png".into(),
+            width: Some(800),
+            height: Some(300),
+        },
+        ExtensionArtworkHit {
+            ext_id: "community.art".into(),
+            slot: "icon".into(),
+            url: "https://cdn.ext.example/icon.png".into(),
+            width: Some(256),
+            height: Some(256),
+        },
+        ExtensionArtworkHit {
+            ext_id: "community.art".into(),
+            slot: "unknown".into(),
+            url: "https://cdn.ext.example/bad.png".into(),
+            width: None,
+            height: None,
+        },
+    ];
+
+    apply_extension_artwork_hits(&mut found, &hits, needed);
+    strip_disallowed(&mut found, needed);
+
+    assert_eq!(
+        found.art_cover.as_deref(),
+        Some("https://store.example/existing-cover.png"),
+        "existing cover must never be overwritten by extension fallback"
+    );
+    assert_eq!(
+        found.art_wide.as_deref(),
+        Some("https://cdn.ext.example/wide.png")
+    );
+    assert_eq!(
+        found.art_icon.as_deref(),
+        Some("https://cdn.ext.example/icon.png")
+    );
+    assert_eq!(
+        found.art_logo, None,
+        "cleared slot must stay empty even when extension supplies a hit"
+    );
+    assert_eq!(found.art_square, None);
+}
+
+#[tokio::test]
+async fn extension_artwork_fallback_respects_cancellation_and_suppression() {
+    crate::tests::isolate_paths();
+    let app = format!("ext-cancel-{}", irori_core::util::unix_now());
+    let game = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: app,
+        title: "Extension Fallback Game".into(),
+        ..Default::default()
+    };
+    let id = game.id();
+    let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
+    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    backend.settings.update_app(|s| {
+        s.gamedb = false;
+        s.lutris = false;
+        s.igdb = false;
+    });
+    backend.ext_host.register_extension(
+        "default",
+        irori_extensions::ExtensionManifest {
+            manifest_version: 1,
+            id: "community.art".into(),
+            name: "Community Art".into(),
+            version: "1.0.0".into(),
+            api_version: "1".into(),
+            entry: "index.js".into(),
+            permissions: irori_extensions::ExtensionPermissions {
+                hosts: vec!["https://cdn.ext.example".into()],
+                ..Default::default()
+            },
+        },
+        String::new(),
+    );
+    backend.rebuild_library();
+
+    // Cancelled token must stop before invoking ext_host (zero worker spawns).
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let report = backend
+        .find_missing_artwork(std::slice::from_ref(&id), true, cancel, |_| {}, None)
+        .await;
+    assert!(report.cancelled);
+    assert_eq!(report.filled_games, 0);
+    assert_eq!(backend.ext_host.active_worker_count(), 0);
+
+    // Suppressed ext_host must also spawn zero workers during normal fill.
+    backend.ext_host.set_suppressed(true);
+    let report = backend
+        .find_missing_artwork(
+            std::slice::from_ref(&id),
+            true,
+            CancellationToken::new(),
+            |_| {},
+            None,
+        )
+        .await;
+    assert!(!report.cancelled);
+    assert_eq!(backend.ext_host.active_worker_count(), 0);
+}
+
 #[tokio::test]
 async fn backlog_selection_must_be_reviewed_before_writing() {
     crate::tests::isolate_paths();
