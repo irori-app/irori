@@ -211,12 +211,15 @@ fn target(
 }
 
 /// Follow only while the overlay is open. All coordinates here, including
-/// the supplied popup layout function, are X11 root device pixels.
-pub async fn watch_x11_popup(
+/// the supplied popup layout function, are X11 root device pixels. Keep
+/// geometry and layout changes on the same worker so an in-flight X11
+/// placement can never overwrite a newer one for this popup.
+pub async fn watch_x11_popup<Layout: Copy + Send + Sync + 'static>(
     source: impl GameWindowSource + Send + 'static,
     game: GameId,
     popup: u32,
-    place: impl Fn(WindowRect) -> WindowRect + Send + 'static,
+    mut layout: watch::Receiver<Layout>,
+    place: impl Fn(WindowRect, Layout) -> WindowRect + Send + 'static,
     changes: watch::Sender<Option<WindowRect>>,
 ) -> Result<()> {
     // RandR still knows the drawer's output when a launcher exposes no PID.
@@ -231,9 +234,12 @@ pub async fn watch_x11_popup(
     .await??;
     let mut place = place;
     loop {
+        // Mark only the layout about to be applied as seen. A change
+        // during the blocking request must still wake the next iteration.
+        let requested = *layout.borrow_and_update();
         let output;
         (monitor, pids, place, output) = task::spawn_blocking(move || {
-            let result = monitor.place(&pids, &place);
+            let result = monitor.place(&pids, |output| place(output, requested));
             (monitor, pids, place, result)
         })
         .await?;
@@ -241,6 +247,12 @@ pub async fn watch_x11_popup(
         changes.send_if_modified(|old| std::mem::replace(old, next) != next);
         tokio::select! {
             () = changes.closed() => return Ok(()),
+            result = layout.changed() => {
+                if result.is_err() {
+                    return Ok(());
+                }
+                continue;
+            }
             result = monitor.changed() => result?,
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
