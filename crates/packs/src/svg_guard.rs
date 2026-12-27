@@ -74,6 +74,31 @@ pub struct SvgMetrics {
     pub use_expansions: usize,
 }
 
+const FORBIDDEN_ATTR_PATTERNS: &[&[u8]] = &[
+    b"http://",
+    b"https://",
+    b"file://",
+    b"data:",
+    b"javascript:",
+    b"@import",
+    b"expression(",
+];
+
+/// Zero-allocation ASCII case-insensitive substring search (`needle_lower` must
+/// already be lowercase ASCII).
+fn find_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> Option<usize> {
+    if needle_lower.is_empty() {
+        return Some(0);
+    }
+    haystack
+        .windows(needle_lower.len())
+        .position(|window| window.eq_ignore_ascii_case(needle_lower))
+}
+
+fn contains_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    find_ascii_ci(haystack, needle_lower).is_some()
+}
+
 /// Validate an untrusted SVG byte slice against all Irori pack security guards.
 pub fn validate_svg_bytes(bytes: &[u8]) -> Result<SvgMetrics> {
     if bytes.is_empty() {
@@ -86,8 +111,7 @@ pub fn validate_svg_bytes(bytes: &[u8]) -> Result<SvgMetrics> {
         );
     }
     let text = std::str::from_utf8(bytes).context("SVG is not valid UTF-8")?;
-    let lower_scan = text.to_ascii_lowercase();
-    if lower_scan.contains("<!doctype") || lower_scan.contains("<!entity") {
+    if contains_ascii_ci(bytes, b"<!doctype") || contains_ascii_ci(bytes, b"<!entity") {
         bail!("SVG must not contain DOCTYPE or ENTITY declarations");
     }
 
@@ -113,7 +137,7 @@ pub fn validate_svg_bytes(bytes: &[u8]) -> Result<SvgMetrics> {
 
     let mut elements = 0usize;
     let mut max_depth = 0usize;
-    let mut ids: HashMap<String, NodeId> = HashMap::new();
+    let mut ids: HashMap<&str, NodeId> = HashMap::new();
     walk_element(root, 1, &mut elements, &mut max_depth, &mut ids)?;
 
     let mut use_expansions = 0usize;
@@ -218,7 +242,7 @@ fn walk_element<'a, 'd>(
     depth: usize,
     elements: &mut usize,
     max_depth: &mut usize,
-    ids: &mut HashMap<String, NodeId>,
+    ids: &mut HashMap<&'a str, NodeId>,
 ) -> Result<()> {
     if depth > MAX_SVG_DEPTH {
         bail!("SVG element depth {depth} exceeds maximum of {MAX_SVG_DEPTH}");
@@ -231,17 +255,20 @@ fn walk_element<'a, 'd>(
         *max_depth = depth;
     }
 
-    let tag = node.tag_name().name().to_ascii_lowercase();
-    if FORBIDDEN_ELEMENTS.contains(&tag.as_str()) {
-        bail!("forbidden SVG element <{}>", node.tag_name().name());
+    let tag = node.tag_name().name();
+    if FORBIDDEN_ELEMENTS
+        .iter()
+        .any(|forbidden| tag.eq_ignore_ascii_case(forbidden))
+    {
+        bail!("forbidden SVG element <{tag}>");
     }
 
     for attr in node.attributes() {
-        validate_attribute(&tag, attr.name(), attr.value())?;
+        validate_attribute(tag, attr.name(), attr.value())?;
         if attr.name().eq_ignore_ascii_case("id") {
             let id_val = attr.value().trim();
             if !id_val.is_empty() {
-                ids.insert(id_val.to_string(), node.id());
+                ids.insert(id_val, node.id());
             }
         }
     }
@@ -254,17 +281,19 @@ fn walk_element<'a, 'd>(
     Ok(())
 }
 
-fn validate_attribute(tag_lower: &str, name: &str, value: &str) -> Result<()> {
-    let name_lower = name.to_ascii_lowercase();
-    if name_lower.starts_with("on") {
+fn validate_attribute(tag: &str, name: &str, value: &str) -> Result<()> {
+    if name
+        .as_bytes()
+        .get(..2)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"on"))
+    {
         bail!("forbidden SVG event handler attribute `{name}`");
     }
     let val_trim = value.trim();
-    let val_lower = val_trim.to_ascii_lowercase();
 
-    if name_lower == "href" || name_lower == "src" {
-        if tag_lower != "use" {
-            bail!("forbidden `{name}` reference on <{tag_lower}>");
+    if name.eq_ignore_ascii_case("href") || name.eq_ignore_ascii_case("src") {
+        if !tag.eq_ignore_ascii_case("use") {
+            bail!("forbidden `{name}` reference on <{tag}>");
         }
         if !is_safe_local_fragment(val_trim) {
             bail!("SVG <use> `{name}` must reference a local #id, got `{val_trim}`");
@@ -272,27 +301,25 @@ fn validate_attribute(tag_lower: &str, name: &str, value: &str) -> Result<()> {
         return Ok(());
     }
 
-    if val_lower.contains("http://")
-        || val_lower.contains("https://")
-        || val_lower.contains("file://")
-        || val_lower.contains("data:")
-        || val_lower.contains("javascript:")
-        || val_lower.contains("@import")
-        || val_lower.contains("expression(")
+    let val_bytes = val_trim.as_bytes();
+    if FORBIDDEN_ATTR_PATTERNS
+        .iter()
+        .any(|pat| contains_ascii_ci(val_bytes, pat))
     {
         bail!("forbidden external or scripted reference in attribute `{name}`");
     }
 
     // Check any `url(...)` references: only local `#id` fragments are permitted.
-    let mut scan = val_lower.as_str();
-    while let Some(pos) = scan.find("url(") {
+    let mut scan = val_trim;
+    while let Some(pos) = find_ascii_ci(scan.as_bytes(), b"url(") {
         let after = scan.get(pos + 4..).unwrap_or("");
         let inner = after
             .split(')')
             .next()
             .unwrap_or("")
             .trim()
-            .trim_matches(['"', '\'']);
+            .trim_matches(['"', '\''])
+            .trim();
         if !is_safe_local_fragment(inner) {
             bail!("forbidden external url(...) reference in attribute `{name}`");
         }
@@ -316,7 +343,7 @@ fn is_safe_local_fragment(raw: &str) -> bool {
 fn count_use_expansions<'a, 'd>(
     doc: &'d Document<'a>,
     node: Node<'a, 'd>,
-    ids: &HashMap<String, NodeId>,
+    ids: &HashMap<&'a str, NodeId>,
     active_stack: &mut HashSet<NodeId>,
     total_expansions: &mut usize,
     use_depth: usize,
@@ -383,13 +410,23 @@ mod tests {
 
         for bad in [
             br#"<svg viewBox="0 0 24 24"><script>alert(1)</script></svg>"#.as_slice(),
+            br#"<svg viewBox="0 0 24 24"><SCRIPT>alert(1)</SCRIPT></svg>"#,
             br#"<svg viewBox="0 0 24 24"><text x="0" y="10">hi</text></svg>"#,
             br#"<svg viewBox="0 0 24 24"><foreignObject width="10" height="10"><div/></foreignObject></svg>"#,
             br#"<svg viewBox="0 0 24 24"><image href="https://evil.test/x.png"/></svg>"#,
             br#"<svg viewBox="0 0 24 24"><style>path{fill:red}</style></svg>"#,
             br#"<svg viewBox="0 0 24 24"><filter id="f"/></svg>"#,
             br#"<svg viewBox="0 0 24 24"><path d="M0 0" onclick="evil()"/></svg>"#,
+            br#"<svg viewBox="0 0 24 24"><path d="M0 0" OnClIcK="evil()"/></svg>"#,
             br#"<svg viewBox="0 0 24 24"><path d="M0 0" fill="url(https://evil.test/x)"/></svg>"#,
+            br#"<svg viewBox="0 0 24 24"><path d="M0 0" fill="URL(
+  'https://evil.test/x'
+)"/></svg>"#,
+            br#"<svg viewBox="0 0 24 24"><path d="M0 0" fill="DaTa:image/png;base64,AAAA"/></svg>"#,
+            br#"<svg viewBox="0 0 24 24"><path d="M0 0" fill="JaVaScRiPt:alert(1)"/></svg>"#,
+            br#"<svg viewBox="0 0 24 24"><path d="M0 0" fill="&#x6a;avascript:alert(1)"/></svg>"#,
+            br#"<?xml version="1.0"?><!DoCtYpE svg><svg viewBox="0 0 24 24"><path d="M0 0"/></svg>"#,
+            br#"<?xml version="1.0"?><!EnTiTy x "y"><svg viewBox="0 0 24 24"><path d="M0 0"/></svg>"#,
         ] {
             assert!(
                 validate_svg_bytes(bad).is_err(),

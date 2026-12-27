@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use irori_helper_ipc::multiplex::{ReverseRpcLimiter, RpcClient};
-use rquickjs::{AsyncContext, AsyncRuntime, Ctx, Exception, Function, Promise};
+use rquickjs::{AsyncContext, AsyncRuntime, Ctx, Exception, Function, Persistent, Promise};
 use serde_json::Value;
 
 #[cfg(test)]
@@ -40,8 +40,11 @@ struct LoadedExtension {
     manifest: ExtensionManifest,
     #[cfg(test)]
     memory_limit: usize,
-    runtime: AsyncRuntime,
+    // Declared before `context` and `runtime` so the persistent JS function
+    // handle drops before its owning QuickJS context/runtime.
+    dispatcher: Persistent<Function<'static>>,
     context: AsyncContext,
+    runtime: AsyncRuntime,
     active_invocation: Arc<Mutex<Option<ActiveInvocation>>>,
 }
 
@@ -127,9 +130,10 @@ impl ExtensionRegistry {
         let bundle_owned = bundle.to_owned();
 
         let eval_res = context
-            .with(|ctx| -> Result<()> {
-                install_host_bridge(&ctx, rpc_client, active_for_host, shutdown_for_host)?;
-                eval_prelude_and_bundle(&ctx, &bundle_owned)
+            .with(|ctx| -> Result<Persistent<Function<'static>>> {
+                let host_call =
+                    make_host_bridge(&ctx, rpc_client, active_for_host, shutdown_for_host)?;
+                eval_prelude_and_bundle(&ctx, host_call, &bundle_owned)
             })
             .await;
 
@@ -140,7 +144,7 @@ impl ExtensionRegistry {
         if timed_out.load(Ordering::Acquire) {
             bail!("extension '{}' timed out during load", manifest.id);
         }
-        eval_res?;
+        let dispatcher = eval_res?;
 
         let id = manifest.id.clone();
         self.extensions.insert(
@@ -149,8 +153,9 @@ impl ExtensionRegistry {
                 manifest,
                 #[cfg(test)]
                 memory_limit,
-                runtime,
+                dispatcher,
                 context,
+                runtime,
                 active_invocation,
             },
         );
@@ -188,7 +193,6 @@ impl ExtensionRegistry {
         let deadline =
             Duration::from_millis(timeout_ms.unwrap_or(default_ms).min(MAX_HOOK_TIMEOUT_MS));
         let deadline_at = Instant::now() + deadline;
-        let hook_json = serde_json::to_string(hook).context("encoding hook name")?;
         let payload_json = serde_json::to_string(payload).context("encoding hook payload")?;
 
         let timed_out = arm_deadline(&ext.runtime, deadline_at, self.shutdown_flag.clone()).await;
@@ -203,20 +207,14 @@ impl ExtensionRegistry {
             },
         );
 
-        let script = format!(
-            r#"(async function() {{
-                const fn = globalThis.__irori_hooks[{hook_json}];
-                if (typeof fn !== 'function') {{
-                    return "null";
-                }}
-                const out = await fn({payload_json});
-                const encoded = JSON.stringify(out === undefined ? null : out);
-                return encoded === undefined ? "null" : encoded;
-            }})()"#
-        );
-
+        let dispatcher = ext.dispatcher.clone();
         let exec_fut = ext.context.async_with(async |ctx| -> Result<String> {
-            let promise: Promise<'_> = ctx.eval(script).map_err(|e| format_js_error(&ctx, e))?;
+            let dispatch: Function<'_> = dispatcher
+                .restore(&ctx)
+                .map_err(|e| format_js_error(&ctx, e))?;
+            let promise: Promise<'_> = dispatch
+                .call((hook, payload_json.as_str()))
+                .map_err(|e| format_js_error(&ctx, e))?;
             promise
                 .into_future::<String>()
                 .await
@@ -313,13 +311,13 @@ impl Drop for ActiveInvocationGuard {
     }
 }
 
-fn install_host_bridge<'js>(
+fn make_host_bridge<'js>(
     ctx: &Ctx<'js>,
     rpc_client: Option<RpcClient>,
     active_invocation: Arc<Mutex<Option<ActiveInvocation>>>,
     shutdown_flag: Arc<AtomicBool>,
-) -> Result<()> {
-    let host_call = Function::new(
+) -> Result<Function<'js>> {
+    Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>,
               method: String,
@@ -352,12 +350,7 @@ fn install_host_bridge<'js>(
             Ok(promise)
         },
     )
-    .map_err(|e| format_js_error(ctx, e))?;
-
-    ctx.globals()
-        .set("__irori_host_call", host_call)
-        .map_err(|e| format_js_error(ctx, e))?;
-    Ok(())
+    .map_err(|e| format_js_error(ctx, e))
 }
 
 async fn perform_reverse_rpc(
@@ -410,31 +403,58 @@ async fn perform_reverse_rpc(
     serde_json::to_string(&value).map_err(|e| format!("encoding reverse-RPC result: {e}"))
 }
 
-fn eval_prelude_and_bundle(ctx: &Ctx<'_>, bundle: &str) -> Result<()> {
-    let prelude = r#"
-        globalThis.__irori_hooks = Object.create(null);
-        globalThis.irori = Object.freeze({
-            registerHook(name, fn) {
-                if (typeof name !== 'string' || typeof fn !== 'function') {
-                    throw new TypeError('registerHook(name, fn) requires a string and function');
+fn eval_prelude_and_bundle<'js>(
+    ctx: &Ctx<'js>,
+    host_call: Function<'js>,
+    bundle: &str,
+) -> Result<Persistent<Function<'static>>> {
+    // Capture `JSON.parse`, `JSON.stringify`, the hook registry, and the host
+    // bridge inside a closure before untrusted extension code runs so
+    // monkey-patching `globalThis.JSON` or `globalThis.__irori_*` cannot tamper
+    // with dispatch or reverse-RPC serialization.
+    let prelude_factory = r#"
+        (function(__hostCall) {
+            const __hooks = Object.create(null);
+            const __jsonParse = JSON.parse;
+            const __jsonStringify = JSON.stringify;
+            globalThis.irori = Object.freeze({
+                registerHook(name, fn) {
+                    if (typeof name !== 'string' || typeof fn !== 'function') {
+                        throw new TypeError('registerHook(name, fn) requires a string and function');
+                    }
+                    __hooks[name] = fn;
+                },
+                async callHost(method, params) {
+                    if (typeof method !== 'string' || method.length === 0) {
+                        throw new TypeError('callHost(method, params) requires a non-empty method string');
+                    }
+                    const payload = __jsonStringify(params === undefined ? {} : params);
+                    const raw = await __hostCall(method, payload);
+                    return __jsonParse(raw);
                 }
-                globalThis.__irori_hooks[name] = fn;
-            },
-            async callHost(method, params) {
-                if (typeof method !== 'string' || method.length === 0) {
-                    throw new TypeError('callHost(method, params) requires a non-empty method string');
+            });
+            return async function(hook, payloadJson) {
+                const fn = __hooks[hook];
+                if (typeof fn !== 'function') {
+                    return "null";
                 }
-                const payload = JSON.stringify(params === undefined ? {} : params);
-                const raw = await globalThis.__irori_host_call(method, payload);
-                return JSON.parse(raw);
-            }
-        });
+                const payload = __jsonParse(payloadJson);
+                const out = await fn(payload);
+                const encoded = __jsonStringify(out === undefined ? null : out);
+                return encoded === undefined ? "null" : encoded;
+            };
+        })
     "#;
-    ctx.eval::<(), _>(prelude)
+    let init: Function<'js> = ctx
+        .eval(prelude_factory)
         .map_err(|e| format_js_error(ctx, e))?;
+    let dispatch: Function<'js> = init
+        .call((host_call,))
+        .map_err(|e| format_js_error(ctx, e))?;
+    let persistent = Persistent::save(ctx, dispatch);
     ctx.eval::<(), _>(bundle)
         .map_err(|e| format_js_error(ctx, e))?;
-    Ok(())
+    Ok(persistent)
 }
 
 async fn arm_deadline(
