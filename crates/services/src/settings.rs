@@ -93,13 +93,23 @@ impl SettingsService {
     pub(crate) fn load(bus: EventBus, extensions: Arc<crate::extensions::ExtensionHost>) -> Self {
         let path = Paths::get().settings_file();
         let onboarding_done = Paths::get().state_dir().join("onboarding-done");
-        let fresh_install = !path.exists() && !onboarding_done.exists();
-        let mut app: AppSettings = json_store::read_or_default(&path);
-        if path.exists()
-            && let Ok(Some(raw)) = json_store::read::<Value>(&path)
-        {
-            apply_legacy_migrations(&raw, &mut app);
-        }
+        let (file_exists, app) = match json_store::read::<Value>(&path) {
+            Ok(Some(raw)) => {
+                let mut app: AppSettings =
+                    serde_json::from_value(raw.clone()).unwrap_or_else(|e| {
+                        tracing::warn!("invalid JSON in {}: {e:#}; using defaults", path.display());
+                        AppSettings::default()
+                    });
+                apply_legacy_migrations(&raw, &mut app);
+                (true, app)
+            }
+            Ok(None) => (false, AppSettings::default()),
+            Err(e) => {
+                tracing::warn!("{e:#}; using defaults");
+                (true, AppSettings::default())
+            }
+        };
+        let fresh_install = !file_exists && !onboarding_done.exists();
         // Before any game's settings are read: lists written before they
         // merged with the defaults keep what they left out.
         crate::settings_migration::migrate_game_lists(
@@ -337,7 +347,7 @@ impl SettingsService {
     /// removal. Used by Library Sync to skip disk scans when nothing changed.
     pub fn game_settings_revision(&self) -> u64 {
         self.game_settings_rev
-            .load(std::sync::atomic::Ordering::Relaxed)
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Game IDs whose overrides are currently cached in memory.

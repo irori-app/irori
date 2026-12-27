@@ -1425,6 +1425,7 @@ impl Backend {
     pub fn clear_volatile_caches(&self) {
         self.library().clear_search_index();
         steam_reception::clear_cache();
+        irori_media_hls::clear_volatile_caches();
         irori_extras::anticheat::clear_cache();
         irori_extras::known_fixes::clear_cache();
         irori_runtime::umu::clear_cache();

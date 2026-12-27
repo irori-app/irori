@@ -187,8 +187,10 @@ impl SteamTagsService {
         if learned {
             let snapshot = self.cache.read().clone();
             let path = file();
-            let written =
-                irori_core::task::spawn_blocking(move || json_store::write(&path, &snapshot)).await;
+            let written = irori_core::task::spawn_blocking(move || {
+                json_store::write_compact(&path, &snapshot)
+            })
+            .await;
             if let Ok(Err(e)) | Err(e) = written.map_err(anyhow::Error::from) {
                 tracing::warn!("saving Steam tags: {e:#}");
             }

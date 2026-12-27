@@ -172,7 +172,7 @@ impl FactsService {
             known.extend(batch);
             known.clone()
         };
-        if let Err(e) = json_store::write(&file(), &snapshot) {
+        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
             tracing::warn!("saving GamesDB facts: {e:#}");
         }
         true

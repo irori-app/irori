@@ -207,7 +207,7 @@ impl SteamLinkService {
         let changed = edit(&mut self.links.write());
         if changed {
             let snapshot = self.links.read().clone();
-            if let Err(e) = json_store::write(&file(), &snapshot) {
+            if let Err(e) = json_store::write_compact(&file(), &snapshot) {
                 tracing::warn!("saving Steam links: {e:#}");
             }
         }
@@ -1043,7 +1043,8 @@ impl Backend {
             ..Default::default()
         });
         let written =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &stored)).await;
+            irori_core::task::spawn_blocking(move || json_store::write_compact(&path, &stored))
+                .await;
         if let Ok(Err(e)) | Err(e) = written.map_err(anyhow::Error::from) {
             tracing::warn!("caching Steam details: {e:#}");
         }

@@ -166,6 +166,13 @@ impl Hasher {
     }
 }
 
+/// Stack buffer size for small files (`<= 64 KiB`), avoiding heap allocations
+/// during multi-thousand-file game verifications.
+const SMALL_HASH_BUF: usize = 16 * 1024;
+/// Upper bound for transient per-file heap read buffers (4x lower peak RSS
+/// across parallel verify workers vs 1 MiB while saturating OS readahead).
+const MAX_HASH_BUF: usize = 256 * 1024;
+
 /// Hash a file and compare it with `expected`, calling `on_bytes` after each
 /// block read (for progress); returning `false` from it stops with
 /// [`std::io::ErrorKind::Interrupted`]. Blocking; run it on a blocking thread.
@@ -175,17 +182,31 @@ pub fn hash_file(
     mut on_bytes: impl FnMut(u64) -> bool,
 ) -> std::io::Result<bool> {
     let mut file = std::fs::File::open(path)?;
+    let file_len = file.metadata().map(|m| m.len()).ok();
     let mut hasher = expected.hasher();
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
+    let mut stream = |buf: &mut [u8]| -> std::io::Result<()> {
+        loop {
+            let n = file.read(buf)?;
+            if n == 0 {
+                return Ok(());
+            }
+            if let Some(chunk) = buf.get(..n) {
+                hasher.update(chunk);
+            }
+            if !on_bytes(n as u64) {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
         }
-        hasher.update(&buf[..n]);
-        if !on_bytes(n as u64) {
-            return Err(std::io::ErrorKind::Interrupted.into());
-        }
+    };
+    if file_len.is_some_and(|len| len <= (SMALL_HASH_BUF as u64) * 4) {
+        let mut stack_buf = [0u8; SMALL_HASH_BUF];
+        stream(&mut stack_buf)?;
+    } else {
+        let cap = file_len
+            .map(|len| (len as usize).clamp(SMALL_HASH_BUF, MAX_HASH_BUF))
+            .unwrap_or(MAX_HASH_BUF);
+        let mut heap_buf = vec![0u8; cap];
+        stream(&mut heap_buf)?;
     }
     Ok(hasher.finish() == expected.value)
 }
@@ -241,5 +262,22 @@ mod tests {
         assert_eq!(seen, 5);
         let err = hash_file(&p, &d, |_| false).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+
+        // Multi-chunk file (> MAX_HASH_BUF) hashes identically via heap buffer path.
+        let large = vec![0xABu8; MAX_HASH_BUF + 17_321];
+        let p_large = dir.path().join("large");
+        std::fs::write(&p_large, &large).unwrap();
+        let mut h = Hasher::new(Algorithm::Sha256, 32);
+        h.update(&large);
+        let expected_large = Digest::new(Algorithm::Sha256, h.finish());
+        let mut seen_large = 0u64;
+        assert!(
+            hash_file(&p_large, &expected_large, |n| {
+                seen_large += n;
+                true
+            })
+            .unwrap()
+        );
+        assert_eq!(seen_large, large.len() as u64);
     }
 }
