@@ -280,6 +280,14 @@ impl RecompsSection {
         self.soon_groups.clear();
         self.origin_names.clear();
         self.origin_counts.clear();
+        self.ready_cache = None;
+        self.catalog_warnings.clear();
+        self.external_recomps.clear();
+        self.discovered_rom_folders.clear();
+        self.detected_copies = Arc::default();
+        self.last_pc_fingerprint.clear();
+        self.list_count = 0;
+        self.list_state.reset(0);
         if let Some(store) = recomp_store(cx) {
             store.clear_catalog_cache();
             self.load = LoadState::Loading;
@@ -474,8 +482,27 @@ impl RecompsSection {
     }
 
     fn ready_view(&mut self, cx: &App) -> Rc<CachedReadyView> {
+        let library_rev = models(cx).library.read(cx).snapshot.revision;
+        if let Some(cached) = self.ready_cache.as_ref().filter(|c| {
+            let k = &c.key;
+            k.library_rev == library_rev
+                && k.downloads_gen == self.downloads_gen
+                && k.catalog_gen == self.catalog_gen
+                && k.copies_gen == self.copies_gen
+                && k.favs_gen == self.favs_gen
+                && k.sort == self.sort
+                && k.native_only == self.native_only
+                && k.ready_only == self.ready_only
+                && k.favorites_only == self.favorites_only
+                && k.coming_soon_only == self.coming_soon_only
+                && k.visible == self.visible
+                && k.query == self.query
+                && k.selected_origins == self.selected_origins
+        }) {
+            return Rc::clone(cached);
+        }
         let key = ReadyCacheKey {
-            library_rev: models(cx).library.read(cx).snapshot.revision,
+            library_rev,
             downloads_gen: self.downloads_gen,
             catalog_gen: self.catalog_gen,
             copies_gen: self.copies_gen,
@@ -489,9 +516,6 @@ impl RecompsSection {
             coming_soon_only: self.coming_soon_only,
             visible: self.visible,
         };
-        if let Some(cached) = self.ready_cache.as_ref().filter(|c| c.key == key) {
-            return Rc::clone(cached);
-        }
         let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
         let ready_uninstalled = self
             .groups

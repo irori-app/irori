@@ -42,12 +42,11 @@ impl RecompsSection {
     pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
         let state = entity.read(cx);
         let reloading = state.reloading;
-        let external = state.external_recomps.clone();
+        let external_count = state.external_recomps.len();
         let weak = entity.downgrade();
         let mut actions = Vec::new();
-        if !external.is_empty() {
+        if external_count > 0 {
             let weak_imp = weak.clone();
-            let count = external.len();
             actions.push(
                 cap_btn(
                     "recomp-import-btn",
@@ -55,12 +54,20 @@ impl RecompsSection {
                     Some(IconName::Download),
                     t_args(
                         "manage.recomps.action.import_external",
-                        &[("count", &count.to_string())],
+                        &[("count", &external_count.to_string())],
                     ),
                     move |_, w, cx| {
+                        let Ok(external) =
+                            weak_imp.read_with(cx, |s, _| s.external_recomps.clone())
+                        else {
+                            return;
+                        };
+                        if external.is_empty() {
+                            return;
+                        }
                         let w_done = weak_imp.clone();
                         open_external_import_dialog(
-                            external.clone(),
+                            external,
                             Rc::new(move |w, cx| {
                                 if let Err(e) = w_done.update(cx, |this, cx| {
                                     this.schedule_copy_scan(w, cx);
@@ -255,23 +262,18 @@ impl RecompsSection {
         if self.external_banner_dismissed {
             return None;
         }
-        let offered: Vec<_> = self
-            .external_recomps
-            .iter()
-            .filter(|e| !e.dismissed)
-            .cloned()
-            .collect();
-        if offered.is_empty() {
+        let (mut count, mut has_rl, mut has_q) = (0usize, false, false);
+        for item in self.external_recomps.iter().filter(|e| !e.dismissed) {
+            count += 1;
+            match item.launcher {
+                irori_ui::store_ports::recomp::CatalogSource::RecompLauncher => has_rl = true,
+                irori_ui::store_ports::recomp::CatalogSource::Quiver => has_q = true,
+            }
+        }
+        if count == 0 {
             return None;
         }
         let c = UiColors::of(cx);
-        let count = offered.len();
-        let has_rl = offered
-            .iter()
-            .any(|e| e.launcher == irori_ui::store_ports::recomp::CatalogSource::RecompLauncher);
-        let has_q = offered
-            .iter()
-            .any(|e| e.launcher == irori_ui::store_ports::recomp::CatalogSource::Quiver);
         let launchers = match (has_rl, has_q) {
             (true, true) => "RecompLauncher & Quiver",
             (true, false) => "RecompLauncher",
@@ -288,8 +290,6 @@ impl RecompsSection {
                 &[("count", &count.to_string()), ("launcher", launchers)],
             )
         };
-        let all_items = self.external_recomps.clone();
-        let dismiss_keys: Vec<String> = offered.iter().map(|e| e.key.clone()).collect();
         let weak = cx.entity().downgrade();
         let trailing = h_flex()
             .flex_shrink_0()
@@ -301,9 +301,13 @@ impl RecompsSection {
                 Some(IconName::Download),
                 t("manage.recomps.import.banner_cta"),
                 move |_, window, cx| {
+                    let Ok(all_items) = weak.read_with(cx, |s, _| s.external_recomps.clone())
+                    else {
+                        return;
+                    };
                     let w_done = weak.clone();
                     open_external_import_dialog(
-                        all_items.clone(),
+                        all_items,
                         Rc::new(move |w, cx| {
                             if let Err(e) = w_done.update(cx, |this, cx| {
                                 this.schedule_copy_scan(w, cx);
@@ -321,17 +325,20 @@ impl RecompsSection {
                 Size::XSmall,
                 IconName::X,
                 t("manage.recomps.banner.dismiss"),
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(|this, _, _, cx| {
                     this.external_banner_dismissed = true;
+                    let mut dismiss_keys = Vec::new();
                     for item in &mut this.external_recomps {
-                        if dismiss_keys.contains(&item.key) {
+                        if !item.dismissed {
                             item.dismissed = true;
+                            dismiss_keys.push(item.key.clone());
                         }
                     }
-                    if let Some(store) = recomp_store(cx) {
-                        let keys = dismiss_keys.clone();
+                    if !dismiss_keys.is_empty()
+                        && let Some(store) = recomp_store(cx)
+                    {
                         irori_ui::run(cx, async move {
-                            if let Err(e) = store.dismiss_external_recomps(keys).await {
+                            if let Err(e) = store.dismiss_external_recomps(dismiss_keys).await {
                                 tracing::warn!("dismissing external recomps: {e:#}");
                             }
                             Ok(())
@@ -565,15 +572,12 @@ impl RecompsSection {
 
 /// Catalog section header with subtle attribution links to RecompLauncher and Quiver.
 pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
-    let url = irori_ui::models(cx)
-        .settings
-        .read(cx)
-        .app
-        .recomps_catalog_url
-        .trim()
-        .to_owned();
-    let is_default = url.is_empty()
-        || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL);
+    let is_default = {
+        let settings = irori_ui::models(cx).settings.read(cx);
+        let url = settings.app.recomps_catalog_url.trim();
+        url.is_empty()
+            || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL)
+    };
     let credits = is_default.then(|| {
         h_flex()
             .items_center()

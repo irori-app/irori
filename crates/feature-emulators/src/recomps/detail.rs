@@ -115,11 +115,15 @@ impl RecompDetailDialog {
         out
     }
 
-    fn current(&self) -> &CatalogEntry {
-        self.all_variants()
-            .get(self.selected_ix)
-            .copied()
-            .unwrap_or(self.group.primary.as_ref())
+    fn current(&self) -> Arc<CatalogEntry> {
+        if self.selected_ix == 0 {
+            return Arc::clone(&self.group.primary);
+        }
+        self.group
+            .alternatives
+            .get(self.selected_ix - 1)
+            .map(Arc::clone)
+            .unwrap_or_else(|| Arc::clone(&self.group.primary))
     }
 
     fn render_hero_header(
@@ -440,7 +444,7 @@ impl RecompDetailDialog {
     /// Host-playable distinct catalog sources, features list, and requirement strip
     /// live in `detail/sections.rs`.
     fn render_footer(&self, cx: &App) -> AnyElement {
-        let entry = self.current().clone();
+        let entry = self.current();
         let installed = is_recomp_installed(&entry.id, cx);
         let status = card_status(&entry.id, cx);
         let repo_url = entry.repo_url().and_then(|u| web_url(&u));
@@ -552,7 +556,7 @@ impl RecompDetailDialog {
                     Some(IconName::Download),
                     t("manage.recomps.action.install"),
                     move |_, w, cx| {
-                        let e = entry.clone();
+                        let e = entry.as_ref().clone();
                         close_and_defer(w, cx, move |w, cx| {
                             if let Some(src) = chosen_source
                                 && let Some(store) = recomp_store(cx)
@@ -572,7 +576,7 @@ impl RecompDetailDialog {
 
 impl Render for RecompDetailDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entry = self.current().clone();
+        let entry = self.current();
         let installed = is_recomp_installed(&entry.id, cx);
         v_flex()
             .image_cache(self.images.clone())
