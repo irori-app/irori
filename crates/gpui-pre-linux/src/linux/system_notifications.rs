@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use futures::StreamExt as _;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use gpui::{
     BackgroundExecutor, ForegroundExecutor, SharedString, SystemNotification,
     SystemNotificationResponse, SystemNotificationStyle, Task,
@@ -234,6 +234,26 @@ impl SystemNotificationState {
     }
 }
 
+/// Run a one-shot blocking I/O call on a short-lived thread that exits
+/// immediately on completion instead of touching `smol::unblock` (`blocking`
+/// 1.7.0 keeps spawned pool threads alive forever waking every 500 ms).
+async fn spawn_oneshot_io<T: Send + 'static>(
+    name: &str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = oneshot::channel();
+    if std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .is_err()
+    {
+        return None;
+    }
+    rx.await.ok()
+}
+
 /// Whether the notification server reads markup in bodies (`body-markup`).
 /// Bodies are plain text, so on such a server `&`, `<` and `>` (a game called
 /// "Ratchet & Clank", an error naming `<path>`) are escaped to show as
@@ -243,10 +263,14 @@ async fn server_reads_markup() -> bool {
     if let Some(known) = READS_MARKUP.get() {
         return *known;
     }
-    match smol::unblock(notify_rust::get_capabilities).await {
-        Ok(caps) => *READS_MARKUP.get_or_init(|| caps.iter().any(|c| c == "body-markup")),
-        Err(error) => {
+    match spawn_oneshot_io("gpui-notify-caps", notify_rust::get_capabilities).await {
+        Some(Ok(caps)) => *READS_MARKUP.get_or_init(|| caps.iter().any(|c| c == "body-markup")),
+        Some(Err(error)) => {
             log::warn!("failed to read notification server capabilities: {error}");
+            true
+        }
+        None => {
+            log::warn!("failed to spawn notification capability probe thread");
             true
         }
     }
@@ -623,7 +647,7 @@ mod portal {
 
     async fn load_icon_bytes(path: Option<PathBuf>) -> Option<Vec<u8>> {
         let path = path?;
-        smol::unblock(move || {
+        super::spawn_oneshot_io("gpui-notify-icon", move || {
             let metadata = std::fs::metadata(&path).ok()?;
             if metadata.len() == 0 || metadata.len() > MAX_PORTAL_ICON_BYTES {
                 return None;
@@ -631,6 +655,7 @@ mod portal {
             std::fs::read(&path).ok()
         })
         .await
+        .flatten()
     }
 
     pub(super) fn build_action_map(

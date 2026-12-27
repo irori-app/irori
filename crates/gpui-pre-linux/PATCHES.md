@@ -191,6 +191,10 @@ Now:
 - Showing, closing, and waiting with `show_async`, `close_async`, and
   `wait_for_action_async` run on GPUI's `BackgroundExecutor` over `zbus`
   (`async-io`), holding zero OS threads while notifications sit in history.
+  Capability probing (`notify_rust::get_capabilities`) and portal icon reads
+  run on short-lived one-shot threads (`spawn_oneshot_io`) instead of
+  `smol::unblock`, avoiding `blocking` 1.7.0's persistent 500 ms idle-wakeup
+  thread pool.
 - Bodies are plain text. When the server reads markup (`body-markup` in
   `GetCapabilities`, asked once off the UI thread and cached on success),
   `&`, `<` and `>` are escaped (borrowing without allocation when absent) so a
