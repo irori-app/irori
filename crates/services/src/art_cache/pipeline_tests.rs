@@ -207,3 +207,96 @@ fn ambient_sharp_preserves_high_res_detail_without_blur() {
     assert_eq!(std_dims.0, super::ambient::AMBIENT_WIDTH);
     assert_ne!(sharp.backdrop, std.backdrop);
 }
+
+#[tokio::test]
+async fn resolve_ambient_reuses_cached_thumb_for_blurred_presets_without_downloading_orig() {
+    crate::tests::isolate_paths();
+    let url = "https://example.invalid/ambient-reuse-cached-thumb.jpg";
+    forget_files(&[url.to_string()]);
+
+    // Seed only a cached 720 px RGB8 JPEG thumbnail (no `orig/` file on disk).
+    let cached_720 = thumb_path(url, 720, false);
+    std::fs::create_dir_all(cached_720.parent().expect("thumbs dir")).expect("mkdir");
+    image::RgbImage::from_pixel(720, 405, image::Rgb([195, 75, 45]))
+        .save_with_format(&cached_720, image::ImageFormat::Jpeg)
+        .expect("write cached 720 thumb");
+
+    let std_amb = resolve_ambient(url, AmbientBlur::Standard, no_download_expected)
+        .await
+        .expect("Standard ambient must reuse cached 720 thumb without downloading orig");
+    assert!(std_amb.backdrop.is_file());
+    assert_eq!(
+        image::image_dimensions(&std_amb.backdrop)
+            .expect("std dims")
+            .0,
+        super::ambient::AMBIENT_WIDTH
+    );
+
+    let soft_amb = resolve_ambient(url, AmbientBlur::Soft, no_download_expected)
+        .await
+        .expect("Soft ambient must reuse cached 720 thumb without downloading orig");
+    assert!(soft_amb.backdrop.is_file());
+
+    // Sharp (1280 px unblurred) must still fall back to original (fails offline here).
+    assert!(
+        resolve_ambient(url, AmbientBlur::Sharp, no_download_expected)
+            .await
+            .is_err()
+    );
+    forget_files(&[url.to_string()]);
+}
+
+#[tokio::test]
+async fn fetch_art_bytes_rejects_oversized_response() {
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let (r, mut w) = stream.split();
+            let mut reader = BufReader::new(r);
+            let mut req_line = String::new();
+            let _ = reader.read_line(&mut req_line).await;
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).await.unwrap_or(0) == 0 || h == "\r\n" || h == "\n" {
+                    break;
+                }
+            }
+            let body = vec![0xABu8; 64];
+            if req_line.contains("/chunked") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n",
+                    body.len()
+                );
+                let _ = w.write_all(resp.as_bytes()).await;
+                let _ = w.write_all(&body).await;
+                let _ = w.write_all(b"\r\n0\r\n\r\n").await;
+            } else {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = w.write_all(resp.as_bytes()).await;
+                let _ = w.write_all(&body).await;
+            }
+            let _ = w.flush().await;
+        }
+    });
+
+    let err_cl = super::pipeline::fetch_art_bytes(&format!("http://{addr}/cl"), 16)
+        .await
+        .expect_err("Content-Length > cap must be rejected");
+    assert!(format!("{err_cl:#}").contains("exceeds 16 B"));
+
+    let err_chunked = super::pipeline::fetch_art_bytes(&format!("http://{addr}/chunked"), 16)
+        .await
+        .expect_err("streamed body > cap must be rejected");
+    assert!(format!("{err_chunked:#}").contains("exceeds 16 B"));
+    server.await.expect("server join");
+}

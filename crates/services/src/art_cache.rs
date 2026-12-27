@@ -37,6 +37,10 @@ const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long after start the first trim waits, so it never competes with the
 /// first screens' art.
 const FIRST_AFTER: Duration = Duration::from_secs(10 * 60);
+/// Minimum age before deleting crash-orphaned `.tmp` files during trim.
+const STALE_TMP_AGE: Duration = Duration::from_secs(10 * 60);
+/// Minimum age before refreshing an in-use group's mtime via `set_modified`.
+const TOUCH_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// Digests of the art shown since Irori started.
 static IN_USE: Lazy<Mutex<HashSet<String>>> = Lazy::new(Default::default);
@@ -108,21 +112,25 @@ pub struct TrimReport {
 /// (`<digest>`, `<digest>-480.jpg`, `<digest>-ambient.rgb`). `None` for a
 /// name that isn't one of the art store's (a `.tmp` sibling, a stray file).
 fn digest_of(name: &str) -> Option<&str> {
+    if name.ends_with(".tmp") {
+        return None;
+    }
     let digest = name.split(['-', '.']).next()?;
     (digest.len() == 24 && digest.bytes().all(|b| b.is_ascii_hexdigit())).then_some(digest)
 }
 
-/// The art store's files under `images` (its `orig` and `thumbs` folders),
-/// grouped by the art they belong to. Reads the disk.
-pub fn groups(images: &Path) -> Vec<ArtGroup> {
+/// Scan `orig/` and `thumbs/` in a single pass, optionally sweeping stale
+/// `.tmp` files and unread legacy ambient files while grouping live art.
+fn scan_art_dirs(images: &Path, sweep: Option<(SystemTime, Duration)>) -> (Vec<ArtGroup>, u64) {
     let mut by_digest: HashMap<String, ArtGroup> = HashMap::new();
+    let mut reclaimed = 0u64;
     for folder in ["orig", "thumbs"] {
         let Ok(entries) = std::fs::read_dir(images.join(folder)) else {
             continue;
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            let Some(digest) = name.to_str().and_then(digest_of) else {
+            let Some(name_str) = name.to_str() else {
                 continue;
             };
             let Ok(meta) = entry.metadata() else {
@@ -131,6 +139,31 @@ pub fn groups(images: &Path) -> Vec<ArtGroup> {
             if !meta.is_file() {
                 continue;
             }
+            if let Some((now, stale_tmp_age)) = sweep {
+                let is_tmp = name_str.ends_with(".tmp");
+                let is_legacy = folder == "thumbs" && paths::is_legacy_ambient_file(name_str);
+                if is_legacy
+                    || (is_tmp
+                        && meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| now.duration_since(t).ok())
+                            .is_some_and(|age| age >= stale_tmp_age))
+                {
+                    let path = entry.path();
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => reclaimed = reclaimed.saturating_add(meta.len()),
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            tracing::debug!("removing orphan {}: {e}", path.display());
+                        }
+                        Err(_) => {}
+                    }
+                    continue;
+                }
+            }
+            let Some(digest) = digest_of(name_str) else {
+                continue;
+            };
             let used = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             let group = by_digest
                 .entry(digest.to_string())
@@ -145,13 +178,20 @@ pub fn groups(images: &Path) -> Vec<ArtGroup> {
             group.used = group.used.max(used);
         }
     }
-    by_digest.into_values().collect()
+    (by_digest.into_values().collect(), reclaimed)
+}
+
+/// The art store's files under `images` (its `orig` and `thumbs` folders),
+/// grouped by the art they belong to. Reads the disk.
+#[cfg(test)]
+pub(crate) fn groups(images: &Path) -> Vec<ArtGroup> {
+    scan_art_dirs(images, None).0
 }
 
 /// The groups to remove so the rest fits in `limit` bytes: least recently
 /// used first, never one in `keep`. When the art in use alone is over the
 /// limit, every other group goes and the cache stays over it.
-pub fn plan(groups: &[ArtGroup], limit: u64, keep: &HashSet<String>) -> Vec<usize> {
+pub(crate) fn plan(groups: &[ArtGroup], limit: u64, keep: &HashSet<String>) -> Vec<usize> {
     let mut total: u64 = groups.iter().map(|g| g.bytes).sum();
     if total <= limit {
         return Vec::new();
@@ -174,12 +214,28 @@ pub fn plan(groups: &[ArtGroup], limit: u64, keep: &HashSet<String>) -> Vec<usiz
     out
 }
 
-/// Date the files of the art in `keep` to now, then remove the least
-/// recently used art until the cache under `images` fits in `limit` bytes.
-pub fn trim(images: &Path, limit: u64, keep: &HashSet<String>) -> TrimReport {
-    let mut found = groups(images);
+/// Sweep stale `.tmp` / legacy ambient files, date stale in-use groups to now,
+/// then remove the least recently used art until `images` fits in `limit` bytes.
+pub(crate) fn trim(images: &Path, limit: u64, keep: &HashSet<String>) -> TrimReport {
+    trim_with_ages(images, limit, keep, STALE_TMP_AGE, TOUCH_MIN_AGE)
+}
+
+fn trim_with_ages(
+    images: &Path,
+    limit: u64,
+    keep: &HashSet<String>,
+    stale_tmp_age: Duration,
+    touch_min_age: Duration,
+) -> TrimReport {
     let now = SystemTime::now();
+    let (mut found, orphan_bytes) = scan_art_dirs(images, Some((now, stale_tmp_age)));
     for group in found.iter_mut().filter(|g| keep.contains(&g.digest)) {
+        let needs_touch = now
+            .duration_since(group.used)
+            .is_ok_and(|age| age >= touch_min_age);
+        if !needs_touch {
+            continue;
+        }
         for file in &group.files {
             let touched = std::fs::File::options()
                 .write(true)
@@ -192,8 +248,9 @@ pub fn trim(images: &Path, limit: u64, keep: &HashSet<String>) -> TrimReport {
         group.used = now;
     }
     let mut report = TrimReport {
-        before: found.iter().map(|g| g.bytes).sum(),
-        ..Default::default()
+        before: orphan_bytes.saturating_add(found.iter().map(|g| g.bytes).sum::<u64>()),
+        removed_bytes: orphan_bytes,
+        removed_groups: 0,
     };
     for i in plan(&found, limit, keep) {
         let group = &found[i];
@@ -252,87 +309,4 @@ impl Backend {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
-    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbb";
-    const C: &str = "cccccccccccccccccccccccc";
-
-    fn write(path: &Path, bytes: usize, age_hours: u64) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, vec![0u8; bytes]).unwrap();
-        let when = SystemTime::now() - Duration::from_secs(age_hours * 3600);
-        std::fs::File::options()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_modified(when)
-            .unwrap();
-    }
-
-    #[test]
-    fn reads_the_art_stores_file_names() {
-        assert_eq!(digest_of(A), Some(A));
-        assert_eq!(digest_of(&format!("{A}-480.jpg")), Some(A));
-        assert_eq!(digest_of(&format!("{A}-ambient.rgb")), Some(A));
-        assert_eq!(digest_of(&format!("{A}.tmp")), Some(A));
-        assert_eq!(digest_of("notes.txt"), None);
-        assert_eq!(digest_of("zzzzzzzzzzzzzzzzzzzzzzzz-480.jpg"), None);
-    }
-
-    #[test]
-    fn removes_the_least_recently_used_art_first_but_never_art_in_use() {
-        let g = |digest: &str, bytes, hours: u64| ArtGroup {
-            digest: digest.into(),
-            files: Vec::new(),
-            bytes,
-            used: SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 - hours * 3600),
-        };
-        let groups = [g(A, 100, 1), g(B, 100, 50), g(C, 100, 10)];
-        let none = HashSet::new();
-        assert!(plan(&groups, 300, &none).is_empty());
-        // B is the oldest, then C.
-        assert_eq!(plan(&groups, 200, &none), [1]);
-        assert_eq!(plan(&groups, 150, &none), [1, 2]);
-        // B is shown now: C goes instead, then A.
-        let keep: HashSet<String> = [B.to_string()].into();
-        assert_eq!(plan(&groups, 200, &keep), [2]);
-        assert_eq!(plan(&groups, 0, &keep), [2, 0]);
-        assert_eq!(limit_bytes(0), None);
-        assert_eq!(limit_bytes(2), Some(2 * 1024 * 1024));
-    }
-
-    #[test]
-    fn trims_whole_groups_on_disk_and_keeps_what_is_shown() {
-        let dir = tempfile::tempdir().unwrap();
-        let images = dir.path();
-        write(&images.join("orig").join(A), 400, 100);
-        write(
-            &images.join("thumbs").join(format!("{A}-480.jpg")),
-            100,
-            100,
-        );
-        write(&images.join("orig").join(B), 400, 200);
-        write(&images.join("thumbs").join(format!("{B}-480.jpg")), 100, 1);
-        write(&images.join("orig").join(C), 400, 300);
-        write(&images.join("thumbs").join("stray.txt"), 10, 500);
-
-        // C is the oldest but shown now; B was used an hour ago. A goes.
-        let keep: HashSet<String> = [C.to_string()].into();
-        let report = trim(images, 1000, &keep);
-        assert_eq!(report.before, 1400);
-        assert_eq!((report.removed_groups, report.removed_bytes), (1, 500));
-        assert!(!images.join("orig").join(A).exists());
-        assert!(!images.join("thumbs").join(format!("{A}-480.jpg")).exists());
-        assert!(images.join("orig").join(B).exists());
-        assert!(images.join("orig").join(C).exists());
-        assert!(images.join("thumbs").join("stray.txt").exists());
-        // C was dated to now, so it is the newest from here on.
-        let c = groups(images).into_iter().find(|g| g.digest == C).unwrap();
-        assert!(c.used.elapsed().unwrap() < Duration::from_secs(60));
-
-        // Under the cap, nothing goes.
-        assert_eq!(trim(images, 10_000, &HashSet::new()).removed_groups, 0);
-    }
-}
+mod tests;

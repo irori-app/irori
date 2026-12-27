@@ -3,10 +3,69 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use irori_core::Paths;
 
 use super::ambient::AmbientBlur;
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Unread legacy ambient backdrop suffixes from earlier cache versions.
+pub(crate) const LEGACY_AMBIENT_SUFFIXES: &[&str] = &[
+    "ambient",
+    "ambient2",
+    "ambient3",
+    "ambient4",
+    "ambient5",
+    "ambient6",
+    "ambient6-soft",
+    "ambient7",
+    "ambient7-soft",
+    "ambient8-soft",
+    "ambient9-soft",
+];
+
+/// Atomically write `out` via a unique sibling `<name>.<pid>.<seq>.tmp` file,
+/// creating parent directories and cleaning up the temp file on any error.
+pub(crate) fn write_atomic(
+    out: &Path,
+    write: impl FnOnce(&Path) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut name = out
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    let tmp = out.with_file_name(name);
+    let res = write(&tmp).and_then(|()| std::fs::rename(&tmp, out).map_err(anyhow::Error::from));
+    if res.is_err()
+        && let Err(err) = std::fs::remove_file(&tmp)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!("removing temporary art file {}: {err}", tmp.display());
+    }
+    res
+}
+
+/// Whether `name` in `<cache>/images/thumbs` is an unread legacy ambient file.
+pub(crate) fn is_legacy_ambient_file(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_suffix(".jpg")
+        .or_else(|| name.strip_suffix(".rgb"))
+    else {
+        return false;
+    };
+    stem.split_once('-').is_some_and(|(digest, suffix)| {
+        digest.len() == 24
+            && digest.bytes().all(|b| b.is_ascii_hexdigit())
+            && LEGACY_AMBIENT_SUFFIXES.contains(&suffix)
+    })
+}
 
 /// Thumbnail widths in physical pixels. Requests round up to the next bucket so
 /// small window resizes reuse files.
@@ -119,25 +178,19 @@ pub(crate) fn fitted_path(thumb: &Path, size: u32) -> Option<PathBuf> {
 fn cached_files(url: &str) -> Vec<PathBuf> {
     let key_digest = digest(url);
     let dir = Paths::get().images_dir().join("thumbs");
-    let suffixes = [
+    let current_suffixes = [
         AmbientBlur::Standard.cache_suffix(),
         AmbientBlur::Soft.cache_suffix(),
         AmbientBlur::Sharp.cache_suffix(),
-        "ambient",
-        "ambient2",
-        "ambient3",
-        "ambient4",
-        "ambient5",
-        "ambient6",
-        "ambient6-soft",
-        "ambient7",
-        "ambient7-soft",
-        "ambient8-soft",
-        "ambient9-soft",
     ];
-    let mut files = Vec::with_capacity(1 + suffixes.len() * 2 + BUCKETS.len() * 4);
+    let mut files = Vec::with_capacity(
+        1 + (current_suffixes.len() + LEGACY_AMBIENT_SUFFIXES.len()) * 2 + BUCKETS.len() * 4,
+    );
     files.push(original_path(url));
-    for suffix in suffixes {
+    for suffix in current_suffixes
+        .into_iter()
+        .chain(LEGACY_AMBIENT_SUFFIXES.iter().copied())
+    {
         files.push(dir.join(format!("{key_digest}-{suffix}.jpg")));
         files.push(dir.join(format!("{key_digest}-{suffix}.rgb")));
     }

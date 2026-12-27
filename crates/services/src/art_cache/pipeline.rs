@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use once_cell::sync::Lazy;
 use tokio::sync::Semaphore;
 
@@ -20,9 +21,12 @@ use super::physical::write_physical_cutout;
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
 const MAX_DECODES: usize = 6;
+/// Maximum response body accepted for downloaded art originals (32 MiB).
+pub(crate) const MAX_ART_BYTES: u64 = 32 * 1024 * 1024;
+/// Per-request timeout for art downloads so stalled CDNs cannot pin slots.
+const ART_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(super) static DECODES: Lazy<Arc<Semaphore>> =
-    Lazy::new(|| Arc::new(Semaphore::new(MAX_DECODES)));
+pub static DECODES: Lazy<Arc<Semaphore>> = Lazy::new(|| Arc::new(Semaphore::new(MAX_DECODES)));
 
 /// Per-digest in-flight locks so concurrent callers requesting the same URL
 /// share a single network download and never race on the `.tmp` write.
@@ -30,7 +34,7 @@ static INFLIGHT_DOWNLOADS: Lazy<
     parking_lot::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 > = Lazy::new(Default::default);
 
-pub(super) fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut map = INFLIGHT_DOWNLOADS.lock();
     if let Some(existing) = map.get(key).and_then(std::sync::Weak::upgrade) {
         return existing;
@@ -113,10 +117,42 @@ pub fn read_aspect(path: &Path) -> Option<f32> {
         .and_then(|(w, h)| aspect_of(w, h))
 }
 
+/// Download `url` with offline check, per-request timeout, and strict byte cap.
+pub(super) async fn fetch_art_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
+    irori_core::net::ensure_online()?;
+    let fetch_url = download_url(url);
+    let mut resp = irori_core::http::client()
+        .get(fetch_url.as_ref())
+        .timeout(ART_FETCH_TIMEOUT)
+        .send()
+        .await?
+        .error_for_status()?;
+    if let Some(len) = resp.content_length()
+        && len > max_bytes
+    {
+        bail!("art download exceeds {max_bytes} B limit ({len} B)");
+    }
+    let prealloc = resp
+        .content_length()
+        .and_then(|n| usize::try_from(n.min(256 * 1024)).ok())
+        .unwrap_or(0);
+    let mut bytes = Vec::with_capacity(prealloc);
+    while let Some(chunk) = resp.chunk().await? {
+        if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+            bail!("art download exceeds {max_bytes} B limit");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.is_empty() {
+        bail!("art download returned empty body");
+    }
+    Ok(bytes)
+}
+
 /// The original of `url` on disk, downloading it on first use. A local clip's
 /// original is its poster frame. Calls `acquire_download` only when a network
 /// fetch is needed and drops the returned guard as soon as the bytes are saved.
-pub(crate) async fn original<F, Fut, G>(url: &str, acquire_download: F) -> Result<PathBuf>
+pub async fn original<F, Fut, G>(url: &str, acquire_download: F) -> Result<PathBuf>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,
@@ -146,14 +182,7 @@ where
         return Ok(orig);
     }
     let _permit = acquire_download().await?;
-    let fetch_url = download_url(url);
-    let bytes = irori_core::http::client()
-        .get(fetch_url.as_ref())
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+    let bytes = fetch_art_bytes(url, MAX_ART_BYTES).await?;
     let write_path = orig.clone();
     irori_core::task::spawn_blocking(move || {
         irori_core::json_store::write_bytes(&write_path, &bytes)
@@ -198,14 +227,7 @@ where
         return Ok(done);
     }
     let _permit = acquire_download().await?;
-    let fetch_url = download_url(url);
-    let bytes = irori_core::http::client()
-        .get(fetch_url.as_ref())
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+    let bytes = fetch_art_bytes(url, MAX_ART_BYTES).await?;
     let write_path = orig.clone();
     let thumb_out = thumb.to_path_buf();
     irori_core::task::spawn_blocking(move || -> Result<DownloadProduce> {

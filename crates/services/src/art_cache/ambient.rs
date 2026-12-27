@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 
 use super::encode::max_thumb_height;
-use super::paths::ambient_paths;
+use super::paths::{BUCKETS, ambient_paths, digest, write_atomic};
 use super::pipeline::{DECODES, original};
 
 /// Width of blurred backdrops in physical pixels.
@@ -162,23 +162,32 @@ pub fn write_ambient(
         small
     };
     let (darkest, lightest) = tonal_range(&output);
-    if let Some(dir) = image.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = image.with_extension("tmp");
-    {
-        let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        let quality = if blur.sigma() > 0.0 { 80 } else { 88 };
+    let quality = if blur.sigma() > 0.0 { 80 } else { 88 };
+    write_atomic(image, |tmp| {
+        let file = std::io::BufWriter::new(std::fs::File::create(tmp)?);
         image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality).encode_image(&output)?;
-    }
-    std::fs::rename(&tmp, image)?;
-    std::fs::write(rgb_path, hex::encode([rgb, darkest, lightest].concat()))?;
+        Ok(())
+    })?;
+    let palette = hex::encode([rgb, darkest, lightest].concat());
+    write_atomic(rgb_path, |tmp| Ok(std::fs::write(tmp, &palette)?))?;
     Ok(Ambient {
         backdrop: image.into(),
         rgb,
         darkest,
         lightest,
     })
+}
+
+/// Find the smallest already-cached RGB8 JPEG thumbnail at least `min_width`
+/// wide in `thumbs_dir` so blurred ambient generation (`Standard`/`Soft`,
+/// 480 px) avoids decoding a multi-megapixel original.
+fn cached_ambient_thumb(thumbs_dir: &Path, key_digest: &str, min_width: u32) -> Option<PathBuf> {
+    BUCKETS
+        .iter()
+        .copied()
+        .filter(|&b| b >= min_width)
+        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.jpg")))
+        .find(|p| p.is_file())
 }
 
 /// Reads what [`write_ambient`] wrote. Files from before the tonal range was
@@ -197,9 +206,10 @@ pub fn read_ambient(image: &Path, rgb: &Path) -> Option<Ambient> {
     })
 }
 
-/// Probe the disk ambient cache in `spawn_blocking` first; on a miss, fetch or
-/// read the original (gated by `acquire_download`) and produce the blurred
-/// backdrop and colour palette off the UI thread.
+/// Probe the disk ambient cache in `spawn_blocking` first; on a miss, reuse an
+/// existing RGB8 thumbnail (`>= blur.width()`) for blurred presets or fetch
+/// the original (gated by `acquire_download`) and produce the backdrop off the
+/// UI thread.
 pub async fn resolve_ambient<F, Fut, G>(
     url: &str,
     blur: AmbientBlur,
@@ -212,10 +222,34 @@ where
     let (image, rgb): (PathBuf, PathBuf) = ambient_paths(url, blur);
     let probe_img = image.clone();
     let probe_rgb = rgb.clone();
-    if let Some(found) =
-        irori_core::task::spawn_blocking(move || read_ambient(&probe_img, &probe_rgb)).await?
-    {
-        return Ok(found);
+    let key_digest = digest(url);
+    let can_reuse_thumb = blur.sigma() > 0.0;
+    let min_w = blur.width();
+    let (found, thumb_source) = irori_core::task::spawn_blocking(move || {
+        if let Some(amb) = read_ambient(&probe_img, &probe_rgb) {
+            return (Some(amb), None);
+        }
+        let thumb = can_reuse_thumb
+            .then(|| probe_img.parent())
+            .flatten()
+            .and_then(|dir| cached_ambient_thumb(dir, &key_digest, min_w));
+        (None, thumb)
+    })
+    .await?;
+    if let Some(amb) = found {
+        return Ok(amb);
+    }
+    if let Some(thumb) = thumb_source {
+        let _decode = DECODES.clone().acquire_owned().await?;
+        let img_out = image.clone();
+        let rgb_out = rgb.clone();
+        let res = irori_core::task::spawn_blocking(move || {
+            write_ambient(&thumb, blur, &img_out, &rgb_out)
+        })
+        .await?;
+        if let Ok(amb) = res {
+            return Ok(amb);
+        }
     }
     let source = original(url, acquire_download).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
