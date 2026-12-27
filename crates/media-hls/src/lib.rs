@@ -25,17 +25,20 @@ pub mod ytdlp;
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use parking_lot::Mutex;
 use reqwest::Url;
 
-use proxy::{ensure_proxy, proxy_state};
+use proxy::{ensure_proxy, proxy_state, try_proxy_state};
 
 const MAX_PLAYLIST_CACHE: usize = 128;
 /// Always retain at least two segments so short trailers never become empty.
 const MIN_REMAINING_SEGMENTS: usize = 2;
+/// Retain recently fetched playback segments during volatile cache sweeps so
+/// active `ffmpeg` seeks or retries never stall.
+const RECENT_SEGMENT_KEEP: Duration = Duration::from_secs(15);
 
 /// Rewritten loopback playlist URLs ready for `ffmpeg`.
 #[derive(Debug, Clone)]
@@ -86,9 +89,36 @@ pub(crate) fn http_client() -> reqwest::Client {
 
 type PlaylistCache = Mutex<HashMap<(String, u32), Arc<ResolvedHls>>>;
 
+static PLAYLIST_CACHE: OnceLock<PlaylistCache> = OnceLock::new();
+
 pub(crate) fn playlist_cache() -> &'static PlaylistCache {
-    static CACHE: OnceLock<PlaylistCache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    PLAYLIST_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Release discardable HLS RAM caches (stale segment buffers, resolved
+/// playlists, and cached `yt-dlp` stream URLs) while preserving any active
+/// `in_flight` streams and recently accessed playback segments so active
+/// playback, seeks, and retries never stall. Does not initialize global proxy
+/// state if HLS playback has never been used.
+pub fn clear_volatile_caches() {
+    clear_volatile_caches_at(Instant::now(), RECENT_SEGMENT_KEEP);
+}
+
+pub(crate) fn clear_volatile_caches_at(now: Instant, keep_recent: Duration) {
+    let fully_idle = match try_proxy_state() {
+        Some(state) => state.clear_volatile_at(now, keep_recent),
+        None => true,
+    };
+    if fully_idle {
+        if let Some(cache) = PLAYLIST_CACHE.get() {
+            let mut guard = cache.lock();
+            if !guard.is_empty() {
+                guard.clear();
+                guard.shrink_to_fit();
+            }
+        }
+        ytdlp::clear_cache();
+    }
 }
 
 async fn fetch_text(url: &str) -> Result<String> {

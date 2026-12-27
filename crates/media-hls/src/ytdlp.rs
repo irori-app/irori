@@ -213,6 +213,15 @@ pub fn invalidate_cache(video_id: &str) {
         .retain(|key, _| key.split(':').next() != Some(video_id));
 }
 
+/// Drop cached resolved stream URLs and shrink map capacity when idle.
+pub(crate) fn clear_cache() {
+    let mut guard = STREAM_CACHE.lock();
+    if !guard.is_empty() {
+        guard.clear();
+        guard.shrink_to_fit();
+    }
+}
+
 async fn run_ytdlp(
     program: &Path,
     on_host: bool,
