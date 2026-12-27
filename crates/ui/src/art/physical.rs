@@ -10,7 +10,7 @@ use irori_services::art_cache::pipeline;
 
 use super::cache::BurstGuard;
 use super::scheduler::{ArtPriority, JobKey};
-use super::{Art, ArtStore, acquire_download, art_store};
+use super::{Art, ArtStore, UrlKeyLookup, UrlKeyRef, UrlWidthKey, acquire_download, art_store};
 use crate::state::backend;
 
 /// Maximum LaunchBox/override candidates walked per game.
@@ -34,16 +34,18 @@ impl ArtStore {
             .filter(|u| !u.is_empty())
             .take(MAX_CANDIDATES)
         {
-            let key = (SharedString::from(url.clone()), width);
-            if let Some(p) = self.physical_ready.get(&key) {
+            let lookup = UrlKeyRef(url.as_str(), width);
+            let lookup_ref: &dyn UrlKeyLookup<_> = &lookup;
+            if let Some(p) = self.physical_ready.get(lookup_ref) {
                 return Art::Ready(p.clone());
             }
-            if self.physical_rejected.contains(&key) {
+            if self.physical_rejected.contains(lookup_ref) {
                 continue;
             }
-            if self.physical_pending.contains(&key) {
+            if self.physical_pending.contains(lookup_ref) {
                 return Art::Loading;
             }
+            let key = UrlWidthKey::new(SharedString::from(url.clone()), width);
             irori_services::art_cache::note_used(&digest(url));
             self.physical_pending.insert(key.clone());
             let scheduler = self.scheduler.clone();
@@ -71,7 +73,7 @@ impl ArtStore {
                             store.physical_ready.insert(key, done.path.into());
                         }
                         Err(e) => {
-                            tracing::debug!("physical media {}: {e:#}", key.0);
+                            tracing::debug!("physical media {}: {e:#}", key.url);
                             store.physical_rejected.insert(key);
                         }
                     }

@@ -106,7 +106,11 @@ impl<K: Eq + Hash> FailureTracker<K> {
 
     /// Whether `key` should currently be treated as missing (permanent error,
     /// exhausted transient retries, or active transient cooldown).
-    pub(crate) fn is_blocked(&self, key: &K, now: Instant) -> bool {
+    pub(crate) fn is_blocked<Q>(&self, key: &Q, now: Instant) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
         match self.entries.get(key) {
             None => false,
             Some(FailureEntry::Permanent) => true,

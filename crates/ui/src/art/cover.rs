@@ -13,7 +13,9 @@ use irori_services::art_cache::pipeline;
 
 use super::cache::BurstGuard;
 use super::scheduler::{ArtPriority, JobKey, is_job_cancelled};
-use super::{Art, ArtKey, ArtStore, acquire_download, art_store};
+use super::{
+    Art, ArtKey, ArtStore, CoverKey, UrlKeyLookup, UrlKeyRef, acquire_download, art_store,
+};
 use crate::state::backend;
 
 /// Settle delay before flushing newly discovered aspect ratios to disk.
@@ -65,12 +67,12 @@ impl ArtStore {
         for key in pruned {
             match key {
                 JobKey::Thumb { url, width, alpha } => {
-                    let art_key = ArtKey { url, width, alpha };
+                    let art_key = ArtKey::new(url, (width, alpha));
                     self.pending.remove(&art_key);
                     self.stood_in.remove(&art_key);
                 }
                 JobKey::Cover { url, alpha } => {
-                    let cover_key = (url, alpha);
+                    let cover_key = CoverKey::new(url, alpha);
                     self.cover_pending.remove(&cover_key);
                     self.cover_stood_in.remove(&cover_key);
                 }
@@ -97,6 +99,8 @@ impl ArtStore {
         cx: &mut Context<Self>,
     ) {
         self.aspects.insert(url.clone(), aspect);
+        self.aspect_wanted.remove(url);
+        self.shown.remove(url);
         if let Some(a) = aspect
             && a.is_finite()
             && a > 0.0
@@ -171,31 +175,43 @@ impl ArtStore {
             let width = cover_required_width(box_w, box_h, aspect);
             return self.get_with_priority(url, width, keep_alpha, priority, cx);
         }
+        let lookup = UrlKeyRef(url, keep_alpha);
+        let lookup_ref: &dyn UrlKeyLookup<_> = &lookup;
+        let now = Instant::now();
+        if self.cover_failed.is_blocked(lookup_ref, now) {
+            return Art::Missing;
+        }
         let render_gen = if priority == ArtPriority::Visible {
             self.begin_render_pass(cx)
         } else {
             self.render_gen
         };
-        let cover_key = (SharedString::from(url.to_string()), keep_alpha);
-        let now = Instant::now();
-        if self.cover_failed.is_blocked(&cover_key, now) {
-            return Art::Missing;
+        if let Some(existing) = self.cover_pending.get(lookup_ref) {
+            let job_key = JobKey::Cover {
+                url: existing.url.clone(),
+                alpha: keep_alpha,
+            };
+            self.scheduler.touch(&job_key, priority, render_gen);
+            return self.cover_stand_in_or_loading(
+                url,
+                keep_alpha,
+                box_w,
+                Some(existing.url.clone()),
+            );
         }
+        let cover_key = CoverKey::new(SharedString::from(url.to_string()), keep_alpha);
         let job_key = JobKey::Cover {
-            url: cover_key.0.clone(),
+            url: cover_key.url.clone(),
             alpha: keep_alpha,
         };
-        if self.cover_pending.contains(&cover_key) {
-            self.scheduler.touch(&job_key, priority, render_gen);
-            return self.cover_stand_in_or_loading(&cover_key, box_w);
-        }
         irori_services::art_cache::note_used(&key_digest);
         self.cover_pending.insert(cover_key.clone());
-        let shown = self.cover_stand_in_or_loading(&cover_key, box_w);
+        let shown =
+            self.cover_stand_in_or_loading(url, keep_alpha, box_w, Some(cover_key.url.clone()));
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(job_key, priority, render_gen);
-        let url_owned = cover_key.0.to_string();
+        let url_owned = cover_key.url.to_string();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
             let res =
@@ -221,12 +237,8 @@ impl ArtStore {
                 let stood_in = store.cover_stood_in.remove(&cover_key);
                 match result {
                     Ok(done) => {
-                        store.record_aspect(&cover_key.0, done.aspect, cx);
-                        let art_key = ArtKey {
-                            url: cover_key.0.clone(),
-                            width: done.width,
-                            alpha: keep_alpha,
-                        };
+                        store.record_aspect(&cover_key.url, done.aspect, cx);
+                        let art_key = ArtKey::new(cover_key.url.clone(), (done.width, keep_alpha));
                         if !done.from_disk && !stood_in {
                             store.arrived.insert(art_key.clone(), Instant::now());
                         }
@@ -235,7 +247,7 @@ impl ArtStore {
                         store.ready.insert(art_key, path);
                     }
                     Err(e) => {
-                        tracing::debug!("art {}: {e:#}", cover_key.0);
+                        tracing::debug!("art {}: {e:#}", cover_key.url);
                         store
                             .cover_failed
                             .record_error(cover_key, &e, Instant::now());
@@ -252,6 +264,9 @@ impl ArtStore {
 
     /// Whether the cover thumbnail for these arguments arrived moments ago.
     pub fn is_fresh_cover(&mut self, url: &str, box_w: u32, box_h: u32, keep_alpha: bool) -> bool {
+        if self.arrived.is_empty() {
+            return false;
+        }
         let Some(known) = self.aspects.get(url).copied() else {
             return false;
         };
@@ -262,14 +277,17 @@ impl ArtStore {
         self.is_fresh(url, width, keep_alpha)
     }
 
-    fn cover_stand_in_or_loading(&mut self, key: &(SharedString, bool), box_w: u32) -> Art {
+    fn cover_stand_in_or_loading(
+        &mut self,
+        url: &str,
+        alpha: bool,
+        box_w: u32,
+        owned_url: Option<SharedString>,
+    ) -> Art {
         let target = bucket(box_w);
         let at = |width: u32| {
-            self.ready.get(&ArtKey {
-                url: key.0.clone(),
-                width,
-                alpha: key.1,
-            })
+            let lookup = UrlKeyRef(url, (width, alpha));
+            self.ready.get(&lookup as &dyn UrlKeyLookup<_>)
         };
         let stand_in = BUCKETS
             .iter()
@@ -286,7 +304,14 @@ impl ArtStore {
             .cloned();
         match stand_in {
             Some(path) => {
-                self.cover_stood_in.insert(key.clone());
+                let lookup = UrlKeyRef(url, alpha);
+                if !self
+                    .cover_stood_in
+                    .contains(&lookup as &dyn UrlKeyLookup<_>)
+                {
+                    let key_url = owned_url.unwrap_or_else(|| SharedString::from(url.to_string()));
+                    self.cover_stood_in.insert(CoverKey::new(key_url, alpha));
+                }
                 Art::Ready(path)
             }
             None => Art::Loading,

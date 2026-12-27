@@ -1285,30 +1285,144 @@ fn logo_cache_disk_miss_does_not_respawn_until_fetch_allowed_and_upgrades_inflig
     use super::logo::LogoCache;
 
     let mut cache = LogoCache::default();
-    let key = (SharedString::from("https://example.invalid/logo.png"), 512);
+    let url = "https://example.invalid/logo.png";
 
     // 1. Initial disk-only probe spawns once.
-    assert_eq!(cache.begin_request(&key, false), None);
+    let key = cache
+        .begin_request(url, 512, false)
+        .expect_err("initial probe should spawn");
     // Repeated calls while in flight wait without respawning.
-    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+    assert_eq!(cache.begin_request(url, 512, false), Ok(Art::Loading));
     // Disk miss with no upgrade records probed_miss and returns false (no notify).
     cache.pending.remove(&key);
     assert!(!cache.finish_miss(&key));
     // Subsequent disk-only calls stay idle (no infinite respawn loop).
-    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+    assert_eq!(cache.begin_request(url, 512, false), Ok(Art::Loading));
 
     // 2. Once focus settles (allow_fetch = true), probed_miss is cleared and fetch spawns.
-    assert_eq!(cache.begin_request(&key, true), None);
-    cache.pending.remove(&key);
+    let key_fetch = cache
+        .begin_request(url, 512, true)
+        .expect_err("fetch should spawn after focus settle");
+    cache.pending.remove(&key_fetch);
 
     // 3. If allow_fetch = true arrives while a disk-only probe is still in flight,
     // finishing that probe with a miss triggers an immediate upgrade fetch.
-    let key2 = (SharedString::from("https://example.invalid/logo2.png"), 512);
-    assert_eq!(cache.begin_request(&key2, false), None);
-    assert_eq!(cache.begin_request(&key2, true), Some(Art::Loading));
+    let url2 = "https://example.invalid/logo2.png";
+    let key2 = cache
+        .begin_request(url2, 512, false)
+        .expect_err("initial probe2 should spawn");
+    assert_eq!(cache.begin_request(url2, 512, true), Ok(Art::Loading));
     cache.pending.remove(&key2);
     assert!(cache.finish_miss(&key2));
-    assert_eq!(cache.begin_request(&key2, true), None);
+    assert!(cache.begin_request(url2, 512, true).is_err());
+}
+
+#[test]
+fn url_key_borrowed_lookup_matches_owned_keys_across_maps_and_sets() {
+    let mut ready: HashMap<ArtKey, u32> = HashMap::new();
+    let owned = ArtKey::new(
+        SharedString::from("https://cdn.example/a.jpg"),
+        (480, false),
+    );
+    ready.insert(owned.clone(), 42);
+
+    let hit = UrlKeyRef("https://cdn.example/a.jpg", (480u32, false));
+    let miss_width = UrlKeyRef("https://cdn.example/a.jpg", (720u32, false));
+    let miss_alpha = UrlKeyRef("https://cdn.example/a.jpg", (480u32, true));
+    assert_eq!(ready.get(&hit as &dyn UrlKeyLookup<_>), Some(&42));
+    assert_eq!(ready.get(&miss_width as &dyn UrlKeyLookup<_>), None);
+    assert_eq!(ready.get(&miss_alpha as &dyn UrlKeyLookup<_>), None);
+
+    let mut failed: FailureTracker<ArtKey> = FailureTracker::new();
+    let now = Instant::now();
+    failed.record(owned, true, now);
+    assert!(failed.is_blocked(&hit as &dyn UrlKeyLookup<_>, now));
+    assert!(!failed.is_blocked(&miss_width as &dyn UrlKeyLookup<_>, now));
+}
+
+#[gpui_kit::test]
+fn lru_image_cache_intrusive_touch_orders_eviction_by_recency(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{
+        Entity, IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<Arc<Path>> = (0..4u8)
+        .map(|i| {
+            let p = dir.path().join(format!("lru-{i}.png"));
+            image::RgbaImage::from_pixel(32, 32, image::Rgba([i * 50, 90, 170, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p)
+        })
+        .collect();
+
+    struct View {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for View {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    // Load [0, 1, 2] into capacity 3.
+    let (view, vcx) = cx.add_window_view(|_, cx| View {
+        cache: LruImageCache::with_budget(3, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        paths: paths[..3].to_vec(),
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Touch [0] so order becomes [1 (oldest), 2, 0 (newest)].
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![paths[0].clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Now paint [3]: off-frame oldest [1] must be evicted while [0] and [2] stay warm.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![paths[3].clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        assert_eq!(c.len(), 3);
+        assert!(
+            c.is_ready(&Resource::Path(paths[0].clone())),
+            "touched 0 stays"
+        );
+        assert!(
+            !c.is_ready(&Resource::Path(paths[1].clone())),
+            "oldest 1 evicted"
+        );
+        assert!(c.is_ready(&Resource::Path(paths[2].clone())), "2 stays");
+        assert!(c.is_ready(&Resource::Path(paths[3].clone())), "3 loaded");
+    });
 }
 
 #[gpui_kit::test]
