@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "既定",
   "manage.onboarding.gdrive.tag_optional": "選択可能",
   "manage.onboarding.gdrive.tag_active": "有効",
-  "manage.onboarding.gdrive.continue_summary": "サマリーへ進む"
+  "manage.onboarding.gdrive.continue_summary": "サマリーへ進む",
+  "manage.setup.media.launchbox_desc": "パッケージ画像・ロゴ・ゲーム詳細 (約 110 MB・アカウント不要)",
+  "manage.setup.media.launchbox_download": "パッケージ画像を取得",
+  "manage.setup.media.launchbox_downloading": "パッケージ画像リストを取得中…",
+  "manage.setup.media.launchbox_ready": "パッケージ画像準備完了",
+  "manage.setup.media.launchbox_done": "パッケージ画像リストを取得しました",
+  "manage.setup.media.launchbox_failed": "パッケージ画像リストを取得できませんでした"
 }

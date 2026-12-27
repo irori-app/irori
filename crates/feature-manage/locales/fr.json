@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Par défaut",
   "manage.onboarding.gdrive.tag_optional": "Au choix",
   "manage.onboarding.gdrive.tag_active": "Actif",
-  "manage.onboarding.gdrive.continue_summary": "Continuer vers le résumé"
+  "manage.onboarding.gdrive.continue_summary": "Continuer vers le résumé",
+  "manage.setup.media.launchbox_desc": "Jaquettes, logos et fiches de jeux (~110 Mo, sans compte)",
+  "manage.setup.media.launchbox_download": "Télécharger les jaquettes",
+  "manage.setup.media.launchbox_downloading": "Téléchargement de la liste des jaquettes…",
+  "manage.setup.media.launchbox_ready": "Jaquettes prêtes",
+  "manage.setup.media.launchbox_done": "Liste des jaquettes téléchargée",
+  "manage.setup.media.launchbox_failed": "Impossible de télécharger la liste des jaquettes"
 }

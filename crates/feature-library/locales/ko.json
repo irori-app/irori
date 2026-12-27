@@ -473,7 +473,6 @@
   "library.folder.select_none": "모두 선택 해제",
   "library.folder.skipped_hint": "설치 프로그램, 제거 프로그램, 재배포 패키지, 충돌 처리기는 표시되지 않습니다. 게임의 프로그램은 나중에 ‘편집’에서 바꿀 수 있습니다.",
   "library.folder.title": "폴더에서 게임 추가",
-  "library.folder.unrecognized_roms_hint": "디스크 이미지(.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso)는 여러 콘솔에서 공용으로 사용됩니다. 콘솔 이름 폴더(예: PS2 또는 PS1)에 넣거나 게임 추가로 개별 파일을 추가하세요.",
   "library.folder.watch_roms": "이 폴더에서 새 콘솔 게임 계속 감시",
   "library.group.no_developer": "개발사 알 수 없음",
   "library.group.no_genre": "장르 없음",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "새로 시작한 게임",
   "library.year.word.new_games_other": "새로 시작한 게임",
   "library.year.word.sessions_one": "세션",
-  "library.year.word.sessions_other": "세션"
+  "library.year.word.sessions_other": "세션",
+  "library.toolbar.group.system": "시스템",
+  "library.group.palette.system": "시스템별로 라이브러리 묶기",
+  "library.group.no_system": "비에뮬레이션",
+  "library.folder.choose_console": "콘솔 선택…",
+  "library.folder.unrecognized_roms_pick_one": "디스크 이미지 1개를 자동으로 판별하지 못했습니다. 콘솔을 선택하세요:",
+  "library.folder.unrecognized_roms_pick_other": "디스크 이미지 {count}개를 자동으로 판별하지 못했습니다. 콘솔을 선택하세요:",
+  "library.folder.console_override_active": "선택한 콘솔로 스캔 중:"
 }

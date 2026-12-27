@@ -108,6 +108,7 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
 fn render_view_tab_pill(
     spec: ViewTabSpec,
     col_tabs: Arc<Vec<TabKey>>,
+    include_emulated: bool,
     cx: &mut Context<LibraryView>,
 ) -> AnyElement {
     let c = UiColors::of(cx);
@@ -208,7 +209,10 @@ fn render_view_tab_pill(
             let to = drop_target.clone();
             let cols = Arc::clone(&col_tabs);
             views::saved_views(cx).update(cx, |m, cx| {
-                m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
+                m.update(
+                    |v| v.move_tab_with_emulated(&from, &to, &cols, include_emulated),
+                    cx,
+                )
             });
         })
         .on_drop(move |game: &crate::DraggedGame, window, cx| {
@@ -298,6 +302,18 @@ fn render_tab_scroll_btn(forward: bool, muted: Hsla, cx: &mut Context<LibraryVie
 }
 
 impl LibraryView {
+    /// Whether the built-in `Emulated` tab is eligible to appear in the tab
+    /// strip (emulated games exist in the library or the user is viewing them).
+    pub(super) fn has_emulated_tab(&self, filter: &ViewFilter) -> bool {
+        let emulated_count = self
+            .frame
+            .chip_counts
+            .preset(PresetChip::Emulated)
+            .unwrap_or(0);
+        emulated_count > 0
+            || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation)
+    }
+
     /// Hide or show `key` in the top tab strip (respecting the minimum-one
     /// visible tab guard) and switch away if the currently active tab was hidden.
     pub(super) fn set_tab_hidden_and_sync(
@@ -308,16 +324,22 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         let col_tabs = views::all_collection_tabs(&models(cx).library.read(cx).user);
+        let include_emulated = self.has_emulated_tab(self.filters.read(cx).filter());
         let changed = views::saved_views(cx).update(cx, |m, cx| {
             let mut ok = false;
-            m.update(|v| ok = v.set_tab_hidden_all(key, hidden, &col_tabs), cx);
+            m.update(
+                |v| {
+                    ok = v.set_tab_hidden_with_emulated(key, hidden, &col_tabs, include_emulated);
+                },
+                cx,
+            );
             ok
         });
         if changed && hidden && self.active_tab.as_ref() == Some(key) {
             let next = views::saved_views(cx)
                 .read(cx)
                 .views()
-                .visible_tabs_all(&col_tabs)
+                .visible_tabs_with_emulated(&col_tabs, include_emulated)
                 .into_iter()
                 .next();
             if let Some(next_tab) = next {
@@ -349,31 +371,14 @@ impl LibraryView {
         let col_tabs = Arc::new(views::all_collection_tabs(
             &models(cx).library.read(cx).user,
         ));
-        let (mut visible, emulated_hidden) = {
+        let include_emulated = self.has_emulated_tab(filter);
+        let visible = {
             let saved_handle = views::saved_views(cx);
-            let saved = saved_handle.read(cx).views();
-            (
-                saved.visible_tabs_all(&col_tabs),
-                saved.is_tab_hidden(&TabKey::Emulated),
-            )
+            saved_handle
+                .read(cx)
+                .views()
+                .visible_tabs_with_emulated(&col_tabs, include_emulated)
         };
-        let emulated_count = self
-            .frame
-            .chip_counts
-            .preset(PresetChip::Emulated)
-            .unwrap_or(0);
-        if (emulated_count > 0
-            || crate::emulation_store(cx).is_some()
-            || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation))
-            && !emulated_hidden
-            && !visible.contains(&TabKey::Emulated)
-        {
-            if let Some(pos) = visible.iter().position(|t| *t == TabKey::RecentlyAdded) {
-                visible.insert(pos, TabKey::Emulated);
-            } else {
-                visible.push(TabKey::Emulated);
-            }
-        }
         let active = chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let can_hide_tab = visible.len() > 1;
         let view_weak = cx.entity().downgrade();
@@ -501,7 +506,7 @@ impl LibraryView {
 
         let tabs: Vec<AnyElement> = specs
             .into_iter()
-            .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), cx))
+            .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), include_emulated, cx))
             .collect();
 
         let tabs_strip = self.tab_strip(tabs, cx);

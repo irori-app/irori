@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Типово",
   "manage.onboarding.gdrive.tag_optional": "На ваш вибір",
   "manage.onboarding.gdrive.tag_active": "Активно",
-  "manage.onboarding.gdrive.continue_summary": "Перейти до підсумку"
+  "manage.onboarding.gdrive.continue_summary": "Перейти до підсумку",
+  "manage.setup.media.launchbox_desc": "Обкладинки, логотипи й описи ігор (~110 МБ, без облікового запису)",
+  "manage.setup.media.launchbox_download": "Завантажити обкладинки",
+  "manage.setup.media.launchbox_downloading": "Завантаження списку обкладинок…",
+  "manage.setup.media.launchbox_ready": "Обкладинки готові",
+  "manage.setup.media.launchbox_done": "Список обкладинок завантажено",
+  "manage.setup.media.launchbox_failed": "Не вдалося завантажити список обкладинок"
 }

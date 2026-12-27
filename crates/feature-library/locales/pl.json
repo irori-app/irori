@@ -473,7 +473,6 @@
   "library.folder.select_none": "Odznacz wszystko",
   "library.folder.skipped_hint": "Instalatory, deinstalatory, pakiety redystrybucyjne i programy obsługi awarii nie są wyświetlane. Program gry możesz później zmienić w Edytuj.",
   "library.folder.title": "Dodaj gry z folderu",
-  "library.folder.unrecognized_roms_hint": "Obrazy płyt (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) są wspólne dla wielu konsol. Umieść je w folderze o nazwie konsoli (np. PS2 lub PS1) albo dodaj pojedynczy plik opcją Dodaj grę.",
   "library.folder.watch_roms": "Obserwuj ten folder w poszukiwaniu nowych gier konsolowych",
   "library.group.no_developer": "Nieznany producent",
   "library.group.no_genre": "Bez gatunku",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nowa rozpoczęta gra",
   "library.year.word.new_games_other": "nowych rozpoczętych gier",
   "library.year.word.sessions_one": "sesja",
-  "library.year.word.sessions_other": "sesji"
+  "library.year.word.sessions_other": "sesji",
+  "library.toolbar.group.system": "System",
+  "library.group.palette.system": "Grupuj bibliotekę według systemu",
+  "library.group.no_system": "Nieemulowane",
+  "library.folder.choose_console": "Wybierz konsolę…",
+  "library.folder.unrecognized_roms_pick_one": "1 obrazu płyty nie udało się automatycznie rozpoznać. Wybierz konsolę:",
+  "library.folder.unrecognized_roms_pick_other": "{count} obrazów płyt nie udało się automatycznie rozpoznać. Wybierz konsolę:",
+  "library.folder.console_override_active": "Skanowanie jako wybrana konsola:"
 }

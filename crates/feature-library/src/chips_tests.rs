@@ -159,6 +159,24 @@ fn chip_counts_match_grid_and_cache_by_revision() {
 }
 
 #[test]
+fn emulated_preset_defaults_to_system_grouping_and_matches_when_ungrouped() {
+    let default_filter = PresetChip::Emulated.filter();
+    assert_eq!(default_filter.group, Grouping::System);
+    assert_eq!(
+        active_tab_for(&default_filter, None, &[]),
+        Some(TabKey::Emulated)
+    );
+    let ungrouped = ViewFilter {
+        group: Grouping::None,
+        ..default_filter
+    };
+    assert_eq!(
+        active_tab_for(&ungrouped, Some(&TabKey::Emulated), &[]),
+        Some(TabKey::Emulated)
+    );
+}
+
+#[test]
 fn active_filter_chips_omit_active_tab_criterion_and_remove_individually() {
     crate::i18n::register();
     let user = UserData::default();

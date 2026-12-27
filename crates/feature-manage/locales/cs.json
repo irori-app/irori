@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Výchozí",
   "manage.onboarding.gdrive.tag_optional": "Podle vás",
   "manage.onboarding.gdrive.tag_active": "Aktivní",
-  "manage.onboarding.gdrive.continue_summary": "Pokračovat k souhrnu"
+  "manage.onboarding.gdrive.continue_summary": "Pokračovat k souhrnu",
+  "manage.setup.media.launchbox_desc": "Obaly, loga a podrobnosti her (~110 MB, bez účtu)",
+  "manage.setup.media.launchbox_download": "Stáhnout obaly",
+  "manage.setup.media.launchbox_downloading": "Stahování seznamu obalů…",
+  "manage.setup.media.launchbox_ready": "Obaly připraveny",
+  "manage.setup.media.launchbox_done": "Seznam obalů stažen",
+  "manage.setup.media.launchbox_failed": "Seznam obalů se nepodařilo stáhnout"
 }

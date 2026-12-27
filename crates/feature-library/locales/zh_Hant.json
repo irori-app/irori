@@ -473,7 +473,6 @@
   "library.folder.select_none": "全不選",
   "library.folder.skipped_hint": "不會列出安裝程式、解除安裝程式、執行庫和當機處理程式。之後可以在「編輯」中更改遊戲的程式。",
   "library.folder.title": "從資料夾新增遊戲",
-  "library.folder.unrecognized_roms_hint": "光碟映像 (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) 由多款主機共用。請將它們放進以主機命名的資料夾（例如 PS2 或 PS1），或透過「新增遊戲」加入單一檔案。",
   "library.folder.watch_roms": "持續監看此資料夾的新主機遊戲",
   "library.group.no_developer": "開發商不明",
   "library.group.no_genre": "無類型",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "款新開始的遊戲",
   "library.year.word.new_games_other": "款新開始的遊戲",
   "library.year.word.sessions_one": "次遊玩",
-  "library.year.word.sessions_other": "次遊玩"
+  "library.year.word.sessions_other": "次遊玩",
+  "library.toolbar.group.system": "系統",
+  "library.group.palette.system": "依系統分組遊戲庫",
+  "library.group.no_system": "非模擬遊戲",
+  "library.folder.choose_console": "選擇主機…",
+  "library.folder.unrecognized_roms_pick_one": "有 1 個光碟映像無法自動識別。請選擇其主機：",
+  "library.folder.unrecognized_roms_pick_other": "有 {count} 個光碟映像無法自動識別。請選擇其主機：",
+  "library.folder.console_override_active": "依所選主機掃描："
 }

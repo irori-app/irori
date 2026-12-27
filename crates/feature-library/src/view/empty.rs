@@ -18,7 +18,6 @@ use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
 use super::LibraryView;
-use crate::dialogs;
 
 fn outline_btn(
     id: &'static str,
@@ -67,7 +66,9 @@ impl LibraryView {
                         .rounded_full()
                         .icon(IconName::FolderPlus)
                         .label(t("library.folder.title"))
-                        .on_click(|_, w, cx| dialogs::folder::open_add_folder_dialog(w, cx)),
+                        .on_click(|_, w, cx| {
+                            irori_ui::import_dialogs::open_add_folder_dialog(w, cx)
+                        }),
                 )
                 .child(
                     Button::new("empty-refresh")

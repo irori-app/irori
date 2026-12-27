@@ -473,7 +473,6 @@
   "library.folder.select_none": "Desmarcar tudo",
   "library.folder.skipped_hint": "Instaladores, desinstaladores, redistribuíveis e gerenciadores de falhas não são listados. Você pode mudar o programa de um jogo depois em Editar.",
   "library.folder.title": "Adicionar jogos de uma pasta",
-  "library.folder.unrecognized_roms_hint": "Imagens de disco (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) são compartilhadas entre consoles. Coloque-as em uma pasta com o nome do console (como PS2 ou PS1) ou adicione um único arquivo em Adicionar jogo.",
   "library.folder.watch_roms": "Continuar monitorando esta pasta para novos jogos de console",
   "library.group.no_developer": "Desenvolvedora desconhecida",
   "library.group.no_genre": "Sem gênero",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "jogo novo começado",
   "library.year.word.new_games_other": "jogos novos começados",
   "library.year.word.sessions_one": "sessão",
-  "library.year.word.sessions_other": "sessões"
+  "library.year.word.sessions_other": "sessões",
+  "library.toolbar.group.system": "Console",
+  "library.group.palette.system": "Agrupar a biblioteca por console",
+  "library.group.no_system": "Não emulados",
+  "library.folder.choose_console": "Escolher console…",
+  "library.folder.unrecognized_roms_pick_one": "1 imagem de disco não foi identificada automaticamente. Escolha o console:",
+  "library.folder.unrecognized_roms_pick_other": "{count} imagens de disco não foram identificadas automaticamente. Escolha o console:",
+  "library.folder.console_override_active": "Escaneando com o console selecionado:"
 }

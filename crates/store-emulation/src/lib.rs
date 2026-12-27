@@ -213,7 +213,7 @@ impl EmulationStore {
     /// (such as ambiguous `.bin`/`.cue`/`.iso`/`.chd`/`.rvz` disc images)
     /// that could not be matched to a console without a console-named folder.
     pub fn scan_folder_preview_report(&self, folder: &Path) -> (Vec<RomEntry>, usize) {
-        self.preview_for_system(folder, None)
+        self.scan_folder_preview_report_for_system(folder, None)
     }
 
     /// A console chosen by the caller only affects this preview, never saved mappings.
@@ -237,6 +237,48 @@ impl EmulationStore {
         );
         self.launchbox.match_entries(&scanned.entries);
         (scanned.entries, scanned.unrecognized)
+    }
+
+    /// Preview the ROMs in `folder`, optionally forcing `folder` to be treated
+    /// as `system_override` (used when the user picks a console inline inside
+    /// `Add games from a folder`).
+    pub fn scan_folder_preview_report_for_system(
+        &self,
+        folder: &Path,
+        system_override: Option<&str>,
+    ) -> (Vec<RomEntry>, usize) {
+        let mut overrides = self.folder_overrides();
+        if let Some(sys) = system_override.map(str::trim).filter(|s| !s.is_empty()) {
+            overrides.insert(folder.to_path_buf(), sys.to_owned());
+        }
+        let scanned = scan::scan(
+            &[folder.to_path_buf()],
+            &overrides,
+            &scan::ScanCache::default(),
+            &self.playlists,
+            &|_| {},
+        );
+        self.launchbox.match_entries(&scanned.entries);
+        (scanned.entries, scanned.unrecognized)
+    }
+
+    /// Preview an explicit list of dropped files as emulated ROM entries,
+    /// optionally forcing every file to `system_override`. Returns recognized
+    /// entries alongside the count of unrecognized game-like files.
+    pub fn scan_files_preview_report_for_system(
+        &self,
+        files: &[PathBuf],
+        system_override: Option<&str>,
+    ) -> (Vec<RomEntry>, usize) {
+        let overrides = self.folder_overrides();
+        let (entries, unrecognized) = scan::preview::preview_files_for_system(
+            files,
+            &overrides,
+            &self.playlists,
+            system_override,
+        );
+        self.launchbox.match_entries(&entries);
+        (entries, unrecognized)
     }
 
     /// Preview the box-art URL Irori shows for `entry` (eXo local art,

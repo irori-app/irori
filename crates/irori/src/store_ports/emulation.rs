@@ -16,6 +16,17 @@ use irori_ui::store_ports::emulation::{
 
 struct EmulationPortImpl(Arc<EmulationStore>);
 
+fn map_preview(
+    store: &EmulationStore,
+    (entries, unrecognized): (Vec<irori_emulation::RomEntry>, usize),
+) -> (Vec<(RomEntry, Option<String>)>, usize) {
+    let mapped = entries
+        .into_iter()
+        .map(|e| (from_rom_entry(e.clone()), store.preview_cover(&e)))
+        .collect();
+    (mapped, unrecognized)
+}
+
 pub(super) fn new(store: Arc<EmulationStore>) -> Arc<dyn EmulationPort> {
     Arc::new(EmulationPortImpl(store))
 }
@@ -162,27 +173,33 @@ impl EmulationPort for EmulationPortImpl {
             .collect()
     }
 
-    fn scan_folder_preview_report(
-        &self,
-        folder: &Path,
-    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
-        self.preview_for_system(folder, None)
-    }
     fn preview_for_system(
         &self,
         folder: &Path,
         system: Option<&str>,
     ) -> (Vec<(RomEntry, Option<String>)>, usize) {
-        let (entries, unrecognized) = self.0.preview_for_system(folder, system);
-        (
-            entries
-                .into_iter()
-                .map(|entry| {
-                    let cover = self.0.preview_cover(&entry);
-                    (from_rom_entry(entry), cover)
-                })
-                .collect(),
-            unrecognized,
+        map_preview(&self.0, self.0.preview_for_system(folder, system))
+    }
+    fn scan_folder_preview_report_for_system(
+        &self,
+        folder: &Path,
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        map_preview(
+            &self.0,
+            self.0
+                .scan_folder_preview_report_for_system(folder, system_override),
+        )
+    }
+    fn scan_files_preview_report_for_system(
+        &self,
+        files: &[PathBuf],
+        system_override: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        map_preview(
+            &self.0,
+            self.0
+                .scan_files_preview_report_for_system(files, system_override),
         )
     }
 

@@ -319,7 +319,7 @@ impl LibraryView {
                                     .icon(IconName::FolderPlus)
                                     .label(t("library.emulated.add_folder"))
                                     .on_click(move |_, window, cx| {
-                                        crate::open_platform_folder(system.clone(), window, cx)
+                                        irori_ui::hooks::import_folder(system.clone(), window, cx)
                                     }),
                             )
                             .child(

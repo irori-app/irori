@@ -77,6 +77,7 @@ impl PresetChip {
             },
             PresetChip::Emulated => ViewFilter {
                 store: StoreFilter::Store(Runner::Emulation),
+                group: Grouping::System,
                 ..Default::default()
             },
             PresetChip::RecentlyAdded => ViewFilter {

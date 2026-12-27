@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "기본값",
   "manage.onboarding.gdrive.tag_optional": "선택 사항",
   "manage.onboarding.gdrive.tag_active": "활성",
-  "manage.onboarding.gdrive.continue_summary": "요약으로 계속"
+  "manage.onboarding.gdrive.continue_summary": "요약으로 계속",
+  "manage.setup.media.launchbox_desc": "박스 아트, 로고 및 게임 정보 (~110 MB, 계정 불필요)",
+  "manage.setup.media.launchbox_download": "박스 아트 받기",
+  "manage.setup.media.launchbox_downloading": "박스 아트 목록 받는 중…",
+  "manage.setup.media.launchbox_ready": "박스 아트 준비됨",
+  "manage.setup.media.launchbox_done": "박스 아트 목록을 받았습니다",
+  "manage.setup.media.launchbox_failed": "박스 아트 목록을 받지 못했습니다"
 }

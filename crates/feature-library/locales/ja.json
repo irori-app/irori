@@ -473,7 +473,6 @@
   "library.folder.select_none": "選択を解除",
   "library.folder.skipped_hint": "インストーラー、アンインストーラー、再頒布パッケージ、クラッシュハンドラーは表示されません。ゲームのプログラムは後で「編集」から変更できます。",
   "library.folder.title": "フォルダーからゲームを追加",
-  "library.folder.unrecognized_roms_hint": "ディスクイメージ (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) は複数のコンソールで共通です。コンソール名のフォルダ (PS2 や PS1 など) に入れるか、「ゲームを追加」から単一ファイルを追加してください。",
   "library.folder.watch_roms": "このフォルダーを監視して新しいゲーム機用ゲームを自動追加",
   "library.group.no_developer": "開発元不明",
   "library.group.no_genre": "ジャンルなし",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "新しく始めたゲーム",
   "library.year.word.new_games_other": "新しく始めたゲーム",
   "library.year.word.sessions_one": "セッション",
-  "library.year.word.sessions_other": "セッション"
+  "library.year.word.sessions_other": "セッション",
+  "library.toolbar.group.system": "システム",
+  "library.group.palette.system": "ライブラリをシステムごとにまとめる",
+  "library.group.no_system": "非エミュレーション",
+  "library.folder.choose_console": "コンソールを選択…",
+  "library.folder.unrecognized_roms_pick_one": "1 件のディスクイメージを自動判定できませんでした。コンソールを選んでください:",
+  "library.folder.unrecognized_roms_pick_other": "{count} 件のディスクイメージを自動判定できませんでした。コンソールを選んでください:",
+  "library.folder.console_override_active": "選択したコンソールとしてスキャン中:"
 }

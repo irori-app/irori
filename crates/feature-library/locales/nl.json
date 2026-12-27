@@ -473,7 +473,6 @@
   "library.folder.select_none": "Niets selecteren",
   "library.folder.skipped_hint": "Installatieprogramma’s, verwijderprogramma’s, redistributables en crashhandlers worden niet getoond. Je kunt het programma van een game later wijzigen met Bewerken.",
   "library.folder.title": "Games uit een map toevoegen",
-  "library.folder.unrecognized_roms_hint": "Schijfimages (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) worden door meerdere consoles gedeeld. Plaats ze in een map met de naam van de console (zoals PS2 of PS1), of voeg een los bestand toe via Game toevoegen.",
   "library.folder.watch_roms": "Blijf deze map in de gaten houden voor nieuwe consolegames",
   "library.group.no_developer": "Ontwikkelaar onbekend",
   "library.group.no_genre": "Geen genre",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nieuwe game begonnen",
   "library.year.word.new_games_other": "nieuwe games begonnen",
   "library.year.word.sessions_one": "sessie",
-  "library.year.word.sessions_other": "sessies"
+  "library.year.word.sessions_other": "sessies",
+  "library.toolbar.group.system": "Systeem",
+  "library.group.palette.system": "Bibliotheek groeperen op systeem",
+  "library.group.no_system": "Niet geëmuleerd",
+  "library.folder.choose_console": "Kies console…",
+  "library.folder.unrecognized_roms_pick_one": "1 schijfimage kon niet automatisch worden herkend. Kies de console:",
+  "library.folder.unrecognized_roms_pick_other": "{count} schijfimages konden niet automatisch worden herkend. Kies hun console:",
+  "library.folder.console_override_active": "Scannen als geselecteerde console:"
 }

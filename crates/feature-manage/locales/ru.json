@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "По умолчанию",
   "manage.onboarding.gdrive.tag_optional": "По выбору",
   "manage.onboarding.gdrive.tag_active": "Активно",
-  "manage.onboarding.gdrive.continue_summary": "Перейти к сводке"
+  "manage.onboarding.gdrive.continue_summary": "Перейти к сводке",
+  "manage.setup.media.launchbox_desc": "Обложки, логотипы и описания игр (~110 МБ, без аккаунта)",
+  "manage.setup.media.launchbox_download": "Загрузить обложки",
+  "manage.setup.media.launchbox_downloading": "Загрузка списка обложек…",
+  "manage.setup.media.launchbox_ready": "Обложки готовы",
+  "manage.setup.media.launchbox_done": "Список обложек загружен",
+  "manage.setup.media.launchbox_failed": "Не удалось загрузить список обложек"
 }

@@ -200,7 +200,7 @@ impl LibraryView {
                                 IconName::FolderPlus,
                                 c.info,
                                 "library.sideload.scan_folder_chip",
-                                dialogs::folder::open_add_folder_dialog,
+                                irori_ui::import_dialogs::open_add_folder_dialog,
                             ),
                         ];
                         for (ix, (icon, tint, key, open)) in open_actions.into_iter().enumerate() {

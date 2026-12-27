@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Domyślnie",
   "manage.onboarding.gdrive.tag_optional": "Twój wybór",
   "manage.onboarding.gdrive.tag_active": "Aktywne",
-  "manage.onboarding.gdrive.continue_summary": "Przejdź do podsumowania"
+  "manage.onboarding.gdrive.continue_summary": "Przejdź do podsumowania",
+  "manage.setup.media.launchbox_desc": "Okładki, logo i opisy gier (~110 MB, bez konta)",
+  "manage.setup.media.launchbox_download": "Pobierz okładki",
+  "manage.setup.media.launchbox_downloading": "Pobieranie listy okładek…",
+  "manage.setup.media.launchbox_ready": "Okładki gotowe",
+  "manage.setup.media.launchbox_done": "Pobrano listę okładek",
+  "manage.setup.media.launchbox_failed": "Nie udało się pobrać listy okładek"
 }

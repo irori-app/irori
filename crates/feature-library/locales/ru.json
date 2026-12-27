@@ -473,7 +473,6 @@
   "library.folder.select_none": "Снять выбор",
   "library.folder.skipped_hint": "Установщики, деинсталляторы, распространяемые пакеты и обработчики сбоев не показываются. Программу игры можно сменить позже через «Изменить».",
   "library.folder.title": "Добавить игры из папки",
-  "library.folder.unrecognized_roms_hint": "Образы дисков (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) используются несколькими консолями. Поместите их в папку с названием консоли (например, PS2 или PS1) или добавьте один файл через «Добавить игру».",
   "library.folder.watch_roms": "Отслеживать новые консольные игры в этой папке",
   "library.group.no_developer": "Разработчик неизвестен",
   "library.group.no_genre": "Без жанра",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "новая начатая игра",
   "library.year.word.new_games_other": "новых начатых игр",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансов"
+  "library.year.word.sessions_other": "сеансов",
+  "library.toolbar.group.system": "Система",
+  "library.group.palette.system": "Группировать библиотеку по системе",
+  "library.group.no_system": "Без эмуляции",
+  "library.folder.choose_console": "Выбрать консоль…",
+  "library.folder.unrecognized_roms_pick_one": "1 образ диска не удалось определить автоматически. Выберите консоль:",
+  "library.folder.unrecognized_roms_pick_other": "Образов дисков не определено автоматически: {count}. Выберите консоль:",
+  "library.folder.console_override_active": "Сканирование для выбранной консоли:"
 }

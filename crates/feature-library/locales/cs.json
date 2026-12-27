@@ -473,7 +473,6 @@
   "library.folder.select_none": "Zrušit výběr",
   "library.folder.skipped_hint": "Instalátory, odinstalátory, redistribuovatelné balíčky a obsluhy pádů se nezobrazují. Program hry můžete později změnit přes Upravit.",
   "library.folder.title": "Přidat hry ze složky",
-  "library.folder.unrecognized_roms_hint": "Obrazy disků (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sdílí více konzolí. Vložte je do složky pojmenované podle konzole (například PS2 nebo PS1), nebo přidejte jednotlivý soubor pomocí Přidat hru.",
   "library.folder.watch_roms": "Sledovat tuto složku kvůli novým konzolovým hrám",
   "library.group.no_developer": "Vývojář neznámý",
   "library.group.no_genre": "Bez žánru",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nová rozehraná hra",
   "library.year.word.new_games_other": "nových rozehraných her",
   "library.year.word.sessions_one": "relace",
-  "library.year.word.sessions_other": "relací"
+  "library.year.word.sessions_other": "relací",
+  "library.toolbar.group.system": "Systém",
+  "library.group.palette.system": "Seskupit knihovnu podle systému",
+  "library.group.no_system": "Neemulované",
+  "library.folder.choose_console": "Vybrat konzoli…",
+  "library.folder.unrecognized_roms_pick_one": "1 obraz disku se nepodařilo automaticky rozpoznat. Vyberte konzoli:",
+  "library.folder.unrecognized_roms_pick_other": "{count} obrazů disků se nepodařilo automaticky rozpoznat. Vyberte konzoli:",
+  "library.folder.console_override_active": "Skenování pro vybranou konzoli:"
 }

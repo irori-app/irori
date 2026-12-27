@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Implicit",
   "manage.onboarding.gdrive.tag_optional": "La alegere",
   "manage.onboarding.gdrive.tag_active": "Activ",
-  "manage.onboarding.gdrive.continue_summary": "Continuă la rezumat"
+  "manage.onboarding.gdrive.continue_summary": "Continuă la rezumat",
+  "manage.setup.media.launchbox_desc": "Coperți, sigle și detalii jocuri (~110 MB, fără cont)",
+  "manage.setup.media.launchbox_download": "Descarcă coperți",
+  "manage.setup.media.launchbox_downloading": "Se descarcă lista de coperți…",
+  "manage.setup.media.launchbox_ready": "Coperți pregătite",
+  "manage.setup.media.launchbox_done": "Lista de coperți a fost descărcată",
+  "manage.setup.media.launchbox_failed": "Nu s-a putut descărca lista de coperți"
 }

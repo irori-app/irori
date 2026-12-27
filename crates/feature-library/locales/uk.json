@@ -473,7 +473,6 @@
   "library.folder.select_none": "Зняти вибір",
   "library.folder.skipped_hint": "Інсталятори, деінсталятори, розповсюджувані пакети й обробники збоїв не показуються. Програму гри можна змінити пізніше через «Редагувати».",
   "library.folder.title": "Додати ігри з теки",
-  "library.folder.unrecognized_roms_hint": "Образи дисків (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) спільні для кількох консолей. Помістіть їх у теку з назвою консолі (наприклад, PS2 або PS1) або додайте окремий файл через «Додати гру».",
   "library.folder.watch_roms": "Стежити за новими консольними іграми в цій теці",
   "library.group.no_developer": "Розробник невідомий",
   "library.group.no_genre": "Без жанру",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "нова розпочата гра",
   "library.year.word.new_games_other": "нових розпочатих ігор",
   "library.year.word.sessions_one": "сеанс",
-  "library.year.word.sessions_other": "сеансів"
+  "library.year.word.sessions_other": "сеансів",
+  "library.toolbar.group.system": "Система",
+  "library.group.palette.system": "Групувати бібліотеку за системою",
+  "library.group.no_system": "Без емуляції",
+  "library.folder.choose_console": "Вибрати консоль…",
+  "library.folder.unrecognized_roms_pick_one": "1 образ диска не вдалося визначити автоматично. Виберіть консоль:",
+  "library.folder.unrecognized_roms_pick_other": "Образів дисків не визначено автоматично: {count}. Виберіть консоль:",
+  "library.folder.console_override_active": "Сканування для вибраної консолі:"
 }

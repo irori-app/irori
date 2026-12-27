@@ -473,7 +473,6 @@
   "library.folder.select_none": "Avmarkera alla",
   "library.folder.skipped_hint": "Installerare, avinstallerare, redistributables och kraschhanterare visas inte. Du kan byta ett spels program senare med Redigera.",
   "library.folder.title": "Lägg till spel från en mapp",
-  "library.folder.unrecognized_roms_hint": "Skivavbilder (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) delas mellan flera konsoler. Lägg dem i en mapp uppkallad efter konsolen (till exempel PS2 eller PS1), eller lägg till en enskild fil med Lägg till spel.",
   "library.folder.watch_roms": "Bevaka den här mappen efter nya konsolspel",
   "library.group.no_developer": "Okänd utvecklare",
   "library.group.no_genre": "Ingen genre",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nytt spel påbörjat",
   "library.year.word.new_games_other": "nya spel påbörjade",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessioner"
+  "library.year.word.sessions_other": "sessioner",
+  "library.toolbar.group.system": "System",
+  "library.group.palette.system": "Gruppera biblioteket efter system",
+  "library.group.no_system": "Inte emulerade",
+  "library.folder.choose_console": "Välj konsol…",
+  "library.folder.unrecognized_roms_pick_one": "1 skivavbild kunde inte identifieras automatiskt. Välj dess konsol:",
+  "library.folder.unrecognized_roms_pick_other": "{count} skivavbilder kunde inte identifieras automatiskt. Välj deras konsol:",
+  "library.folder.console_override_active": "Skannar som vald konsol:"
 }
