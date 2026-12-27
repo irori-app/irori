@@ -25,7 +25,7 @@ LABEL = [rules.NO_VISUAL_CHANGE_LABEL]
 class ReviewTests(unittest.TestCase):
     def test_template_requires_completed_ui_only_for_ui_changes(self):
         for path in ("crates/ui-kit/src/components/button.rs", "crates/ui-bigpicture/src/lib.rs",
-                     "assets/themes/irori.json", "assets/brand/logo.svg"):
+                     "crates/prefix-ui/src/lib.rs", "assets/themes/irori.json", "assets/brand/logo.svg"):
             self.assertTrue(rules.check_ui_screenshots([path], TEMPLATE), path)
         self.assertFalse(rules.check_ui_screenshots(["docs/guide.md"], TEMPLATE))
         self.assertFalse(rules.check_ui_screenshots(["crates/ui/locales/en.json"], None))

@@ -608,7 +608,7 @@ def is_ui_path(path: str) -> bool:
     normalized = path.replace("\\", "/").lstrip("./")
     return (
         normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-bigpicture/src/",
-                               "assets/themes/", "assets/brand/"))
+                               "crates/prefix-ui/src/", "assets/themes/", "assets/brand/"))
         or bool(UI_FEATURE_SRC_RE.match(normalized))
         or normalized.startswith("crates/irori/src/shell")
         or normalized.startswith("website/src/")

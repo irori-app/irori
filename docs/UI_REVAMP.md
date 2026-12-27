@@ -30,9 +30,9 @@ Ocorrências literais de construtores em arquivos Rust, incluindo auxiliares e t
 | recomps | 7 | 0 | 0 | 3 |
 
 - **Manter** CapsuleTabs, Pill, SectionCard, HeroStatusCard, EmptyState, ModalShell, SettingRow, PageHeader, controles de formulário, diálogos e infraestrutura de foco, movimento e dicas do UI Kit. Logos e mídia continuam na camada de interface com acesso ao domínio.
-- **Ajustar** CapsuleBtn para cobrir tamanhos mínimos e indicador de menu de [News](../crates/feature-manage/src/news/widgets.rs). Comparar o botão compacto transparente com o circular secundário antes de unificá-los. Manter rótulos acessíveis e estados desabilitado e ocupado.
-- **Unificar** a estrutura visual dos seletores de News e [Deals](../crates/feature-manage/src/deals/controls.rs). Manter seleção e regras de preço na tela. Revisar o contraste de tonal_link_button em [sections.rs](../crates/feature-manage/src/deals/sections.rs) antes de substituir sua variante tonal.
-- **Criar** um exemplo de carregamento com dimensões reservadas a partir de [Mods](../crates/feature-manage/src/mod_store/catalog.rs). Distinguir primeira carga de atualização com cache.
+- **Ajustar** CapsuleBtn para cobrir tamanhos mínimos e indicador de menu de [News](../crates/feature-discover/src/news/widgets.rs). Comparar o botão compacto transparente com o circular secundário antes de unificá-los. Manter rótulos acessíveis e estados desabilitado e ocupado.
+- **Unificar** a estrutura visual dos seletores de News e [Deals](../crates/feature-discover/src/deals/controls.rs). Manter seleção e regras de preço na tela. Revisar o contraste de tonal_link_button em [sections.rs](../crates/feature-discover/src/deals/sections.rs) antes de substituir sua variante tonal.
+- **Criar** um exemplo de carregamento com dimensões reservadas a partir de [Mods](../crates/feature-mods/src/mod_store/catalog.rs). Distinguir primeira carga de atualização com cache.
 
 ### Galeria interna proposta
 
@@ -100,10 +100,10 @@ Comece pelo [catálogo do UI Kit](../crates/ui-kit/src/components/mod.rs) e pelo
 | Ação secundária | Cápsula com borda fina, preenchimento discreto e a mesma altura das vizinhas. | `CapsuleBtn::outline` |
 | Ação discreta ou destrutiva | Use `ghost` para apoio e `danger` para risco real. Explique consequências e ofereça cancelamento. | [Diálogos](../crates/ui-kit/src/components/dialog_helpers.rs) |
 | Ícone isolado | Alvo circular, nome acessível e dica curta. Mantenha o alvo clicável maior que o desenho. | `CapsuleBtn::icon_only` e [tooltip](../crates/ui-kit/src/tooltip.rs) |
-| Seletor e menu | Ícone, rótulo, contador separado e seta. No menu aberto, use marca de seleção, contraste e espaço para nomes longos. | [Seletor de jogos](../crates/feature-manage/src/news/my_games_toolbar.rs) |
+| Seletor e menu | Ícone, rótulo, contador separado e seta. No menu aberto, use marca de seleção, contraste e espaço para nomes longos. | [Seletor de jogos](../crates/feature-discover/src/news/my_games_toolbar.rs) |
 | Abas e segmentos | Agrupe opções mutuamente exclusivas. Distribua segmentos equivalentes com `flex_1().w_0()`. | [CapsuleTabs](../crates/ui-kit/src/components/capsule_tabs.rs) e [formulários](../crates/ui-kit/src/components/form_controls.rs) |
 | Busca | Campo em cápsula, ícone e limpeza acessível. Diga o que a busca encontra. | `Input::appearance(false)` em superfície arredondada com `hairline()` |
-| Contagem e estado | Badge compacto, texto legível e cor semântica. Oculte badges de contagem zero. Preserve zeros informativos, como 0 instalados. | [Pill](../crates/ui-kit/src/components/pill.rs) e [widgets de News](../crates/feature-manage/src/news/widgets.rs) |
+| Contagem e estado | Badge compacto, texto legível e cor semântica. Oculte badges de contagem zero. Preserve zeros informativos, como 0 instalados. | [Pill](../crates/ui-kit/src/components/pill.rs) e [widgets de News](../crates/feature-discover/src/news/widgets.rs) |
 | Cartão e painel | Uma superfície por grupo lógico. Use espaçamento e divisórias sutis para organizar o interior. | [Section card](../crates/ui-kit/src/components/section_card.rs) |
 | Modal e popover | Raio do tema, margem segura, título específico, fechamento previsível e rodapé acessível. | [Modal shell](../crates/ui-kit/src/components/modal_shell.rs) |
 | Estado vazio ou erro | Explique a situação em uma linha e mostre uma ação útil quando possível. | [Empty](../crates/ui-kit/src/components/empty.rs) e [Status card](../crates/ui-kit/src/components/status_card.rs) |
@@ -140,7 +140,7 @@ Veja [atividade por origem](../crates/feature-manage/src/accounts/preview.rs) e 
 - Agrupe posts anteriores sem esconder a contagem. Use uma ação clara para expandir e recolher. Teste 1 e vários posts, inclusive com um item anterior selecionado.
 - Em janela estreita, permita alternar entre lista e leitura e voltar ao mesmo ponto. Em janela larga, mantenha a seleção visível ao lado do artigo.
 
-Veja [lista e agrupamento](../crates/feature-manage/src/news/my_games_list.rs) e [painel de leitura](../crates/feature-manage/src/news/reader_my_games.rs).
+Veja [lista e agrupamento](../crates/feature-discover/src/news/my_games_list.rs) e [painel de leitura](../crates/feature-discover/src/news/reader_my_games.rs).
 
 ### Press e leitura compartilhada
 
@@ -149,7 +149,7 @@ Veja [lista e agrupamento](../crates/feature-manage/src/news/my_games_list.rs) e
 - Em duas colunas, mantenha o índice visível durante a rolagem. Atualize a seção ativa ao subir, descer e chegar ao fim. O clique precisa levar ao título correto, mesmo depois de imagens alterarem a altura do texto.
 - Para índices longos, revele o item ativo dentro do próprio índice. Em tela estreita, deixe-o no fluxo da página. No modo foco, preserve o espaço da leitura. Teste artigos sem títulos, com um título e com 16 seções.
 
-Veja [relevância](../crates/feature-manage/src/news/relevance.rs), [leitor](../crates/feature-manage/src/news/reader.rs) e [índice lateral](../crates/feature-manage/src/news/reader/sticky.rs).
+Veja [relevância](../crates/feature-discover/src/news/relevance.rs), [leitor](../crates/feature-discover/src/news/reader.rs) e [índice lateral](../crates/feature-discover/src/news/reader/sticky.rs).
 
 ### Releases
 
@@ -157,7 +157,7 @@ Veja [relevância](../crates/feature-manage/src/news/relevance.rs), [leitor](../
 - O destaque deve respeitar o recorte atual. Quando faltar conteúdo adequado, devolva o espaço à grade. Diferencie demo, jogo na biblioteca e acesso à loja.
 - Reserve as dimensões da arte antes da resposta. Priorize o destaque e a primeira fileira. Carregue as próximas capas conforme se aproximarem da área visível. Confira falhas, cache quente e uma lista com 100 jogos.
 
-Veja [modelo do calendário](../crates/feature-manage/src/news/releases/model.rs) e [cartões](../crates/feature-manage/src/news/releases/cards.rs).
+Veja [modelo do calendário](../crates/feature-discover/src/news/releases/model.rs) e [cartões](../crates/feature-discover/src/news/releases/cards.rs).
 
 ## 6. Imagens, vídeo e desempenho
 
@@ -211,7 +211,7 @@ Teste tema escuro e claro. Confira também uma cor de destaque personalizada. Em
 
 Mantenha as primitivas visuais sem dependências de negócio em `crates/ui-kit`. Componentes que precisam dos modelos e serviços de UI pertencem a `crates/ui`. Regras de loja, ordenação e seleção continuam na funcionalidade correspondente. Evite dependência direta de uma loja quando existir uma interface em `store_ports`.
 
-Para uma correção, reproduza a falha em um teste offline antes de corrigir. Use dados temporários, sem contas reais, rede ou chaveiro do sistema. Teste o efeito do clique e os limites visuais. Exemplos em [testes de interação](../crates/feature-manage/src/news/tests/interaction.rs).
+Para uma correção, reproduza a falha em um teste offline antes de corrigir. Use dados temporários, sem contas reais, rede ou chaveiro do sistema. Teste o efeito do clique e os limites visuais. Exemplos em [testes de interação](../crates/feature-discover/src/news/tests/interaction.rs).
 
 ### Comandos de referência
 
