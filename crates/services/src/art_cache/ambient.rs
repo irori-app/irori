@@ -62,9 +62,8 @@ impl AmbientBlur {
 
     pub(crate) fn jpeg_quality(self) -> u8 {
         match self {
-            AmbientBlur::Standard => 75,
-            AmbientBlur::Soft => 72,
-            AmbientBlur::Sharp => super::encode::THUMB_JPEG_QUALITY,
+            AmbientBlur::Standard | AmbientBlur::Soft => 80,
+            AmbientBlur::Sharp => 88,
         }
     }
 }

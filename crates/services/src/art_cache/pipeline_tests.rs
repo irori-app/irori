@@ -302,9 +302,8 @@ async fn fetch_art_bytes_rejects_oversized_response() {
 }
 
 #[test]
-fn jpeg_quality_reduces_thumb_and_ambient_disk_size_and_skips_redundant_ambient_resize() {
+fn jpeg_quality_preserves_original_constants_and_skips_redundant_ambient_resize() {
     let dir = tempfile::tempdir().expect("temp dir");
-    // Detailed textured synthetic image (non-trivial DCT frequency content).
     let textured = image::RgbImage::from_fn(640, 480, |x, y| {
         let r = ((x.wrapping_mul(7) ^ y.wrapping_mul(13)) & 0xFF) as u8;
         let g = ((x.wrapping_mul(3).wrapping_add(y.wrapping_mul(5))) & 0xFF) as u8;
@@ -314,29 +313,23 @@ fn jpeg_quality_reduces_thumb_and_ambient_disk_size_and_skips_redundant_ambient_
     let src = dir.path().join("textured.png");
     textured.save(&src).expect("save textured png");
 
-    // Thumbnail at 320px (Q=85) vs legacy Q=90 baseline of the same resized buffer.
+    // Thumbnail at 320px matches quality 90 encoding of the resized buffer.
     let thumb_out = dir.path().join("thumb-320.jpg");
     resize(&src, 320, false, &thumb_out).expect("resize thumb");
-    let expected_resized = image::DynamicImage::ImageRgb8(textured.clone())
+    let expected_resized = image::DynamicImage::ImageRgb8(textured)
         .resize(320, 640, image::imageops::FilterType::Triangle)
         .into_rgb8();
-    let mut legacy_q90 = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut legacy_q90, 90)
+    let mut expected_q90 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_q90, 90)
         .encode_image(&expected_resized)
-        .expect("encode legacy q90");
+        .expect("encode q90");
     let thumb_bytes = std::fs::read(&thumb_out).expect("read thumb");
-    assert!(
-        thumb_bytes.len() < legacy_q90.len(),
-        "Q=85 thumb ({} B) must be smaller than Q=90 ({} B)",
-        thumb_bytes.len(),
-        legacy_q90.len()
+    assert_eq!(
+        thumb_bytes, expected_q90,
+        "resized thumb must preserve Q=90 JPEG encoding"
     );
-    let decoded = image::load_from_memory(&thumb_bytes)
-        .expect("decode thumb")
-        .into_rgb8();
-    assert_eq!(decoded.dimensions(), expected_resized.dimensions());
 
-    // Pre-sized 480x270 JPEG input hits the zero-resize path in `write_ambient`.
+    // Pre-sized 480x270 input hits the zero-resize path in `write_ambient` with Q=80/Q=88.
     let fit_src = dir.path().join("fit-480.png");
     let fit_img = image::RgbImage::from_fn(480, 270, |x, y| {
         let r = ((x.wrapping_mul(5) ^ y.wrapping_mul(11)) & 0xFF) as u8;
@@ -370,23 +363,29 @@ fn jpeg_quality_reduces_thumb_and_ambient_disk_size_and_skips_redundant_ambient_
     assert_eq!(read_ambient(&soft_img, &soft_rgb), Some(amb_soft));
     assert_eq!(read_ambient(&sharp_img, &sharp_rgb), Some(amb_sharp));
 
-    // Blurred Q=75/Q=72 must be smaller than legacy Q=80 on the same blurred output.
+    // Blurred presets preserve Q=80; Sharp preserves Q=88.
     let blurred_std = image::imageops::fast_blur(&fit_img, AmbientBlur::Standard.sigma());
-    let mut legacy_amb_q80 = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut legacy_amb_q80, 80)
+    let mut expected_amb_q80 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_amb_q80, 80)
         .encode_image(&blurred_std)
-        .expect("encode legacy ambient q80");
-    let std_len = std::fs::metadata(&std_img).expect("meta std").len() as usize;
-    let soft_len = std::fs::metadata(&soft_img).expect("meta soft").len() as usize;
-    assert!(
-        std_len < legacy_amb_q80.len(),
-        "Standard ambient Q=75 ({std_len} B) must be smaller than Q=80 ({} B)",
-        legacy_amb_q80.len()
+        .expect("encode ambient q80");
+    assert_eq!(
+        std::fs::read(&std_img).expect("read std"),
+        expected_amb_q80,
+        "Standard ambient must preserve Q=80 JPEG encoding"
     );
-    assert!(
-        soft_len < std_len,
-        "Soft ambient Q=72 ({soft_len} B) must be smaller than Standard Q=75 ({std_len} B)"
+    let mut expected_sharp_q88 = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut expected_sharp_q88, 88)
+        .encode_image(&fit_img)
+        .expect("encode sharp q88");
+    assert_eq!(
+        std::fs::read(&sharp_img).expect("read sharp"),
+        expected_sharp_q88,
+        "Sharp ambient must preserve Q=88 JPEG encoding"
     );
+    assert_eq!(AmbientBlur::Standard.jpeg_quality(), 80);
+    assert_eq!(AmbientBlur::Soft.jpeg_quality(), 80);
+    assert_eq!(AmbientBlur::Sharp.jpeg_quality(), 88);
 }
 
 #[tokio::test]
