@@ -25,6 +25,7 @@ pub struct IoCounts {
 #[derive(Default)]
 pub(crate) struct DirLookup {
     listings: HashMap<PathBuf, Vec<(OsString, std::fs::FileType)>>,
+    app_ids: HashMap<PathBuf, Option<u32>>,
     walked: usize,
     auxiliary: usize,
     bytes: usize,
@@ -176,6 +177,34 @@ impl DirLookup {
         self.io.files += 1;
         self.io.bytes += data.len();
         Ok(formats::decode(&data))
+    }
+
+    pub fn id_file(&mut self, dir: &Path, name: &str) -> Option<u32> {
+        let path = dir.join(name);
+        if let Some(id) = self.app_ids.get(&path) {
+            return *id;
+        }
+        let actual = self.resolve(dir, name);
+        let id = self.text(&actual).ok().as_deref().and_then(formats::app_id);
+        self.app_ids.insert(path, id);
+        id
+    }
+
+    /// A library may be nested below a different title even if its
+    /// immediate parent has no DLL. Stop at the nearest explicit ID.
+    pub fn matches_app(&mut self, root: &Path, dir: &Path, app: u32) -> bool {
+        for ancestor in dir.ancestors().take(12) {
+            if let Some(id) = self
+                .id_file(ancestor, "steam_settings/steam_appid.txt")
+                .or_else(|| self.id_file(ancestor, "steam_appid.txt"))
+            {
+                return id == app;
+            }
+            if ancestor == root || !ancestor.starts_with(root) {
+                break;
+            }
+        }
+        true
     }
 
     pub fn dirs(&mut self, game: &GameFiles) -> Vec<PathBuf> {

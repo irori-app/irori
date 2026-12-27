@@ -387,3 +387,196 @@ fn sparse_profiles_are_bounded_without_hiding_the_last_save() {
     assert!(session.found().unlocks.contains_key("LAST"));
     assert!(session.targets().len() <= crate::lookup::MAX_TARGETS);
 }
+
+#[test]
+fn sibling_title_and_nearest_marker_isolation_also_apply_to_manual_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    write(&g.install_dir.join("steam_appid.txt"), "480");
+    write(
+        &g.install_dir.join("user_stats.ini"),
+        "[Achievements]\nRIGHT={unlocked=true}",
+    );
+    for dir in ["Other", "SteamData", "Sibling"] {
+        let root = g.install_dir.join(dir);
+        write(&root.join("steam_appid.txt"), "481");
+        write(
+            &root.join("user_stats.ini"),
+            "[Achievements]\nWRONG={unlocked=true}",
+        );
+        write(&root.join("nested/steam_api64.dll"), "");
+        write(
+            &root.join("nested/user_stats.ini"),
+            "[Achievements]\nWRONG={unlocked=true}",
+        );
+    }
+    write(&g.install_dir.join("Other/steam_api.dll"), "");
+    write(
+        &g.install_dir.join("Other/steam_settings/achievements.json"),
+        r#"[{"name":"WRONG"}]"#,
+    );
+    for manual in [None, Some(480)] {
+        g.chosen_app_id = manual;
+        let found = discover(&g, &HostDirs::default(), "english").unwrap();
+        assert_eq!(found.app_id, 480);
+        assert_eq!(found.unlocks.keys().collect::<Vec<_>>(), ["RIGHT"]);
+        assert!(found.definitions.is_empty());
+    }
+}
+
+#[test]
+fn selected_or_unambiguous_profiles_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.windows = true;
+    g.prefix = Some(tmp.path().join("prefix"));
+    g.chosen_app_id = Some(480);
+    let drive = tmp.path().join("prefix/drive_c");
+    for name in ["alice", "bob", "Public"] {
+        write(
+            &drive.join(format!(
+                "users/{name}/AppData/Roaming/gse saves/480/achievements.json"
+            )),
+            &format!(r#"{{"{name}":{{"earned":true}}}}"#),
+        );
+    }
+    for name in ["alice", "bob"] {
+        write(
+            &g.install_dir
+                .join(format!("3DMGAME/{name}/stats/achievements.ini")),
+            &format!("[State]\n{name}_WIN=0101"),
+        );
+    }
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert!(!found.emulator_files);
+    assert!(found.unlocks.is_empty());
+    g.variables.push(("USERNAME".into(), "Alice".into()));
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert_eq!(found.unlocks.keys().collect::<Vec<_>>(), ["alice"]);
+    assert_eq!(found.profile.as_deref(), Some("alice/"));
+}
+
+#[test]
+fn program_data_custom_users_need_matching_app_and_structure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.windows = true;
+    g.chosen_app_id = Some(480);
+    let host = HostDirs {
+        program_data: Some(tmp.path().join("data")),
+        ..Default::default()
+    };
+    for (profile, app) in [("alice", 480), ("bob", 481)] {
+        write(
+            &tmp.path()
+                .join(format!("data/Steam/{profile}/{app}/stats/achievements.ini")),
+            "[WIN]\nState=01000000",
+        );
+    }
+    write(
+        &tmp.path()
+            .join("data/Steam/test/480/stats/achievements.ini"),
+        "[Stats]\nRecords=1",
+    );
+    let found = discover(&g, &host, "english").unwrap();
+    assert_eq!(found.profile.as_deref(), Some("/alice"));
+    assert!(found.unlocks["WIN"].earned);
+}
+
+#[test]
+fn incompatible_sources_do_not_claim_automatic_app_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    write(&g.install_dir.join("steam_appid.txt"), "480");
+    write(&g.install_dir.join("local_save.txt"), "save");
+    write(
+        &g.install_dir.join("save/480/achievements.json"),
+        r#"{"statistics":{"score":42}}"#,
+    );
+    for text in [
+        "",
+        "[Stats]\nCount=1",
+        "[Achievements]\nBAD={not_unlocked=true}",
+    ] {
+        write(&g.install_dir.join("user_stats.ini"), text);
+        let found = discover(&g, &HostDirs::default(), "english").unwrap();
+        assert!(!found.emulator_files && !found.transient_error);
+    }
+    write(
+        &g.install_dir.join("user_stats.ini"),
+        "[Achievements]\nLOCKED={unlocked=false}",
+    );
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert!(found.emulator_files && !found.unlocks["LOCKED"].earned);
+}
+
+#[test]
+fn five_partial_sources_preserve_locked_ids_and_catalogue_case() {
+    for records in [
+        formats::skidrow_unlocks("[Achievements]\nWIN=1@50\nlocked=0@0@0"),
+        formats::hex_state_unlocks("[WIN]\nState=01000000\n[locked]\nState=00000000"),
+        formats::state_time_unlocks("[State]\nWIN=0101\nlocked=0000"),
+        formats::text_lines_unlocks("WIN 1 0\nlocked 0 0"),
+        formats::user_stats_unlocks("[Achievements]\nWIN={unlocked=true}\nlocked={unlocked=false}"),
+    ] {
+        let (bare, complete) = with_catalogue(Vec::new(), &records);
+        assert!(!complete);
+        assert_eq!(bare.len(), 2);
+        let definitions = ["win", "LOCKED"].map(|id| Achievement {
+            id: id.into(),
+            ..Default::default()
+        });
+        let (list, complete) = with_catalogue(definitions.into(), &records);
+        assert!(complete);
+        assert_eq!(list[0].id, "win");
+        assert!(list[0].is_unlocked() && !list[1].is_unlocked());
+    }
+}
+
+#[test]
+fn registration_confirmation_does_not_repeat_the_install_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.chosen_app_id = Some(480);
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    let paths: Vec<_> = session.targets().iter().map(|t| t.path.clone()).collect();
+    session.confirm(&paths);
+    assert_eq!(session.io_counts().listings, 0);
+    assert!(!session.found().truncated);
+}
+
+#[test]
+fn pending_subdirectory_cannot_import_a_different_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.chosen_app_id = Some(480);
+    write(
+        &g.install_dir.join("steam_settings/achievements.json"),
+        r#"[{"name":"A"},{}]"#,
+    );
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    let path = g.install_dir.join("SteamData/user_stats.ini");
+    write(&g.install_dir.join("SteamData/steam_appid.txt"), "481");
+    write(&path, "[ACHIEVEMENTS]\nA={unlocked=true}");
+    session.refresh(&[path]);
+    assert!(session.found().unlocks.is_empty());
+    assert!(session.found().definitions.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn mixed_case_parent_created_in_registration_gap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    write(&g.install_dir.join("steam_appid.txt"), "480");
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    let pending = g.install_dir.join("SteamData/user_stats.ini");
+    write(
+        &g.install_dir.join("STEAMDATA/User_stats.ini"),
+        "[ACHIEVEMENTS]\nWIN={unlocked=true}",
+    );
+    let file = fs::File::open(&g.install_dir).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    session.confirm(&[pending]);
+    assert!(session.found().unlocks["WIN"].earned);
+}

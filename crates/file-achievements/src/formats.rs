@@ -87,17 +87,6 @@ pub fn decode(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn as_u64(v: Option<&Value>) -> u64 {
-    match v {
-        Some(Value::Number(n)) => n
-            .as_u64()
-            .or_else(|| n.as_f64().map(|f| f.max(0.0) as u64))
-            .unwrap_or(0),
-        Some(Value::String(s)) => s.trim().parse().unwrap_or(0),
-        _ => 0,
-    }
-}
-
 fn as_f32(v: Option<&Value>) -> f32 {
     match v {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) as f32,
@@ -117,7 +106,7 @@ fn as_bool(v: Option<&Value>) -> bool {
 
 /// `progress / max` when the emulator tracks progress.
 fn progress(current: f32, max: f32) -> Option<f32> {
-    (max > 0.0).then(|| (current / max).clamp(0.0, 1.0))
+    (current.is_finite() && max.is_finite() && max > 0.0).then(|| (current / max).clamp(0.0, 1.0))
 }
 
 /// The player's unlocks in Goldberg's or gbe_fork's `achievements.json`.
@@ -126,32 +115,75 @@ pub fn goldberg_unlocks(text: &str) -> anyhow::Result<Unlocks> {
     let Value::Object(map) = v else {
         anyhow::bail!("achievements.json is not an object");
     };
-    Ok(map
-        .into_iter()
-        .filter(|(name, _)| !name.trim().is_empty())
-        .map(|(name, entry)| {
-            let earned = as_bool(entry.get("earned"));
-            let unlock = LocalUnlock {
+    let mut unlocks = Unlocks::new();
+    for (name, entry) in map {
+        if name.trim().is_empty() {
+            continue;
+        }
+        let Some(fields) = entry.as_object() else {
+            continue;
+        };
+        let get = |key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                .map(|(_, v)| v)
+        };
+        let earned = match get("earned") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) if matches!(n.as_u64(), Some(0 | 1)) => n.as_u64() == Some(1),
+            Some(Value::String(s)) => match emulators::flag(s) {
+                Some(b) => b,
+                None => continue,
+            },
+            None if get("max_progress").is_some() && get("progress").is_some() => false,
+            _ => continue,
+        };
+        let time = if earned {
+            match get("earned_time") {
+                Some(Value::Number(n)) => emulators::parse_seconds(&n.to_string()),
+                Some(Value::String(s)) => emulators::parse_seconds(s),
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        merge(
+            &mut unlocks,
+            name,
+            LocalUnlock {
                 earned,
-                time: if earned {
-                    as_u64(entry.get("earned_time"))
-                } else {
-                    0
-                },
-                progress: progress(
-                    as_f32(entry.get("progress")),
-                    as_f32(entry.get("max_progress")),
-                ),
-            };
-            (name, unlock)
-        })
-        .collect())
+                time,
+                progress: progress(as_f32(get("progress")), as_f32(get("max_progress"))),
+            },
+        );
+    }
+    anyhow::ensure!(!unlocks.is_empty(), "no recognizable achievement records");
+    Ok(fold(unlocks))
+}
+
+/// Keep one source spelling and combine aliases without a linear search
+/// for every record. The common uppercase-only case needs no extra map.
+pub(crate) fn fold(mut unlocks: Unlocks) -> Unlocks {
+    if unlocks
+        .keys()
+        .all(|id| !id.bytes().any(|b| b.is_ascii_lowercase()))
+    {
+        return unlocks;
+    }
+    let mut names = std::collections::HashMap::new();
+    for (id, u) in std::mem::take(&mut unlocks) {
+        let name = names.entry(id.to_ascii_lowercase()).or_insert(id);
+        merge(&mut unlocks, name.clone(), u);
+    }
+    unlocks
 }
 
 /// An INI file's sections in order, each with its `key=value` pairs. Keys
 /// keep their case; comments (`;`, `#`) and lines without `=` are skipped.
 pub fn ini(text: &str) -> Vec<(String, Vec<(String, String)>)> {
     let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let text = text.trim_start_matches('\u{feff}');
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
@@ -179,11 +211,6 @@ fn get<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
         .map(|(_, v)| v.as_str())
-}
-
-fn truthy(value: &str) -> bool {
-    let value = value.trim();
-    value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes")
 }
 
 mod emulators;
@@ -255,10 +282,36 @@ pub fn goldberg_definitions(
     steam_language: &str,
     settings_dir: &Path,
 ) -> anyhow::Result<Vec<Achievement>> {
+    definitions(text, steam_language, settings_dir, false)
+}
+
+pub(crate) fn checked_definitions(
+    text: &str,
+    language: &str,
+    dir: &Path,
+) -> anyhow::Result<Vec<Achievement>> {
+    definitions(text, language, dir, true)
+}
+
+fn definitions(
+    text: &str,
+    steam_language: &str,
+    settings_dir: &Path,
+    strict: bool,
+) -> anyhow::Result<Vec<Achievement>> {
     let v: Value = irori_core::json_store::from_str(text)?;
     let Value::Array(list) = v else {
         anyhow::bail!("steam_settings/achievements.json is not a list");
     };
+    if strict {
+        anyhow::ensure!(
+            list.iter().all(|d| d
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.trim().is_empty())),
+            "incomplete local catalogue"
+        );
+    }
     Ok(list
         .iter()
         .filter_map(|d| {
@@ -447,8 +500,8 @@ mod tests {
         assert_eq!(u["ACH_GSE"].time, 1_600_000_000);
         assert!(!u["ACH_PROGRESS"].earned);
         assert_eq!(u["ACH_PROGRESS"].progress, Some(0.5));
-        assert_eq!(emulators::parse_seconds("1700000"), 1_700_000_000);
-        assert_eq!(emulators::parse_seconds("1234567"), 1_234_567_000);
+        assert_eq!(emulators::parse_seconds("1700000"), 1_700_000);
+        assert_eq!(emulators::parse_seconds("1234567"), 1_234_567);
         assert_eq!(emulators::parse_seconds("1.23456"), 1);
         assert_eq!(emulators::parse_seconds("1e99999"), 0);
         assert_eq!(emulators::parse_seconds("-123456"), 0);
@@ -459,7 +512,8 @@ mod tests {
     fn reads_skidrow_achievement_lines() {
         let text = "[Achievements]\nACH_A=1@0@1700000000\nACH_LOCKED=0@0@0\nACH_B=1@0\n";
         let u = skidrow_unlocks(text);
-        assert_eq!(u.len(), 2);
+        assert_eq!(u.len(), 3);
+        assert!(!u["ACH_LOCKED"].earned);
         assert!(u["ACH_A"].earned);
         assert_eq!(u["ACH_A"].time, 1_700_000_000);
         assert_eq!(u["ACH_B"].time, 0);
@@ -471,7 +525,8 @@ mod tests {
         let text = "[Steam]\nIgnored=1\n\n[ACH_A]\nState=01000000\nTime=00214365\n\n\
                     [ACH_LOCKED]\nState=00000000\nTime=00214365\n";
         let u = hex_state_unlocks(text);
-        assert_eq!(u.len(), 1);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_LOCKED"].earned);
         assert!(u["ACH_A"].earned);
         assert_eq!(u["ACH_A"].time, 0x6543_2100);
         assert_eq!(emulators::hex_u32_le("01000000"), Some(1));
@@ -482,7 +537,8 @@ mod tests {
     fn reads_3dm_state_and_time_sections() {
         let text = "[State]\nACH_A=0101\nACH_B=0000\n\n[Time]\nACH_A=00214365\n";
         let u = state_time_unlocks(text);
-        assert_eq!(u.len(), 1);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_B"].earned);
         assert!(u["ACH_A"].earned);
         assert_eq!(u["ACH_A"].time, 0x6543_2100);
         assert!(state_time_unlocks("[Time]\nACH_A=00214365\n").is_empty());
@@ -492,7 +548,8 @@ mod tests {
     fn reads_1911_text_lines() {
         let text = "ACH_A 1 1700000000\nACH_LOCKED 0 0\nACH_B 1\nmalformed\n";
         let u = text_lines_unlocks(text);
-        assert_eq!(u.len(), 2);
+        assert_eq!(u.len(), 3);
+        assert!(!u["ACH_LOCKED"].earned);
         assert_eq!(u["ACH_A"].time, 1_700_000_000);
         assert_eq!(u["ACH_B"].time, 0);
     }
@@ -502,7 +559,8 @@ mod tests {
                     ACH_B = {unlocked = false, time = 1700000000}\n\
                     ACH_C = {balanced = true, time = 1}\n";
         let u = user_stats_unlocks(text);
-        assert_eq!(u.len(), 1);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_B"].earned);
         assert!(u["ACH_A"].earned);
         assert_eq!(u["ACH_A"].time, 1_700_000_000);
     }

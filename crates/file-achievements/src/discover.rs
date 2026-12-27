@@ -23,7 +23,7 @@
 //!   Profile's `Profile/<profile>/Stats/Achievements.Bin`, and UserStats'
 //!   `user_stats.ini` (also under `SteamData`).
 //!
-//! Every file found adds to the unlocks.
+//! Only sources belonging to the selected application and profile contribute.
 
 #[cfg(test)]
 use std::path::Path;
@@ -126,8 +126,7 @@ fn resolve_id(
     }
     for name in ["steam_settings/steam_appid.txt", "steam_appid.txt"] {
         for dir in dirs {
-            let path = lookup.resolve(dir, name);
-            if let Some(id) = lookup.text(&path).ok().as_deref().and_then(formats::app_id) {
+            if let Some(id) = lookup.id_file(dir, name) {
                 return Some((id, AppIdSource::File));
             }
         }
@@ -179,7 +178,7 @@ pub fn read_unlocks(files: &[PathBuf]) -> (Unlocks, bool) {
             }
         }
     }
-    (unlocks, any)
+    (formats::fold(unlocks), any)
 }
 
 fn parse(text: &str, format: Format) -> Option<Unlocks> {
@@ -213,6 +212,34 @@ pub fn read_definitions(dirs: &[PathBuf], steam_language: &str) -> Vec<Achieveme
 /// One-off discovery. Sessions reuse the very same resolution for watches.
 pub fn discover(game: &GameFiles, host: &HostDirs, steam_language: &str) -> Option<Found> {
     Session::open(game, host, steam_language).map(|session| session.into_found())
+}
+
+/// Apply a trusted catalogue. If it is missing, incomplete, or disagrees
+/// with a save, preserve all known records and suppress completion metrics.
+pub fn with_catalogue(
+    mut definitions: Vec<Achievement>,
+    unlocks: &Unlocks,
+) -> (Vec<Achievement>, bool) {
+    let mut names = std::collections::HashSet::new();
+    let mut complete = !definitions.is_empty();
+    definitions.retain(|a| {
+        let valid = !a.id.trim().is_empty() && names.insert(a.id.to_ascii_lowercase());
+        complete &= valid;
+        valid
+    });
+    for id in unlocks.keys() {
+        if names.insert(id.to_ascii_lowercase()) {
+            complete = false;
+            definitions.push(Achievement {
+                id: id.clone(),
+                key: id.clone(),
+                name: id.clone(),
+                visible: true,
+                ..Default::default()
+            });
+        }
+    }
+    (crate::apply_unlocks(definitions, unlocks), complete)
 }
 
 /// A record of unlocks with nothing else known: each name as written.

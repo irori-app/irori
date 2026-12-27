@@ -86,6 +86,7 @@ pub(super) struct Profiles {
     pub root: PathBuf,
     pub suffix: String,
     pub format: Format,
+    pub app: u32,
 }
 
 #[derive(Default)]
@@ -131,7 +132,14 @@ impl Candidates {
                 lookup.truncated = true;
                 break;
             }
-            if watch_empty || lookup.resolve(&profile, &profiles.suffix).is_file() {
+            let path = lookup.resolve(&profile, &profiles.suffix);
+            if (watch_empty || path.is_file())
+                && lookup.matches_app(
+                    &profiles.root,
+                    path.parent().unwrap_or(&profile),
+                    profiles.app,
+                )
+            {
                 self.add(lookup, &profile, &profiles.suffix, profiles.format, true);
             }
         }
@@ -277,10 +285,15 @@ pub(super) fn candidates(
 ) -> Candidates {
     let mut out = Candidates::default();
     let mut names = Vec::new();
+    let dirs: Vec<_> = dirs
+        .iter()
+        .filter(|dir| lookup.matches_app(&game.install_dir, dir, app))
+        .collect();
+    let app_id = app;
     let app = app.to_string();
     let suffix = format!("{app}/achievements.json");
     let mut goldberg = false;
-    for dir in dirs {
+    for &dir in &dirs {
         let settings = lookup.resolve(dir, "steam_settings");
         goldberg |= settings.is_dir();
         let config = lookup.resolve(dir, "steam_settings/configs.user.ini");
@@ -307,6 +320,19 @@ pub(super) fn candidates(
     let mut seen = HashSet::new();
     names.retain(|name| seen.insert(name.to_ascii_lowercase()));
     for (kind, base) in folders(lookup, game, host) {
+        if kind == Program {
+            let root = lookup.resolve(&base, "Steam");
+            if root.is_dir() && out.files.len() + out.profiles.len() < MAX_TARGETS {
+                let profiles = Profiles {
+                    root,
+                    suffix: format!("{app}/stats/achievements.ini"),
+                    format: HexState,
+                    app: app_id,
+                };
+                out.expand(lookup, &profiles);
+                out.profiles.push(profiles);
+            }
+        }
         if matches!(kind, Roaming | Native) {
             for name in &names {
                 let root = lookup.resolve(&base, name);
@@ -321,9 +347,12 @@ pub(super) fn candidates(
             out.add(lookup, &base, &relative, format, plausible);
         }
     }
-    for dir in dirs {
+    for &dir in &dirs {
         out.add(lookup, dir, "user_stats.ini", UserStats, true);
-        out.add(lookup, dir, "SteamData/user_stats.ini", UserStats, true);
+        let data = lookup.resolve(dir, "SteamData");
+        if !data.is_dir() || lookup.matches_app(dir, &data, app_id) {
+            out.add(lookup, dir, "SteamData/user_stats.ini", UserStats, true);
+        }
         for (name, suffix, format) in [
             ("3DMGAME", "stats/achievements.ini", StateAndTime),
             ("Profile", "Stats/Achievements.Bin", Sections),
@@ -335,6 +364,7 @@ pub(super) fn candidates(
             let profiles = Profiles {
                 root: lookup.resolve(dir, name),
                 suffix: suffix.into(),
+                app: app_id,
                 format,
             };
             if profiles.root.is_dir() {

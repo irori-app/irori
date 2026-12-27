@@ -68,10 +68,17 @@ pub fn from_schema(app_id: u32, schema: &AchievementSchema) -> Vec<Achievement> 
 
 /// `definitions` with the emulator's unlocks applied.
 pub fn apply_unlocks(mut definitions: Vec<Achievement>, unlocks: &Unlocks) -> Vec<Achievement> {
+    let mut index = std::collections::HashMap::with_capacity(unlocks.len());
+    for (name, u) in unlocks {
+        index
+            .entry(name.to_ascii_lowercase())
+            .and_modify(|old: &mut formats::LocalUnlock| *old = old.merge(*u))
+            .or_insert(*u);
+    }
     for a in &mut definitions {
         a.unlocked_at = None;
         a.progress = None;
-        let Some(u) = discover::unlock_for(unlocks, &a.id) else {
+        let Some(u) = index.get(&a.id.to_ascii_lowercase()) else {
             continue;
         };
         if u.earned {

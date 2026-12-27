@@ -29,6 +29,9 @@ struct Save {
     file: SaveFile,
     valid: Option<Unlocks>,
     retry: bool,
+    pending: Option<(PathBuf, std::time::SystemTime)>,
+    user: Option<String>,
+    player: Option<String>,
 }
 
 #[derive(Debug)]
@@ -36,9 +39,12 @@ pub struct Session {
     found: Found,
     saves: Vec<Save>,
     profiles: Vec<Profiles>,
+    profile_stamps: Vec<Option<std::time::SystemTime>>,
     targets: Vec<Target>,
     definitions: Vec<PathBuf>,
     language: String,
+    users: Option<PathBuf>,
+    preferred_user: Option<String>,
     io: IoCounts,
 }
 
@@ -59,6 +65,7 @@ fn resolve_again(lookup: &mut DirLookup, path: &Path) -> PathBuf {
 impl Save {
     fn update(&mut self, lookup: &mut DirLookup) {
         self.retry = false;
+        self.pending = None;
         match lookup.text(&self.file.path) {
             Ok(text) => {
                 lookup.io.parses += 1;
@@ -69,7 +76,17 @@ impl Save {
                     self.retry = self.valid.is_some() || text.trim().is_empty();
                 }
             }
-            Err(ErrorKind::NotFound | ErrorKind::InvalidData) if self.valid.is_none() => {}
+            Err(ErrorKind::NotFound) if self.valid.is_none() => {
+                if !cfg!(windows) {
+                    self.pending = self.file.path.ancestors().skip(1).take(8).find_map(|path| {
+                        path.metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .map(|t| (path.to_owned(), t))
+                    });
+                }
+            }
+            Err(ErrorKind::InvalidData) if self.valid.is_none() => {}
             Err(_) => self.retry = true,
         }
     }
@@ -80,6 +97,15 @@ impl Session {
         let mut lookup = DirLookup::default();
         let dirs = lookup.dirs(game);
         let (app_id, source) = resolve_id(&mut lookup, game, &dirs)?;
+        let users = game
+            .prefix
+            .as_ref()
+            .map(|prefix| lookup.resolve(prefix, "drive_c/users"));
+        let preferred_user = game
+            .variables
+            .iter()
+            .find(|(key, v)| key.eq_ignore_ascii_case("USERNAME") && !v.trim().is_empty())
+            .map(|(_, v)| v.trim().to_ascii_lowercase());
         let paths = candidates(&mut lookup, game, host, &dirs, app_id);
         let mut session = Self {
             found: Found {
@@ -87,7 +113,14 @@ impl Session {
                 source: Some(source),
                 ..Default::default()
             },
+            users,
+            preferred_user,
             saves: Vec::new(),
+            profile_stamps: paths
+                .profiles
+                .iter()
+                .map(|p| p.root.metadata().and_then(|m| m.modified()).ok())
+                .collect(),
             profiles: paths.profiles,
             targets: Vec::new(),
             definitions: Vec::new(),
@@ -101,7 +134,7 @@ impl Session {
         }
         for dir in &dirs {
             let settings = lookup.resolve(dir, "steam_settings");
-            if settings.is_dir() {
+            if settings.is_dir() && lookup.matches_app(&game.install_dir, dir, app_id) {
                 let path = lookup.resolve(&settings, "achievements.json");
                 if session.saves.len() + session.profiles.len() + session.definitions.len()
                     >= MAX_TARGETS
@@ -122,10 +155,28 @@ impl Session {
             lookup.truncated = true;
             return;
         }
+        let first_child = |root: &Path| {
+            file.path
+                .strip_prefix(root)
+                .ok()?
+                .iter()
+                .next()?
+                .to_str()
+                .map(str::to_ascii_lowercase)
+        };
+        let user = self
+            .users
+            .as_deref()
+            .and_then(first_child)
+            .filter(|s| s != "public");
+        let player = self.profiles.iter().find_map(|p| first_child(&p.root));
         let mut save = Save {
+            user,
+            player,
             file,
             valid: None,
             retry: false,
+            pending: None,
         };
         save.update(lookup);
         self.saves.push(save);
@@ -137,7 +188,7 @@ impl Session {
                 && let Some(parent) = path.parent()
             {
                 lookup.io.parses += 1;
-                if let Ok(defs) = formats::goldberg_definitions(&text, &self.language, parent)
+                if let Ok(defs) = formats::checked_definitions(&text, &self.language, parent)
                     && !defs.is_empty()
                 {
                     self.found.definitions = defs;
@@ -150,15 +201,44 @@ impl Session {
     fn combine(&mut self, lookup: DirLookup) {
         self.io = lookup.io;
         self.found.truncated |= lookup.truncated;
-        self.found.transient_error = lookup.unavailable || self.saves.iter().any(|s| s.retry);
+        self.found.transient_error =
+            lookup.unavailable || self.saves.iter().any(|s| s.retry && s.valid.is_some());
         self.found.unlocks.clear();
         self.found.emulator_files = !self.found.definitions.is_empty();
         self.targets.clear();
+        // OS accounts and emulator player names are separate namespaces.
+        // Never resolve an ambiguity by enumeration order.
+        let mut users = HashSet::new();
+        let mut players = HashSet::new();
+        for save in self.saves.iter().filter(|s| s.valid.is_some()) {
+            users.extend(save.user.as_deref());
+            players.extend(save.player.as_deref());
+        }
+        let sole_user = (users.len() == 1)
+            .then(|| users.into_iter().next())
+            .flatten();
+        let user = self.preferred_user.as_deref().or(sole_user);
+        let player = (players.len() == 1)
+            .then(|| players.into_iter().next())
+            .flatten();
+        self.found.profile = match (user, player) {
+            (None, None) => None,
+            _ => Some(format!(
+                "{}/{}",
+                user.unwrap_or_default(),
+                player.unwrap_or_default()
+            )),
+        };
         for save in &self.saves {
             self.targets.push(Target {
                 path: save.file.path.clone(),
                 kind: TargetKind::File,
             });
+            if save.user.as_deref().is_some_and(|s| Some(s) != user)
+                || save.player.as_deref().is_some_and(|s| Some(s) != player)
+            {
+                continue;
+            }
             if let Some(unlocks) = &save.valid {
                 self.found.emulator_files = true;
                 for (name, unlock) in unlocks {
@@ -166,6 +246,7 @@ impl Session {
                 }
             }
         }
+        self.found.unlocks = formats::fold(std::mem::take(&mut self.found.unlocks));
         self.targets.extend(self.profiles.iter().map(|p| Target {
             path: p.root.clone(),
             kind: TargetKind::Directory,
@@ -211,17 +292,45 @@ impl Session {
     /// Refresh only the desired paths reported by the caller. Returns the
     /// affected paths that may have been in the middle of a write.
     pub fn refresh(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        self.update(paths, true)
+    }
+
+    /// Close the registration race without re-listing every ancestor of
+    /// pending saves. Real events also resolve changed filename casing.
+    pub fn confirm(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        self.update(paths, false)
+    }
+
+    fn update(&mut self, paths: &[PathBuf], resolve: bool) -> Vec<PathBuf> {
         let mut lookup = DirLookup::default();
         let dirty: HashSet<_> = paths.iter().collect();
         for save in &mut self.saves {
             if dirty.contains(&save.file.path) {
-                save.file.path = resolve_again(&mut lookup, &save.file.path);
+                if resolve
+                    || save.pending.as_ref().is_some_and(|(parent, stamp)| {
+                        parent.metadata().and_then(|m| m.modified()).ok() != Some(*stamp)
+                    })
+                {
+                    save.file.path = resolve_again(&mut lookup, &save.file.path);
+                }
+                if save.valid.is_none()
+                    && save.file.path.is_file()
+                    && let Some(parent) = save.file.path.parent()
+                    && !lookup.matches_app(parent, parent, self.found.app_id)
+                {
+                    continue;
+                }
                 save.update(&mut lookup);
             }
         }
         let mut additional = Candidates::default();
-        for profile in &mut self.profiles {
+        for (profile, stamp) in self.profiles.iter_mut().zip(&mut self.profile_stamps) {
             if dirty.contains(&profile.root) {
+                let modified = profile.root.metadata().and_then(|m| m.modified()).ok();
+                if !resolve && modified.is_some() && *stamp == modified {
+                    continue;
+                }
+                *stamp = modified;
                 profile.root = resolve_again(&mut lookup, &profile.root);
                 additional.expand(&mut lookup, profile);
             }
@@ -234,7 +343,9 @@ impl Session {
         }
         if self.definitions.iter().any(|path| dirty.contains(path)) {
             for path in &mut self.definitions {
-                *path = resolve_again(&mut lookup, path);
+                if resolve {
+                    *path = resolve_again(&mut lookup, path);
+                }
             }
             self.read_catalogue(&mut lookup);
         }
