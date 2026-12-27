@@ -106,17 +106,20 @@ pub fn active_backdrop(cx: &App) -> Option<ResolvedDesktopBackdrop> {
 
 /// Load an installed pack matching `pack_id` from `packs_root` via `PacksService`.
 pub fn load_installed_pack(packs_root: &Path, pack_id: &str) -> Option<LoadedDesktopPack> {
-    let installed = PacksService::new(packs_root.to_path_buf())
-        .list_installed()
-        .into_iter()
-        .find(|p| p.manifest.id == pack_id)?;
+    PacksService::new(packs_root.to_path_buf())
+        .get_installed(pack_id)
+        .map(load_pack_assets)
+}
+
+/// Discover assets only after a slot has selected this pack. Does disk I/O.
+pub fn load_pack_assets(installed: irori_packs::InstalledPack) -> LoadedDesktopPack {
     let discovered = DiscoveredAssets::discover_dir(&installed.dir).unwrap_or_default();
-    Some(LoadedDesktopPack {
+    LoadedDesktopPack {
         dir: installed.dir,
         manifest: installed.manifest,
         discovered,
         is_dev: false,
-    })
+    }
 }
 
 fn apply_derived_to_config(
@@ -331,21 +334,15 @@ pub fn resolve_desktop_pack(
     )?;
     let preferred_dark = (!controls.prioritize_system_scheme && seed.mode != ThemeModePref::Auto)
         .then_some(derived.is_dark);
-    let bg = derived
-        .colors
-        .get("background")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or_else(gpui_kit::black);
-    let fg = derived
-        .colors
-        .get("foreground")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or_else(gpui_kit::white);
-    let muted = derived
-        .colors
-        .get("muted.foreground")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or(fg);
+    let color = |key: &str| {
+        derived
+            .colors
+            .get(key)
+            .and_then(|s| try_parse_color(s).ok())
+    };
+    let bg = color("background").unwrap_or_else(gpui_kit::black);
+    let fg = color("foreground").unwrap_or_else(gpui_kit::white);
+    let muted = color("muted.foreground").unwrap_or(fg);
     let backdrop = resolve_desktop_backdrop(
         pack,
         &BackdropInputs {

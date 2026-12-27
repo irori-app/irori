@@ -452,96 +452,110 @@ impl PacksService {
     /// Rejects symlinked pack roots, pack directories, and manifest files via
     /// `symlink_metadata`, bounds manifest reads, and enforces `manifest.id == dir_name`.
     pub fn list_installed(&self) -> Vec<InstalledPack> {
-        let Ok(root_meta) = std::fs::symlink_metadata(&self.packs_root) else {
+        if !self.has_real_root() {
             return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(&self.packs_root) else {
+            return Vec::new();
+        };
+        let mut packs: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| Self::read_installed(entry.path()))
+            .collect();
+        packs.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        packs
+    }
+
+    /// Resolve one slot without reading unrelated manifests. Never join an
+    /// unchecked ID to a filesystem path, even for locally saved preferences.
+    pub fn get_installed(&self, id: &str) -> Option<InstalledPack> {
+        if !is_valid_hub_pack_id(id) || !self.has_real_root() {
+            return None;
+        }
+        Self::read_installed(self.packs_root.join(id))
+    }
+
+    fn has_real_root(&self) -> bool {
+        let Ok(root_meta) = std::fs::symlink_metadata(&self.packs_root) else {
+            return false;
         };
         if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
             tracing::warn!(
                 "ignoring symlinked or non-directory packs root {}",
                 self.packs_root.display()
             );
-            return Vec::new();
+            return false;
         }
-        let Ok(entries) = std::fs::read_dir(&self.packs_root) else {
-            return Vec::new();
+        true
+    }
+
+    fn read_installed(dir: PathBuf) -> Option<InstalledPack> {
+        let dir_name = dir.file_name()?.to_str()?;
+        if dir_name.starts_with('.') || !std::fs::symlink_metadata(&dir).ok()?.is_dir() {
+            return None;
+        }
+        let manifest_path = dir.join("manifest.json");
+        let Ok(manifest_meta) = std::fs::symlink_metadata(&manifest_path) else {
+            return None;
         };
-        let mut packs = Vec::new();
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            let Ok(meta) = std::fs::symlink_metadata(&dir) else {
-                continue;
-            };
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                continue;
-            }
-            let file_name = entry.file_name();
-            let Some(dir_name) = file_name.to_str() else {
-                continue;
-            };
-            if dir_name.starts_with('.') {
-                continue;
-            }
-            let manifest_path = dir.join("manifest.json");
-            let Ok(manifest_meta) = std::fs::symlink_metadata(&manifest_path) else {
-                continue;
-            };
-            if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
-                continue;
-            }
-            let Ok(file) = std::fs::File::open(&manifest_path) else {
-                continue;
-            };
-            let mut bytes = Vec::new();
-            let limit = (MAX_MANIFEST_BYTES as u64).saturating_add(1);
-            if file.take(limit).read_to_end(&mut bytes).is_err() {
-                continue;
-            }
-            let parse_res = (|| -> Result<PackManifest> {
-                if bytes.len() > MAX_MANIFEST_BYTES {
-                    bail!(
-                        "manifest.json is {} bytes, exceeding the {} byte limit",
-                        bytes.len(),
-                        MAX_MANIFEST_BYTES
-                    );
-                }
-                let mut manifest: PackManifest =
-                    serde_json::from_slice(&bytes).context("parse pack manifest.json")?;
-                // Avoid recursively walking pack asset folders when targets are
-                // already explicit or fully determined from manifest blocks.
-                let needs_discovery = manifest.targets.is_empty()
-                    && manifest.manifest_version == PACK_MANIFEST_VERSION_V2
-                    && manifest.seed.is_none()
-                    && !(manifest.desktop.is_some() && manifest.bigpicture.is_some());
-                let discovered = if needs_discovery {
-                    DiscoveredAssets::discover_dir(&dir).ok()
-                } else {
-                    None
-                };
-                manifest.apply_profile_defaults(
-                    ValidationProfile::HubStrict,
-                    Some(dir_name),
-                    discovered.as_ref(),
+        if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
+            return None;
+        }
+        let Ok(file) = std::fs::File::open(&manifest_path) else {
+            return None;
+        };
+        let mut bytes = Vec::new();
+        let limit = (MAX_MANIFEST_BYTES as u64).saturating_add(1);
+        if file.take(limit).read_to_end(&mut bytes).is_err() {
+            return None;
+        }
+        let parse_res = (|| -> Result<PackManifest> {
+            if bytes.len() > MAX_MANIFEST_BYTES {
+                bail!(
+                    "manifest.json is {} bytes, exceeding the {} byte limit",
+                    bytes.len(),
+                    MAX_MANIFEST_BYTES
                 );
-                manifest.validate_for_profile(ValidationProfile::HubStrict)?;
-                Ok(manifest)
-            })();
-            match parse_res {
-                Ok(manifest) if manifest.id == dir_name => {
-                    packs.push(InstalledPack { manifest, dir });
-                }
-                Ok(manifest) => tracing::warn!(
+            }
+            let mut manifest: PackManifest =
+                serde_json::from_slice(&bytes).context("parse pack manifest.json")?;
+            // Avoid recursively walking pack asset folders when targets are
+            // already explicit or fully determined from manifest blocks.
+            let needs_discovery = manifest.targets.is_empty()
+                && manifest.manifest_version == PACK_MANIFEST_VERSION_V2
+                && manifest.seed.is_none()
+                && !(manifest.desktop.is_some() && manifest.bigpicture.is_some());
+            let discovered = if needs_discovery {
+                DiscoveredAssets::discover_dir(&dir).ok()
+            } else {
+                None
+            };
+            manifest.apply_profile_defaults(
+                ValidationProfile::HubStrict,
+                Some(dir_name),
+                discovered.as_ref(),
+            );
+            manifest.validate_for_profile(ValidationProfile::HubStrict)?;
+            Ok(manifest)
+        })();
+        match parse_res {
+            Ok(manifest) if manifest.id == dir_name => Some(InstalledPack { manifest, dir }),
+            Ok(manifest) => {
+                tracing::warn!(
                     "ignoring pack in {} because manifest id `{}` does not match directory name `{dir_name}`",
                     dir.display(),
                     manifest.id
-                ),
-                Err(e) => tracing::warn!(
+                );
+                None
+            }
+            Err(e) => {
+                tracing::warn!(
                     "ignoring invalid pack manifest {}: {e:#}",
                     manifest_path.display()
-                ),
+                );
+                None
             }
         }
-        packs.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
-        packs
     }
 
     /// Remove an installed pack by ID, running immediate zero-fade-out teardown
@@ -626,6 +640,18 @@ mod tests {
         let listed = svc.list_installed();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.id, "community.good");
+        assert_eq!(svc.get_installed("community.good").as_ref(), listed.first());
+        for id in [
+            "../outside/community.linked",
+            "community.linked",
+            "wrong.dir",
+            "community.spoofed",
+            ".staging-community.good-uuid",
+            "/abs",
+            "",
+        ] {
+            assert!(svc.get_installed(id).is_none(), "{id}");
+        }
     }
 
     #[test]
@@ -651,5 +677,9 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.id, "community.deck-sounds");
         assert_eq!(listed[0].manifest.targets, vec![PackTarget::Bigpicture]);
+        assert_eq!(
+            svc.get_installed("community.deck-sounds").as_ref(),
+            listed.first()
+        );
     }
 }

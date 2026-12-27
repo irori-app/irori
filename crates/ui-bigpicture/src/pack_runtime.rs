@@ -5,7 +5,7 @@
 
 mod ui;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -18,7 +18,7 @@ use irori_ui::gamepad::GamepadInput;
 use irori_ui::hooks::AddonBpShelf;
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::pack_theme::{LoadedDesktopPack, active_pack_revision, load_installed_pack};
+use irori_ui::pack_theme::{LoadedDesktopPack, active_pack_revision};
 
 use crate::colors::Colors;
 pub use crate::editor_draft;
@@ -496,32 +496,6 @@ pub fn cycle_pack_slot(ids: &[String], current: Option<&str>, delta: isize) -> O
     next.checked_sub(1).and_then(|i| ids.get(i).cloned())
 }
 
-async fn list_pack_dir_ids(packs_root: &Path) -> Vec<String> {
-    let Ok(meta) = tokio::fs::symlink_metadata(packs_root).await else {
-        return Vec::new();
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return Vec::new();
-    }
-    let Ok(mut entries) = tokio::fs::read_dir(packs_root).await else {
-        return Vec::new();
-    };
-    let mut ids = Vec::new();
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let Ok(m) = tokio::fs::symlink_metadata(entry.path()).await else {
-            continue;
-        };
-        if !m.file_type().is_symlink()
-            && m.file_type().is_dir()
-            && let Some(name) = entry.file_name().to_str().filter(|n| !n.starts_with('.'))
-        {
-            ids.push(name.to_owned());
-        }
-    }
-    ids.sort();
-    ids
-}
-
 /// Load installed packs, Big Picture manifest, validated `GlyphPackCache`,
 /// `PackSoundSource`, and `PackAmbientTrack` completely off the GPUI UI thread.
 pub async fn load_bp_pack_assets(
@@ -530,7 +504,6 @@ pub async fn load_bp_pack_assets(
     slots: PackSlotsPrefs,
     backend: Backend,
 ) -> anyhow::Result<LoadedBpAssets> {
-    let dir_ids = list_pack_dir_ids(&packs_root).await;
     let (bp_id, glyph_id, sound_id) = (
         slots.effective_bigpicture_pack().map(str::to_owned),
         slots.effective_glyph_pack().map(str::to_owned),
@@ -538,10 +511,10 @@ pub async fn load_bp_pack_assets(
     );
     let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
         .spawn_blocking(move || {
-            let loaded: Vec<LoadedDesktopPack> = dir_ids
-                .iter()
-                .filter_map(|id| load_installed_pack(&packs_root, id))
-                .collect();
+            // One sorted inventory for both the chooser and all three slots.
+            // Resolving each directory through the desktop loader used to
+            // re-read every other manifest for every ID.
+            let loaded = irori_packs::PacksService::new(packs_root).list_installed();
             let installed = loaded
                 .iter()
                 .map(|p| InstalledPackSummary {
@@ -550,8 +523,17 @@ pub async fn load_bp_pack_assets(
                     dir: p.dir.clone(),
                 })
                 .collect();
-            let find = |id: &str| loaded.iter().find(|p| p.manifest.id == id);
-            let bp_pack = bp_id.as_deref().and_then(find).cloned();
+            let find = |id: &str| {
+                loaded
+                    .binary_search_by(|p| p.manifest.id.as_str().cmp(id))
+                    .ok()
+                    .map(|i| &loaded[i])
+            };
+            let bp_pack = bp_id
+                .as_deref()
+                .and_then(find)
+                .cloned()
+                .map(irori_ui::pack_theme::load_pack_assets);
             let glyph_target = glyph_id
                 .as_deref()
                 .and_then(find)
