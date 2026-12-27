@@ -4,31 +4,79 @@
 //! Custom Store Adapters.
 //!
 //! Public seam:
-//! - [`init`] registers the scoped `settings.` translation catalogs.
+//! - [`init`] registers the scoped `settings.`, `manage.`, `shell.`, and
+//!   `bigpicture.` translation catalogs.
 //! - [`addons_view`] builds an embedded `AnyView` for `SettingsView`.
+//! - [`hooks`] builds the [`irori_ui::hooks::AddonsHooks`] bundle installed by
+//!   `crates/irori`.
 //! - [`open_addon_modal`] handles validated `irori://addon/<id>` deep links.
 //! - [`open_ext_dev_modal`] handles `--ext-dev <dir>` ephemeral session consent.
 
 pub mod addon_modal;
+pub mod catalog;
 pub mod consent_modal;
+pub mod diagnostics;
+pub mod ext_collections;
 pub mod model;
 pub mod ops;
+pub mod slot_host;
+pub mod slots_prefs;
+pub mod state;
+pub mod trial_bar;
 pub mod view;
 
 use std::path::PathBuf;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 
 use gpui_kit::{AnyView, App, AppContext as _, Window};
+use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
 pub use view::AddonsView;
 
-/// Register the `settings.` translations used by the Addons feature.
+/// Register the `settings.`, `manage.`, `shell.`, and `bigpicture.`
+/// translations used by the Addons feature.
 pub fn init(_cx: &mut App) {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+        for prefix in ["settings.", "manage.", "shell.", "bigpicture."] {
+            irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
+        }
     });
+}
+
+/// Build the [`AddonsHooks`] bundle wired into [`irori_ui::hooks::Hooks`] by
+/// `crates/irori`.
+pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
+    let apply_for_settings = pack_apply.clone();
+    let apply_for_manage = pack_apply.clone();
+    let apply_for_trial = pack_apply.clone();
+    let apply_for_bp = pack_apply.clone();
+
+    AddonsHooks {
+        packs_settings_panel: Some(Arc::new(move |window, cx| {
+            init(cx);
+            slots_prefs::packs_settings_panel_view(apply_for_settings.clone(), window, cx)
+        })),
+        extensions_manage_tab: Some(Arc::new(move |window, cx| {
+            init(cx);
+            catalog::extensions_manage_tab_handle(apply_for_manage.clone(), window, cx)
+        })),
+        trial_bar_view: Some(Arc::new(move |window, cx| {
+            init(cx);
+            trial_bar::trial_bar_view(apply_for_trial.clone(), window, cx)
+        })),
+        game_card_badges: Some(Arc::new(slot_host::game_card_badges)),
+        sidebar_pages: Some(Arc::new(slot_host::sidebar_pages)),
+        bp_extension_shelves: Some(Arc::new(slot_host::bp_extension_shelves)),
+        bp_packs_panel: Some(Arc::new(move |window, cx| {
+            init(cx);
+            slots_prefs::bp_packs_panel_view(apply_for_bp.clone(), window, cx)
+        })),
+        ensure_ext_collections: Some(Arc::new(ext_collections::ensure)),
+        ext_collections_with_rev: Some(Arc::new(ext_collections::current_with_rev)),
+        pack_apply,
+    }
 }
 
 /// Build the embedded unified Addons view for [`irori_ui::hooks::Hooks`].

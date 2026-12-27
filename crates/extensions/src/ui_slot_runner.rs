@@ -21,7 +21,7 @@ use crate::ext_host::{
     CallCancelledError, DEFAULT_SLOT_ID, ExtHostManager, ExtensionManifest, WorkerKey,
 };
 use crate::ui_slot::{
-    GamePageSlotPayload, UiActionOutcome, UiActionPayload, UiSlotKind, UiSlotNode,
+    GamePageSlotPayload, MAX_TEXT_CHARS, UiActionOutcome, UiActionPayload, UiSlotKind, UiSlotNode,
     validate_action_outcome, validate_slot_tree,
 };
 
@@ -246,12 +246,14 @@ pub fn discover_ui_slot_extensions(
     targets
 }
 
-/// Resolve all enabled, consent-verified `game_page_section` extension slots
-/// concurrently off the UI thread.
-pub async fn fetch_game_page_sections(
+/// Resolve all enabled, consent-verified extension slots of `slot` concurrently
+/// off the UI thread, enforcing consent verification, per-slot timeout,
+/// cancellation, and strict [`validate_slot_tree`] validation.
+pub async fn load_slots_for_kind(
     ext_host: Arc<ExtHostManager>,
     enabled_ids: Vec<String>,
-    payload: GamePageSlotPayload,
+    slot: UiSlotKind,
+    payload: Value,
     cancel: CancellationToken,
 ) -> Vec<RenderedSlotSection> {
     if cancel.is_cancelled() || !has_potential_ui_slot_extensions(&ext_host, &enabled_ids) {
@@ -260,13 +262,16 @@ pub async fn fetch_game_page_sections(
 
     let discover_host = Arc::clone(&ext_host);
     let targets = match tokio::task::spawn_blocking(move || {
-        discover_ui_slot_extensions(&discover_host, &enabled_ids, UiSlotKind::GamePageSection)
+        discover_ui_slot_extensions(&discover_host, &enabled_ids, slot)
     })
     .await
     {
         Ok(list) => list,
         Err(err) => {
-            tracing::warn!("UI slot extension discovery task failed: {err}");
+            tracing::warn!(
+                slot = slot.as_str(),
+                "UI slot extension discovery task failed: {err}"
+            );
             return Vec::new();
         }
     };
@@ -275,21 +280,14 @@ pub async fn fetch_game_page_sections(
         return Vec::new();
     }
 
-    let payload_val = match serde_json::to_value(&payload) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!("failed to serialize game_page_section payload: {err}");
-            return Vec::new();
-        }
-    };
-
     let mut set = tokio::task::JoinSet::new();
     for (idx, target) in targets.into_iter().enumerate() {
         let host = Arc::clone(&ext_host);
-        let payload_clone = payload_val.clone();
+        let payload_clone = payload.clone();
         let cancel_clone = cancel.clone();
         set.spawn(async move {
-            let section = invoke_single_section(&host, &target, payload_clone, cancel_clone).await;
+            let section =
+                invoke_single_slot(&host, &target, slot, payload_clone, cancel_clone).await;
             (idx, section)
         });
     }
@@ -299,26 +297,141 @@ pub async fn fetch_game_page_sections(
         match res {
             Ok((idx, Some(section))) => indexed.push((idx, section)),
             Ok((_, None)) => {}
-            Err(err) => tracing::warn!("game_page_section task panicked or aborted: {err}"),
+            Err(err) => tracing::warn!(
+                slot = slot.as_str(),
+                "UI slot task panicked or aborted: {err}"
+            ),
         }
     }
     indexed.sort_by_key(|(idx, _)| *idx);
     indexed.into_iter().map(|(_, s)| s).collect()
 }
 
-async fn invoke_single_section(
+/// Resolve all enabled, consent-verified `game_page_section` extension slots
+/// concurrently off the UI thread.
+pub async fn fetch_game_page_sections(
+    ext_host: Arc<ExtHostManager>,
+    enabled_ids: Vec<String>,
+    payload: GamePageSlotPayload,
+    cancel: CancellationToken,
+) -> Vec<RenderedSlotSection> {
+    let payload_val = match serde_json::to_value(&payload) {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!("failed to serialize game_page_section payload: {err}");
+            return Vec::new();
+        }
+    };
+    load_slots_for_kind(
+        ext_host,
+        enabled_ids,
+        UiSlotKind::GamePageSection,
+        payload_val,
+        cancel,
+    )
+    .await
+}
+
+/// Resolve all enabled, consent-verified `game_card_badge` extension slots for
+/// a library game concurrently off the UI thread.
+pub async fn load_badge_slots(
+    ext_host: Arc<ExtHostManager>,
+    enabled_ids: Vec<String>,
+    runner: &str,
+    app_name: &str,
+    title: &str,
+    cancel: CancellationToken,
+) -> Vec<RenderedSlotSection> {
+    let payload = serde_json::json!({
+        "slot": UiSlotKind::GameCardBadge,
+        "runner": runner,
+        "app_name": app_name,
+        "title": title,
+        "os": current_os_name(),
+    });
+    load_slots_for_kind(
+        ext_host,
+        enabled_ids,
+        UiSlotKind::GameCardBadge,
+        payload,
+        cancel,
+    )
+    .await
+}
+
+/// Resolve all enabled, consent-verified `sidebar_page` extension slots
+/// concurrently off the UI thread.
+pub async fn load_sidebar_page_slots(
+    ext_host: Arc<ExtHostManager>,
+    enabled_ids: Vec<String>,
+    cancel: CancellationToken,
+) -> Vec<RenderedSlotSection> {
+    let payload = serde_json::json!({
+        "slot": UiSlotKind::SidebarPage,
+        "os": current_os_name(),
+    });
+    load_slots_for_kind(
+        ext_host,
+        enabled_ids,
+        UiSlotKind::SidebarPage,
+        payload,
+        cancel,
+    )
+    .await
+}
+
+/// Resolve all enabled, consent-verified `bigpicture_shelf` extension slots
+/// concurrently off the UI thread.
+pub async fn load_bigpicture_shelf_slots(
+    ext_host: Arc<ExtHostManager>,
+    enabled_ids: Vec<String>,
+    cancel: CancellationToken,
+) -> Vec<RenderedSlotSection> {
+    let payload = serde_json::json!({
+        "slot": UiSlotKind::BigpictureShelf,
+        "os": current_os_name(),
+    });
+    load_slots_for_kind(
+        ext_host,
+        enabled_ids,
+        UiSlotKind::BigpictureShelf,
+        payload,
+        cancel,
+    )
+    .await
+}
+
+fn sanitize_single_line_title(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(MAX_TEXT_CHARS).collect())
+}
+
+async fn invoke_single_slot(
     ext_host: &ExtHostManager,
     target: &DiscoveredSlotExtension,
+    slot: UiSlotKind,
     payload: Value,
     cancel: CancellationToken,
 ) -> Option<RenderedSlotSection> {
+    let slot_name = slot.as_str();
     let key = WorkerKey::default_slot(&target.ext_id);
     let raw = match ext_host
         .invoke_hook_for_slot(
             &key,
             "ui.slot",
             payload,
-            Some(UiSlotKind::GamePageSection.as_str()),
+            Some(slot_name),
             Some(GAME_PAGE_SLOT_TIMEOUT_MS),
             cancel,
         )
@@ -329,12 +442,14 @@ async fn invoke_single_section(
             if CallCancelledError::is_in(&err) {
                 tracing::debug!(
                     ext_id = target.ext_id,
-                    "cancelled game_page_section ui.slot invocation"
+                    slot = slot_name,
+                    "cancelled ui.slot invocation"
                 );
             } else {
                 tracing::warn!(
                     ext_id = target.ext_id,
-                    "game_page_section ui.slot failed: {err:#}"
+                    slot = slot_name,
+                    "ui.slot invocation failed: {err:#}"
                 );
             }
             return None;
@@ -345,29 +460,86 @@ async fn invoke_single_section(
         return None;
     }
 
-    let node: UiSlotNode = match serde_json::from_value(raw) {
+    let (title_override, node_value) = match raw {
+        Value::Object(mut map) if map.contains_key("root") => {
+            let title = map
+                .remove("title")
+                .and_then(|v| v.as_str().and_then(sanitize_single_line_title));
+            let root = map.remove("root")?;
+            (title, root)
+        }
+        other => (None, other),
+    };
+
+    let node: UiSlotNode = match serde_json::from_value(node_value) {
         Ok(n) => n,
         Err(err) => {
             tracing::warn!(
                 ext_id = target.ext_id,
-                "invalid game_page_section JSON node: {err}"
+                slot = slot_name,
+                "invalid ui.slot JSON node: {err}"
             );
             return None;
         }
     };
-    if let Err(err) = validate_slot_tree(UiSlotKind::GamePageSection, &node) {
+    if let Err(err) = validate_slot_tree(slot, &node) {
         tracing::warn!(
             ext_id = target.ext_id,
-            "rejected unsafe game_page_section tree: {err:#}"
+            slot = slot_name,
+            "rejected unsafe ui.slot tree: {err:#}"
         );
         return None;
     }
 
     Some(RenderedSlotSection {
         ext_id: target.ext_id.clone(),
-        ext_name: target.ext_name.clone(),
+        ext_name: title_override.unwrap_or_else(|| target.ext_name.clone()),
         node,
     })
+}
+
+/// Dispatch an interactive `ui.action` click to `ext_id` for `slot` with
+/// bounded timeout and strict outcome validation.
+pub async fn invoke_slot_action(
+    ext_host: Arc<ExtHostManager>,
+    ext_id: String,
+    slot: UiSlotKind,
+    params: Value,
+    cancel: CancellationToken,
+) -> Result<UiActionOutcome> {
+    if cancel.is_cancelled() {
+        return Err(CallCancelledError.into());
+    }
+    if ext_host.is_suppressed() {
+        bail!("extensions are suppressed in safe mode");
+    }
+    let key = WorkerKey::default_slot(&ext_id);
+    let raw = match ext_host
+        .invoke_hook_for_slot(
+            &key,
+            "ui.action",
+            params,
+            Some(slot.as_str()),
+            Some(UI_ACTION_TIMEOUT_MS),
+            cancel,
+        )
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            if !CallCancelledError::is_in(&err) {
+                tracing::warn!(ext_id, slot = slot.as_str(), "ui.action failed: {err:#}");
+            }
+            return Err(err);
+        }
+    };
+    if raw.is_null() {
+        return Ok(UiActionOutcome::default());
+    }
+    let outcome: UiActionOutcome =
+        serde_json::from_value(raw).context("parse ui.action outcome")?;
+    validate_action_outcome(slot, &outcome)?;
+    Ok(outcome)
 }
 
 /// Dispatch an interactive `ui.action` click to `ext_id` with bounded timeout
@@ -378,40 +550,9 @@ pub async fn invoke_game_page_action(
     payload: UiActionPayload,
     cancel: CancellationToken,
 ) -> Result<UiActionOutcome> {
-    if cancel.is_cancelled() {
-        return Err(CallCancelledError.into());
-    }
-    if ext_host.is_suppressed() {
-        bail!("extensions are suppressed in safe mode");
-    }
-    let key = WorkerKey::default_slot(&ext_id);
+    let slot = payload.slot;
     let params = serde_json::to_value(&payload).context("serialize ui.action payload")?;
-    let raw = match ext_host
-        .invoke_hook_for_slot(
-            &key,
-            "ui.action",
-            params,
-            Some(payload.slot.as_str()),
-            Some(UI_ACTION_TIMEOUT_MS),
-            cancel,
-        )
-        .await
-    {
-        Ok(val) => val,
-        Err(err) => {
-            if !CallCancelledError::is_in(&err) {
-                tracing::warn!(ext_id, "game_page_section ui.action failed: {err:#}");
-            }
-            return Err(err);
-        }
-    };
-    if raw.is_null() {
-        return Ok(UiActionOutcome::default());
-    }
-    let outcome: UiActionOutcome =
-        serde_json::from_value(raw).context("parse ui.action outcome")?;
-    validate_action_outcome(payload.slot, &outcome)?;
-    Ok(outcome)
+    invoke_slot_action(ext_host, ext_id, slot, params, cancel).await
 }
 
 #[cfg(test)]

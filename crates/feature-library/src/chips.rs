@@ -773,6 +773,7 @@ pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
         FilterChipKind::Categories => {
             filter.categories.clear();
             filter.smart_categories.clear();
+            filter.ext_collections.clear();
         }
         FilterChipKind::ExcludedCategories => {
             filter.excluded_categories.clear();

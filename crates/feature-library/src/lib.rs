@@ -28,6 +28,7 @@ mod chips;
 mod commands;
 mod compat_badges;
 mod dialogs;
+mod ext_collections;
 mod filter;
 mod filters_panel;
 pub mod format;

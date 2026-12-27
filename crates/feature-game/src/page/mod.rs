@@ -60,7 +60,9 @@ use gpui_kit::{
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
 use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
-use irori_ui::components::{ArtBackdrop, BackdropInk, EmptyState};
+use irori_ui::components::{
+    ArtBackdrop, BackdropInk, EmptyState, hero_seam_fade, prefetch_hero_art,
+};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
 use irori_ui::{Route, backend, models, navigate};
@@ -316,10 +318,33 @@ impl Focusable for GamePage {
 
 mod lookup;
 use lookup::{lookup_game, steam_link_of};
+/// Resolve the blurred backdrop art URL for Full Game Page, Drawer, or Focus
+/// mode. Full Game Page and Drawer unify on `game.hero_art()` while Focus
+/// preserves [`irori_ui::components::library_backdrop_url`].
+pub(crate) fn page_backdrop_art(
+    panel: Option<GamePanel>,
+    game: &GameInfo,
+    ui: &irori_core::settings::UiPrefs,
+    cx: &App,
+) -> Option<String> {
+    if irori_ui::theme::reduce_transparency(cx) {
+        return None;
+    }
+    match panel {
+        None => game.hero_art().map(str::to_owned),
+        Some(GamePanel::Drawer) => (!ui.library_info_panel_solid)
+            .then(|| game.hero_art().map(str::to_owned))
+            .flatten(),
+        Some(GamePanel::Focus) => (!ui.library_info_panel_solid)
+            .then(|| irori_ui::components::library_backdrop_url(ui, Some(game), cx))
+            .flatten(),
+    }
+}
+
 impl GamePage {
     /// Create the page for `id` and start loading its data.
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(id, None, window, cx)
+        Self::build(id, None, None, window, cx)
     }
 
     /// The page for `id` inside the library (`GamePanel::Focus` draws no backdrop).
@@ -329,12 +354,26 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::build(id, Some(panel), window, cx)
+        Self::build(id, Some(panel), None, window, cx)
+    }
+
+    /// Like [`Self::embedded`], reusing a shared bounded [`LruImageCache`] so
+    /// switching games in the drawer or Focus view stays warm on repeat views
+    /// without duplicating the decoded-image budget.
+    pub fn embedded_with_cache(
+        id: GameId,
+        panel: GamePanel,
+        image_cache: Option<Entity<LruImageCache>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(id, Some(panel), image_cache, window, cx)
     }
 
     fn build(
         id: GameId,
         panel: Option<GamePanel>,
+        shared_cache: Option<Entity<LruImageCache>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -408,6 +447,11 @@ impl GamePage {
         } else {
             None
         };
+        let image_cache = shared_cache
+            .unwrap_or_else(|| LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx));
+        if panel == Some(GamePanel::Drawer) {
+            prefetch_hero_art(game.as_ref(), drawer::HERO_WIDTH, &image_cache, cx);
+        }
         let mut this = Self {
             id,
             panel,
@@ -454,7 +498,7 @@ impl GamePage {
             pending_tab,
             tab_chosen: false,
             pending: HashSet::new(),
-            image_cache: LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
+            image_cache,
             was_installed,
             was_playing: false,
             was_preparing: false,
@@ -927,36 +971,29 @@ impl Render for GamePage {
                     ),
             );
         };
-        // Not the banner's art, so the banner stands out from the blur.
+        let reduce_t = irori_ui::theme::reduce_transparency(cx);
+        let ui_prefs = models(cx).settings.read(cx).app.ui.clone();
+        let art = page_backdrop_art(self.panel, &game, &ui_prefs, cx);
+        self.ink = match self.panel {
+            Some(GamePanel::Focus) => BackdropInk::of_library(&ui_prefs, art.as_deref(), cx),
+            _ => BackdropInk::of_panel_backed(art.as_deref(), cx),
+        };
         if self.panel == Some(GamePanel::Drawer) {
-            let hide = irori_ui::theme::reduce_transparency(cx)
-                || models(cx).settings.read(cx).app.ui.library_info_panel_solid;
-            let art = (!hide).then(|| game.backdrop_art()).flatten();
-            self.ink = BackdropInk::of_panel_backed(art, cx);
-            let backdrop = art.map(|a| self.backdrop(Some(a.to_owned()), 0.90).radius(rems(0.85)));
+            let opaque_empty = art.is_none()
+                && (reduce_t
+                    || ui_prefs.library_info_panel_solid
+                    || !irori_ui::glass::current(cx).is_translucent());
+            let backdrop = art.map(|a| self.backdrop(Some(a), 0.90).radius(rems(0.85)).no_fade());
             return base
                 .relative()
+                .when(opaque_empty, |d| d.bg(cx.theme().background))
                 .children(backdrop)
                 .child(self.render_drawer(&game, window, cx));
         }
-        // The full page can use a screenshot; Focus follows `library_background`.
-        let focus_ui = (self.panel == Some(GamePanel::Focus))
-            .then(|| models(cx).settings.read(cx).app.ui.clone());
-        let art = match self.panel {
-            None => screenshots::backdrop_art(&game, self.screenshots_slice()).map(str::to_owned),
-            Some(GamePanel::Focus) => focus_ui
-                .as_ref()
-                .filter(|ui| !ui.library_info_panel_solid)
-                .and_then(|ui| irori_ui::components::library_backdrop_url(ui, Some(&game), cx)),
-            Some(_) => game.backdrop_art().map(str::to_owned),
-        };
-        let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        let ink_art = (!reduce_t).then_some(art.as_deref()).flatten();
-        self.ink = match focus_ui.as_ref() {
-            Some(ui) => BackdropInk::of_library(ui, ink_art, cx),
-            None => BackdropInk::of_panel_backed(ink_art, cx),
-        };
-        let backdrop = (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art, 0.95));
+        let backdrop =
+            (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art.clone(), 0.95));
+        let seam_fade = (game.hero_art().is_some() && art.is_some())
+            .then(|| hero_seam_fade(4.5, cx.theme().background));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();
@@ -1006,7 +1043,13 @@ impl Render for GamePage {
                                     .size_full(),
                                 ),
                             )
-                            .child(body),
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .children(seam_fade)
+                                    .child(div().relative().w_full().child(body)),
+                            ),
                     ),
             )
             .vertical_scrollbar(&self.scroll)

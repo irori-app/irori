@@ -48,6 +48,16 @@ impl BigPictureView {
         if let Some(intro) = self.intro.take() {
             intro.cleanup(cx);
         }
+        self.packs.bp_packs_panel = None;
+        self.packs.bp_trial_bar = None;
+        let report = self.packs.pack_ambient.stop_immediate();
+        tracing::debug!(
+            generation = report.generation,
+            "stopped pack ambient on release"
+        );
+        if self.look.pack.as_ref().is_some_and(|p| p.is_trial) {
+            self.packs.teardown(cx);
+        }
         super::restore_minimized_on_blur(cx);
     }
 

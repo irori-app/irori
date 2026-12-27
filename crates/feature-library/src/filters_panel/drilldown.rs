@@ -25,7 +25,9 @@ use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
 use super::FilterModel;
-use super::drilldown_rows::{developer_rows, exo_collection_rows, release_year_rows, system_rows};
+use super::drilldown_rows::{
+    developer_rows, exo_collection_rows, ext_collection_rows, release_year_rows, system_rows,
+};
 use super::widgets::{active_accent, scroll_box};
 use crate::dialogs::collection::POPULAR_TAGS;
 use crate::filter::{CategoryFilter, ReleaseWindow, ViewFilter};
@@ -332,6 +334,8 @@ fn collection_rows(
             on_click: toggle_category(model.clone(), key),
         });
     }
+
+    rows.extend(ext_collection_rows(f, snapshot, query_lower, model, cx));
 
     let uncat_label = t("library.filter.uncategorized");
     if matches_query(&uncat_label, query_lower) {

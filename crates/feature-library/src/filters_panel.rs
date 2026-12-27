@@ -204,6 +204,16 @@ fn filters_body_height(
 impl FiltersPanel {
     pub fn new(model: Entity<FilterModel>, cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
+        let ext_collections = crate::ext_collections::ensure(cx);
+        let mut observe = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe(&m.library, |_, _, cx| cx.notify()),
+            cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+        ];
+        if let Some(ext) = ext_collections {
+            observe.push(cx.observe(&ext, |_, _, cx| cx.notify()));
+        }
         Self {
             stores_with_games: Default::default(),
             systems: Default::default(),
@@ -215,12 +225,7 @@ impl FiltersPanel {
             active_tab: FiltersTab::Filters,
             active_facet: None,
             has_missing: false,
-            _observe: vec![
-                cx.observe(&model, |_, _, cx| cx.notify()),
-                cx.observe(&m.library, |_, _, cx| cx.notify()),
-                cx.observe(&m.accounts, |_, _, cx| cx.notify()),
-                cx.observe(&m.settings, |_, _, cx| cx.notify()),
-            ],
+            _observe: observe,
             model,
         }
     }
@@ -578,6 +583,7 @@ impl FiltersPanel {
                 .is_empty();
             let cols = !user.smart_categories.is_empty()
                 || !user.categories.is_empty()
+                || !crate::ext_collections::current(cx).is_empty()
                 || f.has_categories();
             (systems, devs, years, cols)
         };

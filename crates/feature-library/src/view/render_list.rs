@@ -747,7 +747,8 @@ impl LibraryView {
                                         el.child(
                                             Icon::new(IconName::Star).xsmall().text_color(muted),
                                         )
-                                    }),
+                                    })
+                                    .children(super::tile_overlays::list_ext_badges(&id, cx)),
                             )
                             .when(state.hidden, |el| {
                                 el.child(

@@ -8,6 +8,7 @@ use gpui_kit::{App, Global};
 
 pub mod components;
 pub mod controller_hint;
+pub mod ext_collections;
 pub mod focus_zones;
 pub mod middle_scroll;
 pub mod motion;

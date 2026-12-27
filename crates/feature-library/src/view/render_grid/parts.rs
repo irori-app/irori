@@ -29,6 +29,7 @@ pub(super) struct TileFooterBadges {
     pub(super) foot_tags: Option<AnyElement>,
     pub(super) compat_badge: Option<crate::compat_badges::CompatBadge>,
     pub(super) playtime_text: Option<String>,
+    pub(super) ext_badges: Vec<AnyElement>,
     pub(super) width_rem: f32,
 }
 
@@ -193,17 +194,18 @@ pub(super) fn render_tile_footer_badges(
         foot_tags,
         compat_badge,
         playtime_text,
+        ext_badges,
         width_rem,
     } = badges;
     let cover_compat = compat_badge.filter(|b| b.tier.is_some());
     let has_foot_row = cover_compat.is_some() || playtime_text.is_some();
-    if top_tags.is_none() && foot_tags.is_none() && !has_foot_row {
+    if top_tags.is_none() && foot_tags.is_none() && !has_foot_row && ext_badges.is_empty() {
         return None;
     }
     let fg = cx.theme().foreground;
     let compact_compat = cover_compat.is_some() && playtime_text.is_some() && width_rem < 10.5;
 
-    let foot_block = (foot_tags.is_some() || has_foot_row).then(|| {
+    let foot_block = (foot_tags.is_some() || has_foot_row || !ext_badges.is_empty()).then(|| {
         let mut col = v_flex()
             .absolute()
             .bottom_2()
@@ -211,6 +213,23 @@ pub(super) fn render_tile_footer_badges(
             .right_2()
             .gap_1()
             .children(foot_tags);
+        if !ext_badges.is_empty() {
+            let ext_key = key.clone();
+            col =
+                col.child(
+                    h_flex()
+                        .debug_selector(move || format!("tile-ext-badges:{ext_key}"))
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .items_center()
+                        .gap_1()
+                        .flex_wrap()
+                        .children(ext_badges.into_iter().map(|badge| {
+                            div().flex_shrink_0().rounded_full().bg(scrim).child(badge)
+                        })),
+                );
+        }
         if has_foot_row {
             let compat_el = cover_compat.map(|badge| {
                 crate::compat_badges::render_cover_pill_sized(badge, scrim, compact_compat, cx)

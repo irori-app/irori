@@ -1,5 +1,6 @@
 //! Candidate detail and artwork resolution for [`super::MetadataFetcher`].
 
+use irori_core::process::CancellationToken;
 use irori_extras::igdb::ImageSize;
 use irori_extras::libretro_thumbs;
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame};
@@ -194,6 +195,140 @@ async fn enrich_description_from_wikipedia(b: &Backend, bundle: &mut ResolvedBun
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct ExtensionMetadataPatch {
+    pub ext_id: String,
+    pub summary: Option<String>,
+    pub genres: Vec<String>,
+    pub tags: Vec<String>,
+    pub release_date: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+}
+
+/// Merge sanitized extension metadata into `bundle`, filling ONLY missing or
+/// empty fields and tagging `bundle.source_label` with `patch.ext_id` when at
+/// least one field is supplied. Never overwrites existing fields.
+pub(super) fn merge_extension_metadata_into_bundle(
+    bundle: &mut ResolvedBundle,
+    patch: ExtensionMetadataPatch,
+) -> bool {
+    let mut filled = false;
+    if bundle
+        .description
+        .as_deref()
+        .is_none_or(|d| d.trim().is_empty())
+        && let Some(summary) = patch
+            .summary
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    {
+        bundle.description = Some(summary);
+        filled = true;
+    }
+    if bundle
+        .developer
+        .as_deref()
+        .is_none_or(|d| d.trim().is_empty())
+        && let Some(dev) = patch
+            .developer
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    {
+        bundle.developer = Some(dev);
+        filled = true;
+    }
+    if bundle
+        .publisher
+        .as_deref()
+        .is_none_or(|p| p.trim().is_empty())
+        && let Some(pub_name) = patch
+            .publisher
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    {
+        bundle.publisher = Some(pub_name);
+        filled = true;
+    }
+    if bundle.genres.is_empty() && !patch.genres.is_empty() {
+        bundle.genres = patch.genres;
+        filled = true;
+    }
+    if bundle.themes.is_empty() && !patch.tags.is_empty() {
+        bundle.themes = patch.tags;
+        filled = true;
+    }
+    if bundle
+        .release_date
+        .as_deref()
+        .is_none_or(|r| r.trim().is_empty())
+        && let Some(date) = patch
+            .release_date
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    {
+        if bundle.year.is_none() {
+            bundle.year = parse_year(Some(&date));
+        }
+        bundle.release_date = Some(date);
+        filled = true;
+    }
+    let ext_id = patch.ext_id.trim();
+    if filled && !ext_id.is_empty() {
+        if bundle.source_label.trim().is_empty() {
+            bundle.source_label = ext_id.to_owned();
+        } else if !bundle.source_label.contains(ext_id) {
+            bundle.source_label.push_str(" + ");
+            bundle.source_label.push_str(ext_id);
+        }
+    }
+    filled
+}
+
+async fn enrich_bundle_from_extensions(b: &Backend, bundle: &mut ResolvedBundle, emulated: bool) {
+    if b.ext_host.is_suppressed() || bundle.title.trim().is_empty() {
+        return;
+    }
+    let runner = if emulated {
+        "emulation"
+    } else if bundle.steam_app_id.is_some() {
+        "steam"
+    } else {
+        "sideload"
+    };
+    let app_name = bundle
+        .steam_app_id
+        .map(|id| id.to_string())
+        .unwrap_or_default();
+    let year = bundle
+        .year
+        .or_else(|| parse_year(bundle.release_date.as_deref()));
+    let results = b
+        .ext_host
+        .resolve_metadata_for(
+            runner,
+            &app_name,
+            &bundle.title,
+            year,
+            CancellationToken::new(),
+        )
+        .await;
+    for res in results {
+        merge_extension_metadata_into_bundle(
+            bundle,
+            ExtensionMetadataPatch {
+                ext_id: res.ext_id,
+                summary: res.summary,
+                genres: res.genres,
+                tags: res.tags,
+                release_date: res.release_date,
+                developer: res.developer,
+                publisher: res.publisher,
+            },
+        );
+    }
+}
+
 pub(super) async fn resolve_candidate(
     b: Backend,
     candidate: Candidate,
@@ -230,6 +365,7 @@ pub(super) async fn resolve_candidate(
     if source != FetchSource::Vndb && source != FetchSource::Wikipedia {
         Box::pin(enrich_description_from_wikipedia(&b, &mut bundle)).await;
     }
+    Box::pin(enrich_bundle_from_extensions(&b, &mut bundle, emulated)).await;
     Ok(bundle)
 }
 
@@ -447,3 +583,7 @@ async fn resolve_candidate_primary(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "resolve_tests.rs"]
+mod tests;

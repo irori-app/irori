@@ -12,8 +12,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, ElementId, Global, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    rems,
 };
 use irori_ui::i18n::t;
 use irori_ui::nav::{self, Route};
@@ -43,6 +44,31 @@ pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
         route,
         Route::Settings(_) | Route::GameSettings(..) | Route::WineManager | Route::Emulators
     )
+}
+
+/// Maximum declarative extension `sidebar_page` entries shown in the sidebar.
+pub(crate) const MAX_ADDON_SIDEBAR_PAGES: usize = 6;
+
+#[derive(Default)]
+struct ActiveAddonPage(Option<String>);
+
+impl Global for ActiveAddonPage {}
+
+pub(crate) fn active_addon_page(cx: &App) -> Option<String> {
+    cx.try_global::<ActiveAddonPage>().and_then(|g| g.0.clone())
+}
+
+pub(crate) fn set_active_addon_page(next: Option<String>, cx: &mut App) {
+    let cur = active_addon_page(cx);
+    if cur == next {
+        return;
+    }
+    cx.set_global(ActiveAddonPage(next));
+    cx.refresh_windows();
+}
+
+pub(crate) fn clear_active_addon_page(cx: &mut App) {
+    set_active_addon_page(None, cx);
 }
 
 /// Thin horizontal separator between icon groups in the collapsed sidebar.
@@ -215,17 +241,30 @@ fn route_shortcut(route: &Route) -> Option<&'static str> {
     })
 }
 
-/// A destination row. The active one carries a translucent capsule fill;
-/// the others stay quiet until pointed at.
-pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
-    let NavItem {
+struct NavRowSpec {
+    id: SharedString,
+    label: SharedString,
+    icon: IconName,
+    active: bool,
+    collapsed: bool,
+    shortcut: Option<&'static str>,
+    suffix: Option<AnyElement>,
+}
+
+fn nav_row(
+    spec: NavRowSpec,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let NavRowSpec {
         id,
         label,
         icon,
-        route,
         active,
+        collapsed,
+        shortcut,
         suffix,
-    } = item;
+    } = spec;
     let c = UiColors::of(cx);
     let palette = SidebarPalette::new(cx);
     let dark = cx.theme().mode.is_dark();
@@ -239,9 +278,10 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
-    let shortcut = route_shortcut(&route);
+    let selector = id.clone();
     h_flex()
-        .id(id)
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
         .keyboard_focusable(cx)
         .relative()
         .h(rems(if collapsed {
@@ -291,8 +331,56 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
                 None => irori_ui::tooltip::plain(tooltip.clone(), window, cx),
             })
         })
-        .on_click(move |_, _, cx| nav::navigate(route.clone(), cx))
+        .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
+}
+
+/// A destination row. The active one carries a translucent capsule fill;
+/// the others stay quiet until pointed at.
+pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
+    let shortcut = route_shortcut(&item.route);
+    let route = item.route;
+    nav_row(
+        NavRowSpec {
+            id: item.id.into(),
+            label: item.label,
+            icon: item.icon,
+            active: item.active,
+            collapsed,
+            shortcut,
+            suffix: item.suffix,
+        },
+        move |_, cx| {
+            clear_active_addon_page(cx);
+            nav::navigate(route.clone(), cx);
+        },
+        cx,
+    )
+}
+
+/// Declarative extension `sidebar_page` row styled consistently with core nav
+/// items and collapsing to an icon with tooltip below `NARROW_WINDOW_REM`.
+pub(crate) fn addon_nav_item(
+    entry: &irori_ui::hooks::AddonSidebarEntry,
+    active: bool,
+    collapsed: bool,
+    cx: &App,
+) -> AnyElement {
+    let ext_id = entry.ext_id.clone();
+    let selector: SharedString = format!("nav-addon-{}", entry.ext_id).into();
+    nav_row(
+        NavRowSpec {
+            id: selector,
+            label: entry.title.clone(),
+            icon: IconName::Puzzle,
+            active,
+            collapsed,
+            shortcut: None,
+            suffix: None,
+        },
+        move |_, cx| set_active_addon_page(Some(ext_id.clone()), cx),
+        cx,
+    )
 }
 
 /// Bottom of the sidebar: the Big Picture entry point.
@@ -373,7 +461,10 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .when(collapsed, |d| {
             d.tooltip(move |window, cx| irori_ui::tooltip::plain(tooltip.clone(), window, cx))
         })
-        .on_click(|_, _, cx| nav::navigate(Route::BigPicture, cx))
+        .on_click(|_, _, cx| {
+            clear_active_addon_page(cx);
+            nav::navigate(Route::BigPicture, cx);
+        })
         .into_any_element()
 }
 

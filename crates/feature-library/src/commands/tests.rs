@@ -236,6 +236,7 @@ fn viewer_mode_hides_launch_install_update_verify_uninstall_and_shortcuts() {
         ToggleFavourite,
         ToggleHidden,
         Edit,
+        EditPlaytime,
         OpenFolder,
     ] {
         assert!(cmds.contains(&kept), "{kept:?} should stay available");
@@ -305,4 +306,33 @@ fn romm_card_menu_offers_sync_when_configured_and_remove_from_library() {
     };
     assert!(!flat(&local_rom).contains(&SyncRomm));
     assert!(!flat(&local_rom).contains(&RemoveFromLibrary));
+}
+
+#[test]
+fn a_store_game_offers_remove_from_library_only_while_not_installed() {
+    crate::i18n::register();
+    let owned = GameState {
+        installable: true,
+        ..Default::default()
+    };
+    assert!(flat(&owned).contains(&RemoveFromLibrary));
+
+    let installed = GameState {
+        installed: true,
+        ..owned.clone()
+    };
+    assert!(!flat(&installed).contains(&RemoveFromLibrary));
+
+    let viewer = GameState {
+        viewer_mode: true,
+        ..owned.clone()
+    };
+    assert!(!flat(&viewer).contains(&RemoveFromLibrary));
+
+    // Added games are removed from their own menu entry.
+    let added = GameState {
+        sideload: true,
+        ..owned
+    };
+    assert!(!flat(&added).contains(&RemoveFromLibrary));
 }

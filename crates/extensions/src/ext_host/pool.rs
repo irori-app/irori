@@ -274,6 +274,17 @@ impl WorkerPool {
             .map(|entry| entry.manifest.clone())
     }
 
+    pub(super) fn registered_manifests(&self) -> Vec<ExtensionManifest> {
+        let state = self.state.lock();
+        let mut by_id: BTreeMap<String, ExtensionManifest> = BTreeMap::new();
+        for (key, entry) in &state.registered {
+            by_id
+                .entry(key.ext_id.clone())
+                .or_insert_with(|| entry.manifest.clone());
+        }
+        by_id.into_values().collect()
+    }
+
     pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
         state.registered.remove(key);

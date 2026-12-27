@@ -27,6 +27,7 @@ use irori_ui::theme::UiColors;
 
 use super::{Item, LibraryView, item_rem};
 use crate::chips::{self, FilterChipKind};
+use crate::ext_collections::toolbar_filter_chips;
 use crate::filter::{AccountFilter, ViewFilter};
 use crate::{grid, views};
 
@@ -149,7 +150,7 @@ impl LibraryView {
         let col_tabs = views::all_collection_tabs(&user);
         let active_tab =
             chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
-        let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
+        let filter_chips = toolbar_filter_chips(filter, active_tab.as_ref(), &user, cx);
         let active = filter_chips.len();
         let panel = self.filters_panel.clone();
         let filters_tooltip = {

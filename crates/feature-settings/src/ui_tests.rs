@@ -15,7 +15,7 @@ use crate::view::{SettingsSection, SettingsView};
 
 /// A fresh backend per test (its event bus wakes only that test's tasks);
 /// all of them share one temporary settings directory.
-fn test_backend() -> Backend {
+pub(crate) fn test_backend() -> Backend {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();

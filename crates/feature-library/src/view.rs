@@ -147,7 +147,8 @@ pub struct LibraryView {
     /// a filter hides it.
     focused_ix: Option<usize>,
     /// The grid's drawer and the views of selected games.
-    panels: panel::Panels,
+    pub(crate) panels: panel::Panels,
+    backdrop_history: irori_ui::components::BackdropHistory,
     /// Scroll the selected game into view once the items are rebuilt (the
     /// view changed).
     scroll_pending: bool,
@@ -225,6 +226,7 @@ impl LibraryView {
         }
         let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
         let art = irori_ui::art::art_store(cx);
+        let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
         let (active_tab, initial_prefs) = {
             let saved = saved_views.read(cx).views();
@@ -262,7 +264,7 @@ impl LibraryView {
         let tile_slider = Self::tile_size_slider(tile_rem, cx);
         let grid_focus = cx.focus_handle().tab_stop(true);
         let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&m.library, |this: &mut Self, library, cx| {
                 // A smart category deleted here or on another computer
                 // leaves the filter, and the saved view state, at once.
@@ -323,6 +325,9 @@ impl LibraryView {
                 },
             ),
         ];
+        if let Some(ext) = ext_collections {
+            subscriptions.push(cx.observe(&ext, |_, _, cx| cx.notify()));
+        }
 
         let ambient = Self::init_ambient(window, cx);
         Self {
@@ -373,6 +378,7 @@ impl LibraryView {
             focused: None,
             focused_ix: None,
             panels: panel::Panels::new(ui.library_drawer_width),
+            backdrop_history: Default::default(),
             scroll_pending: false,
             toolbar: Default::default(),
             rom_setup: Default::default(),
@@ -1106,7 +1112,8 @@ impl LibraryView {
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.panels.clear_views();
+        self.panels.clear_views(Some(window), cx);
+        self.backdrop_history.clear_previous();
     }
 }
 
@@ -1121,15 +1128,22 @@ impl Render for LibraryView {
         self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(window, cx);
-        let focus_backdrop = self.render_focus_backdrop(cx);
+        let focus_url = self.focus_backdrop_url(cx);
         let backdrop_url = (self.layout != LibraryLayout::Focus)
             .then(|| self.backdrop_url(cx))
             .flatten();
+        let active_backdrop = focus_url.as_deref().or(backdrop_url.as_deref());
+        let prev_backdrop = self.backdrop_history.sync(active_backdrop, cx, |this, cx| {
+            this.backdrop_history.clear_previous();
+            cx.notify();
+        });
+        let focus_backdrop = self.render_focus_backdrop(focus_url, prev_backdrop.clone());
         self.frame.muted_ink = backdrop_url.as_deref().map(|url| {
             irori_ui::components::BackdropInk::of_library(&self.ui_prefs, Some(url), cx).muted
         });
         let backdrop = backdrop_url.map(|url| {
             let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
+                .previous(prev_backdrop)
                 .image_cache(&self.images);
             if self.layout == LibraryLayout::List {
                 let list_dim =

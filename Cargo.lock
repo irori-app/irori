@@ -6803,6 +6803,7 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-depot",
+ "irori-extensions",
  "irori-extras",
  "irori-secrets",
  "irori-services",

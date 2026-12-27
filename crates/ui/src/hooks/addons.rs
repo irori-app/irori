@@ -1,0 +1,112 @@
+//! Addons, declarative packs, community catalog, trial bar, and declarative
+//! `UiSlotNode` hooks decoupling `irori-ui` and peer feature crates from
+//! `irori-extensions-ui` and `crates/irori`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
+use irori_core::GameId;
+pub use irori_ui_kit::ext_collections::{
+    AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, BpExtensionShelvesFn, BpPacksPanelFn,
+    ClearTrialSentinelFn, EnsureExtCollectionsFn, ExtCollection, ExtCollectionsState,
+    ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn, RenderSidebarPageFn,
+    SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn,
+};
+
+use super::Hooks;
+use super::manage::CacheableTabHandle;
+
+pub type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
+pub type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
+pub type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
+
+/// Shell-owned side effects invoked when applying, swapping, or discarding a
+/// declarative pack or trial session.
+#[derive(Clone, Default)]
+pub struct PackApplyCallbacks {
+    pub swap_icon_overlay: Option<SwapIconOverlayFn>,
+    pub invalidate_sound_pack_cache: Option<InvalidateSoundPackFn>,
+    pub arm_trial_sentinel: Option<ArmTrialSentinelFn>,
+    pub clear_trial_sentinel: Option<ClearTrialSentinelFn>,
+}
+
+impl PackApplyCallbacks {
+    pub fn swap_icons(&self, pack_dir: Option<PathBuf>, cx: &mut App) {
+        if let Some(f) = &self.swap_icon_overlay {
+            f(pack_dir, cx);
+        }
+    }
+    pub fn invalidate_sounds(&self) {
+        if let Some(f) = &self.invalidate_sound_pack_cache {
+            f();
+        }
+    }
+    pub fn arm_trial(&self, trial_id: &str) -> anyhow::Result<()> {
+        self.arm_trial_sentinel
+            .as_ref()
+            .map_or(Ok(()), |f| f(trial_id))
+    }
+    pub fn clear_trial(&self) {
+        if let Some(f) = &self.clear_trial_sentinel {
+            f();
+        }
+    }
+}
+
+/// Hook bundle installed by `irori` shell from `irori-extensions-ui`.
+#[derive(Clone, Default)]
+pub struct AddonsHooks {
+    pub packs_settings_panel: Option<PacksSettingsPanelFn>,
+    pub extensions_manage_tab: Option<ExtensionsManageTabFn>,
+    pub trial_bar_view: Option<TrialBarViewFn>,
+    pub game_card_badges: Option<GameCardBadgesFn>,
+    pub sidebar_pages: Option<SidebarPagesFn>,
+    pub bp_extension_shelves: Option<BpExtensionShelvesFn>,
+    pub bp_packs_panel: Option<BpPacksPanelFn>,
+    pub ensure_ext_collections: Option<EnsureExtCollectionsFn>,
+    pub ext_collections_with_rev: Option<ExtCollectionsWithRevFn>,
+    pub pack_apply: PackApplyCallbacks,
+}
+
+fn hook<R>(cx: &App, f: impl FnOnce(&AddonsHooks) -> Option<R>) -> Option<R> {
+    cx.try_global::<Hooks>().and_then(|h| f(&h.addons))
+}
+
+pub fn has_addons(cx: &App) -> bool {
+    cx.try_global::<Hooks>().is_some_and(|h| {
+        h.addons.packs_settings_panel.is_some() || h.addons.extensions_manage_tab.is_some()
+    })
+}
+pub fn packs_settings_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    hook(cx, |a| a.packs_settings_panel.clone()).map(|f| f(window, cx))
+}
+pub fn extensions_manage_tab(window: &mut Window, cx: &mut App) -> Option<CacheableTabHandle> {
+    hook(cx, |a| a.extensions_manage_tab.clone()).map(|f| f(window, cx))
+}
+pub fn trial_bar_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    hook(cx, |a| a.trial_bar_view.clone()).and_then(|f| f(window, cx))
+}
+pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
+    hook(cx, |a| a.game_card_badges.clone()).map_or_else(Vec::new, |f| f(id, cx))
+}
+pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
+    hook(cx, |a| a.sidebar_pages.clone()).map_or_else(Vec::new, |f| f(cx))
+}
+pub fn bp_extension_shelves(cx: &App) -> Vec<AddonBpShelf> {
+    hook(cx, |a| a.bp_extension_shelves.clone()).map_or_else(Vec::new, |f| f(cx))
+}
+pub fn bp_packs_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    hook(cx, |a| a.bp_packs_panel.clone()).map(|f| f(window, cx))
+}
+pub fn ensure_ext_collections(cx: &mut App) -> Option<Entity<ExtCollectionsState>> {
+    hook(cx, |a| a.ensure_ext_collections.clone()).map(|f| f(cx))
+}
+pub fn ext_collections_with_rev(cx: &App) -> (u64, Arc<Vec<ExtCollection>>) {
+    hook(cx, |a| a.ext_collections_with_rev.clone()).map_or_else(|| (0, Arc::default()), |f| f(cx))
+}
+pub fn pack_apply_callbacks(cx: &App) -> PackApplyCallbacks {
+    cx.try_global::<Hooks>()
+        .map(|h| h.addons.pack_apply.clone())
+        .unwrap_or_default()
+}

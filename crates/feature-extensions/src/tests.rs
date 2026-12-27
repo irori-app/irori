@@ -457,3 +457,15 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
     let runner = Runner::extension("community.dev-sample").expect("runner");
     assert_eq!(runner.extension_id(), Some("community.dev-sample"));
 }
+
+#[test]
+fn hooks_populates_all_addon_surfaces() {
+    let bundle = crate::hooks(irori_ui::hooks::PackApplyCallbacks::default());
+    assert!(bundle.packs_settings_panel.is_some());
+    assert!(bundle.extensions_manage_tab.is_some());
+    assert!(bundle.trial_bar_view.is_some());
+    assert!(bundle.game_card_badges.is_some());
+    assert!(bundle.sidebar_pages.is_some());
+    assert!(bundle.bp_extension_shelves.is_some());
+    assert!(bundle.bp_packs_panel.is_some());
+}

@@ -51,6 +51,7 @@ pub struct SettingsView {
     pub(super) backup: Option<Entity<BackupPanel>>,
     pub(super) about_system: Option<Entity<AboutSystemPanel>>,
     pub(super) preview: Option<Entity<AppearancePreview>>,
+    pub(super) packs_panel: Option<AnyView>,
     addons: Option<Entity<addons::Addons>>,
     pub(super) storage: Option<Entity<StoragePanel>>,
     pub(super) storage_sub: Option<Subscription>,
@@ -261,6 +262,7 @@ impl SettingsView {
             }
             SettingsSection::Appearance => {
                 let _ = self.ensure_preview(cx);
+                self.ensure_packs_panel(window, cx);
             }
             SettingsSection::Backup => {
                 let _ = self.ensure_backup(window, cx);
@@ -534,6 +536,14 @@ impl Render for SettingsView {
                         .gap_3()
                         .children(self.preview.clone())
                         .child(self.app_form.clone())
+                        .children(self.packs_panel.clone().map(|panel| {
+                            div()
+                                .id("settings-appearance-packs-panel")
+                                .debug_selector(|| "settings-appearance-packs-panel".into())
+                                .w_full()
+                                .min_w_0()
+                                .child(panel)
+                        }))
                         .into_any_element(),
                     SettingsSection::General
                     | SettingsSection::Controller
