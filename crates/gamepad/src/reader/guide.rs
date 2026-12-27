@@ -121,6 +121,25 @@ impl GuideGrabs {
     }
 }
 
+fn forget_direction<T: Eq>(
+    held: &mut Vec<(T, super::Source, super::GamepadInput)>,
+    repeat: &mut super::Repeater,
+    id: T,
+    now: Instant,
+) {
+    let active = held.last().is_some_and(|(source, ..)| *source == id);
+    held.retain(|(source, ..)| *source != id);
+    if active && repeat.held().is_some() {
+        if let Some((_, _, direction)) = held.last() {
+            // Keep a still-held direction on the other pad, without
+            // synthesizing another press at the disconnect boundary.
+            repeat.press(*direction, now);
+        } else {
+            repeat.reset();
+        }
+    }
+}
+
 impl Reader {
     pub(super) fn grab_guide(
         &mut self,
@@ -138,14 +157,13 @@ impl Reader {
         let Some(pad) = gilrs.connected_gamepad(id) else {
             return;
         };
-        let Some(fd) = pad.event_fd() else { return };
         let Some(router) =
             crate::input_router().filter(|r| std::sync::Arc::ptr_eq(r.shared(), &self.shared))
         else {
             return;
         };
         let path = pad.devpath();
-        let prepared = GuideFile::prepare(fd, path, raw as u16);
+        let prepared = GuideFile::prepare(&pad, raw as u16);
         let mut file = match prepared {
             Ok(Some(file)) => file,
             Ok(None) => {
@@ -231,35 +249,30 @@ impl Reader {
             }
             _ => None,
         };
-        if self
-            .tx
-            .unbounded_send(Message::InGameGuide {
+        self.send_for(
+            id,
+            Message::InGameGuide {
                 kind,
                 chord,
                 focus: self.focus_seen,
                 dispatch,
-            })
-            .is_err()
-        {
-            tracing::debug!("Guide dispatch channel closed");
-        }
+            },
+        );
         true
     }
 
     pub(super) fn cancel_device_input(&mut self, id: GamepadId) {
         let slot = usize::from(id);
         self.guide.forget(slot);
-        self.grabs.echoes.remove(&id);
+        // A closed Guide can have just queued its synthetic release.
+        // Only a lost report or connection invalidates that echo.
         self.select_start.remove(&id);
         self.right_scroll.forget_device(slot);
         if self.hold.cancel_device(slot) {
             self.holding = None;
             self.send_hold(super::HoldEvent::Cancelled);
         }
-        if self.held.last().is_some_and(|(source, ..)| *source == id) {
-            self.repeater.reset();
-        }
-        self.held.retain(|(source, ..)| *source != id);
+        forget_direction(&mut self.held, &mut self.repeater, id, Instant::now());
         if let Some(pad) = self.devices.get_mut(&id) {
             pad.stick_x = Default::default();
             pad.stick_y = Default::default();
@@ -274,6 +287,9 @@ impl Reader {
         let id = ev.id;
         if matches!(ev.event, EventType::Connected | EventType::Disconnected) {
             self.grabs.forget(id);
+            self.cancel_device_input(id);
+            self.sources.remove(&id);
+            self.devices.remove(&id);
             return false;
         }
         if let Some(capture) = self.grabs.active.get_mut(&id)
@@ -293,6 +309,7 @@ impl Reader {
         // gilrs marks state recovered after SYN_DROPPED with an epoch
         // timestamp. A recovered down isn't a new press or chord.
         if ev.time == UNIX_EPOCH {
+            self.grabs.echoes.remove(&id);
             self.cancel_device_input(id);
             return true;
         }
@@ -413,6 +430,25 @@ mod tests {
     use super::*;
     use crate::Chords;
     use std::time::Duration;
+
+    #[test]
+    fn disconnect_repeats_only_the_direction_still_held_on_the_other_pad() {
+        use super::super::Source;
+        use crate::{
+            GamepadInput::{Down, Up},
+            Repeater,
+        };
+        let now = Instant::now();
+        let delay = Duration::from_millis(300);
+        let mut held = vec![(1, Source::DPad, Up), (2, Source::Stick, Down)];
+        let mut repeat = Repeater::new(delay, delay);
+        repeat.press(Down, now);
+        forget_direction(&mut held, &mut repeat, 2, now);
+        assert_eq!(repeat.poll(now), None);
+        assert_eq!(repeat.poll(now + delay), Some(Up));
+        forget_direction(&mut held, &mut repeat, 1, now);
+        assert_eq!(repeat.deadline(), None);
+    }
 
     #[test]
     fn one_screenshot_without_a_tap_and_drain_both_release_orders() {

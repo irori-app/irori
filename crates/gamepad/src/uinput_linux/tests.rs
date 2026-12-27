@@ -224,6 +224,7 @@ fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
     use crate::reader::Message;
 
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let tx = |message| tx.unbounded_send(message).unwrap();
     let shared = SharedConfig::new(
         false,
         300,
@@ -248,11 +249,11 @@ fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
     // First Select + Start chord: Select down forwards to virtual pad, then Start down
     // triggers BackStart and releases Select without leaking Start or arming swallow_releases.
     assert_eq!(
-        state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, &tx),
+        state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, tx),
         vec![key(BTN_SELECT, 1)]
     );
     assert_eq!(
-        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx),
+        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, tx),
         vec![key(BTN_SELECT, 0), VirtualEvent::syn()]
     );
     assert!(matches!(rx.try_recv(), Ok(Message::BackStart)));
@@ -264,49 +265,49 @@ fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
     // Releasing Start then Select is cleanly swallowed and resets SelectStartChord.
     assert!(
         state
-            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, tx)
             .is_empty()
     );
     assert!(
         state
-            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, tx)
             .is_empty()
     );
 
     // Subsequent standalone Start press + release must forward both press and release cleanly.
     assert_eq!(
-        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx),
+        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, tx),
         vec![key(BTN_START, 1)]
     );
     assert_eq!(
-        state.process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx),
+        state.process_game_event(0, key(BTN_START, 0), &mut guide, &shared, tx),
         vec![key(BTN_START, 0)]
     );
 
     // Second Select + Start chord must trigger again cleanly.
-    let _ = state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, &tx);
-    let _ = state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx);
+    let _ = state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, tx);
+    let _ = state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, tx);
     assert!(matches!(rx.try_recv(), Ok(Message::BackStart)));
     assert!(
         state
-            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, tx)
             .is_empty()
     );
     assert!(
         state
-            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, tx)
             .is_empty()
     );
 
     // Guide press + release never leaks BTN_MODE to the game and emits a Guide tap.
     assert!(
         state
-            .process_game_event(0, key(BTN_MODE, 1), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_MODE, 1), &mut guide, &shared, tx)
             .is_empty()
     );
     assert!(
         state
-            .process_game_event(0, key(BTN_MODE, 0), &mut guide, &shared, &tx)
+            .process_game_event(0, key(BTN_MODE, 0), &mut guide, &shared, tx)
             .is_empty()
     );
     assert!(matches!(
@@ -324,6 +325,7 @@ fn guide_rb_is_consumed_once_even_if_the_virtual_pad_sees_repeats() {
     use crate::input::{Chord, GuideTap};
     use crate::reader::Message;
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let tx = |message| tx.unbounded_send(message).unwrap();
     let shared = SharedConfig::new(
         false,
         300,
@@ -349,7 +351,7 @@ fn guide_rb_is_consumed_once_even_if_the_virtual_pad_sees_repeats() {
             VirtualEvent::new(EV_KEY, code, value),
             &mut guide,
             &shared,
-            &tx,
+            tx,
         );
         assert!(outgoing.is_empty(), "RB must not attack: {outgoing:?}");
     }
@@ -380,6 +382,7 @@ fn virtual_pad_volume_steps_and_dual_trigger_never_press_remapped_attack() {
     use crate::input::{Chord, GuideTap};
     use crate::reader::Message;
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let tx = |message| tx.unbounded_send(message).unwrap();
     let shared = SharedConfig::new(
         false,
         300,
@@ -419,7 +422,7 @@ fn virtual_pad_volume_steps_and_dual_trigger_never_press_remapped_attack() {
             VirtualEvent::new(kind, code, value),
             &mut guide,
             &shared,
-            &tx,
+            tx,
         );
         assert!(
             events.iter().all(|e| e.value == 0),

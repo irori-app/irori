@@ -2,6 +2,7 @@
 //! nonblocking observer tells us what was public at the grab boundary.
 //! EVIOCGKEY on the reader itself would flush its unread key events.
 
+use gilrs::{Button, LinuxGamepadExt as _};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd};
@@ -37,6 +38,15 @@ fn deflected(axis: u16, value: i32, min: i32, max: i32) -> bool {
         ABS_Z | ABS_RZ => offset * 4 > span,
         _ => (offset * 2 - span).abs() * 4 > span,
     }
+}
+
+fn trigger_axes(mapped: [Option<u32>; 2]) -> [u16; 2] {
+    let [left, right] = mapped;
+    let axis = |code: Option<u32>, fallback| {
+        code.filter(|code| code >> 16 == u32::from(EV_ABS))
+            .map_or(fallback, |code| code as u16)
+    };
+    [axis(left, ABS_Z), axis(right, ABS_RZ)]
 }
 
 const KEY_BYTES: usize = 96; // KEY_CNT = 0x300
@@ -89,6 +99,7 @@ pub(crate) struct GuideFile {
     pub code: u16,
     grabbed: bool,
     owed: bool,
+    triggers: [u16; 2],
 }
 
 impl GuideFile {
@@ -107,14 +118,31 @@ impl GuideFile {
             code,
             grabbed: false,
             owed: false,
+            triggers: [ABS_Z, ABS_RZ],
         };
         Ok(Some(file))
     }
 
-    pub fn prepare(fd: BorrowedFd<'_>, path: &Path, code: u16) -> io::Result<Option<Self>> {
-        let Some(file) = Self::open(fd, path, code)? else {
-            return Ok(None);
-        };
+    pub fn observe(pad: &gilrs::Gamepad<'_>) -> io::Result<Self> {
+        let fd = pad.event_fd().ok_or(io::ErrorKind::NotConnected)?;
+        let mut file = Self::open(fd, pad.devpath(), crate::uinput_linux::BTN_MODE)?
+            .ok_or(io::ErrorKind::NotConnected)?;
+        file.triggers = Self::triggers(pad);
+        Ok(file)
+    }
+
+    pub fn triggers(pad: &gilrs::Gamepad<'_>) -> [u16; 2] {
+        // Some SDL profiles put triggers on RX/RY. Driver mappings
+        // commonly only supply the digital buttons alongside Z/RZ.
+        trigger_axes(
+            [Button::LeftTrigger2, Button::RightTrigger2]
+                .map(|btn| pad.button_code(btn).map(|code| code.into_u32())),
+        )
+    }
+
+    pub fn prepare(pad: &gilrs::Gamepad<'_>, code: u16) -> io::Result<Option<Self>> {
+        let mut file = Self::observe(pad)?;
+        file.code = code;
         if !file.axes_neutral()? || !file.keys()?.eligible() {
             // The game already got another button down, or even Guide up.
             // Leave those edges on the ordinary gilrs path.
@@ -138,6 +166,23 @@ impl GuideFile {
         }
         let held = if owed { file.grab()? } else { file.resume()? };
         Ok(held.then_some(file))
+    }
+
+    /// Hand off the checked grab to the worker's original descriptor
+    /// (a duplicate of this reader). No public down may lose its up.
+    pub fn transfer(fd: BorrowedFd<'_>, path: &Path, triggers: [u16; 2]) -> io::Result<bool> {
+        let mut file = Self::open(fd, path, crate::uinput_linux::BTN_MODE)?
+            .ok_or(io::ErrorKind::NotConnected)?;
+        file.triggers = triggers;
+        if !file.neutral()? || !file.resume()? {
+            return Ok(false);
+        }
+        file.grabbed = false;
+        Ok(true)
+    }
+
+    pub fn grabbed(&self) -> bool {
+        self.grabbed
     }
 
     pub fn neutral(&self) -> io::Result<bool> {
@@ -166,7 +211,13 @@ impl GuideFile {
         });
         match result {
             Ok(()) => Ok(deflected(
-                axis,
+                if self.triggers.contains(&axis) {
+                    ABS_Z
+                } else if matches!(axis, ABS_Z | ABS_RZ) {
+                    ABS_X
+                } else {
+                    axis
+                },
                 value.unwrap_or(info.value),
                 info.minimum,
                 info.maximum,
@@ -355,6 +406,15 @@ impl Drop for GuideFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn driver_and_sdl_profiles_can_rearm_at_rest() {
+        let button = (u32::from(EV_KEY) << 16) | 0x138;
+        assert_eq!(trigger_axes([Some(button), None]), [ABS_Z, ABS_RZ]);
+        let axis = u32::from(EV_ABS) << 16;
+        assert_eq!(trigger_axes([Some(axis | 3), Some(axis | 4)]), [3, 4]);
+        assert!(!deflected(ABS_Z, 0, 0, 255));
+    }
 
     #[test]
     fn mirror_accepts_neutral_or_public_guide_but_never_steals_an_attack_release() {

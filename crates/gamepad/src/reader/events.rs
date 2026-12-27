@@ -392,7 +392,11 @@ impl Reader {
     pub(super) fn handle(&mut self, ev: gilrs::Event, gilrs: &Gilrs) {
         let (id, event) = (ev.id, ev.event);
         #[cfg(target_os = "linux")]
-        if self.filter_mirror_event(&ev) || self.filter_guide_event(&ev, gilrs) {
+        if self.filter_mirror_event(&ev)
+            || self.filter_guide_event(&ev, gilrs)
+            || (!matches!(event, EventType::Connected | EventType::Disconnected)
+                && self.filter_capture(&ev, gilrs))
+        {
             return;
         }
         // A Guide whose release may have gone elsewhere is let go (see
@@ -607,8 +611,8 @@ impl Reader {
             if self.guide_chord(id, kind, chord, now) {
                 return;
             }
-            if self.enabled() && self.tx.unbounded_send(Message::Chord(chord)).is_err() {
-                tracing::debug!("gamepad chord channel closed");
+            if self.enabled() {
+                self.send_for(id, Message::Chord(chord));
             }
             return;
         }
@@ -625,8 +629,13 @@ impl Reader {
                 self.send_hold(HoldEvent::Cancelled);
             }
             if self.enabled() {
-                let _ = self.tx.unbounded_send(Message::BackStart);
+                self.send_for(id, Message::BackStart);
             }
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if self.local_capture() && matches!(button, PadButton::Select | PadButton::Start) {
+            // While grabbed, only a release without the partner is a tap.
             return;
         }
         // The button that opens Big Picture when held: its own input
@@ -658,15 +667,24 @@ impl Reader {
         if !self.guide_edge(id, button, false) {
             return;
         }
-        if matches!(button, PadButton::Select | PadButton::Start)
-            && self
+        if matches!(button, PadButton::Select | PadButton::Start) {
+            let event = self
                 .select_start
                 .entry(id)
                 .or_default()
-                .update(button, false)
-                == SelectStartEvent::SwallowRelease
-        {
-            return;
+                .update(button, false);
+            if event == SelectStartEvent::SwallowRelease {
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            if self.local_capture() {
+                if let SelectStartEvent::SingleTap(tap) = event
+                    && let Some(input) = crate::bindings::input(tap, kind)
+                {
+                    self.press(id, Source::DPad, input);
+                }
+                return;
+            }
         }
         let input = super::super::bindings::input(button, kind);
         let capturing = self.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE;
@@ -728,9 +746,9 @@ impl Reader {
             self.held.retain(|h| !(h.0 == id && h.1 == source));
             self.held.push((id, source, input));
             let input = self.repeater.press(input, now);
-            self.emit(input, kind);
+            self.emit(id, input, kind);
         } else {
-            self.emit(input, kind);
+            self.emit(id, input, kind);
         }
     }
 

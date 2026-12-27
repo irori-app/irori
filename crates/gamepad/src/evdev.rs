@@ -152,6 +152,7 @@ impl RawPad {
 
     /// Whether anything is still pressed or deflected, so releasing the grab
     /// now would hand the game a release it never saw pressed.
+    #[cfg(test)]
     pub(crate) fn any_held(&self) -> bool {
         !self.keys.is_empty()
             || self.hat != (0, 0)
