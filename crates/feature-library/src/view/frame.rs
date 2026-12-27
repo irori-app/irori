@@ -666,11 +666,9 @@ impl LibraryView {
         irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
     }
 
-    /// Focus mode backdrop following `library_background`, blur, strength, and dim.
-    pub(super) fn render_focus_backdrop(
-        &self,
-        cx: &App,
-    ) -> Option<irori_ui::components::ArtBackdrop> {
+    /// Focus mode backdrop URL following `library_background`, strength, and
+    /// `reduce_transparency`.
+    pub(super) fn focus_backdrop_url(&self, cx: &App) -> Option<String> {
         if self.layout != LibraryLayout::Focus {
             return None;
         }
@@ -679,9 +677,18 @@ impl LibraryView {
             .shown_game()
             .or(self.focused.as_ref())
             .and_then(|id| self.game(id, cx));
-        let url = irori_ui::components::library_backdrop_url(&self.ui_prefs, game.as_deref(), cx)?;
+        irori_ui::components::library_backdrop_url(&self.ui_prefs, game.as_deref(), cx)
+    }
+
+    /// Focus mode backdrop following `library_background`, blur, strength, and dim.
+    pub(super) fn render_focus_backdrop(
+        &self,
+        url: Option<String>,
+        previous: Option<String>,
+    ) -> Option<irori_ui::components::ArtBackdrop> {
         Some(
-            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
+            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url?))
+                .previous(previous)
                 .image_cache(&self.images),
         )
     }

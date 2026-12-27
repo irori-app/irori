@@ -1975,3 +1975,72 @@ fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext)
     b.settings
         .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Auto);
 }
+
+#[gpui_kit::test]
+fn page_backdrop_art_unifies_on_hero_art_across_modes(cx: &mut TestAppContext) {
+    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_ui::hooks::GamePanel;
+
+    cx.update(gpui_kit::init);
+    let game = GameInfo {
+        art_background: Some("hero.jpg".into()),
+        art_wide: Some("wide.jpg".into()),
+        art_cover: Some("cover.jpg".into()),
+        ..Default::default()
+    };
+    let mut ui = UiPrefs {
+        library_info_panel_solid: false,
+        library_background: LibraryBackground::GameArt,
+        library_background_strength: 60,
+        ..Default::default()
+    };
+
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(None, &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Drawer), &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+    });
+
+    ui.library_info_panel_solid = true;
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Drawer), &game, &ui, cx),
+            None
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx),
+            None
+        );
+        assert_eq!(
+            crate::page::page_backdrop_art(None, &game, &ui, cx).as_deref(),
+            Some("hero.jpg")
+        );
+    });
+
+    ui.library_info_panel_solid = false;
+    ui.library_background = LibraryBackground::Picture;
+    ui.library_background_picture = "/tmp/bg.png".into();
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx).as_deref(),
+            Some("file:///tmp/bg.png")
+        );
+    });
+
+    ui.library_background = LibraryBackground::None;
+    cx.read(|cx| {
+        assert_eq!(
+            crate::page::page_backdrop_art(Some(GamePanel::Focus), &game, &ui, cx),
+            None
+        );
+    });
+}
