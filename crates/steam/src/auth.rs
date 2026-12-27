@@ -209,7 +209,7 @@ impl Client {
 
         for hop in 0..=MAX_REFRESH_HOPS {
             let mut req = self
-                .no_redirect_http()
+                .no_redirect_http()?
                 .get(current.clone())
                 .header(USER_AGENT, WEB_REFRESH_USER_AGENT)
                 .header(REFERER, &store_redir);

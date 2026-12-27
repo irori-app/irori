@@ -177,7 +177,13 @@ impl Client {
             self.endpoints.social, session.xuid
         );
         let answer: PeopleAnswer = self
-            .data_with_contract(self.http.get(url), session, language, "your friends", "1")
+            .data_with_contract(
+                self.http()?.get(url),
+                session,
+                language,
+                "your friends",
+                "1",
+            )
             .await?;
         let mut list = people(answer);
         let xuids: Vec<String> = list.iter().map(|p| p.xuid.clone()).collect();
@@ -186,7 +192,7 @@ impl Client {
         for chunk in xuids.chunks(BATCH) {
             let answer: ProfileAnswer = self
                 .data_with_contract(
-                    self.http
+                    self.http()?
                         .post(format!(
                             "{}/users/batch/profile/settings",
                             self.endpoints.profile
@@ -204,7 +210,7 @@ impl Client {
             names.extend(profiles(answer));
             let answer: Vec<RawPresence> = self
                 .data_with_contract(
-                    self.http
+                    self.http()?
                         .post(format!("{}/users/batch", self.endpoints.presence))
                         .json(&serde_json::json!({
                             "users": chunk,

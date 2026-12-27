@@ -119,8 +119,10 @@ pub struct GogStore {
     playtime_lock: tokio::sync::Mutex<()>,
     /// When GOG's playtime totals were last read (see `gog_totals`).
     totals_read: parking_lot::Mutex<Option<std::time::Instant>>,
-    /// Content-system client without a token (see `content()`).
-    content: irori_gog_api::content::Client,
+    /// Endpoints for the content-system client (initialized lazily on first use).
+    endpoints: irori_gog_api::content::Endpoints,
+    /// Content-system client without a token (see `content()` / `content_client()`).
+    content: once_cell::sync::OnceCell<irori_gog_api::content::Client>,
     /// The in-process Galaxy service and the games using it.
     galaxy: tokio::sync::Mutex<launch::Galaxy>,
     /// What games unlocked through the Galaxy service this run.
@@ -169,9 +171,6 @@ impl GogStore {
         paths: GogPaths,
         endpoints: irori_gog_api::content::Endpoints,
     ) -> Arc<Self> {
-        #[expect(clippy::expect_used, reason = "the HTTP client can be built")]
-        let content =
-            irori_gog_api::content::Client::new(endpoints).expect("the HTTP client can be built");
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             bus,
@@ -184,7 +183,8 @@ impl GogStore {
             presence: presence::Presence::default(),
             playtime_lock: tokio::sync::Mutex::new(()),
             totals_read: parking_lot::Mutex::new(None),
-            content,
+            endpoints,
+            content: once_cell::sync::OnceCell::new(),
             galaxy: Default::default(),
             live_unlocks: Default::default(),
             galaxy_delegated: Default::default(),

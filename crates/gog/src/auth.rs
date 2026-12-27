@@ -102,7 +102,6 @@ pub(crate) fn now() -> f64 {
 pub struct TokenStore {
     file: PathBuf,
     token_url: String,
-    http: reqwest::Client,
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
@@ -112,19 +111,24 @@ impl TokenStore {
     }
 
     /// A store talking to another token endpoint (tests).
-    #[expect(clippy::expect_used, reason = "http client")]
     pub fn with_endpoint(file: PathBuf, token_url: String) -> Self {
         Self {
             file,
             token_url,
-            http: reqwest::Client::builder()
+            refresh_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn http() -> Result<&'static reqwest::Client> {
+        static HTTP: once_cell::sync::OnceCell<reqwest::Client> = once_cell::sync::OnceCell::new();
+        HTTP.get_or_try_init(|| {
+            reqwest::Client::builder()
                 .user_agent(crate::USER_AGENT)
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(30))
                 .build()
-                .expect("http client"),
-            refresh_lock: tokio::sync::Mutex::new(()),
-        }
+                .context("Could not set up the connection to GOG")
+        })
     }
 
     async fn read_map(&self) -> Result<Map<String, Value>> {
@@ -250,8 +254,7 @@ impl TokenStore {
         let mut query: Vec<(&str, &str)> =
             vec![("client_id", client_id), ("client_secret", secret)];
         query.extend_from_slice(params);
-        let resp = self
-            .http
+        let resp = Self::http()?
             .get(&self.token_url)
             .query(&query)
             .send()
