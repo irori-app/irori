@@ -232,18 +232,59 @@ pub fn fold(s: &str) -> String {
     out
 }
 
+const ROMAN: [&str; 21] = [
+    "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv",
+    "xv", "xvi", "xvii", "xviii", "xix", "xx",
+];
+const DIGITS: [&str; 21] = [
+    "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+    "17", "18", "19", "20",
+];
+
+/// Fast zero-alloc check matching `irori_extras::title_match::fold_words(raw).join(" ") == expected`
+/// for ASCII titles, falling back to `fold_words` for non-ASCII or long words.
+pub(crate) fn steam_folded_title_matches(raw: &str, expected: &str) -> bool {
+    if !raw.is_ascii() {
+        return irori_extras::title_match::fold_words(raw).join(" ") == expected;
+    }
+    let mut exp = (!expected.is_empty()).then(|| expected.split(' '));
+    let (mut word, mut wlen) = ([0u8; 64], 0usize);
+    let flush = |buf: &[u8], exp: &mut Option<std::str::Split<'_, char>>| -> bool {
+        let s = std::str::from_utf8(buf).unwrap_or("");
+        let mapped = ROMAN
+            .get(2..=13)
+            .and_then(|r| r.iter().position(|x| *x == s))
+            .and_then(|i| DIGITS.get(i + 2).copied())
+            .unwrap_or(s);
+        exp.as_mut().and_then(Iterator::next) == Some(mapped)
+    };
+    for &b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() {
+            let Some(slot) = word.get_mut(wlen) else {
+                return irori_extras::title_match::fold_words(raw).join(" ") == expected;
+            };
+            *slot = b.to_ascii_lowercase();
+            wlen += 1;
+        } else if !matches!(b, b'\'' | b'`') {
+            if wlen > 0 && !flush(word.get(..wlen).unwrap_or(&[]), &mut exp) {
+                return false;
+            }
+            wlen = 0;
+            if b == b'&' && exp.as_mut().and_then(Iterator::next) != Some("and") {
+                return false;
+            }
+        }
+    }
+    if wlen > 0 && !flush(word.get(..wlen).unwrap_or(&[]), &mut exp) {
+        return false;
+    }
+    exp.as_mut().and_then(Iterator::next).is_none()
+}
+
 /// The other spelling of a sequel number: digits for a Roman numeral and
 /// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
 /// first word, are words rather than numbers.
 pub(super) fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
-    const ROMAN: [&str; 21] = [
-        "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii",
-        "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx",
-    ];
-    const DIGITS: [&str; 21] = [
-        "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
-        "17", "18", "19", "20",
-    ];
     let bytes = word.as_bytes();
     let &first = bytes.first()?;
     if first.is_ascii_digit() {
@@ -258,10 +299,9 @@ pub(super) fn other_spelling(word: &str, position: usize) -> Option<&'static str
         return None;
     }
     let n = ROMAN.iter().position(|r| *r == word)?;
-    if n < 2 || (word.len() == 1 && position == 0) {
-        return None;
-    }
-    DIGITS.get(n).copied()
+    (n >= 2 && (word.len() > 1 || position > 0))
+        .then(|| DIGITS.get(n).copied())
+        .flatten()
 }
 
 fn is_camel_break(p: char, c: char) -> bool {

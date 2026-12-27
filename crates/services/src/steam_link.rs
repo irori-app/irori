@@ -131,7 +131,7 @@ pub(crate) struct SteamLinksGuard<'a>(parking_lot::RwLockReadGuard<'a, Links>);
 
 impl SteamLinksGuard<'_> {
     pub(crate) fn linked_with_key(&self, key: &str, game: &GameInfo) -> SteamLink {
-        if game.runner() == Runner::Steam {
+        if *game.runner_ref() == Runner::Steam {
             return game
                 .app_name
                 .parse()
@@ -149,7 +149,7 @@ impl SteamLinksGuard<'_> {
             return SteamLink::Wiki(*id);
         }
         match self.0.titles.get(key) {
-            Some(found) if found.title == fold_title(&game.title).join(" ") => {
+            Some(found) if crate::search::steam_folded_title_matches(&game.title, &found.title) => {
                 found.app.map_or(SteamLink::Unknown, SteamLink::Title)
             }
             _ => SteamLink::Unknown,
@@ -186,21 +186,21 @@ impl SteamLinkService {
 
     /// The game's Steam app, from what is known.
     pub(crate) fn linked(&self, game: &GameInfo) -> SteamLink {
-        if game.runner() == Runner::Steam {
+        if *game.runner_ref() == Runner::Steam {
             return game
                 .app_name
                 .parse()
                 .map_or(SteamLink::Unknown, SteamLink::Own);
         }
-        let key = game.id().key();
-        self.read().linked_with_key(&key, game)
+        let key = game.key_str();
+        self.read().linked_with_key(key.as_str(), game)
     }
 
     /// What was found for a game of another store, whatever the user chose:
     /// the wikis' app, else the app of its exact title.
     pub(crate) fn found(&self, game: &GameInfo) -> SteamLink {
-        let key = game.id().key();
-        self.read().found_with_key(&key, game)
+        let key = game.key_str();
+        self.read().found_with_key(key.as_str(), game)
     }
 
     fn change(&self, edit: impl FnOnce(&mut Links) -> bool) -> bool {

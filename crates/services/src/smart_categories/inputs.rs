@@ -68,3 +68,33 @@ impl IndexKey {
         }
     }
 }
+
+fn parse_ymd_fast(s: &str) -> Option<NaiveDate> {
+    let b = s.as_bytes();
+    (b.len() >= 10 && b.get(4) == Some(&b'-') && b.get(7) == Some(&b'-')).then_some(())?;
+    NaiveDate::from_ymd_opt(
+        s.get(..4)?.parse().ok()?,
+        s.get(5..7)?.parse().ok()?,
+        s.get(8..10)?.parse().ok()?,
+    )
+}
+
+/// How many local calendar days before `today` the time `stamp` was:
+/// RFC 3339 times count by their day in `tz` (a game played at 23:30 local
+/// time was played that day, whatever the UTC date), plain `YYYY-MM-DD`
+/// dates as written.
+pub(crate) fn days_ago<Tz: chrono::TimeZone>(
+    stamp: &str,
+    today: NaiveDate,
+    tz: &Tz,
+) -> Option<i64> {
+    let day = if stamp.len() == 10 {
+        parse_ymd_fast(stamp)?
+    } else {
+        chrono::DateTime::parse_from_rfc3339(stamp)
+            .map(|at| at.with_timezone(tz).date_naive())
+            .ok()
+            .or_else(|| parse_ymd_fast(stamp))?
+    };
+    Some((today - day).num_days())
+}

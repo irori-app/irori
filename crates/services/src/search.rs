@@ -19,6 +19,7 @@
 
 mod fold;
 pub use fold::fold;
+pub(crate) use fold::steam_folded_title_matches;
 
 use std::sync::Arc;
 
@@ -454,6 +455,7 @@ impl ParsedQuery {
 
     /// Whether a game whose copies have `keys` passes every `category:`
     /// term of `user`'s manual categories.
+    #[cfg(test)]
     pub(crate) fn categories_match(&self, user: &crate::UserData, keys: &[String]) -> bool {
         if self.categories.is_empty() {
             return true;

@@ -244,6 +244,16 @@ impl LibraryFilter {
             return scored.into_iter().map(|(_, g)| g).collect();
         }
 
+        self.sort_filtered_games(games, library, user, plays)
+    }
+
+    fn sort_filtered_games(
+        &self,
+        mut games: Vec<Arc<GameInfo>>,
+        library: &LibrarySnapshot,
+        user: &UserData,
+        plays: &crate::sessions::SessionStats,
+    ) -> Vec<Arc<GameInfo>> {
         let played = |g: &GameInfo| {
             let key = g.key_str();
             user.playtime

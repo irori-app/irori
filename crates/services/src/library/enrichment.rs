@@ -137,14 +137,7 @@ impl GameEnrichment {
 impl LibrarySnapshot {
     /// Look up this snapshot's enrichment overlay for `game` without allocating a [`GameId`].
     fn enrichment_of(&self, game: &GameInfo) -> Option<&GameEnrichment> {
-        if self.enrichment.is_empty() {
-            return None;
-        }
-        let runner = game.runner();
-        self.enrichment
-            .iter()
-            .find(|(r, _)| *r == runner)
-            .and_then(|(_, map)| map.get(game.app_name.as_str()))
+        enrichment_for(&self.enrichment, game.runner_ref(), &game.app_name)
     }
 
     /// Store user tags for `game`, preferring this snapshot's interned overlay.
@@ -222,28 +215,53 @@ impl LibrarySnapshot {
     }
 }
 
-/// Partition per-game enrichment overlays by runner so lookups borrow `app_name: &str`.
-pub(super) fn partition_enrichment(
-    enrichment: std::collections::HashMap<GameId, GameEnrichment>,
-) -> Vec<(
+/// Runner-partitioned enrichment overlay map (`app_name: &str` lookups without allocating `GameId`).
+pub(crate) type EnrichmentBucket = (
     irori_core::Runner,
     std::collections::HashMap<Arc<str>, GameEnrichment>,
-)> {
-    let mut by_runner: Vec<(
-        irori_core::Runner,
-        std::collections::HashMap<Arc<str>, GameEnrichment>,
-    )> = Vec::new();
-    for (id, overlay) in enrichment {
-        if let Some((_, map)) = by_runner.iter_mut().find(|(r, _)| *r == id.runner) {
-            map.insert(id.app_name, overlay);
-        } else {
-            by_runner.push((
-                id.runner,
-                std::collections::HashMap::from([(id.app_name, overlay)]),
-            ));
-        }
+);
+pub(crate) type EnrichmentMap = Vec<EnrichmentBucket>;
+
+pub(crate) fn enrichment_for<'a>(
+    map: &'a [EnrichmentBucket],
+    runner: &irori_core::Runner,
+    app_name: &str,
+) -> Option<&'a GameEnrichment> {
+    if map.is_empty() {
+        return None;
     }
-    by_runner
+    map.iter()
+        .find(|(r, _)| r == runner)
+        .and_then(|(_, m)| m.get(app_name))
+}
+
+pub(super) fn insert_enrichment(
+    map: &mut EnrichmentMap,
+    runner: &irori_core::Runner,
+    app_name: &str,
+    overlay: GameEnrichment,
+) {
+    if let Some((_, m)) = map.iter_mut().find(|(r, _)| r == runner) {
+        m.insert(Arc::from(app_name), overlay);
+    } else {
+        map.push((
+            runner.clone(),
+            std::collections::HashMap::from([(Arc::from(app_name), overlay)]),
+        ));
+    }
+}
+
+fn with_enrichment_mut(map: &mut EnrichmentMap, id: &GameId, f: impl FnOnce(&mut GameEnrichment)) {
+    if let Some((_, m)) = map.iter_mut().find(|(r, _)| *r == id.runner) {
+        f(m.entry(Arc::clone(&id.app_name)).or_default());
+        return;
+    }
+    let mut overlay = GameEnrichment::default();
+    f(&mut overlay);
+    map.push((
+        id.runner.clone(),
+        std::collections::HashMap::from([(Arc::clone(&id.app_name), overlay)]),
+    ));
 }
 
 /// Share review ratings and provider scores across grouped copies so a primary
@@ -251,7 +269,7 @@ pub(super) fn partition_enrichment(
 /// GamesDB or GOG).
 pub(super) fn share_grouped_copy_scores(
     grouped: &crate::copies::Grouped,
-    enrichment: &mut std::collections::HashMap<GameId, GameEnrichment>,
+    enrichment: &mut EnrichmentMap,
 ) {
     if grouped.groups.is_empty() {
         return;
@@ -269,12 +287,11 @@ pub(super) fn share_grouped_copy_scores(
         let Some(primary_game) = by_id.get(primary_id) else {
             continue;
         };
-        let mut rating = enrichment
-            .get(primary_id)
+        let primary_overlay = enrichment_for(enrichment, &primary_id.runner, &primary_id.app_name);
+        let mut rating = primary_overlay
             .and_then(|e| e.rating)
             .or(primary_game.rating);
-        let mut scores = enrichment
-            .get(primary_id)
+        let mut scores = primary_overlay
             .and_then(|e| e.scores)
             .unwrap_or(primary_game.scores);
         let orig_rating = rating;
@@ -283,7 +300,7 @@ pub(super) fn share_grouped_copy_scores(
             let Some(other_game) = by_id.get(other_id) else {
                 continue;
             };
-            let other_overlay = enrichment.get(other_id);
+            let other_overlay = enrichment_for(enrichment, &other_id.runner, &other_id.app_name);
             if rating.is_none() {
                 rating = other_overlay.and_then(|e| e.rating).or(other_game.rating);
             }
@@ -293,13 +310,14 @@ pub(super) fn share_grouped_copy_scores(
             scores.fill_missing(other_scores);
         }
         if rating != orig_rating || scores != orig_scores {
-            let entry = enrichment.entry(primary_id.clone()).or_default();
-            if rating != orig_rating {
-                entry.rating = rating;
-            }
-            if scores != orig_scores {
-                entry.scores = Some(scores);
-            }
+            with_enrichment_mut(enrichment, primary_id, |entry| {
+                if rating != orig_rating {
+                    entry.rating = rating;
+                }
+                if scores != orig_scores {
+                    entry.scores = Some(scores);
+                }
+            });
         }
     }
 }

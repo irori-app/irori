@@ -372,3 +372,26 @@ fn deduplicates_identical_developer_and_publisher_without_changing_score() {
     let q = Query::new("supergiant").unwrap();
     assert_eq!(idx.score(0, &q, &g), Some(3000));
 }
+
+#[test]
+fn steam_folded_title_matches_agrees_with_fold_words() {
+    for raw in [
+        "Final Fantasy VII",
+        "Assassin's Creed IV: Black Flag",
+        "Ratchet & Clank",
+        "Grand Theft Auto V",
+        "XIII",
+        "V Rising",
+        "  ...  ",
+        "Pokémon™",
+    ] {
+        let expected = irori_extras::title_match::fold_words(raw).join(" ");
+        assert!(steam_folded_title_matches(raw, &expected), "{raw}");
+        assert!(!steam_folded_title_matches(raw, "unrelated title"), "{raw}");
+    }
+    // Malformed whitespace in `expected` must never match normalized output.
+    assert!(!steam_folded_title_matches("A B", "a  b"));
+    assert!(!steam_folded_title_matches("   ", " "));
+    assert!(!steam_folded_title_matches("A", " a"));
+    assert!(!steam_folded_title_matches("A", "a "));
+}

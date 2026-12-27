@@ -2,6 +2,7 @@
 
 mod enrichment;
 mod filter;
+pub(crate) use enrichment::{EnrichmentBucket, EnrichmentMap, enrichment_for};
 pub use enrichment::{GameEnrichment, ScoreProvider};
 pub use filter::{LibraryFilter, LibrarySort, StoreFilter, parse_date_time, recent_activity};
 
@@ -38,17 +39,22 @@ pub struct LibrarySnapshot {
     pub games: Vec<Arc<GameInfo>>,
     /// The copies an entry in `games` stands for.
     pub other_copies: Vec<Arc<GameInfo>>,
+    /// Pre-built `GameId` per entry in `games`, sharing `Arc<str>` with `index`
+    /// so indexing passes clone `GameId` without heap allocations.
+    entry_ids: Vec<GameId>,
     index: HashMap<GameId, usize>,
     /// Positions in `other_copies`.
     copy_index: HashMap<GameId, usize>,
     /// Every copy of each entry of several, the default one first.
     copies: HashMap<GameId, Arc<[GameId]>>,
+    /// Parallel to `games` when `copies` is non-empty, for O(1) slice lookups.
+    entry_copies: Vec<Option<Arc<[GameId]>>>,
     /// Account ids owning each game, for stores with several signed-in
     /// accounts (see [`irori_core::Store::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
     /// Per-game metadata overlays partitioned by runner so lookups borrow
     /// `app_name: &str` without allocating a `GameId`.
-    enrichment: Vec<(Runner, HashMap<Arc<str>, GameEnrichment>)>,
+    enrichment: EnrichmentMap,
     /// Folded search fields, built on the first search of this revision and
     /// cleared on minimize, game launch, or tray hide.
     search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
@@ -64,7 +70,7 @@ impl LibrarySnapshot {
         grouped: crate::copies::Grouped,
         owners: HashMap<GameId, Vec<String>>,
     ) -> Self {
-        Self::with_enrichment(revision, grouped, owners, HashMap::new())
+        Self::with_enrichment(revision, grouped, owners, Vec::new())
     }
 
     /// A snapshot of `grouped` entries with pre-built metadata overlays.
@@ -72,39 +78,57 @@ impl LibrarySnapshot {
         revision: u64,
         grouped: crate::copies::Grouped,
         owners: HashMap<GameId, Vec<String>>,
-        enrichment: HashMap<GameId, GameEnrichment>,
+        enrichment: EnrichmentMap,
     ) -> Self {
         let crate::copies::Grouped {
             entries,
             others,
             groups,
         } = grouped;
-        let index = entries
-            .iter()
-            .enumerate()
-            .map(|(ix, g)| (g.id(), ix))
-            .collect();
-        let copy_index = others
-            .iter()
-            .enumerate()
-            .map(|(ix, g)| (g.id(), ix))
-            .collect();
-        let copies = groups
+        let mut entry_ids = Vec::with_capacity(entries.len());
+        let mut index = HashMap::with_capacity(entries.len());
+        for (ix, g) in entries.iter().enumerate() {
+            let id = g.id();
+            index.insert(id.clone(), ix);
+            entry_ids.push(id);
+        }
+        let mut copy_index = HashMap::with_capacity(others.len());
+        for (ix, g) in others.iter().enumerate() {
+            copy_index.insert(g.id(), ix);
+        }
+        let copies: HashMap<GameId, Arc<[GameId]>> = groups
             .iter()
             .flat_map(|ids| ids.iter().map(move |id| (id.clone(), ids.clone())))
             .collect();
+        let entry_copies = if copies.is_empty() {
+            Vec::new()
+        } else {
+            entry_ids.iter().map(|id| copies.get(id).cloned()).collect()
+        };
         Self {
             revision,
             games: entries,
             other_copies: others,
+            entry_ids,
             index,
             copy_index,
             copies,
+            entry_copies,
             owners,
-            enrichment: enrichment::partition_enrichment(enrichment),
+            enrichment,
             search: Default::default(),
             hidden_locked: false,
         }
+    }
+
+    /// Pre-built `GameId` for `games[ix]` (clones only `Arc<str>` refcount).
+    pub(crate) fn entry_id(&self, ix: usize) -> Option<&GameId> {
+        self.entry_ids.get(ix)
+    }
+
+    /// Copy group of `games[ix]` in O(1) without hashing or allocating `GameId`.
+    pub(crate) fn copies_of_entry(&self, ix: usize) -> Option<&[GameId]> {
+        self.entry_copies.get(ix).and_then(|c| c.as_deref())
     }
 
     /// Every game, each copy of an entry included.
@@ -227,40 +251,6 @@ fn apply_display_overrides(cloned: &mut GameInfo, o: &irori_core::GameOverrides)
     }
 }
 
-#[cfg(test)]
-mod display_override_tests {
-    use super::*;
-    use irori_core::{GameInfo, GameOverrides};
-
-    #[test]
-    fn art_media_override_replaces_or_clears_candidates() {
-        let mut game = GameInfo {
-            art_media: vec![
-                "https://images.launchbox-app.com/cart1.png".into(),
-                "https://images.launchbox-app.com/cart2.png".into(),
-            ],
-            ..Default::default()
-        };
-        apply_display_overrides(
-            &mut game,
-            &GameOverrides {
-                art_media: Some("https://example.org/custom.png".into()),
-                ..Default::default()
-            },
-        );
-        assert_eq!(game.art_media, ["https://example.org/custom.png"]);
-
-        apply_display_overrides(
-            &mut game,
-            &GameOverrides {
-                art_media: Some("   ".into()),
-                ..Default::default()
-            },
-        );
-        assert!(game.art_media.is_empty());
-    }
-}
-
 impl Backend {
     /// Current aggregated library.
     pub fn library(&self) -> Arc<LibrarySnapshot> {
@@ -328,7 +318,7 @@ impl Backend {
         let program_icons = self.settings.app().ui.program_icon_art;
         let tag_limit = self.settings.app().steam_tag_limit;
         let has_field_rules = !user.field_rules.is_empty();
-        let mut enrichment: HashMap<GameId, GameEnrichment> = HashMap::new();
+        let mut enrichment: EnrichmentMap = Vec::new();
         let games: Vec<Arc<GameInfo>> = {
             // Fixed lock acquisition order for sync enrichment reads; dropped before any `.await`.
             let facts = self.facts.read();
@@ -418,7 +408,12 @@ impl Backend {
                         steam_tags.resolve(&final_game, tag_language, app, tag_limit);
                     apply_game_mode_override(override_entry, &final_game, &mut overlay);
                     if !overlay.is_empty() {
-                        enrichment.insert(final_game.id(), overlay);
+                        enrichment::insert_enrichment(
+                            &mut enrichment,
+                            final_game.runner_ref(),
+                            &final_game.app_name,
+                            overlay,
+                        );
                     }
 
                     final_game

@@ -21,6 +21,7 @@ use std::sync::Arc;
 use chrono::{NaiveDate, TimeZone};
 use irori_core::{GameId, GameInfo, GameMode, Runner};
 
+pub(crate) use super::inputs::days_ago;
 pub use super::inputs::{HltbTimes, IndexKey, Inputs};
 use super::{
     AchievementStatus, CategoryRef, Match, Rule, SmartCategory,
@@ -73,18 +74,6 @@ impl Truth {
     }
 }
 
-/// How many local calendar days before `today` the time `stamp` was:
-/// RFC 3339 times count by their day in `tz` (a game played at 23:30 local
-/// time was played that day, whatever the UTC date), plain `YYYY-MM-DD`
-/// dates as written.
-pub(crate) fn days_ago<Tz: TimeZone>(stamp: &str, today: NaiveDate, tz: &Tz) -> Option<i64> {
-    let day = match chrono::DateTime::parse_from_rfc3339(stamp) {
-        Ok(at) => at.with_timezone(tz).date_naive(),
-        Err(_) => NaiveDate::parse_from_str(stamp.get(..10)?, "%Y-%m-%d").ok()?,
-    };
-    Some((today - day).num_days())
-}
-
 /// The games of every category, and how many each shows.
 #[derive(Debug, Clone, Default)]
 pub struct CategoryIndex {
@@ -130,9 +119,10 @@ impl CategoryIndex {
                 library
                     .games
                     .iter()
-                    .filter(|g| {
+                    .enumerate()
+                    .filter(|(ix, g)| {
                         !(has_hidden && user.hidden.contains(s.key_of(g)))
-                            && with_copies(library, g, |cs| {
+                            && with_copies(library, *ix, g, |cs| {
                                 cs.iter().any(|c| games.contains(s.key_of(c)))
                             })
                     })
@@ -200,7 +190,7 @@ pub fn matches_rules_only<Tz: TimeZone>(
     let facts = Facts::new(library, user, inputs, today, tz);
     let compiled = Compiled::new(category, user);
     let mut s = Scratch::default();
-    with_copies(library, entry, |cs| {
+    with_copies(library, ix, entry, |cs| {
         cs.iter()
             .any(|c| compiled.test_rules(&facts, c, ix, &mut s) == Truth::Yes)
     })
@@ -227,11 +217,11 @@ pub fn rule_matches<Tz: TimeZone>(
     let mut s = Scratch::default();
     let mut matched = HashSet::new();
     for (ix, entry) in library.games.iter().enumerate() {
-        if with_copies(library, entry, |cs| {
+        if with_copies(library, ix, entry, |cs| {
             cs.iter()
                 .any(|c| compiled.test_rules(&facts, c, ix, &mut s) == Truth::Yes)
         }) {
-            matched.insert(entry.id());
+            matched.insert(library.entry_id(ix).cloned().unwrap_or_else(|| entry.id()));
         }
     }
     matched
@@ -246,37 +236,58 @@ struct Scratch {
 impl Scratch {
     fn key_of(&mut self, game: &GameInfo) -> &str {
         self.key.clear();
-        self.key.push_str(game.runner().id());
+        self.key.push_str(game.runner_ref().id());
         self.key.push(':');
         self.key.push_str(&game.app_name);
         &self.key
     }
 
-    fn matches_norm(&mut self, raw: &str, alnum_only: bool, wanted: &HashSet<String>) -> bool {
+    fn norm_into(&mut self, raw: &str, alnum_only: bool) -> &str {
         self.tag.clear();
         let src = if alnum_only { raw } else { raw.trim() };
-        self.tag.extend(
-            src.chars()
-                .filter(|c| !alnum_only || c.is_alphanumeric())
-                .flat_map(char::to_lowercase),
-        );
-        wanted.contains(&self.tag)
+        if src.is_ascii() {
+            for &b in src.as_bytes() {
+                if !alnum_only || b.is_ascii_alphanumeric() {
+                    self.tag.push(b.to_ascii_lowercase() as char);
+                }
+            }
+        } else {
+            self.tag.extend(
+                src.chars()
+                    .filter(|c| !alnum_only || c.is_alphanumeric())
+                    .flat_map(char::to_lowercase),
+            );
+        }
+        &self.tag
+    }
+
+    fn matches_norm(&mut self, raw: &str, alnum_only: bool, wanted: &HashSet<String>) -> bool {
+        let norm = self.norm_into(raw, alnum_only);
+        wanted.contains(norm)
     }
 }
 
 fn with_copies<'a, R>(
     library: &'a LibrarySnapshot,
+    ix: usize,
     entry: &'a Arc<GameInfo>,
     f: impl FnOnce(&[&'a Arc<GameInfo>]) -> R,
 ) -> R {
-    if library.has_copy_groups() {
-        let ids = library.copies_of(&entry.id());
-        if !ids.is_empty() {
-            let list: Vec<_> = ids.iter().filter_map(|id| library.get(id)).collect();
-            return f(&list);
+    let Some(ids) = library.copies_of_entry(ix).filter(|ids| !ids.is_empty()) else {
+        return f(&[entry]);
+    };
+    if ids.len() <= 4 {
+        let (mut buf, mut n) = ([entry; 4], 0);
+        for g in ids.iter().filter_map(|id| library.get(id)) {
+            if let Some(slot) = buf.get_mut(n) {
+                *slot = g;
+                n += 1;
+            }
         }
+        return f(buf.get(..n).unwrap_or(&[]));
     }
-    f(&[entry])
+    let list: Vec<_> = ids.iter().filter_map(|id| library.get(id)).collect();
+    f(&list)
 }
 
 /// What answers depend on.
@@ -286,6 +297,7 @@ struct Facts<'a, Tz: TimeZone> {
     inputs: &'a Inputs,
     today: NaiveDate,
     tz: &'a Tz,
+    search: std::cell::OnceCell<Arc<crate::search::SearchIndex>>,
 }
 
 impl<'a, Tz: TimeZone> Facts<'a, Tz> {
@@ -302,7 +314,12 @@ impl<'a, Tz: TimeZone> Facts<'a, Tz> {
             inputs,
             today,
             tz,
+            search: std::cell::OnceCell::new(),
         }
+    }
+
+    fn search(&self) -> &crate::search::SearchIndex {
+        self.search.get_or_init(|| self.library.search())
     }
     /// Days since `stamp` within `min..=max` days ago; an unreadable or
     /// missing time doesn't match.
@@ -321,18 +338,20 @@ fn release_year(library: &LibrarySnapshot, game: &GameInfo) -> Option<i32> {
 }
 
 /// Whether `company` holds any of the `wanted` keys ([`tag_key`]).
-fn company_matches(company: Option<&str>, wanted: &[String]) -> bool {
+fn company_matches(company: Option<&str>, wanted: &[String], s: &mut Scratch) -> bool {
     company.is_some_and(|c| {
-        let key = tag_key(c);
+        let key = s.norm_into(c, true);
         wanted.iter().any(|w| key.contains(w.as_str()))
     })
 }
+
+type ResolvedCategories<'a> = Vec<Vec<&'a BTreeSet<String>>>;
 
 /// A rule made ready to test many games.
 enum Test<'a> {
     Unknown,
     Store(&'a BTreeSet<Runner>),
-    Tags(HashSet<String>),
+    Tags(Vec<String>),
     Mode(&'a BTreeSet<GameMode>),
     Status(&'a BTreeSet<EffectiveStatus>),
     Age(u8, bool),
@@ -344,7 +363,7 @@ enum Test<'a> {
     System(&'a BTreeSet<String>),
     ExoCollection(&'a BTreeSet<String>),
     Category(Vec<&'a BTreeSet<String>>),
-    Query(Box<(ParsedQuery, Option<Query>)>),
+    Query(Box<(ParsedQuery, Option<Query>, ResolvedCategories<'a>)>),
     Favourite,
     Genre(HashSet<String>),
     DateAdded(Option<u32>, Option<u32>),
@@ -388,7 +407,12 @@ impl<'a> Test<'a> {
         };
         match rule {
             Rule::Store { stores } => Test::Store(stores),
-            Rule::Tags { tags } => Test::Tags(tags.iter().map(|t| tag_key(t)).collect()),
+            Rule::Tags { tags } => {
+                let mut keys: Vec<String> = tags.iter().map(|t| tag_key(t)).collect();
+                keys.sort();
+                keys.dedup();
+                Test::Tags(keys)
+            }
             Rule::Mode { modes } => Test::Mode(modes),
             Rule::Status { statuses } => Test::Status(statuses),
             Rule::AgeRating {
@@ -417,7 +441,8 @@ impl<'a> Test<'a> {
             Rule::Query { query } => {
                 let parsed = ParsedQuery::new(query);
                 let text = Query::new(&parsed.text);
-                Test::Query(Box::new((parsed, text)))
+                let cats = parsed.resolve_categories(user);
+                Test::Query(Box::new((parsed, text, cats)))
             }
             Rule::Favourite {} => Test::Favourite,
             Rule::Genre { genres } => {
@@ -470,14 +495,18 @@ impl<'a> Test<'a> {
         let ach = &inp.achievements.games;
         Truth::from_bool(match self {
             Test::Unknown => return Truth::Unknown,
-            Test::Store(stores) => stores.contains(&game.runner()),
+            Test::Store(stores) => stores.contains(game.runner_ref()),
             Test::Tags(w) => {
                 !w.is_empty()
-                    && (lib
+                    && lib
                         .store_tags(game)
                         .iter()
-                        .any(|t| s.matches_norm(t, true, w))
-                        || game.genres.iter().any(|g| s.matches_norm(g, true, w)))
+                        .map(AsRef::as_ref)
+                        .chain(game.genres.iter().map(String::as_str))
+                        .any(|t| {
+                            let norm = s.norm_into(t, true);
+                            w.iter().any(|x| x == norm)
+                        })
             }
             Test::Mode(modes) => lib.game_modes(game).iter().any(|m| modes.contains(m)),
             Test::Status(st) => st.contains(&u.effective_status(s.key_of(game))),
@@ -522,7 +551,7 @@ impl<'a> Test<'a> {
                 sets.iter().any(|m| m.contains(key))
             }
             Test::Query(q) => {
-                let (parsed, text) = &**q;
+                let (parsed, text, cats) = &**q;
                 if !parsed.smart.is_empty()
                     || !parsed.collections.is_empty()
                     || !parsed.excluded_collections.is_empty()
@@ -532,12 +561,14 @@ impl<'a> Test<'a> {
                 parsed.modes_match(lib.game_modes(game))
                     && parsed.tags_match_with_genres(lib.store_tags(game), &game.genres)
                     && parsed.exo_match(game.exo_collection.as_deref())
-                    && (parsed.categories.is_empty()
-                        || parsed.categories_match(u, &[s.key_of(game).to_owned()]))
+                    && (cats.is_empty() || {
+                        let key = s.key_of(game);
+                        cats.iter().all(|sets| sets.iter().any(|m| m.contains(key)))
+                    })
                     && text.as_ref().is_none_or(|t| {
                         lib.games
                             .get(ix)
-                            .is_some_and(|e| lib.search().score(ix, t, e).is_some())
+                            .is_some_and(|e| f.search().score(ix, t, e).is_some())
                     })
             }
             Test::Favourite => u.favourites.contains(s.key_of(game)),
@@ -604,30 +635,38 @@ impl<'a> Test<'a> {
                 .journal
                 .get(s.key_of(game))
                 .is_some_and(|days| days.values().any(|note| !note.is_empty())),
-            Test::Developer(w) => company_matches(game.developer.as_deref(), w),
-            Test::Publisher(w) => company_matches(game.publisher.as_deref(), w),
-            Test::Copies => {
-                lib.has_copy_groups()
-                    && lib
-                        .games
-                        .get(ix)
-                        .is_some_and(|e| lib.copies_of(&e.id()).len() > 1)
-            }
+            Test::Developer(w) => company_matches(game.developer.as_deref(), w, s),
+            Test::Publisher(w) => company_matches(game.publisher.as_deref(), w, s),
+            Test::Copies => lib.copies_of_entry(ix).is_some_and(|c| c.len() > 1),
             Test::HasAchievements => ach.get(s.key_of(game)).is_some_and(|g| g.total > 0),
             Test::AchievementStatus(st) => ach
                 .get(s.key_of(game))
                 .is_some_and(|g| st.iter().any(|x| x.matches(g))),
             Test::RetroAchievementsSupported => {
-                game.runner() == Runner::Emulation
+                *game.runner_ref() == Runner::Emulation
                     && game
                         .system
                         .as_deref()
                         .is_some_and(is_retroachievements_supported_system)
             }
-            Test::Prefix(wanted) => inp
-                .game_prefixes
-                .get(&game.id())
-                .is_some_and(|keys| keys.iter().any(|k| k == wanted)),
+            Test::Prefix(wanted) => {
+                !inp.game_prefixes.is_empty() && {
+                    let fallback;
+                    let id = match lib.entry_id(ix).filter(|id| {
+                        id.runner == *game.runner_ref()
+                            && id.app_name.as_ref() == game.app_name.as_str()
+                    }) {
+                        Some(id) => id,
+                        None => {
+                            fallback = game.id();
+                            &fallback
+                        }
+                    };
+                    inp.game_prefixes
+                        .get(id)
+                        .is_some_and(|keys| keys.iter().any(|k| k == wanted))
+                }
+            }
         })
     }
 }
@@ -718,7 +757,7 @@ impl<'a> Compiled<'a> {
         };
         let (mut members, mut shown) = (HashSet::new(), 0);
         for (ix, entry) in f.library.games.iter().enumerate() {
-            with_copies(f.library, entry, |slice| {
+            with_copies(f.library, ix, entry, |slice| {
                 if any_in(self.excluded_games, slice, s) {
                     return;
                 }
@@ -727,7 +766,13 @@ impl<'a> Compiled<'a> {
                         .iter()
                         .any(|c| self.test_rules(f, c, ix, s) == Truth::Yes);
                 if matched {
-                    members.extend(slice.iter().map(|c| c.id()));
+                    match (f.library.copies_of_entry(ix), f.library.entry_id(ix)) {
+                        (Some(ids), _) => members.extend(ids.iter().cloned()),
+                        (None, Some(id)) => {
+                            members.insert(id.clone());
+                        }
+                        _ => members.extend(slice.iter().map(|c| c.id())),
+                    }
                     if !has_hidden || !f.user.hidden.contains(s.key_of(entry)) {
                         shown += 1;
                     }

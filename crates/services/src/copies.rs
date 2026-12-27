@@ -42,15 +42,17 @@ fn default_non_auto_group() -> HashSet<Runner> {
 }
 
 /// The year a release date starts with.
-fn release_year(
-    game: &GameInfo,
-    enrichment: &HashMap<GameId, crate::library::GameEnrichment>,
-) -> Option<i32> {
-    let date = enrichment
-        .get(&game.id())
+fn release_year(game: &GameInfo, enrichment: &[crate::library::EnrichmentBucket]) -> Option<i32> {
+    let date = crate::library::enrichment_for(enrichment, game.runner_ref(), &game.app_name)
         .and_then(|e| e.release_date.as_deref())
         .or(game.release_date.as_deref())?;
     date.get(..4)?.parse().ok()
+}
+
+/// Compact title bucket avoiding a heap `Vec` for singleton titles.
+enum TitleSlot {
+    One(usize),
+    Many(Vec<usize>),
 }
 
 /// Union-find over the games' positions.
@@ -58,19 +60,52 @@ struct Sets(Vec<usize>);
 
 impl Sets {
     fn find(&mut self, mut i: usize) -> usize {
-        while self.0[i] != i {
-            self.0[i] = self.0[self.0[i]];
-            i = self.0[i];
+        while let Some(&parent) = self.0.get(i) {
+            if parent == i {
+                break;
+            }
+            let grand = self.0.get(parent).copied().unwrap_or(parent);
+            if let Some(slot) = self.0.get_mut(i) {
+                *slot = grand;
+            }
+            i = grand;
         }
         i
     }
 
-    fn union(&mut self, a: usize, b: usize) {
+    fn union(&mut self, a: usize, b: usize) -> bool {
         let (a, b) = (self.find(a), self.find(b));
         if a != b {
-            self.0[b.max(a)] = a.min(b);
+            if let Some(slot) = self.0.get_mut(b.max(a)) {
+                *slot = a.min(b);
+            }
+            true
+        } else {
+            false
         }
     }
+}
+
+fn runners_unique(games: &[Arc<GameInfo>], same: &[usize]) -> bool {
+    if same.len() <= 4 {
+        for (a_pos, &a) in same.iter().enumerate() {
+            let Some(ra) = games.get(a).map(|g| g.runner_ref()) else {
+                continue;
+            };
+            for &b in same.get(a_pos + 1..).unwrap_or(&[]) {
+                if games.get(b).is_some_and(|g| g.runner_ref() == ra) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    let mut runners: Vec<&Runner> = same
+        .iter()
+        .filter_map(|&i| games.get(i).map(|g| g.runner_ref()))
+        .collect();
+    runners.sort();
+    runners.windows(2).all(|w| !matches!(w, [a, b] if a == b))
 }
 
 /// Sort `games` into entries. With `enabled` false every game is its own.
@@ -84,14 +119,7 @@ pub fn group(
     store_priority: &[Runner],
 ) -> Grouped {
     let non_auto_group = default_non_auto_group();
-    group_with_enrichment(
-        games,
-        user,
-        enabled,
-        store_priority,
-        &non_auto_group,
-        &HashMap::new(),
-    )
+    group_with_enrichment(games, user, enabled, store_priority, &non_auto_group, &[])
 }
 
 /// [`group`] reading enriched release dates from `enrichment` without cloning `GameInfo`.
@@ -101,7 +129,7 @@ pub(crate) fn group_with_enrichment(
     enabled: bool,
     store_priority: &[Runner],
     non_auto_group: &HashSet<Runner>,
-    enrichment: &HashMap<GameId, crate::library::GameEnrichment>,
+    enrichment: &[crate::library::EnrichmentBucket],
 ) -> Grouped {
     if !enabled || games.len() < 2 {
         return Grouped {
@@ -109,110 +137,174 @@ pub(crate) fn group_with_enrichment(
             ..Default::default()
         };
     }
-    let keys: Vec<String> = games.iter().map(|g| g.id().key()).collect();
-    let position: HashMap<&str, usize> = keys
-        .iter()
-        .enumerate()
-        .map(|(i, k)| (k.as_str(), i))
-        .collect();
-    let copy_of = |i: usize| {
+    let has_overrides = !user.overrides.is_empty();
+    let copy_of = |g: &GameInfo| -> Option<&str> {
+        if !has_overrides {
+            return None;
+        }
+        let key = g.key_str();
         user.overrides
-            .get(&keys[i])
+            .get(key.as_str())
             .and_then(|o| o.copy_of.as_deref())
     };
     let mut sets = Sets((0..games.len()).collect());
+    let mut any_union = false;
 
     // Irori's own matches, by folded title.
-    let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_title: HashMap<String, TitleSlot> = HashMap::with_capacity(games.len());
     for (i, g) in games.iter().enumerate() {
-        if non_auto_group.contains(g.runner_ref()) || g.is_dlc || copy_of(i) == Some("") {
+        if non_auto_group.contains(g.runner_ref()) || g.is_dlc || copy_of(g) == Some("") {
             continue;
         }
         let title = crate::search::fold(&g.title);
         if !title.is_empty() {
-            by_title.entry(title).or_default().push(i);
+            by_title
+                .entry(title)
+                .and_modify(|slot| match slot {
+                    TitleSlot::One(first) => *slot = TitleSlot::Many(vec![*first, i]),
+                    TitleSlot::Many(list) => list.push(i),
+                })
+                .or_insert(TitleSlot::One(i));
         }
     }
-    for same in by_title.values().filter(|s| s.len() > 1) {
-        let mut runners: Vec<&Runner> = same.iter().map(|&i| games[i].runner_ref()).collect();
-        runners.sort();
-        let one_per_store = runners.windows(2).all(|w| w[0] != w[1]);
-        let years: Vec<i32> = same
-            .iter()
-            .filter_map(|&i| release_year(&games[i], enrichment))
-            .collect();
-        let same_years = match (years.iter().min(), years.iter().max()) {
-            (Some(lo), Some(hi)) => hi - lo <= 1,
-            _ => true,
+    for slot in by_title.values() {
+        let TitleSlot::Many(same) = slot else {
+            continue;
         };
-        if one_per_store && same_years {
-            for &i in &same[1..] {
-                sets.union(same[0], i);
+        if !runners_unique(&games, same) {
+            continue;
+        }
+        let (mut lo, mut hi): (Option<i32>, Option<i32>) = (None, None);
+        for &i in same {
+            if let Some(y) = games.get(i).and_then(|g| release_year(g, enrichment)) {
+                lo = Some(lo.map_or(y, |cur| cur.min(y)));
+                hi = Some(hi.map_or(y, |cur| cur.max(y)));
+            }
+        }
+        if lo.zip(hi).is_none_or(|(l, h)| h - l <= 1)
+            && let Some((&first, rest)) = same.split_first()
+        {
+            for &i in rest {
+                any_union |= sets.union(first, i);
             }
         }
     }
-    // The user's own, which win.
-    for i in 0..games.len() {
-        if let Some(target) = copy_of(i).filter(|t| !t.is_empty())
-            && let Some(&j) = position.get(target)
-        {
-            sets.union(i, j);
+    // The user's own, which win. Build the position index only when needed.
+    if has_overrides
+        && user
+            .overrides
+            .values()
+            .any(|o| o.copy_of.as_deref().is_some_and(|t| !t.is_empty()))
+    {
+        let position: HashMap<String, usize> = games
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g.key_str().as_str().to_owned(), i))
+            .collect();
+        for (i, g) in games.iter().enumerate() {
+            if let Some(target) = copy_of(g).filter(|t| !t.is_empty())
+                && let Some(&j) = position.get(target)
+            {
+                any_union |= sets.union(i, j);
+            }
         }
     }
-
-    let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
-    for i in 0..games.len() {
-        let root = sets.find(i);
-        members.entry(root).or_default().push(i);
+    if !any_union {
+        return Grouped {
+            entries: games,
+            ..Default::default()
+        };
     }
-    let last_played = |i: usize| {
-        user.playtime
-            .get(&keys[i])
+
+    let (mut roots, mut counts) = (vec![0usize; games.len()], vec![0usize; games.len()]);
+    for (i, slot) in roots.iter_mut().enumerate() {
+        let root = sets.find(i);
+        *slot = root;
+        if let Some(c) = counts.get_mut(root) {
+            *c += 1;
+        }
+    }
+    let mut multi: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, &root) in roots.iter().enumerate() {
+        if counts.get(root).copied().unwrap_or(0) > 1 {
+            multi.entry(root).or_default().push(i);
+        }
+    }
+    let copy_rank = |ix: usize| {
+        let Some(g) = games.get(ix) else {
+            return (
+                true,
+                true,
+                std::cmp::Reverse(i64::MIN),
+                (usize::MAX, ""),
+                ix,
+            );
+        };
+        let key = g.key_str();
+        let played = user
+            .playtime
+            .get(key.as_str())
             .and_then(|p| p.last_played.as_deref())
             .and_then(irori_core::util::parse_rfc3339)
-            .unwrap_or(i64::MIN)
-    };
-    let chosen = |i: usize| user.overrides.get(&keys[i]).is_some_and(|o| o.default_copy);
-    let store_order = |i: usize| {
-        let runner = games[i].runner_ref();
-        if let Some(pos) = store_priority.iter().position(|r| r == runner) {
-            return (pos, "");
-        }
-        let fallback = Runner::ALL
+            .unwrap_or(i64::MIN);
+        let chosen = has_overrides
+            && user
+                .overrides
+                .get(key.as_str())
+                .is_some_and(|o| o.default_copy);
+        let runner = g.runner_ref();
+        let store_ord = store_priority
             .iter()
             .position(|r| r == runner)
-            .unwrap_or(Runner::ALL.len());
-        (store_priority.len() + fallback, runner.id())
+            .map(|p| (p, ""))
+            .unwrap_or_else(|| {
+                let fb = Runner::ALL
+                    .iter()
+                    .position(|r| r == runner)
+                    .unwrap_or(Runner::ALL.len());
+                (store_priority.len() + fb, runner.id())
+            });
+        (
+            !g.is_installed,
+            !chosen,
+            std::cmp::Reverse(played),
+            store_ord,
+            ix,
+        )
     };
-
-    let mut out = Grouped::default();
-    let mut roots: Vec<usize> = members.keys().copied().collect();
-    roots.sort_unstable();
-    for root in roots {
-        let mut copies = members.remove(&root).unwrap_or_default();
-        if copies.len() == 1 {
-            out.entries.push(games[copies[0]].clone());
+    let mut out = Grouped {
+        entries: Vec::with_capacity(games.len().saturating_sub(multi.len())),
+        others: Vec::new(),
+        groups: Vec::with_capacity(multi.len()),
+    };
+    for (i, &root) in roots.iter().enumerate() {
+        if i != root {
             continue;
         }
-        irori_core::util::sort_by_key(&mut copies, |&i| {
-            (
-                !games[i].is_installed,
-                !chosen(i),
-                std::cmp::Reverse(last_played(i)),
-                store_order(i),
-                i,
-            )
-        });
+        if counts.get(root).copied().unwrap_or(0) == 1 {
+            if let Some(g) = games.get(i) {
+                out.entries.push(g.clone());
+            }
+            continue;
+        }
+        let Some(mut copies) = multi.remove(&root) else {
+            continue;
+        };
+        irori_core::util::sort_by_key(&mut copies, |&ix| copy_rank(ix));
         out.groups.push(
             copies
                 .iter()
-                .map(|&i| games[i].id())
+                .filter_map(|&ix| games.get(ix).map(|g| g.id()))
                 .collect::<Vec<_>>()
                 .into(),
         );
-        out.entries.push(games[copies[0]].clone());
-        out.others
-            .extend(copies[1..].iter().map(|&i| games[i].clone()));
+        if let Some((&first, rest)) = copies.split_first() {
+            if let Some(g) = games.get(first) {
+                out.entries.push(g.clone());
+            }
+            out.others
+                .extend(rest.iter().filter_map(|&ix| games.get(ix).cloned()));
+        }
     }
     out
 }
