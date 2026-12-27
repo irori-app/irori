@@ -80,6 +80,7 @@ REQUIRED_DOCS = (
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
+    "docs/UI_REVAMP.md",
 )
 
 NORMATIVE_PATH_DOCS = (
@@ -95,6 +96,7 @@ NORMATIVE_PATH_DOCS = (
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
+    "docs/UI_REVAMP.md",
 )
 
 OPTIONAL_NORMATIVE_DOCS = (
@@ -114,6 +116,7 @@ APPROVED_DOCS_MD = frozenset({
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
+    "docs/UI_REVAMP.md",
 })
 
 APPROVED_ADR_RE = re.compile(r"^docs/adr/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")

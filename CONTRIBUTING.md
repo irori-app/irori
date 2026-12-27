@@ -36,11 +36,11 @@ You do not need to write Rust to make Irori better. Pick whatever matches your s
 | 🐛 Bugs & Testing | Reproduce issues, test new builds on Linux, Steam Deck, macOS, or Windows, and share clear steps. | Open a [Bug Report](https://github.com/irori-app/irori/issues/new/choose) (strip any tokens or cookies from logs first). |
 | 🌍 Translations | Improve phrasing or keep every shipped locale in sync whenever UI strings change. | Edit flat JSON catalogs under `crates/*/locales/*.json` and run `python3 .github/scripts/pr_rules.py --check-i18n`. |
 | 📚 Docs & Website | Clarify guides, fix outdated instructions, or improve [irori.app](https://irori.app). | Edit [README.md](README.md), `docs/`, or `website/`. |
-| 🛠️ Code & UI | Fix bugs, improve store protocols, tune performance, or build responsive desktop and Big Picture UX. | Read [AGENTS.md](AGENTS.md) and browse open [Issues](https://github.com/irori-app/irori/issues). |
+| 🛠️ Code & UI | Fix bugs, improve store protocols, tune performance, or build responsive desktop and Big Screen UX. | Read [AGENTS.md](AGENTS.md) and browse open [Issues](https://github.com/irori-app/irori/issues). |
 
 ## What Fits Irori
 
-Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and Windows designed for desktop and Big Picture couch play. It brings multi-store libraries, emulation, mod management, and runtime tuning together around 1-click play, automatic safe defaults, progressive disclosure for advanced controls, and explicit user confirmation before destructive actions, heavy downloads, or community scripts.
+Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and Windows designed for desktop and Big Screen couch play. It brings multi-store libraries, emulation, mod management, and runtime tuning together around 1-click play, automatic safe defaults, progressive disclosure for advanced controls, and explicit user confirmation before destructive actions, heavy downloads, or community scripts.
 
 | ✅ Fits Irori | ❌ Out of scope |
 | --- | --- |
@@ -95,7 +95,7 @@ A few lightweight conventions keep the git history readable and automated checks
 
 1. Name your branch `<type>/<short-kebab>` (for example `fix/epic-login` or `docs/update-setup`) and match your PR title to `<type>(<scope>): <summary>` or `<type>: <summary>` (72 characters max, lowercase summary, no trailing period).
 2. Fill out both sections in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): start with `## Plain-language summary` written for players (plain prose, no code blocks) followed by `## Technical details`.
-3. Attach light and dark screenshots for UI changes across affected aspect ratios (`website/scripts/screenshots/pr_shot.sh` captures them in an isolated `IRORI_HOME`), or add the `no-visual-change` label if nothing changed visually.
+3. Complete the [UI review](#ui-review) for changes affecting the interface.
 4. Keep pull requests focused when practical. Pull requests adding more than 1,000 lines of Rust automatically get the advisory `large-pr` label to help reviewers plan their time.
 
 Valid branch and PR types:
@@ -122,6 +122,34 @@ python3 .github/scripts/pr_rules.py --check-i18n
 ```
 
 On headless Linux, prefix `cargo test` with `xvfb-run -a`. See [AGENTS.md](AGENTS.md#verification-commands-and-pull-request-gate) for the complete verification matrix (`cargo deny check`, packaging tests, Nix flake builds, and UI capture commands).
+
+## UI review
+
+Follow the [component guide](.agents/skills/irori-gpui-ui/SKILL.md) when
+designing and reviewing controls, menus, popovers, dialogs and full screens.
+Use the **UI review** section from the [template](.github/PULL_REQUEST_TEMPLATE.md).
+Keep its headings and checklist wording. Fill in the results on the same line
+as **Tests run:**. Name the command or manual scenario and its outcome.
+
+- Compare the same task on the base and proposed versions. Include distinct
+  HTTPS Markdown images, HTML images or GitHub attachment links under
+  **Before** and **After**. Show both themes at affected sizes including
+  16:10, 16:9, 21:9, 32:9 and narrow windows. Use
+  `website/scripts/screenshots/pr_shot.sh` with an isolated `IRORI_HOME`.
+  Attach captures to the PR and keep them out of the repository.
+- For a change with no visual effect, request the `no-visual-change` label,
+  explain **Why unchanged:** on its own line, and supply the checklist and
+  test results. Another maintainer listed on the default `*` line of the base
+  branch's [CODEOWNERS](.github/CODEOWNERS) must approve the current commit.
+  A new commit requires fresh approval. Dismissal or a later request for
+  changes from that reviewer removes their approval. All required tests still run.
+- Drafts get feedback. The required `names` check blocks incomplete submissions
+  once ready. It covers feature and shared UI source, the desktop shell,
+  theme and brand assets, and website source. Include UI review for visual
+  effects elsewhere too. Pure translation changes use the localization checks.
+  The check reads the description without downloading attachments. Reviewers
+  must verify the images, test results, copy, interaction cost and recovery.
+  If a review event is delayed, re-run the check on the current revision.
 
 ## Engineering Rulebook and AI Tools
 

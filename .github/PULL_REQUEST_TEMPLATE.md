@@ -33,6 +33,25 @@ Platforms and viewports verified (and any not verified directly): <!-- Linux / S
 - [ ] Localization: zero hardcoded UI strings in Rust (`t()`/`t_args()`), all shipped `<lang>.json` catalogs updated with matching `{placeholders}`
 - [ ] Transparency and docs: updated `SECURITY.md`, `THIRD-PARTY-NOTICES.md`, `docs/ARCHITECTURE.md`, or `docs/FEATURE_MAP.md` if needed, and disclosed any AI assistance with manual verification
 
-## Screenshots
+## UI review
 
-<!-- Required for UI/UX changes: attach light and dark captures across affected aspect ratios (`website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/irori-shots` in an isolated IRORI_HOME; never commit PNGs). Delete this section for non-UI PRs. -->
+<!-- Required for UI changes. Delete this section for unrelated changes.
+Check each item after testing. Document limits and untested devices in Verification.
+For no-visual-change, keep the checklist, tests and reason. Only the captures are waived. -->
+
+- [ ] Existing actions and saved choices preserved
+- [ ] Copy, states and recovery reviewed
+- [ ] Keyboard, focus and applicable controller paths checked
+- [ ] Themes, scaling and affected viewports checked
+
+Tests run: <!-- Name the relevant tests and results on this line. -->
+
+Why unchanged: <!-- Only for the no-visual-change label. Explain why on this line. -->
+
+<!-- Compare clicks, scrolling and focus for the same task. Explain any increase.
+Attach distinct images or recordings for both stages. Cover light and dark themes
+and affected sizes. See CONTRIBUTING.md and the GPUI component guide. -->
+
+### Before
+
+### After
