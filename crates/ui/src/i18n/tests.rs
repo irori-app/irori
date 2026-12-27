@@ -459,3 +459,46 @@ fn global_tls_cache_invalidates_on_register_language_switch_and_clear() {
     set_language(&prev_lang);
     clear_thread_cache();
 }
+
+#[test]
+fn chained_prefix_locales_switch_directly_and_preserve_absent_vs_same_as_base() {
+    // 2-hop chain (`en -> pt -> pt_BR`) verifying `\x02` inherits parent while
+    // `\x01` remains absent for `decode`/`missing_keys` and falls back in `State::t`.
+    static CHAIN: Catalogs = Catalogs {
+        keys: Some(b"IRK1a.brand\0b.pt_same\0c.br_only\0d.absent"),
+        locales: &[
+            ("en", b"IRV1Steam\0Play\0Settings\0English only\0"),
+            ("pt", b"IRV1\x02\0Jogar\0Defini\xc3\xa7\xc3\xb5es\0\x01\0"),
+            (
+                "pt_BR",
+                b"IRV1\x02\0\x02\0Configura\xc3\xa7\xc3\xb5es\0\x01\0",
+            ),
+        ],
+        prefix: None,
+    };
+
+    let pt_br = CHAIN.decode("pt_BR").expect("decode pt_BR");
+    assert_eq!(pt_br.get("a.brand").map(String::as_str), Some("Steam"));
+    assert_eq!(pt_br.get("b.pt_same").map(String::as_str), Some("Jogar"));
+    assert_eq!(
+        pt_br.get("c.br_only").map(String::as_str),
+        Some("Configurações")
+    );
+    assert!(!pt_br.contains_key("d.absent"));
+    assert_eq!(missing_keys(CHAIN, "pt_BR"), vec!["d.absent".to_string()]);
+
+    // Direct `en -> pt_BR` switch on real zstd prefix-compressed workspace bundle.
+    let mut state = State::new();
+    state.register(WORKSPACE_CATALOGS);
+    state.rebuild_if_dirty();
+    for code in ["pt_BR", "es", "zh_Hant", "uk", "en"] {
+        state.set_language(code);
+        state.rebuild_if_dirty();
+        let decoded = CATALOGS.decode(code).expect("decode shipped locale");
+        assert_eq!(
+            state.t("ui.store.sideload").as_ref(),
+            decoded["ui.store.sideload"].as_str()
+        );
+    }
+    assert!(state.current.is_empty());
+}

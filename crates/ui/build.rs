@@ -32,6 +32,17 @@ const KEYS_MAGIC: &[u8; 4] = b"IRK1";
 const VALS_MAGIC: &[u8; 4] = b"IRV1";
 const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
 const ABSENT_MARKER: &[u8] = b"\x01\0";
+const SAME_AS_BASE_MARKER: &[u8] = b"\x02\0";
+
+fn parent_locale(code: &str) -> Option<&'static str> {
+    match code {
+        "en" => None,
+        "pt_BR" | "es" => Some("pt"),
+        "zh_Hant" => Some("zh_Hans"),
+        "uk" => Some("ru"),
+        _ => Some("en"),
+    }
+}
 
 const FONT_FILES: &[&str] = &[
     "../../assets/fonts/Manrope-Regular.ttf",
@@ -248,7 +259,7 @@ fn compress_locales() -> Result<(), Box<dyn std::error::Error>> {
                 if k.contains('\0') {
                     return Err(format!("{}: key contains NUL byte: {k:?}", src.display()).into());
                 }
-                if v.contains('\0') || v == "\x01" {
+                if v.contains('\0') || v == "\x01" || v == "\x02" {
                     return Err(format!(
                         "{}: value for {k} contains reserved control byte",
                         src.display()
@@ -275,25 +286,56 @@ fn compress_locales() -> Result<(), Box<dyn std::error::Error>> {
     }
     write_compressed(&dst_dir.join("keys.zst"), &keys_payload, level)?;
 
+    let by_code: BTreeMap<&str, &BTreeMap<String, String>> =
+        catalogs.iter().map(|(c, m)| (*c, m)).collect();
+    let full_payloads: BTreeMap<&str, Vec<u8>> = ["en", "pt", "ru", "zh_Hans"]
+        .into_iter()
+        .filter_map(|code| {
+            by_code
+                .get(code)
+                .map(|map| (code, encode_vals(&keys, map, None)))
+        })
+        .collect();
+
     for (code, map) in &catalogs {
-        let mut vals_payload = Vec::new();
-        vals_payload.extend_from_slice(VALS_MAGIC);
-        for key in &keys {
-            if let Some(val) = map.get(key) {
-                vals_payload.extend_from_slice(val.as_bytes());
-                vals_payload.push(0);
-            } else {
-                vals_payload.extend_from_slice(ABSENT_MARKER);
-            }
+        let dst = dst_dir.join(format!("{code}.vals.zst"));
+        if let Some(parent) = parent_locale(code)
+            && let Some(parent_map) = by_code.get(parent)
+            && let Some(prefix) = full_payloads.get(parent)
+        {
+            let delta = encode_vals(&keys, map, Some(parent_map));
+            write_compressed_with_prefix(&dst, &delta, prefix, level)?;
+        } else if let Some(full) = full_payloads.get(code) {
+            write_compressed(&dst, full, level)?;
+        } else {
+            let full = encode_vals(&keys, map, None);
+            write_compressed(&dst, &full, level)?;
         }
-        write_compressed(
-            &dst_dir.join(format!("{code}.vals.zst")),
-            &vals_payload,
-            level,
-        )?;
     }
 
     Ok(())
+}
+
+fn encode_vals(
+    keys: &[String],
+    map: &BTreeMap<String, String>,
+    base: Option<&BTreeMap<String, String>>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(VALS_MAGIC);
+    for key in keys {
+        if let Some(val) = map.get(key) {
+            if base.and_then(|b| b.get(key)) == Some(val) {
+                out.extend_from_slice(SAME_AS_BASE_MARKER);
+            } else {
+                out.extend_from_slice(val.as_bytes());
+                out.push(0);
+            }
+        } else {
+            out.extend_from_slice(ABSENT_MARKER);
+        }
+    }
+    out
 }
 
 fn write_compressed(
@@ -302,6 +344,20 @@ fn write_compressed(
     level: i32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let compressed = zstd::bulk::compress(payload, level)?;
+    if fs::read(dst).ok().as_deref() != Some(compressed.as_slice()) {
+        fs::write(dst, &compressed)?;
+    }
+    Ok(())
+}
+
+fn write_compressed_with_prefix(
+    dst: &Path,
+    payload: &[u8],
+    prefix: &[u8],
+    level: i32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut compressor = zstd::bulk::Compressor::new(level)?;
+    let compressed = compressor.compress_with_prefix(payload, prefix)?;
     if fs::read(dst).ok().as_deref() != Some(compressed.as_slice()) {
         fs::write(dst, &compressed)?;
     }

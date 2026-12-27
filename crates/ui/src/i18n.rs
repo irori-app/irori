@@ -1,25 +1,9 @@
 //! Interface translations.
 //!
-//! Each crate with user-facing text owns its catalogs: flat JSON objects
-//! (`"library.search.placeholder": "Search library"`) in
-//! `crates/<crate>/locales/<code>.json`. `crates/ui/build.rs` consolidates all
-//! 7 crates into one shared Zstandard-compressed key table
-//! (`OUT_DIR/locales/keys.zst`) and 19 per-locale value tables
-//! (`OUT_DIR/locales/<code>.vals.zst`), exposed via [`WORKSPACE_CATALOGS`] and
-//! scoped per crate (`library.`, `game.`, `settings.`, `manage.`, `bigpicture.`,
-//! `shell.`, `ui.`) before being handed to [`register`] from each crate's `init`.
-//!
-//! English is the source and the fallback for keys a locale lacks.
-//! Placeholders use `{name}`.
-//!
-//! ```ignore
-//! use irori_ui::i18n::{t, t_args};
-//! Button::new("play").label(t("game.play"));
-//! t_args("downloads.installed", &[("title", &game.title)]);
-//! ```
-//!
-//! Keys describe intent (`game.uninstall.title`), never the English text;
-//! sentences are never assembled from fragments.
+//! `crates/ui/build.rs` consolidates all 7 locale-owning crates' `locales/<code>.json`
+//! catalogs into one Zstandard key table (`keys.zst`) and 19 per-locale value tables
+//! (`<code>.vals.zst`), exposed via [`WORKSPACE_CATALOGS`] and scoped per crate before
+//! [`register`]. English is the source and fallback; placeholders use `{name}`.
 
 mod catalog;
 #[cfg(test)]
@@ -262,9 +246,8 @@ fn fill_shared(template: SharedString, args: &[(&str, &str)]) -> SharedString {
     fill(&template, args)
 }
 
-/// Resolve an OS locale or BCP-47 tag (such as `pt-BR`, `pt_BR.UTF-8`,
-/// `zh-TW`, `de-AT`) to the closest shipped language code in [`LANGUAGES`],
-/// falling back to `"en"`.
+/// Resolve an OS locale or BCP-47 tag (e.g. `pt-BR`, `zh-TW`, `de-AT`) to a
+/// shipped language code in [`LANGUAGES`], falling back to `"en"`.
 pub fn resolve_locale(raw: &str) -> &'static str {
     let stripped = raw.trim().split(['.', '@']).next().unwrap_or("");
     if stripped.is_empty() {
@@ -280,41 +263,34 @@ pub fn resolve_locale(raw: &str) -> &'static str {
     let lower = norm.to_ascii_lowercase();
     let parts: Vec<&str> = lower.split('_').filter(|s| !s.is_empty()).collect();
     match parts.first().copied() {
-        Some("zh") => {
+        Some("zh")
             if parts
                 .iter()
-                .any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo"))
-            {
-                return "zh_Hant";
-            }
-            return "zh_Hans";
+                .any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo")) =>
+        {
+            "zh_Hant"
         }
-        Some("pt") if parts.contains(&"br") => return "pt_BR",
-        Some(base) => {
-            if let Some(lang) = LANGUAGES.iter().find(|l| l.code.eq_ignore_ascii_case(base)) {
-                return lang.code;
-            }
-        }
-        None => {}
+        Some("zh") => "zh_Hans",
+        Some("pt") if parts.contains(&"br") => "pt_BR",
+        Some(base) => LANGUAGES
+            .iter()
+            .find(|l| l.code.eq_ignore_ascii_case(base))
+            .map_or("en", |l| l.code),
+        None => "en",
     }
-    "en"
 }
 
-/// On a brand-new installation (before any settings file is saved), pick the
-/// interface language from the operating system locale so first-run screens
-/// open in the user's language immediately.
+/// On first run (no settings file yet), set `ui_language` from the OS locale.
 pub fn apply_system_language_on_first_run(backend: &irori_services::Backend) {
-    if irori_core::Paths::get().settings_file().exists() {
+    if irori_core::Paths::get().settings_file().exists()
+        || backend.settings.app().ui_language != "en"
+    {
         return;
     }
-    if backend.settings.app().ui_language != "en" {
-        return;
-    }
-    let Some(locale) = crate::age_rating::system_locale() else {
-        return;
-    };
-    let resolved = resolve_locale(locale);
-    if resolved != "en" {
+    if let Some(resolved) = crate::age_rating::system_locale()
+        .map(resolve_locale)
+        .filter(|&r| r != "en")
+    {
         backend
             .settings
             .update_app(|s| s.ui_language = resolved.to_string());
@@ -420,19 +396,17 @@ pub fn format_int(n: u64) -> String {
     irori_core::util::format_grouped(n, thousands_separator(STATE.read().code))
 }
 
-/// Format `minutes` of playtime using a crate's `{minutes}`, `{hours}`, and
-/// `{hours}`/`{minutes}` translation keys, grouping hours `>= 1,000`.
+/// Format `minutes` of playtime using `{minutes}`/`{hours}` keys, grouping hours `>= 1,000`.
 pub fn format_playtime_keys(
     minutes: u64,
     minutes_key: &str,
     hours_key: &str,
     hours_minutes_key: &str,
 ) -> SharedString {
-    let (h, m) = (minutes / 60, minutes % 60);
-    match (h, m) {
-        (0, _) => t_args(minutes_key, &[("minutes", &m.to_string())]),
-        (_, 0) => t_args(hours_key, &[("hours", &format_int(h))]),
-        _ => t_args(
+    match (minutes / 60, minutes % 60) {
+        (0, m) => t_args(minutes_key, &[("minutes", &m.to_string())]),
+        (h, 0) => t_args(hours_key, &[("hours", &format_int(h))]),
+        (h, m) => t_args(
             hours_minutes_key,
             &[("hours", &format_int(h)), ("minutes", &m.to_string())],
         ),
@@ -440,10 +414,6 @@ pub fn format_playtime_keys(
 }
 
 /// Localized display name for a game's store or origin runner.
-///
-/// Official store brands (Steam, GOG, Epic Games, Battle.net, etc.) keep their
-/// unaltered names; generic origin labels (`Sideload`, `Emulation`, `Launchers`)
-/// resolve through the active locale catalog.
 pub fn runner_name(runner: &irori_core::Runner) -> SharedString {
     match runner {
         irori_core::Runner::Sideload => t("ui.store.sideload"),
