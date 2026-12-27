@@ -440,6 +440,8 @@ pub struct BigPictureView {
     known_playing: HashSet<GameId>,
     /// Short guard after `Select + Start` so stray `Start` presses do not open Quick Access.
     menu_guard_until: Option<std::time::Instant>,
+    #[cfg(windows)]
+    drawer_return: Option<(GameId, std::time::Instant)>,
     /// Tracks window activation so losing focus restores background-muted game audio.
     was_window_active: bool,
     /// True during `on_input` so nested semantic cues coalesce into one sound per input.
@@ -510,6 +512,10 @@ impl BigPictureView {
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
+                    #[cfg(windows)]
+                    {
+                        this.drawer_return = None;
+                    }
                     restore_minimized_on_blur(cx);
                     this.launch_splash_lost_focus(cx);
                 }
@@ -685,6 +691,8 @@ impl BigPictureView {
             enhancer_restart_needed: false,
             known_playing: Self::playing_now(cx),
             menu_guard_until: None,
+            #[cfg(windows)]
+            drawer_return: None,
             was_window_active: window.is_window_active(),
             in_gamepad_input: false,
             explicit_cue: None,
@@ -1148,7 +1156,9 @@ impl BigPictureView {
     }
 
     fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = irori_ui::backend(cx).running_games().into_iter().next() else {
+        let Some(id) = self.return_game(cx, || {
+            irori_ui::backend(cx).running_games().into_iter().next()
+        }) else {
             return;
         };
         self.close_all_modals(cx);

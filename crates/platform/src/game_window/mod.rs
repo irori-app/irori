@@ -37,8 +37,25 @@ pub use monitor::{watch_wayland_game, watch_x11_popup};
 /// Supply the current launch of just the requested game. Resolve this off
 /// the UI thread since a launcher handoff can involve a process lookup.
 pub trait GameWindowSource {
+    /// A cheap identity check, independent of paused playtime and PID reuse.
+    #[cfg(windows)]
+    fn window_session(&self, id: &irori_core::GameId) -> Option<std::time::Instant>;
+
+    /// Apply normal background rules only after the shell took the foreground.
+    #[cfg(windows)]
+    fn background_window(
+        &self,
+        target: &DrawerTarget,
+        shell: std::num::NonZeroIsize,
+    ) -> impl Future<Output = Result<Minimized>> + Send;
+
     fn window_process(&self, id: &irori_core::GameId) -> Option<crate::audio::GameProcess>;
 }
+
+#[cfg(any(windows, test))]
+mod binding;
+#[cfg(windows)]
+pub use binding::{DrawerFocus, DrawerTarget, ForegroundWindow};
 
 mod geometry;
 pub use geometry::WindowRect;

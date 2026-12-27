@@ -8,12 +8,15 @@ mod perf_pane;
 mod render;
 mod rows;
 pub(crate) mod state;
+#[cfg(any(target_os = "linux", test))]
 mod surface;
 mod system_panes;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "linux")]
 mod tracking;
+#[cfg(windows)]
+mod windows;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -73,11 +76,15 @@ struct OpenDrawer {
     _closed_sub: Subscription,
     #[cfg(target_os = "linux")]
     tracking: Option<tracking::Tracking>,
+    #[cfg(windows)]
+    native: Option<windows::Surface>,
 }
 
 #[derive(Default)]
 struct DrawerGlobal {
     open: Option<OpenDrawer>,
+    #[cfg(windows)]
+    pending: Option<gpui_kit::Task<()>>,
 }
 
 impl Global for DrawerGlobal {}
@@ -120,6 +127,8 @@ fn install_open_drawer(
         _closed_sub: closed_sub,
         #[cfg(target_os = "linux")]
         tracking,
+        #[cfg(windows)]
+        native: None,
     });
 }
 
@@ -129,19 +138,25 @@ pub(crate) fn is_open(cx: &App) -> bool {
         .is_some_and(|g| g.open.is_some())
 }
 
+#[cfg(windows)]
+pub(crate) use windows::close;
+
 /// Close the native window and release the input lease.
+#[cfg(not(windows))]
 pub(crate) fn close(cx: &mut App) {
     let Some(open) = global_state(cx).open.take() else {
         return;
     };
-    if let Err(err) = open.window.update(cx, |_, window, _| {
-        window.remove_window();
-    }) {
-        tracing::debug!(?err, "overlay drawer window already closed");
-    }
+    remove_window(open.window, cx);
     open.lease.borrow_mut().take();
     #[cfg(target_os = "linux")]
     notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+}
+
+fn remove_window(handle: AnyWindowHandle, cx: &mut App) {
+    if let Err(err) = handle.update(cx, |_, window, _| window.remove_window()) {
+        tracing::debug!(?err, "overlay drawer window already closed");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -167,12 +182,18 @@ fn notify_gamescope_overlay(game: &GameId, x11_window: Option<u32>, active: bool
 
 /// Route directly to the drawer even when the compositor gives it no keyboard focus.
 pub(crate) fn dispatch_input(input: GamepadInput, cx: &mut App) -> bool {
-    let Some(view) = cx
+    let Some(open) = cx
         .try_global::<DrawerGlobal>()
-        .and_then(|g| g.open.as_ref().map(|o| o.view.clone()))
+        .and_then(|g| g.open.as_ref())
     else {
         return false;
     };
+    #[cfg(windows)]
+    if !windows::has_focus(open, cx) {
+        windows::dismiss(cx);
+        return false;
+    }
+    let view = open.view.clone();
     view.update(cx, |drawer, cx| drawer.on_gamepad_input(input, cx));
     true
 }
@@ -184,7 +205,7 @@ fn acquire_input(cx: &App) -> Rc<RefCell<Option<InputLease>>> {
     ))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn live_view(
     game: GameId,
     lease: &Rc<RefCell<Option<InputLease>>>,
@@ -197,8 +218,10 @@ fn live_view(
 
 #[cfg(target_os = "linux")]
 use surface::try_open;
+#[cfg(windows)]
+use windows::try_open;
 
-#[cfg(all(not(target_os = "linux"), test))]
+#[cfg(all(not(any(target_os = "linux", windows)), test))]
 fn try_open(_game: GameId, _cx: &mut App) -> bool {
     false
 }
@@ -250,7 +273,7 @@ pub struct OverlayDrawerView {
 }
 
 impl OverlayDrawerView {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn new_live(
         game_id: GameId,
         lease: Rc<RefCell<Option<InputLease>>>,
@@ -262,14 +285,31 @@ impl OverlayDrawerView {
                 active.transfer_to(owner);
             }
         });
+        #[cfg(target_os = "linux")]
         let on_close: CloseHook = Rc::new(close);
+        #[cfg(windows)]
+        let on_close: CloseHook = windows::close_hook(_window.window_handle());
+        #[cfg(target_os = "linux")]
         let on_keyboard_mode: KeyboardModeHook = Rc::new(tracking::keyboard);
+        #[cfg(windows)]
+        let on_keyboard_mode: KeyboardModeHook = Rc::new(|_, _| {});
+        #[cfg(target_os = "linux")]
         let on_side_change: SideChangeHook = Rc::new(tracking::side);
-        let promote_game = game_id.clone();
-        let on_promote_bp: PromoteBpHook = Rc::new(move |dest, cx| {
-            close(cx);
-            super::promote_to_big_picture(promote_game.clone(), dest, cx);
-        });
+        #[cfg(windows)]
+        let on_side_change: SideChangeHook = Rc::new(windows::side);
+        #[cfg(target_os = "linux")]
+        let on_promote_bp: PromoteBpHook = {
+            let promote_game = game_id.clone();
+            Rc::new(move |dest, cx| {
+                close(cx);
+                super::promote_to_big_picture(promote_game.clone(), dest, cx);
+            })
+        };
+        #[cfg(windows)]
+        let on_promote_bp: PromoteBpHook = {
+            let handle = _window.window_handle();
+            Rc::new(move |dest, cx| windows::promote(handle, dest, cx))
+        };
         Self::new_with_hooks(
             game_id,
             DrawerHooks {
@@ -408,6 +448,25 @@ impl OverlayDrawerView {
         self.physical_keyboard = enable;
         (self.on_keyboard_mode)(enable, cx);
         cx.notify();
+    }
+
+    #[cfg(any(windows, test))]
+    fn navigate_by_key(&mut self, key: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+        if key.modifiers.modified()
+            || (self.stack.current().is_keyboard() && self.physical_keyboard)
+        {
+            return false;
+        }
+        let input = match key.key.as_str() {
+            "pageup" => GamepadInput::PrevPage,
+            "pagedown" => GamepadInput::NextPage,
+            other => match crate::gamepad::keyboard_equivalent(other) {
+                Some(input) => input,
+                None => return false,
+            },
+        };
+        self.on_gamepad_input(input, cx);
+        true
     }
 
     pub(super) fn handle_physical_key_down(
