@@ -1,8 +1,8 @@
-use async_zip::base::read::mem::ZipFileReader;
 use derive_getters::Getters;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::io::{Cursor, Read as _};
 use std::path::{Component as PathComponent, Path};
 use std::time::Duration;
 use std::{fmt::Display, path::PathBuf, time::Instant};
@@ -116,13 +116,12 @@ async fn unpack_verified(
     zip: Vec<u8>,
     sha256: &str,
 ) -> Result<(Vec<u8>, Option<u16>), ComponentError> {
-    use futures::AsyncReadExt as _;
-
-    let zip = ZipFileReader::new(zip).await?;
-    let reader = zip.reader_with_entry(0).await?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip))?;
+    let entry = archive.by_index(0)?;
+    let permissions = entry.unix_mode().map(|m| m as u16);
     let mut data = Vec::new();
-    let mut limited = reader.take(MAX_FILE_SIZE + 1);
-    limited.read_to_end(&mut data).await?;
+    let mut limited = entry.take(MAX_FILE_SIZE + 1);
+    limited.read_to_end(&mut data)?;
     if data.len() as u64 > MAX_FILE_SIZE {
         return Err("Component file is too large".into());
     }
@@ -130,11 +129,6 @@ async fn unpack_verified(
     if !actual.eq_ignore_ascii_case(sha256) {
         return Err(format!("Component file failed verification: {actual} != {sha256}").into());
     }
-    let permissions = zip
-        .file()
-        .entries()
-        .first()
-        .and_then(|entry| entry.unix_permissions());
     Ok((data, permissions))
 }
 
@@ -291,14 +285,16 @@ pub async fn get_component(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use async_zip::base::write::ZipFileWriter;
-    use async_zip::{Compression, ZipEntryBuilder};
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
 
     async fn zip_of(data: &[u8]) -> Vec<u8> {
-        let mut writer = ZipFileWriter::new(futures::io::Cursor::new(Vec::new()));
-        let entry = ZipEntryBuilder::new("file".to_string().into(), Compression::Deflate);
-        writer.write_entry_whole(entry, data).await.unwrap();
-        writer.close().await.unwrap().into_inner()
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("file", opts).unwrap();
+        writer.write_all(data).unwrap();
+        writer.finish().unwrap().into_inner()
     }
 
     #[tokio::test]

@@ -10,10 +10,6 @@ rust-version = "1.95"
 license = "Apache-2.0"
 publish = false
 
-[package.metadata.cargo-machete]
-# Upstream vendored dependency retained to minimize divergence from imLinguin/comet.
-ignored = ["serde_ini"]
-
 [lib]
 doctest = false
 
@@ -25,7 +21,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 webpki-roots = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal", "net"] }
-tokio-util = { version = "0.7", features = ["rt", "compat"] }
+tokio-util = { version = "0.7", default-features = false }
 tokio-tungstenite = { version = "0.30", features = ["__rustls-tls"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive", "rc"] }
@@ -36,15 +32,14 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 lazy_static = "1.4.0"
 derive-getters = "0.5"
 chrono = "0.4.33"
-async_zip = { version = "0.0.17", features = ["tokio", "deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = "0.22"
 hex = "0.4"
-serde_ini = "0.2.0"
 sha2 = "0.10"
-toml = "0.8.19"
+toml = "1.2"
 sys-locale = "0.3.2"
 futures = "0.3"
-rand = "0.8.5"
+rand = { version = "0.9", default-features = false, features = ["std", "thread_rng"] }
 
 [build-dependencies]
 protobuf-codegen = "3.7"
