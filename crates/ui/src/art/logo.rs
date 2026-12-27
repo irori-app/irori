@@ -28,12 +28,13 @@ pub(super) struct LogoCache {
 
 impl LogoCache {
     pub(super) fn clear_volatile(&mut self) {
-        self.clear_memory();
-        self.ready.shrink_to_fit();
-        self.probed_miss.shrink_to_fit();
-        self.failed.shrink_to_fit();
-        self.aspects.shrink_to_fit();
-        self.tones.shrink_to_fit();
+        clear_and_shrink!(
+            self.ready,
+            self.probed_miss,
+            self.failed,
+            self.aspects,
+            self.tones
+        );
     }
 
     pub(super) fn forget(&mut self, urls: &HashSet<String>) {
@@ -50,14 +51,6 @@ impl LogoCache {
         let had = !self.failed.is_empty();
         self.failed.clear();
         had
-    }
-
-    pub(super) fn clear_memory(&mut self) {
-        self.ready.clear();
-        self.probed_miss.clear();
-        self.failed.clear();
-        self.aspects.clear();
-        self.tones.clear();
     }
 
     /// Zero-allocation cache-hit check; returns `Ok(art)` when no new job is
@@ -121,7 +114,7 @@ impl ArtStore {
         irori_services::art_cache::note_used(&digest(url));
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
-        let url_owned = key.url.to_string();
+        let url_owned = key.url.clone();
         let job = backend(cx).spawn(async move {
             let sched_dl = scheduler.clone();
             let res = logo_art::resolve_logo(&url_owned, width, allow_fetch, move || async move {

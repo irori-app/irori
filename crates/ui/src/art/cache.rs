@@ -143,7 +143,7 @@ struct CacheEntry {
     bytes: usize,
     epoch: u64,
     last_frame: u64,
-    asset_group: Option<String>,
+    asset_group: Option<u64>,
     /// Intrusive doubly-linked LRU pointers (oldest at `lru_head`, newest at `lru_tail`).
     prev: Option<u64>,
     next: Option<u64>,
@@ -158,7 +158,7 @@ fn decoded_bytes(image: &RenderImage) -> usize {
 /// Identify thumbnails of the same art asset across `ArtStore` width buckets
 /// (`<dir>/<hex-digest>-<bucket>.<ext>`) so decoding a newer width bucket
 /// immediately evicts a stale older width from a previous frame.
-fn thumb_asset_group(resource: &Resource) -> Option<String> {
+pub(super) fn thumb_asset_group(resource: &Resource) -> Option<u64> {
     let Resource::Path(path) = resource else {
         return None;
     };
@@ -172,11 +172,7 @@ fn thumb_asset_group(resource: &Resource) -> Option<String> {
     {
         return None;
     }
-    let parent = path
-        .parent()
-        .map(|p| p.to_string_lossy())
-        .unwrap_or_default();
-    Some(format!("{parent}\0{prefix}\0{ext}"))
+    Some(hash(&(path.parent(), prefix, ext)))
 }
 
 /// Image cache that keeps at most `capacity` decoded images and enforces a
@@ -221,19 +217,8 @@ impl LruImageCache {
             notify_scheduled: false,
             last_notify: None,
         });
-        cx.observe_release(&entity, |cache, cx| {
-            cache.generation = cache.generation.wrapping_add(1);
-            cache.lru_head = None;
-            cache.lru_tail = None;
-            cache.loading_count = 0;
-            cache.total_bytes = 0;
-            for (_, entry) in cache.items.drain() {
-                if let Some(image) = entry.slot.ready_image() {
-                    cx.drop_image(image, None);
-                }
-            }
-        })
-        .detach();
+        cx.observe_release(&entity, |cache, cx| cache.clear(None, cx))
+            .detach();
         entity
     }
 
@@ -293,6 +278,8 @@ impl LruImageCache {
                 cx.drop_image(image, window.as_deref_mut());
             }
         }
+        self.items.shrink_to_fit();
+        self.pending_notify.shrink_to_fit();
     }
 
     /// Start decoding `resource` on the background pool if not already cached
@@ -401,7 +388,7 @@ impl LruImageCache {
         }
     }
 
-    fn evict_superseded(&mut self, keep_key: u64, group: &str, cx: &mut App) {
+    fn evict_superseded(&mut self, keep_key: u64, group: u64, cx: &mut App) {
         let mut cursor = self.lru_head;
         while let Some(key) = cursor {
             let Some((next, matches_stale)) = self.items.get(&key).map(|entry| {
@@ -409,7 +396,7 @@ impl LruImageCache {
                     entry.next,
                     key != keep_key
                         && entry.last_frame < self.frame_id
-                        && entry.asset_group.as_deref() == Some(group),
+                        && entry.asset_group == Some(group),
                 )
             }) else {
                 break;
@@ -524,10 +511,10 @@ impl LruImageCache {
                 .saturating_add(bytes);
             entry.bytes = bytes;
             if bytes > 0 {
-                group = entry.asset_group.clone();
+                group = entry.asset_group;
             }
         }
-        if let Some(group) = group.as_deref() {
+        if let Some(group) = group {
             self.evict_superseded(key, group, cx);
         }
         self.evict_excess(Some(key), None, cx);
@@ -554,7 +541,9 @@ impl LruImageCache {
                 .is_none_or(|last| now.duration_since(last) >= DECODE_NOTIFY_BATCH_WINDOW);
         if due_now {
             self.last_notify = Some(now);
-            return self.pending_notify.drain().collect();
+            let out = self.pending_notify.drain().collect();
+            shrink_if_empty!(self.pending_notify);
+            return out;
         }
         if !self.notify_scheduled {
             self.notify_scheduled = true;

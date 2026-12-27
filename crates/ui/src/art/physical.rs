@@ -50,7 +50,7 @@ impl ArtStore {
             self.physical_pending.insert(key.clone());
             let scheduler = self.scheduler.clone();
             let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
-            let url_owned = url.clone();
+            let url_owned = key.url.clone();
             let job = backend(cx).spawn(async move {
                 let sched_dl = scheduler.clone();
                 let res = pipeline::resolve_physical(&url_owned, width, move || async move {

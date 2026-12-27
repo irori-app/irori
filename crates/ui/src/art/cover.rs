@@ -79,6 +79,9 @@ impl ArtStore {
                 JobKey::Ambient => {}
             }
         }
+        if self.pending.is_empty() && self.cover_pending.is_empty() {
+            self.shrink_transient();
+        }
     }
 
     /// Merge persisted aspect ratios loaded asynchronously at startup into RAM.
@@ -100,7 +103,6 @@ impl ArtStore {
     ) {
         self.aspects.insert(url.clone(), aspect);
         self.aspect_wanted.remove(url);
-        self.shown.remove(url);
         if let Some(a) = aspect
             && a.is_finite()
             && a > 0.0
@@ -211,7 +213,7 @@ impl ArtStore {
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(job_key, priority, render_gen);
-        let url_owned = cover_key.url.to_string();
+        let url_owned = cover_key.url.clone();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
             let res =
