@@ -217,6 +217,61 @@ impl ModsQuickPanel {
             );
             return;
         };
+        self.review_import(text, window, cx);
+    }
+
+    fn review_import(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Load::Ready(view) = &self.load else {
+            return;
+        };
+        let Some(game) = backend(cx).game(&self.id) else {
+            return;
+        };
+        let Ok((name, found, missing)) =
+            irori_services_mods::preview_profile_json(&view.list, &text)
+        else {
+            window.push_notification(
+                Notification::warning(t("settings.mods_quick.profile_import_empty")),
+                cx,
+            );
+            return;
+        };
+        let target = cx.entity().downgrade();
+        let spec = irori_ui::components::ConfirmModalSpec::new(
+            "mq-import-review",
+            IconName::Layers,
+            t("manage.mod_store.import_profile"),
+            t_args(
+                "manage.mod_store.profile_preview",
+                &[
+                    ("game", &game.title),
+                    ("profile", &name),
+                    ("found", &found.to_string()),
+                    ("missing", &missing.to_string()),
+                ],
+            ),
+            t("manage.mod_store.cancel"),
+            t("manage.mod_store.profile_apply"),
+        );
+        irori_ui::components::open_confirm_modal(
+            spec,
+            std::rc::Rc::new(move |w, cx| {
+                if let Err(err) = target.update(cx,|this,cx| {
+                if this.id!=game.id() || this.mutating || backend(cx).is_running(&this.id){return;}
+                let Load::Ready(current)=&this.load else{return;};
+                if !matches!(irori_services_mods::preview_profile_json(&current.list,&text), Ok((_,have,lost)) if (have,lost)==(found,missing)){
+                    this.review_import(text.clone(),w,cx);
+                    return;
+                }
+                this.apply_import(text.clone(), w,cx);
+            }){tracing::debug!(?err,"profile review closed before confirmation");}
+            }),
+            window,
+            cx,
+        );
+    }
+
+    fn apply_import(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.import_mod_profile(&gid, text).await });
         self.run_mut(

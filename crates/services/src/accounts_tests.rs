@@ -21,6 +21,8 @@ struct FakeStore {
     user: RwLock<Option<UserInfo>>,
     installed: RwLock<BTreeSet<String>>,
     refused: AtomicBool,
+    auto_login: AtomicBool,
+    active: AtomicBool,
 }
 
 impl FakeStore {
@@ -30,6 +32,8 @@ impl FakeStore {
             user: RwLock::new(None),
             installed: RwLock::new(BTreeSet::new()),
             refused: AtomicBool::new(false),
+            auto_login: AtomicBool::new(false),
+            active: AtomicBool::new(true),
         })
     }
 
@@ -55,6 +59,13 @@ impl Store for FakeStore {
     }
     fn user(&self) -> Option<UserInfo> {
         self.user.read().clone()
+    }
+    fn auto_login_authorized(&self) -> bool {
+        self.auto_login.load(Ordering::SeqCst)
+    }
+    async fn set_active(&self, active: bool) -> Result<()> {
+        self.active.store(active, Ordering::SeqCst);
+        Ok(())
     }
     fn login_flow(&self) -> LoginFlow {
         LoginFlow::None
@@ -501,4 +512,50 @@ async fn remote_cover_url_forwards_to_owning_slot() {
         Some("https://cdn.example/b/only-b.jpg")
     );
     assert_eq!(store.remote_cover_url("missing"), None);
+}
+
+#[tokio::test]
+async fn forwards_auto_login_authorized_set_active_and_orders_default_slot_first() {
+    let setup = Setup::new();
+    let app_settings = Arc::new(RwLock::new(irori_core::AppSettings::default()));
+    let reader: SettingsFn = {
+        let app_settings = app_settings.clone();
+        Arc::new(move || Arc::new(app_settings.read().clone()))
+    };
+    let store = setup.open().await.with_settings(reader);
+    store.account_login(None, "a:Alice").await.unwrap();
+    store.account_login(None, "b:Bob").await.unwrap();
+
+    // Neither slot authorized -> MultiAccountStore reports false.
+    assert!(!store.auto_login_authorized());
+
+    // Authorizing slot "2" surfaces through MultiAccountStore::auto_login_authorized().
+    let slot2 = store.slot("2").unwrap().store;
+    slot2.auto_login.store(true, Ordering::SeqCst);
+    assert!(store.auto_login_authorized());
+
+    // set_active(false) propagates to every slot.
+    let slot_main = store.main();
+    assert!(slot_main.active.load(Ordering::SeqCst));
+    assert!(slot2.active.load(Ordering::SeqCst));
+    store.set_active(false).await.unwrap();
+    assert!(!slot_main.active.load(Ordering::SeqCst));
+    assert!(!slot2.active.load(Ordering::SeqCst));
+
+    // IntoIterator places store_default_accounts slot first, followed by remaining slots.
+    let default_order: Vec<String> = (&*store)
+        .into_iter()
+        .filter_map(|s| s.user().map(|u| u.account_id))
+        .collect();
+    assert_eq!(default_order, vec!["a", "b"]);
+
+    app_settings
+        .write()
+        .store_default_accounts
+        .insert(Runner::Gog.id().to_string(), "b".to_string());
+    let preferred_order: Vec<String> = (&*store)
+        .into_iter()
+        .filter_map(|s| s.user().map(|u| u.account_id))
+        .collect();
+    assert_eq!(preferred_order, vec!["b", "a"]);
 }

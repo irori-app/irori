@@ -166,7 +166,14 @@ impl EmulationPort for EmulationPortImpl {
         &self,
         folder: &Path,
     ) -> (Vec<(RomEntry, Option<String>)>, usize) {
-        let (entries, unrecognized) = self.0.scan_folder_preview_report(folder);
+        self.preview_for_system(folder, None)
+    }
+    fn preview_for_system(
+        &self,
+        folder: &Path,
+        system: Option<&str>,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
+        let (entries, unrecognized) = self.0.preview_for_system(folder, system);
         (
             entries
                 .into_iter()

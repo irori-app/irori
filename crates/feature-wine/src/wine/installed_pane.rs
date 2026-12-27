@@ -69,27 +69,13 @@ impl WineManagerView {
         (managed.len() + det_count, origin_buckets(managed, detected))
     }
 
-    pub(super) fn render_installed_pane(
+    fn origin_filters(
         &self,
-        inner_scroll: bool,
-        recessed: bool,
-        window: &Window,
+        buckets: OriginBuckets,
+        total_builds: usize,
+        active_filter: OriginFilter,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let mono = cx.theme().mono_font_family.clone();
-        let muted = muted_color(cx);
-        let app = models(cx).settings.read(cx).app.clone();
-        let (total_builds, buckets) = self.installed_buckets();
-        let active_filter = buckets.sanitize(self.origin_filter);
-        let query = self.installed_search.read(cx).value().trim().to_string();
-        let show_origin_pills = buckets.distinct_count() >= 2;
-        let show_search_toggle = total_builds > 0 && total_builds < SEARCH_AUTO_SHOW_THRESHOLD;
-        let inline_search_takeover =
-            show_search_toggle && (self.installed_search_open || !query.is_empty());
-        let auto_show_search = total_builds >= SEARCH_AUTO_SHOW_THRESHOLD;
-        let disk_summary = format::size(self.managed_disk_bytes());
-
+    ) -> gpui_kit::Div {
         let origin_specs = [
             (
                 true,
@@ -120,34 +106,59 @@ impl WineManagerView {
                 OriginFilter::Other,
             ),
         ];
-        let filters = show_origin_pills.then(|| {
-            h_flex().gap_1().flex_wrap().flex_1().min_w_0().children(
-                origin_specs
-                    .into_iter()
-                    .filter(|s| s.0)
-                    .map(|(_, id, label, count, val)| {
-                        let text: SharedString = if count > 0 {
-                            format!("{label} ({count})").into()
-                        } else {
-                            label
-                        };
-                        choice_pill(
-                            id,
-                            text,
-                            active_filter == val,
-                            cx,
-                            cx.listener(move |this, _, _, cx| {
-                                if this.origin_filter != val {
-                                    this.origin_filter = val;
-                                    cx.notify();
-                                }
-                            }),
-                        )
-                        .debug_selector(move || id.into())
-                    }),
-            )
-        });
+        h_flex().gap_1().flex_wrap().flex_1().min_w_0().children(
+            origin_specs
+                .into_iter()
+                .filter(|s| s.0)
+                .map(|(_, id, label, count, val)| {
+                    let text: SharedString = if count > 0 {
+                        format!("{label} ({count})").into()
+                    } else {
+                        label
+                    };
+                    choice_pill(
+                        id,
+                        text,
+                        active_filter == val,
+                        cx,
+                        cx.listener(move |this, _, _, cx| {
+                            if this.origin_filter != val {
+                                this.origin_filter = val;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .debug_selector(move || id.into())
+                }),
+        )
+    }
 
+    pub(super) fn render_installed_pane(
+        &self,
+        inner_scroll: bool,
+        recessed: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let muted = muted_color(cx);
+        let app = models(cx).settings.read(cx).app.clone();
+        let (total_builds, buckets) = self.installed_buckets();
+        let active_filter = buckets.sanitize(self.origin_filter);
+        let query = self.installed_search.read(cx).value().trim().to_string();
+        let show_origin_pills = buckets.distinct_count() >= 2;
+        let collapsed_search =
+            recessed || self.viewport_dims(window).width / window.rem_size() < 40.;
+        let show_search_toggle =
+            collapsed_search && total_builds > 0 && total_builds < SEARCH_AUTO_SHOW_THRESHOLD;
+        let inline_search_takeover =
+            show_search_toggle && (self.installed_search_open || !query.is_empty());
+        let auto_show_search = !collapsed_search || total_builds >= SEARCH_AUTO_SHOW_THRESHOLD;
+        let disk_summary = format::size(self.managed_disk_bytes());
+
+        let filters = show_origin_pills
+            .then(|| self.origin_filters(buckets, total_builds, active_filter, cx));
         let top_row = if inline_search_takeover {
             h_flex()
                 .w_full()
@@ -199,6 +210,7 @@ impl WineManagerView {
         };
 
         let header = v_flex()
+            .gap_3()
             .child(top_row)
             .when(show_origin_pills || auto_show_search, |col| {
                 col.child(row_between().gap_2().flex_wrap().children(filters).when(

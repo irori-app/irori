@@ -306,17 +306,25 @@ fn run(args: Args) -> Result<()> {
         .with_title(&args.title)
         .with_inner_size(LogicalSize::new(520., 760.))
         .with_min_inner_size(LogicalSize::new(380., 480.))
+        .with_visible(false)
         .build(&event_loop)
         .context("opening the sign-in window")?;
 
     // macOS keeps site data in named stores rather than folders: every
-    // window there starts fresh.
+    // window there starts fresh. On Windows without an explicit profile, bind
+    // an incognito WebContext in a writable per-user directory so WebView2
+    // never tries to write beside the executable.
     let profile = args.profile.filter(|_| !cfg!(target_os = "macos"));
-    let mut context = profile.map(|dir| wry::WebContext::new(Some(dir)));
-    let builder = match context.as_mut() {
+    let mut persistent_context = profile.map(|dir| wry::WebContext::new(Some(dir)));
+    let mut ephemeral_context = if persistent_context.is_none() {
+        crate::context::ephemeral_web_context("microsoft")
+    } else {
+        None
+    };
+    let builder = match persistent_context.as_mut() {
         Some(context) => WebViewBuilder::new_with_web_context(context),
         // A fresh session each time: nothing from an earlier sign-in is kept.
-        None => WebViewBuilder::new().with_incognito(true),
+        None => crate::context::incognito_builder(&mut ephemeral_context),
     };
 
     let messages = event_loop.create_proxy();
@@ -355,9 +363,11 @@ fn run(args: Args) -> Result<()> {
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window)?;
+    window.set_visible(true);
 
     let proxy = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
+        let _keep_contexts = (&persistent_context, &ephemeral_context);
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(PageEvent::Context(context)) => {

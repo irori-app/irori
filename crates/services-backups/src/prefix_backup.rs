@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use irori_core::{Event, GameId, Notice, NoticeLevel, Runner, WineInstallation, WineKind, util};
 pub use irori_runtime::prefix::PrefixBackupOptions;
 use irori_runtime::prefix::{
@@ -130,16 +130,16 @@ impl Svc {
         let app = self.settings.app();
         if id.runner == Runner::Steam {
             let steam_dir = irori_runtime::locations::steam_path(&app);
-            let candidates = irori_runtime::protontricks::prefix_candidates(
+            if app.steam_use_aurelia && app.steam_aurelia_launch {
+                return None;
+            }
+            return irori_runtime::protontricks::resolve_prefix(
                 game.install_path().as_deref(),
                 &steam_dir,
                 &id.app_name,
-            );
-            return candidates
-                .iter()
-                .find(|p| p.is_dir())
-                .cloned()
-                .or_else(|| candidates.into_iter().next());
+            )
+            .ok()
+            .flatten();
         }
         Some(irori_runtime::prefix_path(
             &app,
@@ -460,7 +460,19 @@ impl Svc {
     /// Start restoring a `.tar.zst` prefix archive in the background, tracked
     /// in [`Backend::local_tasks`].
     pub async fn start_prefix_restore(&self, req: PrefixRestoreRequest) -> Result<LocalTaskId> {
+        self.restore_protected(req, None).await
+    }
+
+    pub(crate) async fn restore_protected(
+        &self,
+        req: PrefixRestoreRequest,
+        protect: Option<&str>,
+    ) -> Result<LocalTaskId> {
         validate_resolved_prefix_path(&req.dest_dir)?;
+        let guard = self
+            .prefix_lock(&req.dest_dir)
+            .try_lock_owned()
+            .map_err(|_| anyhow::anyhow!("Prefix in use"))?;
         let app = self.settings.app();
         let check_dest = req.dest_dir.clone();
         let overwrite = req.overwrite;
@@ -483,14 +495,19 @@ impl Svc {
             })
             .await?;
         precheck?;
+        if overwrite && crate::prefix_snapshots::is_initialized_prefix(&req.dest_dir) {
+            let keep = self.settings.app().backups.prefix_snapshots_keep;
+            self.take_prefix_snapshot_inner(&req.dest_dir, "before_restore", keep, protect)
+                .await?
+                .context("Restore stopped because the safety snapshot could not be created")?;
+        }
 
         let title = folder_name(&req.dest_dir);
         let (task_id, cancel) = self.start_local_task(LocalTaskKind::PrefixRestore, title.clone());
         let b = self.clone();
 
         self.spawn(async move {
-            let lock = b.prefix_lock(&req.dest_dir);
-            let _prefix_guard = lock.lock_owned().await;
+            let _prefix_guard = guard;
             let progress_b = b.clone();
             let archive = req.archive.clone();
             let dest_dir = req.dest_dir.clone();

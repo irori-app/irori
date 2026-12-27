@@ -225,6 +225,7 @@ impl GamePage {
 
         let capsules = h_flex()
             .w_full()
+            .flex_wrap()
             .gap_1p5()
             .child(mini_capsule(
                 last_played,
@@ -563,23 +564,31 @@ impl GamePage {
         let body = h_ref.and_then(|h| hltb_kpi_body(h, played_h, wide, self.ink.panel, pm, tx, cx));
         let status = h_ref.and_then(|h| hltb_status_text(h, played_h));
 
-        let edit_btn = compat_ready.then(|| {
-            let (page, id, title) = (cx.entity().downgrade(), self.id.clone(), game.title.clone());
-            ghost_icon_btn(
-                "bento-hltb-edit",
-                IconName::Pencil,
-                t("game.hltb.change_match"),
-            )
-            .on_click(
-                move |_: &ClickEvent, w: &mut Window, cx: &mut gpui_kit::App| {
-                    let p = page.clone();
-                    let cb: crate::hltb_match::OnChosen = std::rc::Rc::new(move |w, cx| {
-                        p.update(cx, |this, cx| this.reload_compat(w, cx)).ok();
-                    });
-                    crate::hltb_match::open_hltb_match_dialog(id.clone(), title.clone(), cb, w, cx);
-                },
-            )
-        });
+        let edit_btn =
+            (compat_ready || matches!(self.compat, crate::load::Load::Failed(_))).then(|| {
+                let (page, id, title) =
+                    (cx.entity().downgrade(), self.id.clone(), game.title.clone());
+                ghost_icon_btn(
+                    "bento-hltb-edit",
+                    IconName::Pencil,
+                    t("game.hltb.change_match"),
+                )
+                .on_click(
+                    move |_: &ClickEvent, w: &mut Window, cx: &mut gpui_kit::App| {
+                        let p = page.clone();
+                        let cb: crate::hltb_match::OnChosen = std::rc::Rc::new(move |w, cx| {
+                            p.update(cx, |this, cx| this.reload_compat(w, cx)).ok();
+                        });
+                        crate::hltb_match::open_hltb_match_dialog(
+                            id.clone(),
+                            title.clone(),
+                            cb,
+                            w,
+                            cx,
+                        );
+                    },
+                )
+            });
 
         let unplayed_target = h_ref.and_then(|h| {
             [
@@ -602,6 +611,18 @@ impl GamePage {
                     .into_any_element(),
                 None => card_value("—", pm, cx),
             },
+            (None, _) if matches!(self.compat, crate::load::Load::Failed(_)) => {
+                if irori_ui::backend(cx).is_online() {
+                    sm(t("game.hltb.search_failed"), pm)
+                        .debug_selector(|| "focus-bento-hltb-search-failed".into())
+                        .into_any_element()
+                } else {
+                    div()
+                        .debug_selector(|| "focus-bento-hltb-offline".into())
+                        .child(card_value("—", pm, cx))
+                        .into_any_element()
+                }
+            }
             (None, _) if compat_ready => sm(t("game.hltb.none_found"), pm).into_any_element(),
             (None, _) => card_value("—", pm, cx),
         };
@@ -621,5 +642,10 @@ impl GamePage {
         .id("focus-bento-hltb")
         .debug_selector(|| "focus-bento-hltb".into())
         .into_any_element()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_compat_failed_for_test(&mut self, msg: &'static str) {
+        self.compat = crate::load::Load::Failed(msg.into());
     }
 }

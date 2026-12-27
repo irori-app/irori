@@ -250,6 +250,70 @@ fn default_true() -> bool {
     true
 }
 
+/// Active declarative pack slots (`iroriUi.packSlots`).
+///
+/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
+/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
+/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PackSlotsPrefs {
+    pub primary_pack: Option<String>,
+    pub desktop_pack: Option<String>,
+    pub bigpicture_pack: Option<String>,
+    pub icon_pack: Option<String>,
+    pub glyph_pack: Option<String>,
+    pub sound_pack: Option<String>,
+}
+
+impl PackSlotsPrefs {
+    fn non_empty(slot: Option<&str>) -> Option<&str> {
+        slot.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        [
+            self.primary_pack.as_deref(),
+            self.desktop_pack.as_deref(),
+            self.bigpicture_pack.as_deref(),
+            self.icon_pack.as_deref(),
+            self.glyph_pack.as_deref(),
+            self.sound_pack.as_deref(),
+        ]
+        .into_iter()
+        .all(|s| Self::non_empty(s).is_none())
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn effective_desktop_pack(&self) -> Option<&str> {
+        Self::non_empty(self.desktop_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_bigpicture_pack(&self) -> Option<&str> {
+        Self::non_empty(self.bigpicture_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_icon_pack(&self) -> Option<&str> {
+        Self::non_empty(self.icon_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_glyph_pack(&self) -> Option<&str> {
+        Self::non_empty(self.glyph_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+
+    pub fn effective_sound_pack(&self) -> Option<&str> {
+        Self::non_empty(self.sound_pack.as_deref())
+            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+    }
+}
+
 pub use super::ui_types::AnimatedArtworkMode;
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -460,6 +524,11 @@ pub struct UiPrefs {
     pub hidden_detail_rows: Vec<String>,
     /// Data columns shown in the library's List view (`libraryListColumns`).
     pub library_list_columns: ListColumns,
+    /// Optional column priority and width adjustments in half-rem steps.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_order: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_widths: Vec<i8>,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
     /// Hide all launch, play, install, update, repair, uninstall, and shortcut
@@ -668,6 +737,8 @@ impl Default for UiPrefs {
             about_section_size: AboutSize::Default,
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
+            library_column_order: Vec::new(),
+            library_column_widths: Vec::new(),
             library_list_row_size: ListRowSize::Medium,
             viewer_mode: false,
             recomps: RecompStorePrefs::default(),

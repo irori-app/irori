@@ -24,6 +24,7 @@ pub mod pill;
 pub mod popover_controls;
 pub mod protondb;
 pub mod restore_list_dialog;
+pub mod review_text;
 pub mod section_card;
 pub mod setting_row;
 pub mod settings_widgets;
@@ -102,3 +103,5 @@ pub use setting_row::{
 };
 pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
 pub use track_select::{TrackSelectFn, TrackSelectLabels, track_select};
+
+pub mod menu_shortcut;

@@ -96,6 +96,9 @@ package_{name}() {{
   cd Irori
   install -Dm755 irori "$pkgdir/usr/bin/irori"
   install -Dm755 irori-ext-host "$pkgdir/usr/bin/irori-ext-host"
+  if [ -f irori-bnet-gamelogin.exe ]; then
+    install -Dm644 irori-bnet-gamelogin.exe "$pkgdir/usr/libexec/irori/irori-bnet-gamelogin.exe"
+  fi
   install -Dm644 app.irori.Irori.desktop "$pkgdir/usr/share/applications/app.irori.Irori.desktop"
   install -Dm644 app.irori.Irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
   install -Dm644 app.irori.Irori.metainfo.xml \\
@@ -276,13 +279,21 @@ install -Dm755 Irori/irori %{{buildroot}}%{{_bindir}}/irori
 install -Dm755 Irori/irori-ext-host %{{buildroot}}%{{_bindir}}/irori-ext-host
 install -Dm755 Irori/irori-sign-in %{{buildroot}}%{{_bindir}}/irori-sign-in
 install -Dm755 Irori/irori-session %{{buildroot}}%{{_bindir}}/irori-session
+: > bnet-gamelogin.files
+if [ -f Irori/irori-bnet-gamelogin.exe ]; then
+  install -Dm644 Irori/irori-bnet-gamelogin.exe %{{buildroot}}%{{_libexecdir}}/irori/irori-bnet-gamelogin.exe
+  cat <<'EOF' > bnet-gamelogin.files
+%dir %{{_libexecdir}}/irori
+%{{_libexecdir}}/irori/irori-bnet-gamelogin.exe
+EOF
+fi
 install -Dm644 Irori/app.irori.Irori.desktop %{{buildroot}}%{{_datadir}}/applications/app.irori.Irori.desktop
 install -Dm644 Irori/irori-session.desktop %{{buildroot}}%{{_datadir}}/wayland-sessions/irori-session.desktop
 install -Dm644 Irori/app.irori.Irori.svg %{{buildroot}}%{{_datadir}}/icons/hicolor/scalable/apps/app.irori.Irori.svg
 install -Dm644 Irori/app.irori.Irori.metainfo.xml \\
   %{{buildroot}}%{{_metainfodir}}/app.irori.Irori.metainfo.xml
 
-%files
+%files -f bnet-gamelogin.files
 %license Irori/LICENSE
 %{{_bindir}}/irori
 %{{_bindir}}/irori-ext-host

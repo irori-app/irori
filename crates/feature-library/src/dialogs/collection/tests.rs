@@ -113,3 +113,29 @@ fn popular_tags_include_souls_like_and_have_65_plus_unique_keys() {
         "POPULAR_TAGS must include Souls-like"
     );
 }
+
+#[test]
+fn returning_to_collection_preserves_advanced_conditions() {
+    use irori_services::Condition;
+    let mut base = SmartCategory::default();
+    base.matching = Match::All;
+    base.rules
+        .push(Condition::new(Rule::Installed { installed: true }));
+    base.leave_out.push(Condition::new(Rule::Tags {
+        tags: vec!["Horror".into()],
+    }));
+    let updated = build_collection_category(
+        &base,
+        "Weekend".into(),
+        None,
+        None,
+        true,
+        &[],
+        &base.included_games,
+        &base.excluded_games,
+    );
+    assert_eq!(updated.rules, base.rules);
+    assert_eq!(updated.matching, base.matching);
+    assert_eq!(updated.leave_out, base.leave_out);
+    assert!(!updated.manual_only);
+}

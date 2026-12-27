@@ -14,6 +14,7 @@
 
 pub mod art;
 pub mod queue;
+mod running;
 pub mod shortcuts_file;
 pub mod sync;
 pub mod vdf;
@@ -118,7 +119,7 @@ pub async fn users(steam: &Path) -> Result<Vec<SteamUser>> {
 }
 
 /// Whether Steam is running: always true in Steam Deck game mode, otherwise a
-/// live PID in `<steam>/../steam.pid` or `<steam>/steam.pid`.
+/// live PID in `<steam>/../steam.pid` or `<steam>/steam.pid`, or a Steam process.
 pub async fn is_running(steam: &Path) -> bool {
     if std::env::var("XDG_CURRENT_DESKTOP").as_deref() == Ok("gamescope") {
         return true;
@@ -140,23 +141,7 @@ pub async fn is_running(steam: &Path) -> bool {
             return false;
         }
     };
-    for pid_file in [steam.join("../steam.pid"), steam.join("steam.pid")] {
-        let Ok(text) = tokio::fs::read_to_string(&pid_file).await else {
-            continue;
-        };
-        if let Ok(pid) = text.trim().parse::<u32>()
-            && pid > 0
-            && system.process(sysinfo::Pid::from_u32(pid)).is_some()
-        {
-            return true;
-        }
-    }
-    system.processes().values().any(|p| {
-        matches!(
-            p.name().to_string_lossy().to_ascii_lowercase().as_str(),
-            "steam" | "steam.exe" | "steam_osx"
-        )
-    })
+    running::detected(steam, system.processes(), sysinfo::Process::name).await
 }
 
 /// `Exe`, `StartDir` and `LaunchOptions` of Irori's shortcut for a game.
@@ -788,10 +773,10 @@ mod tests {
                 .ends_with("userdata/1234/config/shortcuts.vdf")
         );
 
-        if std::env::var("XDG_CURRENT_DESKTOP").as_deref() != Ok("gamescope") {
-            assert!(!is_running(&steam).await);
-            std::fs::write(steam.join("steam.pid"), std::process::id().to_string()).unwrap();
-            assert!(is_running(&steam).await);
-        }
+        let processes = std::collections::HashMap::from([(sysinfo::Pid::from_u32(42), "test")]);
+        let detect = || running::detected(&steam, &processes, std::ffi::OsStr::new);
+        assert!(!detect().await);
+        std::fs::write(steam.join("steam.pid"), "42").unwrap();
+        assert!(detect().await);
     }
 }

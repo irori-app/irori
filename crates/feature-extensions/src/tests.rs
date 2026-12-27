@@ -293,6 +293,60 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
         "--ext-dev must never write to grants.json"
     );
 
+    // Approved --ext-dev extension must appear in Addons snapshot as Active,
+    // allow in-memory host revocation, and unload cleanly without touching disk.
+    let snap = backend
+        .runtime()
+        .block_on(ops::load_snapshot(backend.clone()));
+    let dev_row = snap
+        .find_extension("community.dev-sample")
+        .expect("approved --ext-dev extension must appear in Addons snapshot");
+    assert_eq!(dev_row.status, irori_extensions::ExtensionStatus::Active);
+    assert!(dev_row.enabled);
+    assert!(dev_row.grant.is_some());
+
+    let updated = backend
+        .runtime()
+        .block_on(ops::set_host_revoked(
+            "community.dev-sample".into(),
+            "api.example.test".into(),
+            true,
+            false,
+            true,
+            backend.clone(),
+            None,
+        ))
+        .expect("revoke host on dev session extension");
+    assert!(
+        updated
+            .revoked_hosts
+            .iter()
+            .any(|h| h == "api.example.test")
+    );
+    assert!(
+        consent
+            .read_grant("community.dev-sample")
+            .expect("read grant")
+            .is_none(),
+        "dev session host revocation must stay in memory"
+    );
+
+    backend
+        .runtime()
+        .block_on(ops::uninstall_extension(
+            "community.dev-sample".into(),
+            false,
+            backend.clone(),
+        ))
+        .expect("unload dev session extension");
+    let snap_after = backend
+        .runtime()
+        .block_on(ops::load_snapshot(backend.clone()));
+    assert!(
+        snap_after.find_extension("community.dev-sample").is_none(),
+        "unloaded --ext-dev extension should disappear from Addons snapshot"
+    );
+
     // TOCTOU check on approve_and_install_extension for a local folder.
     let cand_tamper = backend
         .runtime()

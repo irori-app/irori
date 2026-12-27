@@ -239,7 +239,25 @@ impl WebDebridPanel {
                     .debug("debrid-remove-key")
                     .busy(self.removing)
                     .off(busy)
-                    .on_press(cx.listener(|this, _, w, cx| this.remove_key(w, cx)))
+                    .on_press(cx.listener(move |_, _, w, cx| {
+                        let view = cx.entity().downgrade();
+                        crate::general_widgets::confirm_forget(
+                            "debrid-key",
+                            provider.display_name(),
+                            t("settings.debrid.remove"),
+                            move |w, cx| {
+                                if let Some(view) = view.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        if this.current_provider(cx) == provider {
+                                            this.remove_key(w, cx);
+                                        }
+                                    });
+                                }
+                            },
+                            w,
+                            cx,
+                        );
+                    }))
                     .into_any_element(),
             ],
             ..HeroStatusCard::new(

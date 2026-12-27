@@ -8,8 +8,9 @@
 
 pub mod afmf_env;
 pub mod aurelia;
+pub mod cnc_ddraw;
 pub mod discovery;
-pub mod download;
+pub use irori_depot::asset_download as download;
 pub mod dxmt;
 pub mod env;
 pub use irori_framegen as frame_gen_install;
@@ -25,6 +26,8 @@ pub mod mako_env;
 pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
+#[cfg(target_os = "linux")]
+pub mod next_hud;
 pub mod perf_domain;
 pub mod perf_probes;
 pub mod prefix;
@@ -479,6 +482,8 @@ pub async fn prepare_launch_with_report(
         )
         .await;
     }
+    #[cfg(target_os = "linux")]
+    next_hud::session::apply(app, settings, &mut facts, &mut vars, ctx).await;
     let mut hud_ro_binds = facts.hud_plan.sandbox_ro_binds.clone();
     if facts.mango.loads {
         let session_dir = irori_core::Paths::get().state_dir().join("mangohud");
@@ -496,6 +501,11 @@ pub async fn prepare_launch_with_report(
         &hud_ro_binds,
     )
     .await?;
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok((
         LaunchEnvironment {
@@ -608,6 +618,11 @@ pub async fn preview_launch(
     if sandboxed {
         facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
+    wrappers::attach_host_gamescope_env(
+        &mut facts.parts.gamescope,
+        &vars,
+        &facts.hud_plan.env_remove,
+    );
     let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),

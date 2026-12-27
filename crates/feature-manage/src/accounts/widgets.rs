@@ -19,7 +19,15 @@ use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legi
 use irori_ui::surface::{hairline_strong, hover_wash, icon_halo};
 use irori_ui::theme::UiColors;
 
-use crate::common::{cap_icon_btn, card, info_tip, plain_tooltip};
+use crate::common::{cap_icon_btn, info_tip, plain_tooltip};
+
+/// Match the source rail while keeping nested panels slightly tighter.
+pub(super) const PANEL_RADIUS_REM: f32 = 0.9;
+pub(super) const INSET_RADIUS_REM: f32 = 0.68;
+
+pub(super) fn card(cx: &App) -> Div {
+    crate::common::card(cx).rounded(rems(PANEL_RADIUS_REM))
+}
 
 /// Keep the main content wider, letting either column use the full line when stacked.
 pub(crate) fn source_columns(main: impl IntoElement, aside: impl IntoElement) -> Div {
@@ -85,7 +93,7 @@ pub(super) fn inner_box(cx: &App) -> Div {
         .w_full()
         .flex_1()
         .overflow_hidden()
-        .rounded(cx.theme().radius)
+        .rounded(rems(INSET_RADIUS_REM))
         .border_1()
         .border_color(c.hairline)
         .bg(c.bg)
@@ -102,7 +110,7 @@ pub(super) fn inner_row(cx: &App) -> Div {
         .gap_3()
         .px_3p5()
         .py_3()
-        .rounded(cx.theme().radius)
+        .rounded(rems(INSET_RADIUS_REM))
         .bg(c.bg)
         .border_1()
         .border_color(c.hairline)
@@ -305,16 +313,17 @@ pub(crate) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
             .flex_wrap()
             .gap_2()
             .children(cells.into_iter().enumerate().map(|(i, (val, lbl))| {
+                let is_text = val.chars().count() > 5;
                 v_flex()
                     .flex_1()
-                    .min_w(rems(7.))
+                    .min_w(rems(if is_text { 9.5 } else { 5.5 }))
                     .px_2()
                     .gap_0p5()
                     .when(i > 0, |d| d.border_l_1().border_color(c.fg.opacity(0.22)))
                     .child(
                         div()
                             .font_family(mono.clone())
-                            .text_xl()
+                            .when_else(is_text, |d| d.text_base(), |d| d.text_xl())
                             .font_bold()
                             .min_w_0()
                             .truncate()
@@ -529,7 +538,7 @@ pub(super) fn rail_row(props: RailRowProps, cx: &App) -> Stateful<Div> {
         .gap_2()
         .px_2p5()
         .py_2()
-        .rounded(theme.radius)
+        .rounded_full()
         .bg(row_bg)
         .border_1()
         .border_color(row_border)
@@ -614,7 +623,7 @@ pub(super) fn tone_alert_box(spec: ToneAlertSpec, cx: &App) -> AnyElement {
         .w_full()
         .gap_2()
         .p_3()
-        .rounded(theme.radius)
+        .rounded(rems(INSET_RADIUS_REM))
         .bg(accent.opacity(0.10))
         .border_1()
         .border_color(accent.opacity(0.40))

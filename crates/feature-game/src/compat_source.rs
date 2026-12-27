@@ -194,10 +194,6 @@ fn status(s: AntiCheatStatus) -> AnticheatStatus {
     }
 }
 
-fn hours(h: u32) -> Option<f32> {
-    (h > 0).then_some(h as f32)
-}
-
 /// Map the extras data into the panel model.
 pub(crate) fn assemble(
     title: &str,
@@ -222,10 +218,11 @@ pub(crate) fn assemble(
         });
         info.steam_deck = steam.and_then(|s| s.steam_deck).map(deck);
         if let Some(h) = &w.howlongtobeat {
+            let [main, main_extra, completionist] = h.durations().map(|v| (v > 0.).then_some(v));
             let hltb = HowLongToBeat {
-                main: hours(h.main_story),
-                main_extra: hours(h.main_extra),
-                completionist: hours(h.completionist),
+                main,
+                main_extra,
+                completionist,
                 url: h.game_web_link.clone().filter(|u| !u.is_empty()),
             };
             if hltb.main.is_some() || hltb.main_extra.is_some() || hltb.completionist.is_some() {

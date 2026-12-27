@@ -28,7 +28,7 @@ mod ambient_media;
 mod media;
 mod media_io;
 mod render;
-mod slots;
+use irori_ui::art_slots as slots;
 mod tray;
 
 #[cfg(test)]
@@ -60,6 +60,9 @@ pub(crate) struct ArtworkPanel {
     pub(super) shots: Shots,
     /// The slot a screenshot is being chosen for.
     pub(super) choosing: Option<ArtSlot>,
+    selected_slot: ArtSlot,
+    physical_open: bool,
+    maintenance_open: bool,
     /// Extracted PNG path of the game's Windows `.exe` icon, loaded off the UI thread.
     pub(super) exe_icon: Option<String>,
     /// Whether the Background preview shows a live composite of the Logo on top.
@@ -86,6 +89,9 @@ impl ArtworkPanel {
             id,
             shots: Shots::NotLoaded,
             choosing: None,
+            selected_slot: ArtSlot::Cover,
+            physical_open: false,
+            maintenance_open: false,
             exe_icon: None,
             preview_logo: false,
             media_url_open: false,
@@ -296,7 +302,9 @@ impl ArtworkPanel {
                 danger: true,
             },
             move |_, cx| {
-                let _ = weak.update(cx, |this, cx| this.reset_all_art(cx));
+                if let Some(panel) = weak.upgrade() {
+                    panel.update(cx, |this, cx| this.reset_all_art(cx));
+                }
             },
             window,
             cx,
@@ -407,12 +415,21 @@ impl ArtworkPanel {
                 .ok();
                 return;
             }
+            // A recognized extension or intact header does not guarantee that
+            // the image can be displayed. Decode away from the UI before saving.
+            let (path, valid) = cx
+                .background_executor()
+                .spawn(async move {
+                    let supported = if slot == ArtSlot::Icon {
+                        is_icon_file(&path)
+                    } else {
+                        is_image(&path)
+                    };
+                    let valid = supported && image::open(&path).is_ok();
+                    (path, valid)
+                })
+                .await;
             this.update_in(cx, |this, window, cx| {
-                let valid = if slot == ArtSlot::Icon {
-                    is_icon_file(&path)
-                } else {
-                    is_image(&path)
-                };
                 if valid {
                     this.set_art(slot, Some(path.to_string_lossy().into_owned()), cx);
                 } else {

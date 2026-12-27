@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
 use irori_core::{
     DEFAULT_PREPARE_STEP_TIMEOUT, GameId, InstallPlatform, OpContext, Paths, PrepareMode,
     PrepareReport, PrepareRequest, PrepareStepOutcome, classify_installer_exit,
@@ -226,6 +226,30 @@ impl Backend {
         .unwrap_or_default()
     }
 
+    fn preparation_settings(
+        &self,
+        id: &GameId,
+        platform: InstallPlatform,
+    ) -> (Arc<irori_core::AppSettings>, irori_core::GameSettings) {
+        let app = self.settings.app();
+        let mut settings = self.settings.game(id);
+        settings.sandbox = launch_sandbox(
+            &id.runner,
+            platform,
+            self.settings.overrides(id).is_overridden("iroriSandbox"),
+            settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
+        );
+        settings.steam_runtime = launch_steam_runtime(
+            &id.runner,
+            self.settings.overrides(id).is_overridden("steamRuntime"),
+            settings.steam_runtime.take(),
+        );
+        (app, settings)
+    }
+
     /// Run user-selected bundled redistributable installers (`rel_paths`
     /// relative to `id`'s install folder) inside the game's prefix (or natively
     /// on Windows). Every path is re-validated against [`Self::bundled_redists`]
@@ -235,6 +259,16 @@ impl Backend {
         &self,
         id: &GameId,
         rel_paths: Vec<PathBuf>,
+    ) -> Result<PrepareReport> {
+        self.install_bundled_with_cancel(id, rel_paths, CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn install_bundled_with_cancel(
+        &self,
+        id: &GameId,
+        rel_paths: Vec<PathBuf>,
+        cancel: CancellationToken,
     ) -> Result<PrepareReport> {
         self.ensure_managed(id)?;
         anyhow::ensure!(!rel_paths.is_empty(), "No prerequisites were selected");
@@ -255,6 +289,11 @@ impl Backend {
         );
 
         let discovered = self.bundled_redists(id).await;
+        check_launch(&cancel)?;
+        anyhow::ensure!(
+            !self.statuses.is_busy(id),
+            "another operation is in progress"
+        );
         let selected: Vec<BundledRedist> = rel_paths
             .iter()
             .filter_map(|wanted| {
@@ -279,24 +318,9 @@ impl Backend {
             id: id.clone(),
             notify,
         };
-        let (_status_guard, cancel) = self.statuses.redist_guard(id);
+        let (_status_guard, cancel) = self.statuses.redist_guard(id, cancel);
 
-        let app = self.settings.app();
-        let mut settings = self.settings.game(id);
-        settings.sandbox = launch_sandbox(
-            &id.runner,
-            platform,
-            self.settings.overrides(id).is_overridden("iroriSandbox"),
-            settings.sandbox,
-            app.store_sandbox.get(id.runner.id()).copied(),
-            app.game.sandbox,
-            None,
-        );
-        settings.steam_runtime = launch_steam_runtime(
-            &id.runner,
-            self.settings.overrides(id).is_overridden("steamRuntime"),
-            settings.steam_runtime.take(),
-        );
+        let (app, settings) = self.preparation_settings(id, platform);
 
         let _prefix_guard = if platform.needs_wine() {
             let prefix = irori_runtime::prefix_path(&app, &settings, &game);
@@ -468,7 +492,7 @@ impl Backend {
             id: id.clone(),
             notify,
         };
-        let (_status_guard, cancel) = self.statuses.redist_guard(id);
+        let (_status_guard, cancel) = self.statuses.redist_guard(id, CancellationToken::new());
 
         if !launch_step(&cancel, async {
             Ok(store.is_available(&id.app_name).await)
@@ -482,22 +506,7 @@ impl Backend {
             .into());
         }
 
-        let app = self.settings.app();
-        let mut settings = self.settings.game(id);
-        settings.sandbox = launch_sandbox(
-            &id.runner,
-            platform,
-            self.settings.overrides(id).is_overridden("iroriSandbox"),
-            settings.sandbox,
-            app.store_sandbox.get(id.runner.id()).copied(),
-            app.game.sandbox,
-            None,
-        );
-        settings.steam_runtime = launch_steam_runtime(
-            &id.runner,
-            self.settings.overrides(id).is_overridden("steamRuntime"),
-            settings.steam_runtime.take(),
-        );
+        let (app, settings) = self.preparation_settings(id, platform);
 
         // Serialize concurrent preparations sharing the same Wine prefix, and
         // refuse to touch a prefix while another game is actively running in it.

@@ -128,6 +128,7 @@ pub struct RemovedGame {
     /// or the removal came from another computer.
     pub title: String,
     /// RFC 3339 time it was removed.
+    #[serde(alias = "removedAt")]
     pub removed_at: String,
 }
 
@@ -642,3 +643,13 @@ impl UserData {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn removed_titles_accept_both_timestamp_spellings() {
+    for key in ["removed_at", "removedAt"] {
+        let day = "2026-02-10T12:30:00Z";
+        let removed: RemovedGame =
+            serde_json::from_value(serde_json::json!({(key):day})).expect("valid removal");
+        assert_eq!(removed.removed_at, day);
+    }
+}

@@ -15,6 +15,8 @@ mod modals;
 pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
 mod move_prefix_modal;
 mod new_prefix_modal;
+#[cfg(target_os = "linux")]
+mod next;
 mod prefix_detail;
 mod prefix_menu;
 mod prefix_mode_bar;
@@ -39,7 +41,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _, Subscription,
-    Task, Window, canvas, px,
+    Task, Window, canvas, px, rems,
 };
 use irori_core::{GameId, WineInstallation};
 use irori_runtime::manager::{Release, ReleaseKind};
@@ -133,6 +135,23 @@ impl SelectItem for DefaultBuildChoice {
     }
 }
 
+fn update_policy(release: &Release, cx: &App) -> SharedString {
+    if !release.is_latest() {
+        return t("manage.wine.fixed");
+    }
+    let on = irori_ui::models(cx)
+        .settings
+        .read(cx)
+        .app
+        .auto_update_components;
+    let state = t(if on {
+        "manage.wine.settings.state_on"
+    } else {
+        "manage.wine.settings.state_off"
+    });
+    format!("{} · {state}", t("manage.wine.tag.auto_updates")).into()
+}
+
 pub(super) fn release_is_default(release: &Release, default_bin: &str) -> bool {
     !default_bin.is_empty()
         && (release.installation().is_some_and(|w| w.bin == default_bin)
@@ -163,9 +182,12 @@ pub(super) fn pinned_games_for_release(
 
 /// Unified Wine & Proton manager view: `Builds`, `Prefixes`, and `Settings`.
 pub struct WineManagerView {
+    #[cfg(target_os = "linux")]
+    next_panel: Option<Entity<next::Panel>>,
     focus_handle: FocusHandle,
     active_tab: WineTab,
     narrow_pane: NarrowPane,
+    split_view: bool,
     selected_source: Option<ReleaseKind>,
     more_sources_open: bool,
     show_older: HashSet<ReleaseKind>,
@@ -226,6 +248,19 @@ impl WineManagerView {
         Self::new_inner(Some((kind, releases)), window, cx)
     }
 
+    fn wine_input(
+        ph: SharedString,
+        def: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(ph)
+                .default_value(def)
+        })
+    }
+
     fn new_inner(
         initial_releases: Option<(ReleaseKind, Vec<Release>)>,
         window: &mut Window,
@@ -233,13 +268,8 @@ impl WineManagerView {
     ) -> Self {
         crate::i18n::register();
         let app = models(cx).settings.read(cx).app.clone();
-        let mut make_input = |ph: SharedString, def: String, cx: &mut Context<Self>| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(ph)
-                    .default_value(def)
-            })
-        };
+        let mut make_input =
+            |ph, def, cx: &mut Context<Self>| Self::wine_input(ph, def, window, cx);
         let search = make_input(t("manage.wine.search"), String::new(), cx);
         let installed_search = make_input(t("manage.wine.installed.search"), String::new(), cx);
         let prefix_search = make_input(t("manage.wine.prefixes.search"), String::new(), cx);
@@ -380,9 +410,12 @@ impl WineManagerView {
             lists.insert(kind, ListState::Loaded(releases));
         }
         let mut this = Self {
+            #[cfg(target_os = "linux")]
+            next_panel: irori_runtime::next_hud::supported().then(|| cx.new(next::Panel::new)),
             focus_handle: cx.focus_handle(),
             active_tab: WineTab::Builds,
             narrow_pane: NarrowPane::Installed,
+            split_view: false,
             selected_source,
             more_sources_open: false,
             show_older: HashSet::new(),
@@ -606,7 +639,7 @@ impl Render for WineManagerView {
         let measure = canvas(
             move |bounds, window, _| {
                 if size_cell.replace(bounds.size) != bounds.size {
-                    window.refresh();
+                    window.request_animation_frame();
                 }
             },
             |_, _, _, _| {},
@@ -623,6 +656,7 @@ impl Render for WineManagerView {
             .on_action(cx.listener(|this, _: &NextTab, w, cx| this.step_tab(1, w, cx)))
             .relative()
             .size_full()
+            .max_w(rems(160.))
             .min_h_0()
             .child(measure)
             .child(header)

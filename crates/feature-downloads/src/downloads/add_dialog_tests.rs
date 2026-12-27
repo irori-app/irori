@@ -271,3 +271,183 @@ fn magnet_shows_two_choice_tiles_unconfigured_and_cloud_route_when_debrid_ready(
     assert!(!vcx.read(|cx| dialog.read(cx).using_debrid()));
     assert!(!vcx.read(|cx| dialog.read(cx).can_submit(cx)));
 }
+
+#[gpui_kit::test]
+fn paste_and_file_drop_replace_source_without_submitting(cx: &mut TestAppContext) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, InputEvent as _, Modifiers};
+    crate::ui_tests::setup(cx);
+    let (handle, dialog) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AddDownloadDialog::new(None, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.simulate_resize(size(px(800.), px(600.)));
+    view.run_until_parked();
+    let url = "https://example.invalid/demo.zip";
+    view.update(|w, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(url.into()));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let paste = view.debug_bounds("add-paste-link").expect("paste button");
+    view.simulate_click(paste.center(), Modifiers::default());
+    view.run_until_parked();
+    view.read(|cx| {
+        let d = dialog.read(cx);
+        assert_eq!(d.input.read(cx).value().as_ref(), url);
+        assert!(d.can_submit(cx) && !d.submitting);
+    });
+    let position = view
+        .debug_bounds("add-save-to-card")
+        .expect("destination")
+        .center();
+    for file in ["bad.txt", "example.TORRENT"] {
+        let paths = ExternalPaths(vec![PathBuf::from(file)].into());
+        view.update(|w, cx| {
+            w.dispatch_event(
+                FileDropEvent::Entered { position, paths }.to_platform_input(),
+                cx,
+            );
+            let _ = w.draw(cx);
+            w.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+        });
+        view.run_until_parked();
+        view.read(|cx| {
+            let d = dialog.read(cx);
+            assert!(!d.submitting);
+            if file == "bad.txt" {
+                assert!(d.error.is_some());
+                assert_eq!(d.input.read(cx).value().as_ref(), url);
+            } else {
+                assert!(matches!(d.detected, Some(DownloadSource::LocalTorrent(_))));
+                assert_eq!(d.input.read(cx).value().as_ref(), file);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn compact_download_dialog_keeps_footer_visible(cx: &mut TestAppContext) {
+    crate::ui_tests::setup(cx);
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            cx.new(|_| gpui_kit::Empty)
+        })
+        .expect("window")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.simulate_resize(size(px(800.), px(540.)));
+    view.update(|w, cx| open_add_download_dialog(Some(String::new()), w, cx));
+    for _ in 0..2 {
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    }
+    let submit = view.debug_bounds("add-download-submit").expect("submit");
+    let close = view.debug_bounds("add-download-close").expect("close");
+    let browse = view.debug_bounds("add-pick-torrent").expect("torrent");
+    assert!(submit.bottom() <= px(540.) && submit.right() <= px(800.));
+    assert!(browse.right() <= px(800.) && close.right() <= px(800.));
+    view.simulate_click(close.center(), gpui_kit::Modifiers::default());
+    view.run_until_parked();
+    assert!(!view.update(|w, cx| w.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
+fn torrent_routes_stay_available_across_preview_states(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+    crate::ui_tests::setup(cx);
+    let source = "demo.torrent".to_string();
+    let (handle, dialog) = cx.update(|cx| {
+        models(cx).settings.clone().update(cx, |settings, cx| {
+            std::sync::Arc::make_mut(&mut settings.app)
+                .web_downloads
+                .bittorrent = true;
+            cx.notify();
+        });
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AddDownloadDialog::new(Some(source.clone()), window, cx))
+        })
+        .expect("window")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.simulate_resize(size(px(640.), px(540.)));
+    view.run_until_parked();
+    let ready = TorrentPreview {
+        name: "Demo".into(),
+        info_hash: "a".repeat(40),
+        total_bytes: 1024,
+        files: vec![irori_services::TorrentFileEntry {
+            index: 3,
+            path: format!("demo/{}.zip", "x".repeat(180)),
+            length: 1024,
+        }],
+        torrent_bytes: None,
+    };
+    for (state, control) in [
+        (
+            PreviewState::Loading {
+                source: source.clone(),
+                is_magnet: false,
+            },
+            "add-preview-cancel",
+        ),
+        (
+            PreviewState::Error {
+                source: source.clone(),
+                message: "Preview unavailable".into(),
+            },
+            "add-preview-retry",
+        ),
+        (
+            PreviewState::Ready {
+                source: source.clone(),
+                preview: ready,
+                selected: BTreeSet::from([3]),
+            },
+            "add-files-none",
+        ),
+    ] {
+        view.update(|w, cx| {
+            dialog.update(cx, |d, cx| {
+                d.preview_task = None;
+                d.aria2_check_task = None;
+                d.checking_aria2 = false;
+                d.active_debrid = Some(DebridProvider::RealDebrid);
+                d.selected_transport = WebDownloadTransport::Debrid(DebridProvider::RealDebrid);
+                d.aria2_status = Some(Aria2Status::Ready {
+                    path: "aria2c".into(),
+                    on_host: false,
+                    update_available: true,
+                });
+                d.preview = state;
+                cx.notify();
+            });
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        view.run_until_parked();
+        let local = view.debug_bounds("add-route-local").expect("local method");
+        let action = view.debug_bounds(control).expect("preview action");
+        assert!(local.right() <= px(640.) && local.bottom() <= action.top());
+        view.simulate_click(local.center(), Modifiers::default());
+        view.run_until_parked();
+        assert!(!view.read(|cx| dialog.read(cx).using_debrid()));
+        assert!(view.debug_bounds("add-aria2-update").is_some());
+        let cloud = view.debug_bounds("add-route-debrid").expect("cloud method");
+        view.simulate_click(cloud.center(), Modifiers::default());
+        view.run_until_parked();
+        assert!(view.read(|cx| dialog.read(cx).using_debrid()));
+        assert!(view.debug_bounds("add-aria2-update").is_none());
+    }
+    for (id, enabled) in [("add-files-none", false), ("add-files-all", true)] {
+        let button = view.debug_bounds(id).expect("file selection");
+        view.simulate_click(button.center(), Modifiers::default());
+        view.run_until_parked();
+        assert_eq!(view.read(|cx| dialog.read(cx).can_submit(cx)), enabled);
+    }
+}

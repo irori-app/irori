@@ -337,3 +337,51 @@ fn library_keep_row_hides_when_automatic_and_before_updates_are_off(cx: &mut Tes
     assert_ne!(before, after_backup);
     assert_eq!(after_backup, after_sync);
 }
+
+#[gpui_kit::test]
+fn library_tab_last_backup_status_keeps_untruncated_width_at_1440x900(cx: &mut TestAppContext) {
+    use irori_services_backups::BackupsServiceExt as _;
+
+    let _guard = crate::lock_test_settings();
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _lang = RestoreLang;
+
+    // 1020 px matches the Settings content column inside a 1440x900 window
+    // (2-column Library tab puts Automatic Protection in a ~490 px left card).
+    let (handle, panel) = open_panel(cx, 1020., 900.);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        irori_ui::i18n::set_language("pt_BR");
+        let b = irori_ui::backend(cx);
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        rt.block_on(async {
+            let _ = b.back_up_now().await;
+        });
+    });
+
+    for _ in 0..2 {
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.set_tab(BackupTab::Library, cx));
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        vcx.run_until_parked();
+    }
+
+    let status = vcx
+        .debug_bounds("backup-last-ok-status")
+        .expect("last backup status rendered");
+    let actions = vcx
+        .debug_bounds("backup-status-actions")
+        .expect("backup action buttons rendered");
+    assert!(
+        status.size.width >= px(240.),
+        "last backup status crushed beside action buttons: status={status:?} actions={actions:?}"
+    );
+}

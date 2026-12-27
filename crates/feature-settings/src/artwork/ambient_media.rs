@@ -176,7 +176,6 @@ impl ArtworkPanel {
     pub(super) fn render_media_row(
         &self,
         overrides: &GameOverrides,
-        two_col: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -196,13 +195,14 @@ impl ArtworkPanel {
             .items_center()
             .justify_between()
             .gap_2()
+            .flex_wrap()
             .pt_1()
             .child(
-                div()
-                    .text_xs()
+                h_flex()
+                    .gap_2()
                     .font_semibold()
-                    .text_color(c.muted)
-                    .child(t("settings.field.ambient_scope.label")),
+                    .child(Icon::new(IconName::Music).small())
+                    .child(t("settings.art.studio.music")),
             )
             .child(download_btn);
 
@@ -245,29 +245,13 @@ impl ArtworkPanel {
         let video_card = self.render_media_card(MediaKind::Video, overrides, window, cx);
         let audio_card = self.render_media_card(MediaKind::Audio, overrides, window, cx);
 
-        let cards: AnyElement = if two_col {
-            h_flex()
-                .w_full()
-                .items_stretch()
-                .gap_3p5()
-                .child(div().flex_1().min_w_0().child(video_card))
-                .child(div().flex_1().min_w_0().child(audio_card))
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(video_card)
-                .child(audio_card)
-                .into_any_element()
-        };
-
         v_flex()
             .w_full()
             .gap_2p5()
             .child(header)
             .children(ffmpeg_hint)
-            .child(cards)
+            .child(video_card)
+            .child(audio_card)
             .into_any_element()
     }
 
@@ -442,6 +426,7 @@ impl ArtworkPanel {
 
         group_panel(cx)
             .id(id("card"))
+            .debug_selector(move || format!("art-media-card-{name}"))
             .p_3p5()
             .gap_3()
             .when(missing || empty_folder, |card| {
@@ -592,7 +577,11 @@ impl ArtworkPanel {
             .id(id)
             .relative()
             .w_full()
-            .h(rems(ROW2_WELL_H))
+            .h(rems(if s.active_path.is_none() {
+                4.0
+            } else {
+                ROW2_WELL_H
+            }))
             .overflow_hidden()
             .rounded(radius)
             .bg(c.muted_bg)

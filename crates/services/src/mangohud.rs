@@ -148,10 +148,12 @@ impl Backend {
         }
         let paths = irori_core::Paths::get();
         let game = self.settings.game(id);
-        let conf_name = if game.game_hud.mode == irori_core::GameHudMode::Custom {
-            format!("{}_{}", id.runner.id(), id.app_name)
-        } else {
-            "global".to_string()
+        let conf_name = match game.game_hud.mode {
+            irori_core::GameHudMode::Custom => format!("{}_{}", id.runner.id(), id.app_name),
+            irori_core::GameHudMode::InheritGlobal => "global".to_string(),
+            irori_core::GameHudMode::MangoHudUserConfig | irori_core::GameHudMode::Disabled => {
+                return None;
+            }
         };
         let path = paths.mangohud_config_file(&conf_name);
         path.is_file().then_some(path)
@@ -210,7 +212,7 @@ impl Backend {
     }
 
     /// Effective MangoHud preset currently active for `id`.
-    pub fn live_hud_preset(&self, id: &GameId) -> irori_core::HudPreset {
+    pub(crate) fn live_hud_preset(&self, id: &GameId) -> irori_core::HudPreset {
         let app = self.settings.app();
         let game = self.settings.game(id);
         match game.game_hud.mode {

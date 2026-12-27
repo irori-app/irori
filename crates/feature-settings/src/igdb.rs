@@ -1,4 +1,4 @@
-//! The IGDB panel of Advanced → Artwork: the user's Twitch application
+//! The IGDB panel of Media & metadata: the user's Twitch application
 //! (client ID and secret), checked with Twitch before it is saved, and
 //! forgetting it.
 
@@ -58,6 +58,10 @@ impl IgdbPanel {
         this
     }
 
+    pub(super) fn connected(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.client_id.is_some())
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.igdb_status().await });
@@ -105,6 +109,7 @@ impl IgdbPanel {
                 this.saving = false;
                 match result {
                     Ok(()) => {
+                        backend(cx).settings.update_app(|app| app.igdb = saving);
                         this.client_id
                             .update(cx, |s, cx| s.set_value("", window, cx));
                         this.client_secret
@@ -200,7 +205,7 @@ impl Render for IgdbPanel {
                 )
             })
             .child(self.render_application(&status, cx))
-            .when(!status.enabled, |body| {
+            .when(status.client_id.is_some() && !status.enabled, |body| {
                 body.child(muted(t("settings.igdb.off_hint"), cx))
             })
     }

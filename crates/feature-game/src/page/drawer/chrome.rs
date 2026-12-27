@@ -83,9 +83,7 @@ impl GamePage {
             Some(url) => art_image(url, HERO_WIDTH, false, cx),
             None => ArtImage::Missing,
         };
-        let store: SharedString = super::super::hero::store_display_name(game)
-            .to_owned()
-            .into();
+        let store: SharedString = super::super::hero::store_display_name(game);
         let c = UiColors::of(cx);
         let (is_dark, radius_lg) = {
             let t = cx.theme();

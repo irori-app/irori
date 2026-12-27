@@ -97,6 +97,17 @@ fn every_key_used_in_code_exists_and_every_key_is_used() {
             .is_some_and(|n| n == "desktop_appearance.rs");
         for c in re.captures_iter(&source) {
             let key = &c[1];
+            if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
+                Some("manage") => Some(include_str!("../../feature-manage/locales/en.json")),
+                Some("library") => Some(include_str!("../../feature-library/locales/en.json")),
+                _ => None,
+            } {
+                assert!(
+                    catalog.contains(&format!("\"{key}\":")),
+                    "missing shared translation {key}"
+                );
+                continue;
+            }
             if (is_desktop_settings_bridge && key.starts_with("settings."))
                 || key.starts_with("ui.")
             {

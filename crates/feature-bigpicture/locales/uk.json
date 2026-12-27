@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Точно",
   "bigpicture.editor.accent_hue_slide": "Зсув",
   "bigpicture.editor.accent_visual_desc": "Оберіть Авто для адаптації під гру або фіксований колір.",
+  "bigpicture.editor.animated_art": "Анімовані обкладинки",
+  "bigpicture.editor.animated_art_always": "Завжди",
+  "bigpicture.editor.animated_art_hover": "Наведення або фокус",
+  "bigpicture.editor.animated_art_off": "Вимк.",
   "bigpicture.editor.backdrop": "Тло",
   "bigpicture.editor.backdrop_blur": "Розмиття фону",
   "bigpicture.editor.backdrop_blur_auto": "Авто",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Вимкнути",
   "bigpicture.wifi.turn_on": "Увімкнути",
   "bigpicture.wifi.unavailable": "Немає адаптера Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Недоступно",
-  "bigpicture.editor.animated_art": "Анімовані обкладинки",
-  "bigpicture.editor.animated_art_off": "Вимк.",
-  "bigpicture.editor.animated_art_hover": "Наведення або фокус",
-  "bigpicture.editor.animated_art_always": "Завжди"
+  "bigpicture.wifi.unavailable_short": "Недоступно"
 }

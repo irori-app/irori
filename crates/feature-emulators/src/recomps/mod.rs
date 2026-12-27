@@ -9,6 +9,7 @@ mod cards;
 mod catalog_list;
 mod detail;
 mod featured;
+mod filters;
 mod folders;
 mod popovers;
 mod query;
@@ -57,12 +58,10 @@ pub(crate) use folders::open_recomp_folders_dialog;
 use query::{ShowcaseKind, StoreSnapshot};
 
 const PAGE: usize = 40;
-const FEATURED_LIMIT: usize = 6;
-const FEATURED_DEFAULT_VISIBLE: usize = 3;
+const FEATURED_LIMIT: usize = 3;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const MIN_POSTER_CARD_REM: f32 = 11.0;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
-const MIN_FEAT_CARD_REM: f32 = 21.;
 
 enum LoadState {
     Loading,
@@ -71,16 +70,7 @@ enum LoadState {
     Unavailable,
 }
 
-type ListLayoutKey = (
-    ViewMode,
-    usize,
-    usize,
-    ShowcaseKind,
-    bool,
-    bool,
-    usize,
-    bool,
-);
+type ListLayoutKey = (ViewMode, usize, usize, ShowcaseKind, bool, usize, bool);
 
 #[derive(PartialEq, Eq)]
 struct ReadyCacheKey {
@@ -89,15 +79,13 @@ struct ReadyCacheKey {
     catalog_gen: u64,
     copies_gen: u64,
     favs_gen: u64,
-    selected_origin: Option<String>,
+    selected_origins: Vec<String>,
     query: String,
     sort: RecompSort,
     native_only: bool,
     ready_only: bool,
     favorites_only: bool,
-    consoles_only: bool,
     coming_soon_only: bool,
-    featured_expanded: bool,
     visible: usize,
 }
 
@@ -125,15 +113,13 @@ pub(crate) struct RecompsSection {
     soon_groups: Vec<DisplayGroup>,
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
-    selected_origin: Option<String>,
+    selected_origins: Vec<String>,
     query: String,
     sort: RecompSort,
     native_only: bool,
     ready_only: bool,
     favorites_only: bool,
-    consoles_only: bool,
     coming_soon_only: bool,
-    featured_expanded: bool,
     layout: ViewMode,
     hovered_card: Option<String>,
     visible: usize,
@@ -150,7 +136,6 @@ pub(crate) struct RecompsSection {
     last_pc_fingerprint: Vec<(String, String)>,
     search_input: Entity<InputState>,
     images: Entity<LruImageCache>,
-    featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
     list_state: ListState,
     list_key: ListLayoutKey,
@@ -239,15 +224,13 @@ impl RecompsSection {
             soon_groups: Vec::new(),
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
-            selected_origin: None,
+            selected_origins: Vec::new(),
             query: String::new(),
             sort: saved.sort,
             native_only: saved.native_only,
             ready_only: false,
             favorites_only: false,
-            consoles_only: saved.consoles_only,
             coming_soon_only: false,
-            featured_expanded: false,
             layout: saved.layout,
             hovered_card: None,
             visible: PAGE,
@@ -264,19 +247,9 @@ impl RecompsSection {
             last_pc_fingerprint,
             search_input,
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
-            featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (
-                ViewMode::Grid,
-                0,
-                0,
-                ShowcaseKind::Popular,
-                false,
-                false,
-                0,
-                false,
-            ),
+            list_key: (ViewMode::Grid, 0, 0, ShowcaseKind::Popular, false, 0, false),
             list_count: 0,
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
@@ -432,14 +405,6 @@ impl RecompsSection {
             .collect();
         origin_counts.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
 
-        if self
-            .selected_origin
-            .as_deref()
-            .is_some_and(|sel| !origin_counts.iter().any(|(id, _, _)| id == sel))
-        {
-            self.selected_origin = None;
-        }
-
         let soon_groups: Vec<DisplayGroup> = cat
             .coming_soon_entries()
             .into_iter()
@@ -451,6 +416,19 @@ impl RecompsSection {
             })
             .collect();
 
+        for group in &soon_groups {
+            if let Some(id) = group.primary.origin.as_deref().map(str::to_ascii_lowercase)
+                && !origin_counts.iter().any(|(key, _, _)| key == &id)
+            {
+                let name = origin_names
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| id.to_ascii_uppercase());
+                origin_counts.push((id, name, 0));
+            }
+        }
+        self.selected_origins
+            .retain(|id| origin_counts.iter().any(|(key, _, _)| key == id));
         self.groups = groups;
         self.soon_groups = soon_groups;
         if self.soon_groups.is_empty() {
@@ -479,7 +457,6 @@ impl RecompsSection {
         prefs.layout = self.layout;
         prefs.sort = self.sort;
         prefs.native_only = self.native_only;
-        prefs.consoles_only = self.consoles_only;
         backend_op(cx, move |b| {
             b.settings.update_app(|s| s.ui.recomps = prefs);
         });
@@ -492,15 +469,13 @@ impl RecompsSection {
             catalog_gen: self.catalog_gen,
             copies_gen: self.copies_gen,
             favs_gen: self.favs_gen,
-            selected_origin: self.selected_origin.clone(),
+            selected_origins: self.selected_origins.clone(),
             query: self.query.clone(),
             sort: self.sort,
             native_only: self.native_only,
             ready_only: self.ready_only,
             favorites_only: self.favorites_only,
-            consoles_only: self.consoles_only,
             coming_soon_only: self.coming_soon_only,
-            featured_expanded: self.featured_expanded,
             visible: self.visible,
         };
         if let Some(cached) = self.ready_cache.as_ref().filter(|c| c.key == key) {
@@ -525,14 +500,9 @@ impl RecompsSection {
             (ShowcaseKind::Popular, Vec::new())
         };
         let featured_total = all_featured.len();
-        let featured_limit = if self.featured_expanded {
-            featured_total
-        } else {
-            FEATURED_DEFAULT_VISIBLE.min(featured_total)
-        };
         let visible_featured: Vec<DisplayGroup> = all_featured
             .into_iter()
-            .take(featured_limit)
+            .take(FEATURED_LIMIT)
             .cloned()
             .collect();
         let featured_ids: HashSet<&str> = visible_featured

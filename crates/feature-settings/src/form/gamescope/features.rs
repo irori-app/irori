@@ -1,264 +1,98 @@
-//! Right column of the Gamescope Studio: Display features (HDR, VRR, cursor
-//! lock), Frame pacing (active FPS cap + Match VRR + unfocused limit), and
-//! collapsible Advanced disclosure (Expose Wayland, Steam integration, Extra flags).
-
+//! Shared cap, background limit, VRR, image, input and advanced options.
+use super::{SettingsForm, editor::Editor, row};
+use crate::displays::{hdr_badge, vrr_badge};
+use crate::form::{frame_rate::vrr_fps_cap, render::divided_card, wave_card};
+use crate::widgets::{ConfirmDialogSpec, disclosure_row, muted};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, rems,
+    AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
-use irori_core::settings::GamescopeSettings;
+use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
-use serde_json::Value;
 
-use crate::displays::{CapabilityTone, hdr_badge, vrr_badge};
-use crate::form::SettingsForm;
-use crate::form::render::{divided_card, titled_section};
-use crate::widgets::{
-    capsule_input_shell, disclosure_row, muted, neutral_pill_tag, semantic_pill_tag,
-};
-
-use super::gs_label;
+pub(super) fn recommendation(gs: &GamescopeSettings, display: Option<&Display>) -> Option<u32> {
+    if !gs.enable_adaptive_sync || !gs.is_enabled() {
+        return None;
+    }
+    let mhz = display
+        .filter(|d| d.enabled && d.vrr_capable != Some(false))?
+        .current?
+        .refresh_mhz?;
+    let hz = mhz.saturating_add(500) / 1000;
+    (hz >= 48).then(|| vrr_fps_cap(hz))
+}
 
 impl SettingsForm {
-    fn gamescope_switch_row(
+    fn gamescope_switch(
         &self,
-        keys: (&'static str, &'static str, &'static str, &'static str),
-        checked: bool,
-        badge: Option<AnyElement>,
-        cx: &mut Context<Self>,
+        path: &'static str,
+        id: &'static str,
+        hint: Option<SharedString>,
+        cx: &Context<Self>,
     ) -> AnyElement {
-        let (path, switch_id, label_key, tip_key) = keys;
-        let label = gs_label(path, label_key, tip_key, cx);
-        let leading = match badge {
-            Some(pill) => v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(label)
-                .child(h_flex().child(pill))
-                .into_any_element(),
-            None => label,
+        let Some(spec) = crate::registry::find(path) else {
+            return div().into_any_element();
         };
-        h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
-            .gap_3()
-            .items_center()
-            .justify_between()
-            .child(leading)
-            .child(
-                Switch::new(switch_id)
-                    .checked(checked)
-                    .on_click(cx.listener(move |this, on: &bool, window, cx| {
-                        this.write(path, Value::Bool(*on), window, cx);
-                    })),
-            )
-            .into_any_element()
+        let label = spec.label_text();
+        let toggle = Switch::new(id)
+            .checked(self.bool_value(path))
+            .accessibility_label(label.clone())
+            .on_click(cx.listener(move |this, on: &bool, w, cx| {
+                this.write_gamescope(path, (*on).into(), w, cx)
+            }));
+        row(label, spec.help_text(), hint, toggle.into_any_element(), cx)
     }
-
-    pub(super) fn render_gamescope_features_column(
-        &self,
-        gs: &GamescopeSettings,
-        active_display: Option<&Display>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let c = UiColors::of(cx);
-        let cap_pill = |badge: Option<(SharedString, CapabilityTone)>,
-                        capable_color: Hsla,
-                        cx: &gpui_kit::App| {
-            badge.map(|(label, tone)| {
-                let color = match tone {
-                    CapabilityTone::Active => c.success,
-                    CapabilityTone::Capable => capable_color,
-                    CapabilityTone::Muted => c.muted,
-                };
-                semantic_pill_tag(label, color, cx).into_any_element()
-            })
-        };
-        let hdr_pill = cap_pill(active_display.and_then(hdr_badge), c.warning, cx);
-        let vrr_pill = cap_pill(active_display.and_then(vrr_badge), c.info, cx);
-
-        let features_section = titled_section(
-            t("settings.gamescope.group_features"),
-            true,
-            vec![
-                self.gamescope_switch_row(
-                    (
-                        "gamescope.enableHdr",
-                        "gs-hdr-switch",
-                        "settings.field.gamescope_enable_hdr.label",
-                        "settings.field.gamescope_enable_hdr.help",
-                    ),
-                    gs.enable_hdr,
-                    hdr_pill,
-                    cx,
-                ),
-                self.gamescope_switch_row(
-                    (
-                        "gamescope.enableAdaptiveSync",
-                        "gs-vrr-switch",
-                        "settings.field.gamescope_adaptive_sync.label",
-                        "settings.field.gamescope_adaptive_sync.tip",
-                    ),
-                    gs.enable_adaptive_sync,
-                    vrr_pill,
-                    cx,
-                ),
-                self.gamescope_switch_row(
-                    (
-                        "gamescope.enableForceGrabCursor",
-                        "gs-grab-switch",
-                        "settings.field.gamescope_enable_force_grab_cursor.label",
-                        "settings.field.gamescope_enable_force_grab_cursor.tip",
-                    ),
-                    gs.enable_force_grab_cursor,
-                    None,
-                    cx,
-                ),
-            ],
+    fn background_limit(&self, gs: &GamescopeSettings, cx: &Context<Self>) -> AnyElement {
+        let idle = irori_runtime::frame_limit::parse_fps(&gs.fps_limiter_no_focus);
+        let label = idle.map_or_else(
+            || t("settings.gamescope.fps_uncapped"),
+            |v| format!("{v} FPS").into(),
         );
-
-        // Frame pacing card: Active FPS limit (+ Match VRR chip) + Unfocused limit.
-        let active_cap = self
-            .bool_value("enableDXVKFpsLimit")
-            .then(|| self.string_value("DXVKFpsCap").parse::<u32>().ok())
-            .flatten();
-        let active_fps_label = match active_cap {
-            Some(fps) => format!("{fps} FPS").into(),
-            None => t("settings.gamescope.fps_uncapped"),
-        };
-        let vrr_chip = gs
-            .enable_adaptive_sync
-            .then(|| {
-                active_display
-                    .and_then(|d| d.current)
-                    .and_then(|m| m.refresh_mhz)
-                    .map(|mhz| (mhz + 500) / 1000)
-                    .filter(|&hz| hz >= 48)
-                    .map(crate::form::frame_rate::vrr_fps_cap)
-            })
-            .flatten()
-            .map(|target| {
-                self.gamescope_chip(
-                    "gs-match-vrr".into(),
-                    t_args(
-                        "settings.gamescope.match_vrr",
-                        &[("fps", &target.to_string())],
-                    ),
-                    active_cap == Some(target),
-                    move |this, window, cx| this.apply_fps_cap(Some(target), window, cx),
-                    cx,
-                )
-            });
-
-        let unfocused_input = self.texts.get("gamescope.fpsLimiterNoFocus").map(|state| {
-            capsule_input_shell(cx)
-                .w(rems(5.5))
-                .child(Input::new(state).appearance(false))
+        let choices = [0, 15, 30, 60].map(|n| {
+            let name = if n == 0 {
+                t("settings.gamescope.off")
+            } else {
+                format!("{n} FPS").into()
+            };
+            (name, Some(n), n == idle.unwrap_or_default())
         });
-        let unfocused_chips = h_flex().flex_wrap().gap_1p5().children(
-            [
-                ("off", t("settings.gamescope.off"), ""),
-                ("15", "15".into(), "15"),
-                ("30", "30".into(), "30"),
-                ("60", "60".into(), "60"),
-            ]
-            .into_iter()
-            .map(|(slug, label, val)| {
-                let v = val.to_string();
-                self.gamescope_chip(
-                    format!("gs-idle-{slug}"),
-                    label,
-                    gs.fps_limiter_no_focus == val,
-                    move |this, window, cx| {
-                        this.write(
-                            "gamescope.fpsLimiterNoFocus",
-                            Value::String(v.clone()),
-                            window,
-                            cx,
-                        );
-                    },
-                    cx,
-                )
-            }),
+        let custom = (t("settings.frame_rate.custom_limit"), None, false);
+        let menu = super::scaling::choice_menu(
+            Button::new("gs-idle")
+                .small()
+                .outline()
+                .icon(IconName::Moon)
+                .label(label),
+            choices.into_iter().chain([custom]),
+            |this, choice, w, cx| match choice {
+                Some(v) => Editor::Idle.save(this, &v.to_string(), "", w, cx),
+                None => Editor::Idle.open(this, w, cx),
+            },
+            cx,
         );
-
-        let pacing_section = titled_section(
-            t("settings.gamescope.group_pacing"),
-            true,
-            vec![
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                v_flex()
-                                    .child(gs_label(
-                                        "gamescope.fpsCapHint",
-                                        "settings.gamescope.active_fps_label",
-                                        "settings.gamescope.active_fps_tip",
-                                        cx,
-                                    ))
-                                    .child(
-                                        muted(t("settings.gamescope.managed_in_frame_rate"), cx)
-                                            .text_xs(),
-                                    ),
-                            )
-                            .child(neutral_pill_tag(active_fps_label, cx)),
-                    )
-                    .when_some(vrr_chip, |col, chip| col.child(h_flex().child(chip)))
-                    .into_any_element(),
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(gs_label(
-                                "gamescope.fpsLimiterNoFocus",
-                                "settings.field.gamescope_fps_limiter_no_focus.label",
-                                "settings.field.gamescope_fps_limiter_no_focus.tip",
-                                cx,
-                            ))
-                            .children(unfocused_input),
-                    )
-                    .child(unfocused_chips)
-                    .into_any_element(),
-            ],
-        );
-
-        // Collapsible Advanced disclosure (Expose Wayland, Steam integration, Extra flags).
-        let adv_active = usize::from(gs.expose_wayland)
+        row(
+            t("settings.gamescope.background"),
+            t("settings.field.gamescope_fps_limiter_no_focus.tip"),
+            Some(t("settings.gamescope.idle_hint")),
+            menu,
+            cx,
+        )
+    }
+    fn advanced(&self, gs: &GamescopeSettings, cx: &Context<Self>) -> Div {
+        let count = usize::from(gs.expose_wayland)
             + usize::from(gs.steam_integration)
-            + usize::from(!gs.additional_options.is_empty());
+            + usize::from(!gs.additional_options.trim().is_empty());
         let expanded = self.gamescope_advanced_expanded;
-        let mut adv_rows = vec![disclosure_row(
+        let mut rows = vec![disclosure_row(
             "gs-advanced-disclosure",
-            Some(IconName::SlidersHorizontal),
+            Some(IconName::Terminal),
             t("settings.page.advanced"),
-            (adv_active > 0).then(|| SharedString::from(adv_active.to_string())),
+            (count > 0).then(|| SharedString::from(count.to_string())),
             expanded,
             cx,
             cx.listener(move |this, _, _, cx| {
@@ -267,56 +101,202 @@ impl SettingsForm {
             }),
         )];
         if expanded {
-            adv_rows.push(self.gamescope_switch_row(
-                (
-                    "gamescope.exposeWayland",
-                    "gs-wayland-switch",
-                    "settings.field.gamescope_expose_wayland.label",
-                    "settings.field.gamescope_expose_wayland.tip",
-                ),
-                gs.expose_wayland,
+            if self.gamescope_draft.is_none()
+                && let Some(link) = self.studio_link(
+                    "gs-open-hud",
+                    "panel.performance-hud",
+                    t("settings.page.performance_hud"),
+                    cx,
+                )
+            {
+                rows.push(h_flex().px_4().py_2().child(link).into_any_element());
+            }
+            rows.push(self.gamescope_switch(
+                "gamescope.exposeWayland",
+                "gs-wayland-switch",
                 None,
                 cx,
             ));
-            adv_rows.push(self.gamescope_switch_row(
-                (
-                    "gamescope.steamIntegration",
-                    "gs-steam-switch",
-                    "settings.field.gamescope_steam_integration.label",
-                    "settings.field.gamescope_steam_integration.tip",
-                ),
-                gs.steam_integration,
+            rows.push(self.gamescope_switch(
+                "gamescope.steamIntegration",
+                "gs-steam-switch",
                 None,
                 cx,
             ));
-            let extra_input = self.texts.get("gamescope.additionalOptions").map(|state| {
-                capsule_input_shell(cx)
+            rows.push(row(
+                Editor::Args.title(),
+                t("settings.field.gamescope_additional_options.tip"),
+                None,
+                Button::new("gs-args")
+                    .small()
+                    .outline()
+                    .label(t("settings.common.edit"))
+                    .on_click(cx.listener(|this, _, w, cx| Editor::Args.open(this, w, cx)))
+                    .into_any_element(),
+                cx,
+            ));
+            if !gs.additional_options.is_empty() {
+                rows.push(
+                    muted(gs.additional_options.clone(), cx)
+                        .px_4()
+                        .py_2()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .into_any_element(),
+                );
+            }
+        }
+        divided_card(rows, cx).rounded_xl()
+    }
+    pub(super) fn render_gamescope_features_column(
+        &self,
+        gs: &GamescopeSettings,
+        display: Option<&Display>,
+        cap: Option<u32>,
+        has_reset: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let hint = |badge: Option<(SharedString, crate::displays::CapabilityTone)>| {
+            badge.map(|(label, _)| {
+                if let Some(d) = display
+                    && !d.connector.is_empty()
+                {
+                    format!("{label} · {}", d.connector).into()
+                } else {
+                    label
+                }
+            })
+        };
+        let active = cap.map_or_else(
+            || t("settings.gamescope.fps_uncapped"),
+            |v| format!("{v} FPS").into(),
+        );
+        let mut rows = vec![
+            row(
+                t("settings.gamescope.active_fps_label"),
+                t("settings.gamescope.active_fps_tip"),
+                Some(t("settings.gamescope.shared_limit")),
+                Button::new("gs-cap")
+                    .small()
+                    .outline()
+                    .label(active.clone())
+                    .icon(IconName::ChevronRight)
+                    .on_click(cx.listener(move |this, _, w, cx| Editor::Cap(cap).open(this, w, cx)))
+                    .into_any_element(),
+                cx,
+            ),
+            self.background_limit(gs, cx),
+            self.gamescope_switch(
+                "gamescope.enableAdaptiveSync",
+                "gs-vrr-switch",
+                hint(display.and_then(vrr_badge)),
+                cx,
+            ),
+        ];
+        if let Some(target) = recommendation(gs, display).filter(|&n| cap != Some(n)) {
+            let title = t_args(
+                "settings.gamescope.match_vrr",
+                &[("fps", &target.to_string())],
+            );
+            rows.push(
+                h_flex()
                     .w_full()
-                    .child(Input::new(state).appearance(false))
-            });
-            adv_rows.push(
-                v_flex()
-                    .w_full()
+                    .flex_wrap()
                     .px_4()
-                    .py_3()
+                    .py_2()
+                    .items_center()
+                    .justify_between()
                     .gap_2()
-                    .child(gs_label(
-                        "gamescope.additionalOptions",
-                        "settings.field.gamescope_additional_options.label",
-                        "settings.field.gamescope_additional_options.tip",
-                        cx,
-                    ))
-                    .children(extra_input)
+                    .child(muted(t("settings.gamescope.group_pacing"), cx).text_xs())
+                    .child(
+                        Button::new("gs-match-vrr")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Gauge)
+                            .label(title.clone())
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.confirm_gamescope(
+                                    ConfirmDialogSpec {
+                                        id_prefix: "gs-vrr-confirm",
+                                        icon: IconName::Gauge,
+                                        title: title.clone(),
+                                        description: t_args(
+                                            "settings.gamescope.replace_limit",
+                                            &[("current", &active), ("fps", &target.to_string())],
+                                        ),
+                                        confirm_label: title.clone(),
+                                        danger: false,
+                                    },
+                                    move |this, w, cx| this.apply_fps_cap(Some(target), w, cx),
+                                    w,
+                                    cx,
+                                )
+                            })),
+                    )
                     .into_any_element(),
             );
         }
-
+        let pacing = wave_card::card(
+            t("settings.group.frame_rate"),
+            IconName::Activity,
+            true,
+            rows,
+            cx,
+        );
+        let image = wave_card::card(
+            t("settings.gamescope.group_features"),
+            IconName::Sun,
+            true,
+            vec![
+                self.gamescope_switch(
+                    "gamescope.enableHdr",
+                    "gs-hdr-switch",
+                    hint(display.and_then(hdr_badge)),
+                    cx,
+                ),
+                self.gamescope_switch(
+                    "gamescope.enableForceGrabCursor",
+                    "gs-grab-switch",
+                    gs.enable_force_grab_cursor
+                        .then(|| t("settings.gamescope.pill_cursor")),
+                    cx,
+                ),
+            ],
+            cx,
+        );
         v_flex()
             .w_full()
             .min_w_0()
             .gap_4()
-            .child(features_section)
-            .child(pacing_section)
-            .child(divided_card(adv_rows, cx))
+            .child(pacing)
+            .child(image)
+            .child(self.advanced(gs, cx))
+            .when(has_reset, |d| {
+                d.child(
+                    h_flex().justify_end().child(
+                        Button::new("gs-reset-group")
+                            .small()
+                            .ghost()
+                            .icon(IconName::RotateCcw)
+                            .label(t("settings.gamescope.reset"))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.confirm_gamescope(
+                                    ConfirmDialogSpec {
+                                        id_prefix: "gs-reset-confirm",
+                                        icon: IconName::RotateCcw,
+                                        title: t("settings.gamescope.reset"),
+                                        description: t("settings.gamescope.reset_note"),
+                                        confirm_label: t("settings.game.reset_all.confirm"),
+                                        danger: true,
+                                    },
+                                    Self::reset_gamescope_group,
+                                    w,
+                                    cx,
+                                )
+                            })),
+                    ),
+                )
+            })
     }
 }

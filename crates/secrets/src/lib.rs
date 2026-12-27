@@ -22,7 +22,7 @@ mod vault;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -31,7 +31,58 @@ use anyhow::Result;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::file::FailureTracker;
 use crate::vault::Vault;
+
+/// Why a sealed secret file could not be opened in this run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnreadableReason {
+    /// The OS keyring was locked, unreachable, deferred, or had no usable key.
+    LockedOrUnavailable,
+    /// The OS keyring returned a valid key, but it could not decrypt the file
+    /// (the keyring key changed, or the sealed file is damaged or newer).
+    KeyMismatch,
+}
+
+/// Snapshot of sealed secret files that failed to open in this run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnreadableReport {
+    /// Sealed files that could not be opened, paired with the failure reason.
+    pub files: Vec<(PathBuf, UnreadableReason)>,
+}
+
+impl UnreadableReport {
+    /// Whether every attempted secret file opened cleanly.
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    /// Whether any file failed because the OS keyring was locked or unavailable.
+    pub fn has_locked_or_unavailable(&self) -> bool {
+        self.files
+            .iter()
+            .any(|(_, reason)| *reason == UnreadableReason::LockedOrUnavailable)
+    }
+
+    /// Whether any file failed decryption against the key in the OS keyring.
+    pub fn has_key_mismatch(&self) -> bool {
+        self.files
+            .iter()
+            .any(|(_, reason)| *reason == UnreadableReason::KeyMismatch)
+    }
+
+    /// Primary reason to surface to the user. `LockedOrUnavailable` takes
+    /// precedence over `KeyMismatch` when both occurred.
+    pub fn primary_reason(&self) -> Option<UnreadableReason> {
+        if self.has_locked_or_unavailable() {
+            Some(UnreadableReason::LockedOrUnavailable)
+        } else if self.has_key_mismatch() {
+            Some(UnreadableReason::KeyMismatch)
+        } else {
+            None
+        }
+    }
+}
 
 /// How long a read or write waits for the keyring. It can be showing the
 /// user an unlock prompt, and logins read at start hold the first render.
@@ -43,7 +94,7 @@ enum Mode {
 }
 
 static MODE: OnceLock<Mode> = OnceLock::new();
-static UNREADABLE: AtomicBool = AtomicBool::new(false);
+static FAILURES: FailureTracker = FailureTracker::new();
 static DEFER_PROMPT: AtomicBool = AtomicBool::new(false);
 
 fn storage() -> file::Storage<'static> {
@@ -92,7 +143,7 @@ pub fn keyring_skipped() -> bool {
 /// Read and decode a secret file; `Ok(None)` when it does not exist (or when
 /// it is sealed and [`skip_os_keyring`] is active).
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    file::read(storage(), path, &UNREADABLE)
+    file::read(storage(), path, &FAILURES)
 }
 
 /// [`read_json`] for callers that treat an unreadable file as a missing one.
@@ -106,13 +157,24 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Encode and atomically replace a secret file, readable by the user only.
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    file::write(storage(), path, value)
+    file::write(storage(), path, value, &FAILURES)
 }
 
 /// Whether a saved secret could not be opened in this run, so the user looks
 /// logged out: the keyring is locked or gone, or its key has changed.
 pub fn unreadable_logins() -> bool {
-    UNREADABLE.load(Ordering::Relaxed)
+    FAILURES.has_any()
+}
+
+/// Structured details of every saved secret file that could not be opened in
+/// this run, distinguishing a locked/unavailable keyring from a key mismatch.
+pub fn unreadable_report() -> UnreadableReport {
+    FAILURES.report()
+}
+
+/// Primary reason saved secrets could not be opened in this run, if any.
+pub fn unreadable_reason() -> Option<UnreadableReason> {
+    FAILURES.primary_reason()
 }
 
 /// Retry reading the encryption key from the system keyring after a locked or
@@ -130,7 +192,7 @@ pub fn retry_unlock() -> bool {
     };
     if unlocked {
         DEFER_PROMPT.store(false, Ordering::Relaxed);
-        UNREADABLE.store(false, Ordering::Relaxed);
+        FAILURES.clear_all();
     }
     unlocked
 }

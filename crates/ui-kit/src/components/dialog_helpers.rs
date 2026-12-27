@@ -71,7 +71,7 @@ pub fn open_modal_shell(
         let mut dialog = dialog
             .title(title)
             .w(clamped_modal_width(spec.width_rems, window))
-            .child(body_el);
+            .child(div().w_full().min_w_0().child(body_el));
         if let Some(build_footer) = footer.as_ref() {
             dialog = dialog.footer(build_footer(window, cx));
         }
@@ -91,7 +91,11 @@ pub fn modal_footer(
     actions: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let right = DialogFooter::new().flex_shrink_0().children(actions);
+    let right = DialogFooter::new()
+        .flex_wrap()
+        .gap_2()
+        .flex_shrink_0()
+        .children(actions);
     let Some(hint) = left_hint.filter(|h| !h.is_empty()) else {
         return right.w_full().into_any_element();
     };
@@ -103,11 +107,13 @@ pub fn modal_footer(
         .gap_3()
         .child(
             div()
+                .debug_selector(|| "modal-footer-hint".into())
                 .flex_1()
-                .min_w_0()
+                .min_w(gpui_kit::rems(12.))
+                .max_w_full()
+                .whitespace_normal()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .truncate()
                 .child(hint),
         )
         .child(right)
@@ -213,7 +219,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn open_modal_shell_renders_footer_actions_and_defers_on_close(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
         let handle = open_test_window(720., 520., cx);
 
         let action_clicks = Rc::new(Cell::new(0usize));
@@ -296,12 +305,20 @@ mod tests {
         assert_eq!(close_calls.get(), 0);
 
         // Clicking close_modal_button closes the dialog and fires deferred on_close.
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let close_bounds = vcx
+            .debug_bounds("modal-close-btn")
+            .expect("close button rendered before click");
         vcx.simulate_click(close_bounds.center(), Modifiers::default());
         vcx.run_until_parked();
         vcx.update(|w, cx| {
             w.refresh();
             let _ = w.draw(cx);
         });
+        vcx.run_until_parked();
         assert!(!vcx.update(|w, cx| w.has_active_dialog(cx)));
         assert_eq!(close_calls.get(), 1);
     }

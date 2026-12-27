@@ -66,7 +66,15 @@ pub fn optiscaler_panel_handle(id: GameId, window: &mut Window, cx: &mut App) ->
     let e_chg = entity.clone();
     let e_ofg = entity.clone();
     let e_obs = entity.clone();
+    let source_has_unsaved_changes = entity.clone();
+    let source_discard_pending_changes = entity.clone();
     OptiscalerHandle {
+        has_unsaved_changes: Rc::new(move |cx| {
+            source_has_unsaved_changes.read(cx).has_unsaved_changes()
+        }),
+        discard_pending_changes: Rc::new(move |window, cx| {
+            source_discard_pending_changes.update(cx, |o, cx| o.discard_pending_changes(window, cx))
+        }),
         view: entity.into(),
         activate: Rc::new(move |window, cx| e_act.update(cx, |o, cx| o.activate(window, cx))),
         refresh: Rc::new(move |window, cx| e_ref.update(cx, |o, cx| o.refresh(window, cx))),
@@ -114,8 +122,11 @@ pub fn reshade_panel_handle(
     let e_sib = entity.clone();
     let e_active = entity.clone();
     let e_key = entity.clone();
+    let e_effects = entity.clone();
     let e_obs = entity.clone();
+    let source_is_installed = entity.clone();
     ReshadeHandle {
+        is_installed: Rc::new(move |cx| source_is_installed.read(cx).is_installed()),
         view: entity.into(),
         activate: Rc::new(move |window, cx| e_act.update(cx, |r, cx| r.activate(window, cx))),
         refresh: Rc::new(move |window, cx| e_ref.update(cx, |r, cx| r.refresh(window, cx))),
@@ -124,6 +135,7 @@ pub fn reshade_panel_handle(
         }),
         is_active: Rc::new(move |cx| e_active.read(cx).is_active()),
         overlay_key_label: Rc::new(move |cx| e_key.read(cx).overlay_key_label()),
+        effects_key_label: Rc::new(move |cx| e_effects.read(cx).effects_key_label()),
         observe: Rc::new(move |cb, cx| cx.observe(&e_obs, move |_, cx| cb(cx))),
     }
 }
@@ -148,7 +160,13 @@ pub fn renodx_panel_handle(
     .detach();
     let e_act = entity.clone();
     let e_ref = entity.clone();
+    let source_is_installed = entity.clone();
+    let source_is_active = entity.clone();
+    let source_observe = entity.clone();
     RenodxHandle {
+        is_installed: Rc::new(move |cx| source_is_installed.read(cx).is_installed()),
+        is_active: Rc::new(move |cx| source_is_active.read(cx).is_active()),
+        observe: Rc::new(move |cb, cx| cx.observe(&source_observe, move |_, cx| cb(cx))),
         view: entity.into(),
         activate: Rc::new(move |window, cx| e_act.update(cx, |r, cx| r.activate(window, cx))),
         refresh: Rc::new(move |window, cx| e_ref.update(cx, |r, cx| r.refresh(window, cx))),
@@ -188,7 +206,11 @@ pub fn vkbasalt_panel_handle(id: GameId, window: &mut Window, cx: &mut App) -> V
     let e_act = entity.clone();
     let e_key = entity.clone();
     let e_obs = entity.clone();
+    let source_available = entity.clone();
+    let source_active = entity.clone();
     VkBasaltHandle {
+        is_active: Rc::new(move |cx| source_active.read(cx).active(cx)),
+        available: Rc::new(move |cx| source_available.read(cx).available()),
         view: entity.into(),
         activate: Rc::new(move |window, cx| e_act.update(cx, |v, cx| v.activate(window, cx))),
         set_toggle_key: Rc::new(move |key, window, cx| {

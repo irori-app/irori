@@ -245,6 +245,7 @@ async fn compat_cache_persists_positive_and_negative_results() {
         release_year: None,
         steam_link: Some(STEAM_NONE.into()),
         steam_guess: None,
+        platform: None,
     };
     forget(&epic_excl).await;
     assert_eq!(cached_compat(&epic_excl).await, None);
@@ -263,6 +264,7 @@ async fn compat_cache_persists_positive_and_negative_results() {
         release_year: None,
         steam_link: None,
         steam_guess: None,
+        platform: None,
     };
     forget(&plain).await;
     assert!(compat_cache_file(&plain).ends_with("compat/legendary-ak-xolotl-compat-test.json"));
@@ -303,6 +305,7 @@ fn known_steam_id_uses_explicit_link_or_native_steam_app_name() {
         release_year: None,
         steam_link: None,
         steam_guess: None,
+        platform: None,
     };
     assert_eq!(known_steam_id(&steam_native).as_deref(), Some("1091500"));
 
@@ -314,6 +317,7 @@ fn known_steam_id_uses_explicit_link_or_native_steam_app_name() {
         release_year: None,
         steam_link: Some("292030".into()),
         steam_guess: None,
+        platform: None,
     };
     assert_eq!(known_steam_id(&linked_gog).as_deref(), Some("292030"));
 
@@ -579,4 +583,47 @@ async fn steam_store_hashed_art_extracts_logo_and_valid_community_icon() {
         .expect("resolved steam art");
     assert_eq!(art.icon_url, None);
     assert_eq!(art.logo_url, None);
+}
+
+#[test]
+fn protondb_and_deck() {
+    use super::sources::*;
+    use serde_json::json;
+    assert_eq!(
+        parse_protondb(&json!({"tier": "platinum"})),
+        Some(ProtonDbTier::Platinum)
+    );
+    assert_eq!(
+        parse_protondb(&json!({"tier": "Gold"})),
+        Some(ProtonDbTier::Gold)
+    );
+    assert_eq!(
+        parse_protondb(&json!({"tier": "weird"})),
+        Some(ProtonDbTier::Unknown)
+    );
+    assert_eq!(parse_protondb(&json!({})), None);
+    assert_eq!(
+        parse_deck(&json!({"success": 1, "results": {"resolved_category": 3}})),
+        Some(SteamDeckCompat::Verified)
+    );
+    assert_eq!(parse_deck(&json!({"results": {}})), None);
+}
+
+#[test]
+fn gamesdb_and_umu() {
+    use super::sources::*;
+    use serde_json::json;
+    let j = json!({"game": {"releases": [
+        {"platform_id": "gog", "external_id": "1"},
+        {"platform_id": "steam", "external_id": "1091500"}]}});
+    assert_eq!(parse_gamesdb(&j).as_deref(), Some("1091500"));
+    assert_eq!(parse_gamesdb(&json!({"game": {"releases": []}})), None);
+    assert_eq!(
+        parse_umu(&json!([{"title": "x", "umu_id": "umu-1091500"}])).as_deref(),
+        Some("umu-1091500")
+    );
+    assert_eq!(parse_umu(&json!([])), None);
+    assert_eq!(gamesdb_store(&Runner::Sideload), None);
+    assert_eq!(umu_store(&Runner::Legendary), Some("egs"));
+    assert_eq!(umu_store(&Runner::BattleNet), Some("battlenet"));
 }

@@ -65,6 +65,7 @@ pub(super) struct PendingLinks {
     pub gamedb_id: Option<u64>,
     pub launchbox_id: Option<u32>,
     pub lutris_slug: Option<String>,
+    pub vndb_id: Option<String>,
 }
 
 pub(super) fn apply_pending_links(b: &Backend, id: &GameId, links: &PendingLinks) {

@@ -2,9 +2,9 @@
 //! install, toggle, update, and remove.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
+mod prompts;
 mod render;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -20,9 +20,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::ChoiceItem;
 
 use crate::graphics_mods::{
-    self, GraphicsModsChanged, ModBusy, ModLoad, ModState, confirm_panel_action, confirm_spec,
-    game_supports_reshade, game_title, notify_install_result, notify_remove_result,
-    pick_single_file, spawn_progress_drain, spawn_task,
+    self, GraphicsModsChanged, ModBusy, ModLoad, ModState, game_supports_reshade, game_title,
+    notify_install_result, notify_remove_result, spawn_progress_drain, spawn_task,
 };
 
 fn error_text(e: &anyhow::Error) -> SharedString {
@@ -50,12 +49,21 @@ pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
             }
             None => lines.push(t("settings.renodx.no_match").to_string()),
         },
-        (None, Some(error)) => {
-            lines.push(t_args("settings.renodx.catalog_failed", &[("error", error)]).to_string())
-        }
+        (None, Some(_)) => lines.push(t("settings.renodx.catalog_failed").to_string()),
         (None, None) => {}
     }
     lines.join("\n")
+}
+
+fn addon_active(status: &RenodxStatus) -> bool {
+    status
+        .manifest
+        .as_ref()
+        .is_some_and(|m| m.enabled && m.complete)
+        && status
+            .reshade
+            .as_ref()
+            .is_some_and(|m| m.enabled && m.complete && m.addon)
 }
 
 pub struct RenodxPanel {
@@ -113,6 +121,14 @@ impl RenodxPanel {
         self.fill_list(&status, window, cx);
         self.state.load = ModLoad::Ready(Box::new(status));
         cx.notify();
+    }
+
+    pub(crate) fn is_installed(&self) -> bool {
+        self.state.status().is_some_and(|s| s.manifest.is_some())
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.state.status().is_some_and(addon_active)
     }
 
     fn applies(&self, cx: &Context<Self>) -> bool {
@@ -190,50 +206,6 @@ impl RenodxPanel {
         self.picked = picked;
     }
 
-    fn ask_install(&mut self, choice: RenodxChoice, window: &mut Window, cx: &mut Context<Self>) {
-        let anticheat = self
-            .state
-            .status()
-            .map(|s| s.anticheat.join(", "))
-            .unwrap_or_default();
-        if anticheat.is_empty() || self.state.status().is_some_and(|s| s.manifest.is_some()) {
-            self.install(choice, window, cx);
-            return;
-        }
-        let title = self.title(cx);
-        let spec = confirm_spec(
-            "renodx-anticheat",
-            IconName::TriangleAlert,
-            t_args("settings.renodx.anticheat.title", &[("title", &title)]),
-            t_args(
-                "settings.renodx.anticheat.description",
-                &[("title", &title), ("anticheat", &anticheat)],
-            ),
-            t("settings.renodx.anticheat.confirm"),
-            true,
-        );
-        confirm_panel_action(spec, window, cx, move |this, w, cx| {
-            this.install(choice.clone(), w, cx)
-        });
-    }
-
-    fn install_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.picked.clone() {
-            self.ask_install(RenodxChoice::Mod(id), window, cx);
-        }
-    }
-
-    fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        pick_single_file(
-            t("settings.renodx.choose_prompt"),
-            window,
-            cx,
-            |this, file, w, cx| {
-                this.ask_install(RenodxChoice::File(file), w, cx);
-            },
-        );
-    }
-
     fn install(&mut self, choice: RenodxChoice, window: &mut Window, cx: &mut Context<Self>) {
         if self.state.busy.is_some() {
             return;
@@ -285,22 +257,10 @@ impl RenodxPanel {
                     );
                 }
                 this.reload(w, cx);
+                cx.emit(GraphicsModsChanged);
             },
         );
         cx.notify();
-    }
-
-    fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title(cx);
-        let spec = confirm_spec(
-            "renodx-remove",
-            IconName::Trash,
-            t_args("settings.renodx.remove.title", &[("title", &title)]),
-            t("settings.renodx.remove.description"),
-            t("settings.renodx.remove.confirm"),
-            true,
-        );
-        confirm_panel_action(spec, window, cx, Self::remove);
     }
 
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -391,6 +351,29 @@ mod tests {
     }
 
     #[test]
+    fn an_enabled_mod_needs_an_active_addon_loader() {
+        let mut addon = reshade(false);
+        addon.kind = GraphicsMod::Renodx;
+        let mut status = RenodxStatus {
+            manifest: Some(addon),
+            ..Default::default()
+        };
+        assert!(!addon_active(&status));
+        for (enabled, complete, addon, active) in [
+            (true, true, true, true),
+            (false, true, true, false),
+            (true, false, true, false),
+            (true, true, false, false),
+        ] {
+            let mut loader = reshade(addon);
+            loader.enabled = enabled;
+            loader.complete = complete;
+            status.reshade = Some(loader);
+            assert_eq!(addon_active(&status), active);
+        }
+    }
+
+    #[test]
     fn preselects_the_pick_then_the_games_mod() {
         let mut status = RenodxStatus {
             catalog: Some(catalog()),
@@ -432,10 +415,14 @@ mod tests {
         assert!(!help.contains("GitHub"), "{help}");
 
         let status = RenodxStatus {
-            catalog_error: Some("offline".into()),
+            catalog_error: Some(
+                "error sending request for url https://example.invalid/releases".into(),
+            ),
             ..Default::default()
         };
-        assert!(not_installed_help(&status).contains("offline"));
+        let help = not_installed_help(&status);
+        assert!(help.contains(&*t("settings.renodx.catalog_failed")));
+        assert!(!help.contains("example.invalid"));
 
         let reshade_help = t("settings.reshade.help");
         assert!(!reshade_help.contains("reshade.me"), "{reshade_help}");

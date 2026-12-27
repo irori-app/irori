@@ -1,6 +1,6 @@
-//! `Hex patch` card: mode switch, on-demand aspect ratio toggle, monospace
+//! `Hex patch` card: mode switch,  monospace
 //! hex inputs with live byte counters, adaptive Scan / Apply CTA hierarchy,
-//! and 1-line verified backup footer when no files have been patched yet.
+//! and preview actions.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -11,15 +11,12 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-    rems,
+    ParentElement as _, Rems, SharedString, Styled as _, div, rems,
 };
 use irori_services_media_tuning::hex_patch::{parse_hex_pattern, parse_offset};
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::hover_wash;
 
 use irori_ui::settings_widgets::{
     CAPSULE_RADIUS, SegmentedOption, capsule_choice, capsule_input_shell, group_panel,
@@ -53,7 +50,7 @@ fn hex_field_col(
             .into_any_element()
     };
     v_flex()
-        .flex_1()
+        .w_full()
         .min_w(min_w)
         .gap_1()
         .child(header)
@@ -77,16 +74,9 @@ fn byte_count_pill(count: usize) -> AnyElement {
 }
 
 impl HexPatchesPanel {
-    pub(super) fn render_custom_card(
-        &self,
-        has_backups: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_custom_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.busy.is_some();
-        let has_target = self.selected_target.is_some();
         let c = UiColors::of(cx);
-        let mono_font = cx.theme().mono_font_family.clone();
-        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
         let mode_switch = capsule_choice(
             [
@@ -98,6 +88,7 @@ impl HexPatchesPanel {
                     selected: self.custom_mode == CustomMode::FindReplace,
                     on_click: Box::new(cx.listener(|this, _, _, cx| {
                         this.custom_mode = CustomMode::FindReplace;
+                        this.clear_preview_state();
                         cx.notify();
                     })),
                 },
@@ -109,7 +100,7 @@ impl HexPatchesPanel {
                     selected: self.custom_mode == CustomMode::AtOffset,
                     on_click: Box::new(cx.listener(|this, _, _, cx| {
                         this.custom_mode = CustomMode::AtOffset;
-                        this.aspect_open = false;
+                        this.clear_preview_state();
                         cx.notify();
                     })),
                 },
@@ -118,163 +109,7 @@ impl HexPatchesPanel {
             cx,
         );
 
-        let aspect_toggle = (self.custom_mode == CustomMode::FindReplace).then(|| {
-            let hover_bg = hover_wash(cx);
-            h_flex()
-                .id("hex-aspect-toggle")
-                .keyboard_focusable(cx)
-                .flex_shrink_0()
-                .items_center()
-                .gap_1p5()
-                .px_3()
-                .py_1()
-                .rounded_full()
-                .border_1()
-                .text_xs()
-                .cursor_pointer()
-                .when(self.aspect_open, |d| {
-                    d.bg(c.primary.opacity(0.16))
-                        .border_color(c.primary)
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!self.aspect_open, |d| {
-                    d.bg(c.bg)
-                        .border_color(c.hairline)
-                        .text_color(c.muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(c.fg))
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.aspect_open = !this.aspect_open;
-                    cx.notify();
-                }))
-                .child(Icon::new(IconName::Monitor).xsmall().flex_shrink_0())
-                .child(t("settings.hex.aspect.toggle"))
-        });
-
-        let find_val = self.find_input.read(cx).value().to_string();
-        let rep_val = self.replace_input.read(cx).value().to_string();
-        let off_val = self.offset_input.read(cx).value().to_string();
-        let parsed_find = parse_hex_pattern(&find_val);
-        let parsed_rep = parse_hex_pattern(&rep_val);
-        let parsed_off = parse_offset(&off_val);
-
-        let find_badge = match (&self.custom_mode, &parsed_find) {
-            (CustomMode::FindReplace, Ok(f)) => Some(byte_count_pill(f.len())),
-            _ => None,
-        };
-        let rep_badge = match (&self.custom_mode, &parsed_find, &parsed_rep) {
-            (CustomMode::FindReplace, Ok(f), Ok(r)) if f.len() != r.len() => Some(
-                Pill::tonal(
-                    t_args(
-                        "settings.hex.custom.bytes_mismatch_short",
-                        &[
-                            ("replace", &r.len().to_string()),
-                            ("find", &f.len().to_string()),
-                        ],
-                    ),
-                    PillTone::Danger,
-                )
-                .into_any_element(),
-            ),
-            (_, _, Ok(r)) => Some(byte_count_pill(r.len())),
-            _ => None,
-        };
-
-        let (validation_msg, can_scan, can_apply) = match self.custom_mode {
-            CustomMode::FindReplace => {
-                let find_valid = parsed_find.as_ref().is_ok_and(|f| f.has_concrete_byte());
-                match (&parsed_find, &parsed_rep) {
-                    (Ok(f), Ok(r)) if f.len() != r.len() => (None, has_target && find_valid, false),
-                    (Ok(_), Ok(_)) => {
-                        let scan_ok = match &self.custom_scan {
-                            ScanState::Ready(s) => {
-                                s.total_matches > 0 && !self.selected_offsets.is_empty()
-                            }
-                            _ => true,
-                        };
-                        (
-                            None,
-                            has_target && find_valid,
-                            has_target && find_valid && scan_ok,
-                        )
-                    }
-                    (Err(e), _) if !find_val.trim().is_empty() => {
-                        (Some((c.danger, e.to_string().into())), false, false)
-                    }
-                    (_, Err(e)) if !rep_val.trim().is_empty() => (
-                        Some((c.danger, e.to_string().into())),
-                        has_target && find_valid,
-                        false,
-                    ),
-                    _ => (None, has_target && find_valid, false),
-                }
-            }
-            CustomMode::AtOffset => {
-                let rep_empty = rep_val.trim().is_empty();
-                let can_preview =
-                    has_target && parsed_off.is_ok() && (rep_empty || parsed_rep.is_ok());
-                match (&parsed_off, &parsed_rep) {
-                    (Ok(off), Ok(r)) if r.has_concrete_byte() => {
-                        let off_hex = format!("0x{off:X}");
-                        let msg = if r.len() == 1 {
-                            t_args(
-                                "settings.hex.custom.offset_ready_one",
-                                &[("offset", &off_hex)],
-                            )
-                        } else {
-                            t_args(
-                                "settings.hex.custom.offset_ready",
-                                &[("offset", &off_hex), ("count", &r.len().to_string())],
-                            )
-                        };
-                        (Some((c.muted, msg)), can_preview, has_target)
-                    }
-                    (Err(e), _) if !off_val.trim().is_empty() => {
-                        (Some((c.danger, e.to_string().into())), false, false)
-                    }
-                    (_, Err(e)) if !rep_empty => {
-                        (Some((c.danger, e.to_string().into())), false, false)
-                    }
-                    _ => (None, can_preview, false),
-                }
-            }
-        };
-
-        let rep_for_diff = parsed_rep.ok();
-        let preview_block = self.render_preview_block(rep_for_diff.as_ref(), cx);
-
-        let before_field = match self.custom_mode {
-            CustomMode::FindReplace => hex_field_col(
-                rems(12.),
-                t("settings.hex.custom.find_label"),
-                find_badge,
-                &self.find_input,
-                mono_font.clone(),
-                cx,
-            ),
-            CustomMode::AtOffset => hex_field_col(
-                rems(10.),
-                t("settings.hex.custom.offset_label"),
-                None,
-                &self.offset_input,
-                mono_font.clone(),
-                cx,
-            ),
-        };
-        let replace_label = match self.custom_mode {
-            CustomMode::FindReplace => t("settings.hex.custom.replace_label"),
-            CustomMode::AtOffset => t("settings.hex.custom.new_bytes_label"),
-        };
-        let after_field = hex_field_col(
-            rems(12.),
-            replace_label,
-            rep_badge,
-            &self.replace_input,
-            mono_font,
-            cx,
-        );
-
+        let (fields, can_scan, can_apply) = self.render_fields(cx);
         let has_scanned = matches!(self.custom_scan, ScanState::Ready(_));
         let scan_is_primary = match self.custom_mode {
             CustomMode::FindReplace => can_scan && !has_scanned,
@@ -282,6 +117,7 @@ impl HexPatchesPanel {
                 can_scan && !matches!(self.offset_preview, OffsetPreviewState::Ready(_))
             }
         };
+        let can_apply = can_apply && self.preview_current(cx);
         let apply_is_primary = can_apply && !scan_is_primary;
 
         let (scan_label, scan_icon) = match self.custom_mode {
@@ -335,34 +171,8 @@ impl HexPatchesPanel {
             apply_btn.outline()
         };
 
-        let aspect_panel = (self.custom_mode == CustomMode::FindReplace && self.aspect_open)
-            .then(|| self.render_aspect_helper(cx));
-        let safety_footer = (!has_backups).then(|| {
-            h_flex()
-                .w_full()
-                .px_4()
-                .py_2p5()
-                .gap_2()
-                .items_center()
-                .bg(c.bg.opacity(0.6))
-                .border_t_1()
-                .border_color(c.hairline)
-                .child(
-                    Icon::new(IconName::ShieldCheck)
-                        .xsmall()
-                        .flex_shrink_0()
-                        .text_color(c.success_fg),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(c.muted)
-                        .child(t("settings.hex.backup.footer")),
-                )
-        });
-
         group_panel(cx)
+            .debug_selector(|| "hex-editor-card".into())
             .overflow_hidden()
             .child(
                 h_flex()
@@ -384,16 +194,8 @@ impl HexPatchesPanel {
                                 c.muted,
                             )),
                     )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .children(aspect_toggle)
-                            .child(mode_switch),
-                    ),
+                    .child(mode_switch),
             )
-            .children(aspect_panel)
             .child(
                 v_flex()
                     .w_full()
@@ -402,29 +204,7 @@ impl HexPatchesPanel {
                     .gap_3()
                     .border_t_1()
                     .border_color(c.hairline)
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_end()
-                            .gap_2()
-                            .child(before_field)
-                            .child(
-                                div().pb_2().flex_shrink_0().child(
-                                    Icon::new(IconName::ArrowRight).small().text_color(c.muted),
-                                ),
-                            )
-                            .child(after_field),
-                    )
-                    .child(
-                        capsule_input_shell(cx)
-                            .w_full()
-                            .child(Input::new(&self.label_input).appearance(false).small()),
-                    )
-                    .when_some(validation_msg, |col, (color, msg)| {
-                        col.child(div().text_xs().text_color(color).child(msg))
-                    })
-                    .children(preview_block)
+                    .child(fields)
                     .child(
                         h_flex()
                             .w_full()
@@ -435,7 +215,173 @@ impl HexPatchesPanel {
                             .child(apply_btn),
                     ),
             )
-            .children(safety_footer)
             .into_any_element()
+    }
+
+    fn render_fields(&self, cx: &mut Context<Self>) -> (AnyElement, bool, bool) {
+        let has_target = self.selected_target.is_some();
+        let c = UiColors::of(cx);
+        let mono_font = cx.theme().mono_font_family.clone();
+        let find_val = self.find_input.read(cx).value().to_string();
+        let rep_val = self.replace_input.read(cx).value().to_string();
+        let off_val = self.offset_input.read(cx).value().to_string();
+        let parsed_find = parse_hex_pattern(&find_val);
+        let parsed_rep = parse_hex_pattern(&rep_val);
+        let parsed_off = parse_offset(&off_val);
+
+        let find_badge = match (&self.custom_mode, &parsed_find) {
+            (CustomMode::FindReplace, Ok(f)) => Some(byte_count_pill(f.len())),
+            _ => None,
+        };
+        let rep_badge = match (&self.custom_mode, &parsed_find, &parsed_rep) {
+            (CustomMode::FindReplace, Ok(f), Ok(r)) if f.len() != r.len() => Some(
+                Pill::tonal(
+                    t_args(
+                        "settings.hex.custom.bytes_mismatch_short",
+                        &[
+                            ("replace", &r.len().to_string()),
+                            ("find", &f.len().to_string()),
+                        ],
+                    ),
+                    PillTone::Danger,
+                )
+                .into_any_element(),
+            ),
+            (_, _, Ok(r)) => Some(byte_count_pill(r.len())),
+            _ => None,
+        };
+
+        let (validation_msg, can_scan, can_apply) = match self.custom_mode {
+            CustomMode::FindReplace => {
+                let find_valid = parsed_find.as_ref().is_ok_and(|f| f.has_concrete_byte());
+                match (&parsed_find, &parsed_rep) {
+                    (Ok(f), _) if !f.has_concrete_byte() => (
+                        Some((c.danger_fg, t("settings.hex.custom.invalid"))),
+                        false,
+                        false,
+                    ),
+                    (_, Ok(r)) if !r.has_concrete_byte() => (
+                        Some((c.danger_fg, t("settings.hex.custom.invalid"))),
+                        has_target && find_valid,
+                        false,
+                    ),
+                    (Ok(f), Ok(r)) if f.len() != r.len() => (None, has_target && find_valid, false),
+                    (Ok(_), Ok(_)) => {
+                        let scan_ok = match &self.custom_scan {
+                            ScanState::Ready(s) => {
+                                s.total_matches > 0 && !self.selected_offsets.is_empty()
+                            }
+                            _ => true,
+                        };
+                        (
+                            None,
+                            has_target && find_valid,
+                            has_target && find_valid && scan_ok,
+                        )
+                    }
+                    (Err(_), _) if !find_val.trim().is_empty() => (
+                        Some((c.danger, t("settings.hex.custom.invalid"))),
+                        false,
+                        false,
+                    ),
+                    (_, Err(_)) if !rep_val.trim().is_empty() => (
+                        Some((c.danger, t("settings.hex.custom.invalid"))),
+                        has_target && find_valid,
+                        false,
+                    ),
+                    _ => (None, has_target && find_valid, false),
+                }
+            }
+            CustomMode::AtOffset => {
+                let rep_empty = rep_val.trim().is_empty();
+                let can_preview =
+                    has_target && parsed_off.is_ok() && (rep_empty || parsed_rep.is_ok());
+                match (&parsed_off, &parsed_rep) {
+                    (Ok(off), Ok(r)) if r.has_concrete_byte() => {
+                        let off_hex = format!("0x{off:X}");
+                        let msg = if r.len() == 1 {
+                            t_args(
+                                "settings.hex.custom.offset_ready_one",
+                                &[("offset", &off_hex)],
+                            )
+                        } else {
+                            t_args(
+                                "settings.hex.custom.offset_ready",
+                                &[("offset", &off_hex), ("count", &r.len().to_string())],
+                            )
+                        };
+                        (Some((c.muted, msg)), can_preview, has_target)
+                    }
+                    (Err(_), _) if !off_val.trim().is_empty() => (
+                        Some((c.danger, t("settings.hex.custom.invalid"))),
+                        false,
+                        false,
+                    ),
+                    (_, Err(_)) if !rep_empty => (
+                        Some((c.danger, t("settings.hex.custom.invalid"))),
+                        false,
+                        false,
+                    ),
+                    _ => (None, can_preview, false),
+                }
+            }
+        };
+
+        let rep_for_diff = parsed_rep.ok();
+        let preview_block = self.render_preview_block(rep_for_diff.as_ref(), cx);
+
+        let before_field = match self.custom_mode {
+            CustomMode::FindReplace => hex_field_col(
+                rems(12.),
+                t("settings.hex.custom.find_label"),
+                find_badge,
+                &self.find_input,
+                mono_font.clone(),
+                cx,
+            ),
+            CustomMode::AtOffset => hex_field_col(
+                rems(10.),
+                t("settings.hex.custom.offset_label"),
+                None,
+                &self.offset_input,
+                mono_font.clone(),
+                cx,
+            ),
+        };
+        let replace_label = match self.custom_mode {
+            CustomMode::FindReplace => t("settings.hex.custom.replace_label"),
+            CustomMode::AtOffset => t("settings.hex.custom.new_bytes_label"),
+        };
+        let after_field = hex_field_col(
+            rems(12.),
+            replace_label,
+            rep_badge,
+            &self.replace_input,
+            mono_font,
+            cx,
+        );
+
+        let fields = v_flex()
+            .w_full()
+            .gap_3()
+            .child(before_field)
+            .child(after_field)
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .child(t("settings.hex.custom.name")),
+            )
+            .child(
+                capsule_input_shell(cx)
+                    .w_full()
+                    .child(Input::new(&self.label_input).appearance(false).small()),
+            )
+            .when_some(validation_msg, |col, (color, msg)| {
+                col.child(div().text_xs().text_color(color).child(msg))
+            })
+            .children(preview_block)
+            .into_any_element();
+        (fields, can_scan, can_apply)
     }
 }

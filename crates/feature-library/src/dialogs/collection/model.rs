@@ -86,6 +86,20 @@ pub(crate) fn build_collection_category(
     next.included_games = included_games.clone();
     next.excluded_games = excluded_games.clone();
     let cleaned = dedup_terms(terms.iter().map(String::as_str));
+    // Returning from the rule editor must preserve arbitrary conditions and
+    // the distinction between "all games" and an empty manual collection.
+    if !is_simple_tag_collection(base) && (!base.rules.is_empty() || !base.leave_out.is_empty()) {
+        next.matching = base.matching.clone();
+        if !cleaned.is_empty() {
+            next.rules
+                .push(Condition::new(Rule::Tags { tags: cleaned }));
+        }
+        return next;
+    }
+    if cleaned == extract_terms(base) && !base.rules.is_empty() {
+        next.matching = base.matching.clone();
+        return next;
+    }
     next.manual_only = cleaned.is_empty();
     next.rules = if cleaned.is_empty() {
         Vec::new()
@@ -104,7 +118,9 @@ pub(crate) fn build_collection_category(
 /// list of `(key, display_name)`. Tags actually present in the user's library come
 /// first (ordered by frequency descending, then alphabetically) so real library
 /// genres appear immediately for 1-click picking, followed by remaining popular tags.
-pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<(String, String)> {
+pub(crate) fn available_terms(
+    library: &irori_services::LibrarySnapshot,
+) -> Vec<(String, String, usize)> {
     let mut map: std::collections::HashMap<String, (String, usize)> =
         std::collections::HashMap::new();
     for game in &library.games {
@@ -143,7 +159,7 @@ pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<
             .then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
             .then_with(|| ka.cmp(kb))
     });
-    out.into_iter().map(|(k, (name, _))| (k, name)).collect()
+    out.into_iter().map(|(k, (name, n))| (k, name, n)).collect()
 }
 
 /// Delete smart category `id`, remove its tab metadata, and push an Undo notification.

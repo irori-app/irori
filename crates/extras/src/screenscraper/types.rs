@@ -101,6 +101,9 @@ pub struct GameMedia {
 /// Parsed game record from `jeuInfos.php`.
 #[derive(Default)]
 pub struct GameRecord {
+    pub id: Option<u64>,
+    pub system: Option<u32>,
+    pub verified: bool,
     pub name: Option<String>,
     pub synopsis: Option<String>,
     pub developer: Option<String>,

@@ -12,6 +12,23 @@ use gpui_kit::{
 use crate::style::{TEXT_CONTRAST, legible};
 use crate::surface::{hairline_strong, icon_halo};
 
+const PILL_TINT: f32 = 0.15;
+const BANNER_TINT: f32 = 0.10;
+
+fn status_ink(accent: Hsla, opacity: f32, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    // The card may itself be tinted, as in the display overview.
+    let wash = theme.blue.opacity(0.075);
+    let layers = [
+        theme.background,
+        theme.secondary,
+        theme.background.blend(wash),
+        theme.secondary.blend(wash),
+    ];
+    let surfaces = layers.map(|base| base.blend(accent.opacity(opacity)));
+    legible(accent, &surfaces, TEXT_CONTRAST + 0.15, cx)
+}
+
 /// Full capsule corner radius (`999 px`) for pills, chips, and capsule buttons.
 pub const CAPSULE_RADIUS: Pixels = px(999.);
 
@@ -102,12 +119,7 @@ pub fn pill_div(
     let mono_family = theme.mono_font_family.clone();
     match tone.accent(cx) {
         Some(accent) => {
-            let fg = legible(
-                accent,
-                &[theme.background, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            );
+            let fg = status_ink(accent, PILL_TINT, cx);
             h_flex()
                 .flex_shrink_0()
                 .items_center()
@@ -115,7 +127,7 @@ pub fn pill_div(
                 .px_2()
                 .py_0p5()
                 .rounded_full()
-                .bg(accent.opacity(0.15))
+                .bg(accent.opacity(PILL_TINT))
                 .border_1()
                 .border_color(accent.opacity(0.42))
                 .text_xs()
@@ -171,12 +183,7 @@ pub fn status_banner(
 ) -> AnyElement {
     let theme = cx.theme();
     let accent = tone.accent(cx).unwrap_or(theme.info);
-    let fg = legible(
-        accent,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
+    let fg = status_ink(accent, BANNER_TINT, cx);
     h_flex()
         .id(id)
         .w_full()
@@ -186,7 +193,7 @@ pub fn status_banner(
         .px_3p5()
         .py_2p5()
         .rounded(theme.radius_lg)
-        .bg(accent.opacity(0.10))
+        .bg(accent.opacity(BANNER_TINT))
         .border_1()
         .border_color(accent.opacity(0.32))
         .child(
@@ -220,6 +227,33 @@ mod tests {
     };
 
     use super::*;
+
+    #[gpui_kit::test]
+    fn status_text_reads_on_composited_cards(cx: &mut TestAppContext) {
+        use gpui_kit::component::{Theme, ThemeMode};
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                Theme::change(mode, None, cx);
+                let th = cx.theme();
+                for (accent, opacity) in [
+                    (gpui_kit::rgb(0x197c49).into(), PILL_TINT),
+                    (gpui_kit::rgb(0x8b6400).into(), BANNER_TINT),
+                    (th.info, PILL_TINT),
+                ] {
+                    let ink = status_ink(accent, opacity, cx);
+                    for bg in [
+                        th.background,
+                        th.secondary,
+                        th.secondary.blend(th.blue.opacity(0.075)),
+                    ] {
+                        let ratio = crate::style::contrast(ink, bg.blend(accent.opacity(opacity)));
+                        assert!(ratio >= TEXT_CONTRAST, "{mode:?} {accent:?} {ratio}");
+                    }
+                }
+            }
+        });
+    }
 
     struct PillGallery;
 

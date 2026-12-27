@@ -47,10 +47,13 @@ pub enum Runner {
     Psn,
     /// Extension-provided store backend storing canonical `"ext.<id>"`.
     Extension(Arc<str>),
+    /// Battle.net (Blizzard Entertainment) games, installed and updated via
+    /// TACT/BLTE/CASC with optional account library sign-in.
+    BattleNet,
 }
 
 impl Runner {
-    pub const ALL: [Runner; 13] = [
+    pub const ALL: [Runner; 14] = [
         Runner::Legendary,
         Runner::Gog,
         Runner::Nile,
@@ -64,6 +67,7 @@ impl Runner {
         Runner::Launchers,
         Runner::Recomp,
         Runner::Psn,
+        Runner::BattleNet,
     ];
 
     /// Construct a validated extension runner storing canonical `"ext.<ext_id>"`.
@@ -103,6 +107,7 @@ impl Runner {
             Runner::Launchers => "launchers",
             Runner::Recomp => "recomp",
             Runner::Psn => "psn",
+            Runner::BattleNet => "battlenet",
             Runner::Extension(id) => id.as_ref(),
         }
     }
@@ -136,6 +141,7 @@ impl Runner {
             Runner::Launchers => "Other launchers",
             Runner::Recomp => "Recomp",
             Runner::Psn => "PlayStation Network",
+            Runner::BattleNet => "Battle.net",
             Runner::Extension(id) => id.strip_prefix("ext.").unwrap_or(id.as_ref()),
         }
     }
@@ -156,6 +162,7 @@ impl Runner {
             Runner::Launchers => "Launchers",
             Runner::Recomp => "Recomp",
             Runner::Psn => "PSN",
+            Runner::BattleNet => "Battle.net",
             Runner::Extension(id) => id.strip_prefix("ext.").unwrap_or(id.as_ref()),
         }
     }
@@ -175,6 +182,7 @@ impl Runner {
             "launchers" => Runner::Launchers,
             "recomp" | "recomps" => Runner::Recomp,
             "psn" | "playstation" => Runner::Psn,
+            "battlenet" | "bnet" | "blizzard" => Runner::BattleNet,
             _ => return None,
         })
     }
@@ -200,9 +208,10 @@ impl Runner {
     }
 
     /// Whether logging in is optional: the store lists what this computer
-    /// has without an account and adds the account's games with one (Steam).
+    /// has without an account and adds the account's games with one (Steam,
+    /// Battle.net).
     pub fn has_optional_account(&self) -> bool {
-        matches!(self, Runner::Steam)
+        matches!(self, Runner::Steam | Runner::BattleNet)
     }
 
     /// Whether Irori installs, updates, repairs, moves and removes this

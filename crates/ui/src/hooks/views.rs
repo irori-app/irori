@@ -5,6 +5,18 @@ use irori_core::{GameId, Runner};
 
 use super::{CloseFn, GamePanel, get};
 
+/// Only values overridden by the active tab. Unset fields use global settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActiveLibraryLook {
+    pub layout: Option<irori_core::settings::LibraryLayout>,
+    pub shape: Option<irori_core::settings::CoverShape>,
+}
+
+pub fn active_library_look(cx: &mut App) -> Option<gpui_kit::Entity<ActiveLibraryLook>> {
+    let read = get(cx, |h| h.active_library_look)?;
+    Some(read(cx))
+}
+
 /// Navigate to the Library screen and open the Look popover; without the hook
 /// (tests), navigate to the Library screen.
 pub fn open_library_look(window: &mut Window, cx: &mut App) {

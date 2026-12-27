@@ -33,6 +33,7 @@ mod nexus_download_watch;
 pub mod workshop;
 
 pub use irori_mods::fomod as mod_fomod;
+pub use irori_mods::profiles::preview_profile_json;
 pub use launch_hook::register;
 pub use mod_store::*;
 pub use mods::{
@@ -73,6 +74,12 @@ pub struct NexusArchiveImport {
 /// operations to [`Backend`].
 pub trait ModsServiceExt {
     fn mods(&self, id: &GameId) -> impl Future<Output = Result<ModsView>> + Send;
+    fn edit_mod_groups(
+        &self,
+        id: &GameId,
+        expected: irori_mods::ModList,
+        edit: irori_mods::groups::Edit,
+    ) -> impl Future<Output = Result<()>> + Send;
     fn set_mod_enabled(
         &self,
         id: &GameId,
@@ -435,6 +442,22 @@ pub trait ModsServiceExt {
         slug: String,
         on: bool,
     ) -> impl Future<Output = Result<usize>> + Send;
+    fn remove_reviewed(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+        review: Vec<CollectionRemovalMod>,
+    ) -> impl Future<Output = Result<String>> + Send;
+    fn restore_collection(
+        &self,
+        id: &GameId,
+        token: String,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn last_collection_removal(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Option<(String, String)>>> + Send;
     /// Remove the mods in `remove` and forget the collection `slug`.
     fn uninstall_collection(
         &self,

@@ -1,5 +1,5 @@
 //! Auxiliary preference types for [`super`]: library backdrop blur, list
-//! columns, Recomp store layout preferences, and declarative pack slots.
+//! columns, and Recomp store layout preferences.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,70 +15,6 @@ pub enum LibraryBackgroundBlur {
     #[default]
     #[serde(other)]
     Standard,
-}
-
-/// Active declarative pack slots (`iroriUi.packSlots`).
-///
-/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
-/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
-/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct PackSlotsPrefs {
-    pub primary_pack: Option<String>,
-    pub desktop_pack: Option<String>,
-    pub bigpicture_pack: Option<String>,
-    pub icon_pack: Option<String>,
-    pub glyph_pack: Option<String>,
-    pub sound_pack: Option<String>,
-}
-
-impl PackSlotsPrefs {
-    fn non_empty(slot: Option<&str>) -> Option<&str> {
-        slot.map(str::trim).filter(|s| !s.is_empty())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        [
-            self.primary_pack.as_deref(),
-            self.desktop_pack.as_deref(),
-            self.bigpicture_pack.as_deref(),
-            self.icon_pack.as_deref(),
-            self.glyph_pack.as_deref(),
-            self.sound_pack.as_deref(),
-        ]
-        .into_iter()
-        .all(|s| Self::non_empty(s).is_none())
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn effective_desktop_pack(&self) -> Option<&str> {
-        Self::non_empty(self.desktop_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_bigpicture_pack(&self) -> Option<&str> {
-        Self::non_empty(self.bigpicture_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_icon_pack(&self) -> Option<&str> {
-        Self::non_empty(self.icon_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_glyph_pack(&self) -> Option<&str> {
-        Self::non_empty(self.glyph_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_sound_pack(&self) -> Option<&str> {
-        Self::non_empty(self.sound_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
 }
 
 /// Card layout mode for `Stores -> Recomp`.

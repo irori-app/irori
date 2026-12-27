@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fin",
   "bigpicture.editor.accent_hue_slide": "Glisează",
   "bigpicture.editor.accent_visual_desc": "Alege Auto pentru adaptare la copertă sau o culoare fixă.",
+  "bigpicture.editor.animated_art": "Grafică animată",
+  "bigpicture.editor.animated_art_always": "Întotdeauna",
+  "bigpicture.editor.animated_art_hover": "La trecere sau selecție",
+  "bigpicture.editor.animated_art_off": "Oprit",
   "bigpicture.editor.backdrop": "Fundal",
   "bigpicture.editor.backdrop_blur": "Estompare grafică",
   "bigpicture.editor.backdrop_blur_auto": "Automat",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Oprește",
   "bigpicture.wifi.turn_on": "Pornește",
   "bigpicture.wifi.unavailable": "Niciun adaptor Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Indisponibil",
-  "bigpicture.editor.animated_art": "Grafică animată",
-  "bigpicture.editor.animated_art_off": "Oprit",
-  "bigpicture.editor.animated_art_hover": "La trecere sau selecție",
-  "bigpicture.editor.animated_art_always": "Întotdeauna"
+  "bigpicture.wifi.unavailable_short": "Indisponibil"
 }

@@ -142,6 +142,7 @@ impl ArtSourceExt for ArtSource {
             ArtSource::LaunchBox => irori_extras::launchbox::SOURCE_NAME.into(),
             ArtSource::Lutris => t("library.art.source.lutris"),
             ArtSource::Vndb => "VNDB".into(),
+            ArtSource::ScreenScraper => "ScreenScraper".into(),
             ArtSource::Web => t("library.art.source_web"),
         }
     }
@@ -157,6 +158,7 @@ impl ArtSourceExt for ArtSource {
             ArtSource::LaunchBox => "launchbox",
             ArtSource::Lutris => "lutris",
             ArtSource::Vndb => "vndb",
+            ArtSource::ScreenScraper => "screenscraper",
             ArtSource::Web => "web",
         }
     }

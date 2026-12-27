@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fino",
   "bigpicture.editor.accent_hue_slide": "Deslizar",
   "bigpicture.editor.accent_visual_desc": "Escolha Auto para seguir a arte do jogo ou selecione uma cor fixa.",
+  "bigpicture.editor.animated_art": "Arte animada",
+  "bigpicture.editor.animated_art_always": "Sempre",
+  "bigpicture.editor.animated_art_hover": "Ao passar ou focar",
+  "bigpicture.editor.animated_art_off": "Desativado",
   "bigpicture.editor.backdrop": "Fundo",
   "bigpicture.editor.backdrop_blur": "Desfoque da arte",
   "bigpicture.editor.backdrop_blur_auto": "Automático",
@@ -1036,7 +1040,7 @@
   "bigpicture.quick.disconnect_controller": "Desconectar {name}",
   "bigpicture.quick.dsu_configure_done": "Movimento DSU configurado para: {emulators}",
   "bigpicture.quick.dsu_configure_emulators": "Configurar emuladores para movimento",
-  "bigpicture.quick.dsu_configure_none": "Nenhum emulador compativel (Dolphin, Azahar) esta instalado.",
+  "bigpicture.quick.dsu_configure_none": "Nenhum emulador compatível (Dolphin, Azahar) está instalado.",
   "bigpicture.quick.dsu_server": "Servidor de movimento (DSU / Cemuhook)",
   "bigpicture.quick.dsu_server_active": "Servidor de movimento (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.fps_uncapped": "Sem limite",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Desligar",
   "bigpicture.wifi.turn_on": "Ligar",
   "bigpicture.wifi.unavailable": "Sem adaptador Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Indisponível",
-  "bigpicture.editor.animated_art": "Arte animada",
-  "bigpicture.editor.animated_art_off": "Desativado",
-  "bigpicture.editor.animated_art_hover": "Ao passar ou focar",
-  "bigpicture.editor.animated_art_always": "Sempre"
+  "bigpicture.wifi.unavailable_short": "Indisponível"
 }

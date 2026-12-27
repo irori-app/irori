@@ -360,8 +360,12 @@ pub(super) enum ProfileNameMode {
 
 pub struct ButtonMapPanel {
     pub(super) mode: PanelMode,
+    navigation_only: bool,
+    devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
     pub(super) hovered_part: Option<Part>,
+    preview_button: Option<PadButton>,
+    button_list_open: bool,
     pub(super) editing_nav_input: Option<GamepadInput>,
     pub(super) editing_game_btn: Option<PadButton>,
     pub(super) overview_rumble_until: Option<Instant>,
@@ -395,6 +399,16 @@ impl ButtonMapPanel {
     pub fn new_overview(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Overview, window, cx)
     }
+    pub fn new_devices(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self::new_overview(window, cx);
+        panel.devices_only = true;
+        panel
+    }
+    pub fn new_navigation(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self::new_overview(window, cx);
+        panel.navigation_only = true;
+        panel
+    }
     pub fn new_games(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Games, window, cx)
     }
@@ -414,7 +428,10 @@ impl ButtonMapPanel {
         });
         let mut subscriptions = vec![
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&selected, |_, _, cx| cx.notify()),
+            cx.observe(&selected, |this, _, cx| {
+                this.preview_button = None;
+                cx.notify()
+            }),
             cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
             cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),
             cx.observe_window_activation(window, |this, w, cx| {
@@ -481,8 +498,12 @@ impl ButtonMapPanel {
         .detach();
         Self {
             mode,
+            navigation_only: false,
+            devices_only: false,
             hovered_shortcut: None,
             hovered_part: None,
+            preview_button: None,
+            button_list_open: false,
             editing_nav_input: None,
             editing_game_btn: None,
             overview_rumble_until: None,
@@ -750,34 +771,5 @@ impl Render for ButtonMapPanel {
             .children(steam_card)
             .child(hero_stage)
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-impl ButtonMapPanel {
-    pub(crate) fn absorb_calibrate_for_test(
-        &mut self,
-        snap: &gamepad::LivePadSnapshot,
-        cx: &mut Context<Self>,
-    ) {
-        self.calibrate.absorb(snap);
-        cx.notify();
-    }
-
-    pub(crate) fn calibrate_triggers_full_travel_for_test(&self) -> bool {
-        self.calibrate.triggers_full_travel()
-    }
-
-    pub(crate) fn calibrate_left_trigger_peak_for_test(&self) -> f32 {
-        self.calibrate.left_trigger_peak()
-    }
-
-    pub(crate) fn calibrate_tested_count_for_test(&self) -> usize {
-        self.calibrate.tested_count()
-    }
-
-    pub(crate) fn reset_calibrate_for_test(&mut self, cx: &mut Context<Self>) {
-        self.calibrate.reset_measurements();
-        cx.notify();
     }
 }

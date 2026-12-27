@@ -133,23 +133,23 @@ async fn prefix_failures_say_what_went_wrong_past_wine_fixme_lines() {
         format!("{e:#}")
     }
 
-    let msg = attempt(
+    let msg = Box::pin(attempt(
         &bin,
         &wc,
         format!("#!/bin/sh\necho '{fixme}' >&2\nexit 0\n"),
-    )
+    ))
     .await;
     assert!(msg.contains("finished, but the prefix is missing"), "{msg}");
     assert!(msg.contains("system.reg"), "{msg}");
     assert!(!msg.contains("fixme"), "{msg}");
 
-    let msg = attempt(
+    let msg = Box::pin(attempt(
         &bin,
         &wc,
         format!(
         "#!/bin/sh\necho 'wine: could not load kernel32.dll, status c0000135' >&2\necho '{fixme}' >&2\nexit 3\n"
         ),
-    )
+    ))
     .await;
     assert!(msg.contains("exited with code 3"), "{msg}");
     assert!(msg.contains("could not load kernel32.dll"), "{msg}");
@@ -182,12 +182,12 @@ async fn umu_createprefix_is_judged_by_the_files_it_leaves() {
         .await
     };
 
-    assert!(verify(wc.clone()).await.unwrap());
+    assert!(Box::pin(verify(wc.clone())).await.unwrap());
     assert!(prefix_complete(&wc));
 
     wc.prefix = dir.path().join("empty");
     std::fs::write(&umu, b"#!/bin/sh\nexit 1\n").unwrap();
-    let e = verify(wc.clone()).await.unwrap_err();
+    let e = Box::pin(verify(wc.clone())).await.unwrap_err();
     assert!(format!("{e:#}").contains("exited with code 1"), "{e:#}");
     assert!(!prefix_complete(&wc), "failed setup must remain retryable");
 }

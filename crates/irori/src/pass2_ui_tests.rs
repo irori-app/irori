@@ -189,27 +189,32 @@ fn pass2_shell_sidebar_collapses_below_narrow_window_rem_and_on_inner_nav(cx: &m
         WIDTH_REM * rem
     );
 
-    // Stores, WineManager, and Emulators keep the sidebar expanded in wide windows;
-    // Settings still auto-collapses to avoid double sidebars.
-    for route in [Route::Stores, Route::WineManager, Route::Emulators] {
+    // Stores keeps the outer sidebar expanded in wide windows; WineManager,
+    // Emulators, and Settings render SettingsView (which has its own inner
+    // navigation sidebar) and therefore auto-collapse the outer sidebar.
+    cx.update(|cx| nav::navigate(Route::Stores, cx));
+    redraw(cx, wide);
+    let (w_stores, rem_stores) = sidebar_width_and_rem(cx, wide);
+    assert!(
+        (w_stores - WIDTH_REM * rem_stores).abs() < 2.0,
+        "Stores should keep sidebar expanded at {} px, got {w_stores} px",
+        WIDTH_REM * rem_stores
+    );
+
+    for route in [
+        Route::WineManager,
+        Route::Emulators,
+        Route::Settings("general".into()),
+    ] {
         cx.update(|cx| nav::navigate(route.clone(), cx));
         redraw(cx, wide);
-        let (w_route, rem_route) = sidebar_width_and_rem(cx, wide);
+        let (w_inner, rem_inner) = sidebar_width_and_rem(cx, wide);
         assert!(
-            (w_route - WIDTH_REM * rem_route).abs() < 2.0,
-            "{route:?} should keep sidebar expanded at {} px, got {w_route} px",
-            WIDTH_REM * rem_route
+            (w_inner - COLLAPSED_REM * rem_inner).abs() < 2.0,
+            "{route:?} should auto-collapse sidebar to {} px, got {w_inner} px",
+            COLLAPSED_REM * rem_inner
         );
     }
-
-    cx.update(|cx| nav::navigate(Route::Settings("general".into()), cx));
-    redraw(cx, wide);
-    let (w_settings, rem_settings) = sidebar_width_and_rem(cx, wide);
-    assert!(
-        (w_settings - COLLAPSED_REM * rem_settings).abs() < 2.0,
-        "Settings route should auto-collapse sidebar to {} px, got {w_settings} px",
-        COLLAPSED_REM * rem_settings
-    );
 
     // Returning to Library restores the expanded sidebar in the wide window.
     cx.update(|cx| nav::navigate(Route::Library, cx));
@@ -617,4 +622,121 @@ fn desktop_gamepad_hint_bar_global_pointer_clear_and_modal_back(cx: &mut TestApp
         "PointerActivity must clear controller hints globally on mouse motion"
     );
     assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
+}
+
+#[cfg(all(feature = "feature-wine", feature = "feature-emulators"))]
+#[gpui_kit::test]
+fn global_shortcuts_survive_ctrl4_wine_manager_transition_from_focused_general_switch(
+    cx: &mut TestAppContext,
+) {
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.reduce_motion = true;
+    });
+    cx.update(|cx| {
+        init_shell_features(cx);
+        irori_wine::init(cx);
+        irori_emulators::init(cx);
+    });
+
+    let handle = open_shell(1280.0, 800.0, cx);
+
+    // Jump straight to a General switch (mirrors Ctrl+K -> "Start maximized" -> Enter),
+    // which focuses the switch inside SettingsView's General form.
+    cx.update(|cx| {
+        nav::navigate(Route::Settings("field:iroriUi.startMaximized".into()), cx);
+    });
+    redraw(cx, handle);
+
+    let key = |stroke: &str| {
+        let bound = if cfg!(target_os = "macos") {
+            stroke.replacen("ctrl-", "cmd-", 1)
+        } else {
+            stroke.to_owned()
+        };
+        Keystroke::parse(&bound).unwrap_or_else(|e| panic!("parse {bound}: {e}"))
+    };
+
+    // Press Ctrl+4 (GoWine) to switch from focused General switch to WineManager.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-4"), cx);
+    })
+    .expect("dispatch ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::WineManager,
+        "Ctrl+4 from focused General switch must navigate to Route::WineManager"
+    );
+
+    // Press Ctrl+K (OpenPalette): focus must still live inside AppShell's key_context.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-4");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog"),
+        "Ctrl+K must still open Command Palette after Ctrl+4 transitions to WineManager"
+    );
+
+    // Dismiss palette with Escape and verify Ctrl+7 (GoEmulators) also works.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("escape"), cx);
+    })
+    .expect("dispatch escape");
+    redraw(cx, handle);
+    assert!(
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette closed")
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-7"), cx);
+    })
+    .expect("dispatch ctrl-7 after ctrl-4");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Emulators,
+        "Ctrl+7 must still navigate to Route::Emulators after Ctrl+4"
+    );
+
+    // Also verify Ctrl+2 (Downloads) -> Ctrl+3 (Stores) -> Ctrl+K keeps focus
+    // inside AppShell across route transitions outside SettingsView.
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-2"), cx);
+    })
+    .expect("dispatch ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Downloads,
+        "Ctrl+2 must navigate to Route::Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-3"), cx);
+    })
+    .expect("dispatch ctrl-3 after ctrl-2");
+    redraw(cx, handle);
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Stores,
+        "Ctrl+3 must still navigate to Route::Stores after Ctrl+2 Downloads"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(key("ctrl-k"), cx);
+    })
+    .expect("dispatch ctrl-k after ctrl-3");
+    redraw(cx, handle);
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("query palette dialog after ctrl-3"),
+        "Ctrl+K must still open Command Palette after Ctrl+2 -> Ctrl+3"
+    );
 }

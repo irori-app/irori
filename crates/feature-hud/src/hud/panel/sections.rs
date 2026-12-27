@@ -1,3 +1,4 @@
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
@@ -23,7 +24,7 @@ use super::helpers::{active_accent_variant, info_button, metric_switch_row, seg_
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
-const PRESET_SPECS: [(&str, IconName, HudPreset); 6] = [
+pub(super) const PRESET_SPECS: [(&str, IconName, HudPreset); 6] = [
     ("hud-preset-minimal", IconName::Gauge, HudPreset::MinimalFps),
     (
         "hud-preset-horizontal",
@@ -82,7 +83,7 @@ impl HudPanel {
         })
     }
 
-    fn render_mode_group(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_mode_group(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
                 let cur = self.effective_global_mode();
@@ -117,7 +118,7 @@ impl HudPanel {
             }
             HudPanelScope::PerGame { .. } => {
                 let cur = self.game.mode;
-                let entries = [
+                let mut entries = vec![
                     (
                         "hud-game-mode-inherit",
                         "settings.hud.mode.inherit_global",
@@ -128,14 +129,21 @@ impl HudPanel {
                         "settings.hud.mode.custom",
                         GameHudMode::Custom,
                     ),
-                    (
-                        "hud-game-mode-disabled",
-                        "settings.hud.mode.disabled",
-                        GameHudMode::Disabled,
-                    ),
                 ];
+                if self.backend == HudBackend::MangoHud {
+                    entries.push((
+                        "hud-game-mode-user-config",
+                        "settings.hud.mode.user_config",
+                        GameHudMode::MangoHudUserConfig,
+                    ));
+                }
+                entries.push((
+                    "hud-game-mode-disabled",
+                    "settings.hud.mode.disabled",
+                    GameHudMode::Disabled,
+                ));
                 capsule_choice(
-                    entries.map(|(id, key, mode)| {
+                    entries.into_iter().map(|(id, key, mode)| {
                         seg_opt(
                             id,
                             t(key),
@@ -191,6 +199,9 @@ impl HudPanel {
                         notes.push(self.display.user_config_note.clone());
                     }
                 }
+                GameHudMode::MangoHudUserConfig => {
+                    notes.push(self.display.user_config_note.clone());
+                }
                 GameHudMode::Disabled => notes.push(t("settings.hud.mode.disabled_note")),
                 GameHudMode::Custom => {}
             },
@@ -241,18 +252,19 @@ impl HudPanel {
         let restore_btn = self
             .is_custom_per_game()
             .then(|| self.restore_from_global_btn(true, cx));
-        let fps_cap_btn = (self.backend != HudBackend::Rtss).then(|| CapsuleBtn {
-            size: Size::XSmall,
-            icon: Some(IconName::Gauge),
-            tooltip: Some(t("settings.hud.fps_cap_tip")),
-            on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
-                if let Some(cb) = &this.on_open_fps_cap {
-                    cb(window, cx);
-                }
-                cx.emit(super::OpenFpsCap);
-            }))),
-            ..CapsuleBtn::outline("hud-fps-cap-shortcut", cap_label)
-        });
+        let fps_cap_btn =
+            (self.backend != HudBackend::Rtss && self.fps_form.is_none()).then(|| CapsuleBtn {
+                size: Size::XSmall,
+                icon: Some(IconName::Gauge),
+                tooltip: Some(t("settings.hud.fps_cap_tip")),
+                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                    if let Some(cb) = &this.on_open_fps_cap {
+                        cb(window, cx);
+                    }
+                    cx.emit(super::OpenFpsCap);
+                }))),
+                ..CapsuleBtn::outline("hud-fps-cap-shortcut", cap_label)
+            });
         let actions = h_flex()
             .flex_wrap()
             .items_center()
@@ -360,17 +372,27 @@ impl HudPanel {
                 } else {
                     Button::new(id).outline()
                 };
-                btn.small()
-                    .compact()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(icon)
-                    .label(preset_name(preset))
-                    .when(dot, |b| {
-                        b.child(div().size(rems(0.35)).rounded_full().bg(c.primary))
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.edit_mangohud(w, cx, |p| p.apply_preset(preset));
+                use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+                div()
+                    .id(("hud-hover", preset as usize))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.preview.update(cx, |preview, cx| {
+                            preview.inspect(hovered.then_some(preset), cx)
+                        });
                     }))
+                    .child(
+                        btn.small()
+                            .compact()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(icon)
+                            .label(preset_name(preset))
+                            .when(dot, |b| {
+                                b.child(div().size(rems(0.35)).rounded_full().bg(c.primary))
+                            })
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.edit_mangohud(w, cx, |p| p.apply_preset(preset));
+                            })),
+                    )
             }));
 
         let preset_section = v_flex()
@@ -424,29 +446,31 @@ impl HudPanel {
             HudTab::Appearance => 2,
         };
         let total = self
-            .display
-            .band_counts
+            .visible_counts(cx)
             .iter()
             .map(|(on, _)| *on)
             .sum::<usize>()
             .to_string();
-        let tabs = CapsuleTabs::new("hud-tabs")
+        let mut tabs = CapsuleTabs::new("hud-tabs")
             .selected_index(selected)
             .child(CapsuleTab::new(t("settings.hud.tab.metrics")).icon(IconName::Activity))
-            .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard))
-            .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                let next = match ix {
-                    1 => HudTab::Layout,
-                    2 => HudTab::Appearance,
-                    _ => HudTab::Metrics,
-                };
-                if next != HudTab::Appearance {
-                    this.open_color_slot = None;
-                }
-                this.active_tab = next;
-                cx.notify();
-            }));
+            .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard));
+        if self.fps_form.is_none() {
+            tabs = tabs
+                .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette));
+        }
+        let tabs = tabs.on_click(cx.listener(|this, ix: &usize, _, cx| {
+            let next = match ix {
+                1 => HudTab::Layout,
+                2 => HudTab::Appearance,
+                _ => HudTab::Metrics,
+            };
+            if next != HudTab::Appearance {
+                this.open_color_slot = None;
+            }
+            this.active_tab = next;
+            cx.notify();
+        }));
         let count_el = (self.active_tab == HudTab::Metrics).then(|| {
             div()
                 .flex_shrink_0()
@@ -470,6 +494,69 @@ impl HudPanel {
             .child(tabs)
             .children(count_el)
             .into_any_element()
+    }
+
+    // DXVK_HUD is independent of both MangoHud and its profile mode. Leave
+    // Steam launch options and native games alone: Irori isn't injecting DXVK there.
+    pub(super) fn dxvk_counter(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let store = &irori_ui::backend(cx).settings;
+        let (active, overridden) = match &self.scope {
+            HudPanelScope::Global => (store.app().game.show_fps, false),
+            HudPanelScope::PerGame {
+                id,
+                is_native_linux: false,
+                is_steam: false,
+            } if id.runner != irori_core::Runner::Launchers => (
+                store.game(id).show_fps,
+                store.overrides(id).is_overridden("showFps"),
+            ),
+            _ => return None,
+        };
+        let row = metric_switch_row(
+            "hud-dxvk-counter",
+            "hud-dxvk-tip",
+            t("settings.field.show_fps.label"),
+            t("settings.field.show_fps.tip"),
+            active,
+            false,
+            cx.listener(|this, enabled: &bool, _, cx| {
+                this.write_dxvk_counter(Some(*enabled), cx);
+            }),
+        );
+        let restore = overridden.then(|| CapsuleBtn {
+            icon: Some(IconName::RotateCcw),
+            on_click: Some(Box::new(
+                cx.listener(|this, _, _, cx| this.write_dxvk_counter(None, cx)),
+            )),
+            ..CapsuleBtn::outline("hud-dxvk-inherit", t("settings.hud.mode.inherit_global"))
+        });
+        Some(
+            v_flex()
+                .debug_selector(|| "hud-dxvk-fps".into())
+                .gap_1()
+                .child(SectionCard::new().row(row))
+                .children(restore)
+                .into_any_element(),
+        )
+    }
+    pub(super) fn write_dxvk_counter(&mut self, enabled: Option<bool>, cx: &mut Context<Self>) {
+        let store = &irori_ui::backend(cx).settings;
+        match &self.scope {
+            HudPanelScope::Global => {
+                store.update_app(|s| s.game.show_fps = enabled.unwrap_or_default())
+            }
+            HudPanelScope::PerGame { id, .. } => {
+                let default = store.app().game.show_fps;
+                store.set_game_value(
+                    id,
+                    "showFps",
+                    enabled
+                        .filter(|v| *v != default)
+                        .map(serde_json::Value::Bool),
+                );
+            }
+        }
+        cx.notify();
     }
 
     pub(super) fn render_opengl_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

@@ -1,22 +1,9 @@
-//! Upscaling lane editor, collapsible `Setup & integration` disclosure, and
-//! `Render` implementation for [`OptiscalerPanel`].
-
-use irori_ui::settings_widgets::disclosure_row;
-
+//! Two-column layout. First use prioritizes the target and guidance. Once
+//! installed, the visual editor leads and setup stays available on the right.
+use super::controls::{header, picker, row};
 use super::*;
-
-pub(super) fn opti_row(
-    label: SharedString,
-    tip_id: &'static str,
-    tip: SharedString,
-    stacked: bool,
-    control: AnyElement,
-) -> AnyElement {
-    SettingRow::new(label, control)
-        .tooltip(SharedString::new_static(tip_id), tip)
-        .stacked(stacked)
-        .into_any_element()
-}
+use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+use irori_ui::style::KeyboardFocusable as _;
 
 pub(super) fn opti_option<F>(
     id: impl Into<SharedString>,
@@ -45,7 +32,8 @@ impl OptiscalerPanel {
         let eff_fsr4 = self.config.effective_fsr4_mode();
         let show_fsr4_mode = !is_nvidia || eff_fsr4 != Fsr4GpuMode::Auto;
 
-        let dx12_chips = capsule_choice(
+        let dx12_chips = picker(
+            "optiscaler-dx12",
             UpscalerChoice::ALL_DX12.iter().map(|&choice| {
                 opti_option(
                     format!("optiscaler-dx12-{}", choice.as_ini_value()),
@@ -59,10 +47,10 @@ impl OptiscalerPanel {
                 )
             }),
             busy,
-            cx,
         );
 
-        let dx11_chips = capsule_choice(
+        let dx11_chips = picker(
+            "optiscaler-dx11",
             UpscalerChoice::ALL_DX11_VK.iter().map(|&choice| {
                 opti_option(
                     format!("optiscaler-dx11-{}", choice.as_dx11_vk_ini_value()),
@@ -76,10 +64,10 @@ impl OptiscalerPanel {
                 )
             }),
             busy,
-            cx,
         );
 
-        let fsr4_mode_group = capsule_choice(
+        let fsr4_mode_group = picker(
+            "optiscaler-fsr4",
             [
                 ("optiscaler-fsr4-auto", Fsr4GpuMode::Auto, false),
                 ("optiscaler-fsr4-fp8", Fsr4GpuMode::Fp8, false),
@@ -100,10 +88,10 @@ impl OptiscalerPanel {
                 )
             }),
             busy,
-            cx,
         );
 
-        let spoof_dxgi_group = capsule_choice(
+        let spoof_dxgi_group = picker(
+            "optiscaler-spoof-dxgi",
             [
                 (
                     "optiscaler-spoof-dxgi-auto",
@@ -134,246 +122,422 @@ impl OptiscalerPanel {
                 )
             }),
             busy,
-            cx,
         );
 
         let mut rows = vec![
-            opti_row(
-                t("settings.optiscaler.dx12_upscaler.label"),
+            row(
                 "opti-dx12",
+                t("settings.optiscaler.dx12_upscaler.label"),
+                None,
                 t("settings.optiscaler.dx12_upscaler.help"),
-                true,
                 dx12_chips,
+                cx,
             ),
-            opti_row(
-                t("settings.optiscaler.dx11_upscaler.label"),
+            row(
                 "opti-dx11",
+                t("settings.optiscaler.dx11_upscaler.label"),
+                None,
                 t("settings.optiscaler.dx11_upscaler.help"),
-                true,
                 dx11_chips,
+                cx,
             ),
         ];
         if show_fsr4_mode {
-            rows.push(opti_row(
-                t("settings.optiscaler.fsr4_mode.label"),
+            rows.push(row(
                 "opti-fsr4-mode",
+                t("settings.optiscaler.fsr4_mode.label"),
+                None,
                 t("settings.optiscaler.fsr4_mode.help"),
-                false,
                 fsr4_mode_group,
+                cx,
             ));
         }
         if show_spoof_dxgi {
-            rows.push(opti_row(
-                t("settings.optiscaler.spoof_dxgi.label"),
+            rows.push(row(
                 "opti-spoof-dxgi",
+                t("settings.optiscaler.spoof_dxgi.label"),
+                Some(t("settings.optiscaler.spoof_dxgi.help")),
                 t("settings.optiscaler.spoof_dxgi.help"),
-                false,
                 spoof_dxgi_group,
+                cx,
             ));
         }
         divided_stack(rows, cx)
     }
 
-    fn render_setup_disclosure(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        let summary = setup_summary(&self.config, self.global_shortcut.as_deref());
-        let mut card = SectionCard::new().row(disclosure_row(
-            "optiscaler-setup-disclosure",
-            Some(IconName::SlidersHorizontal),
-            t("settings.optiscaler.card.setup"),
-            Some(summary),
-            self.setup_open,
-            cx,
-            cx.listener(|this, _, _, cx| {
-                this.setup_open = !this.setup_open;
-                cx.notify();
+    fn integration(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let driver_rail = picker(
+            "optiscaler-driver",
+            [
+                (
+                    "optiscaler-driver-mesa",
+                    t("settings.optiscaler.gpu_driver.mesa_auto"),
+                    GpuDriverMode::MesaAuto,
+                ),
+                (
+                    "optiscaler-driver-nvidia",
+                    t("settings.optiscaler.gpu_driver.nvidia"),
+                    GpuDriverMode::Nvidia,
+                ),
+            ]
+            .map(|(id, label, drv)| {
+                opti_option(
+                    id,
+                    label,
+                    self.config.gpu_driver == drv,
+                    cx.listener(move |this, _, _, cx| this.set_driver(drv, cx)),
+                )
             }),
+            busy,
+        );
+        let can_apply_all = self.config.shortcut_key != self.global_shortcut;
+        let optipatcher_label = t("settings.optiscaler.optipatcher.label");
+        let mut apply_all_btn = CapsuleBtn::ghost(
+            "optiscaler-shortcut-apply-all",
+            t("settings.optiscaler.shortcut.apply_all"),
+        );
+        apply_all_btn.size = gpui_kit::component::Size::XSmall;
+        apply_all_btn.tooltip = Some(t("settings.optiscaler.defaults.shortcut_help"));
+        apply_all_btn.disabled = busy;
+        apply_all_btn.on_click = Some(Box::new(
+            cx.listener(|this, _, w, cx| this.confirm_shortcut(w, cx)),
         ));
 
-        if self.setup_open {
-            let channel_rail = capsule_choice(
-                [
-                    ("optiscaler-channel-stable", OptiscalerChannel::Stable),
-                    ("optiscaler-channel-nightly", OptiscalerChannel::Nightly),
-                ]
-                .map(|(id, ch)| {
-                    opti_option(
-                        id,
-                        channel_label(ch),
-                        self.config.channel == ch,
-                        cx.listener(move |this, _, w, cx| this.set_channel(ch, w, cx)),
-                    )
-                }),
-                busy,
-                cx,
-            );
-            let driver_rail = capsule_choice(
-                [
-                    (
-                        "optiscaler-driver-mesa",
-                        t("settings.optiscaler.gpu_driver.mesa_auto"),
-                        GpuDriverMode::MesaAuto,
-                    ),
-                    (
-                        "optiscaler-driver-nvidia",
-                        t("settings.optiscaler.gpu_driver.nvidia"),
-                        GpuDriverMode::Nvidia,
-                    ),
-                ]
-                .map(|(id, label, drv)| {
-                    opti_option(
-                        id,
-                        label,
-                        self.config.gpu_driver == drv,
-                        cx.listener(move |this, _, _, cx| this.set_driver(drv, cx)),
-                    )
-                }),
-                busy,
-                cx,
-            );
-            let can_apply_all = self.config.shortcut_key != self.global_shortcut;
-            let optipatcher_label = t("settings.optiscaler.optipatcher.label");
-            let mut apply_all_btn = CapsuleBtn::ghost(
-                "optiscaler-shortcut-apply-all",
-                t("settings.optiscaler.shortcut.apply_all"),
-            );
-            apply_all_btn.size = gpui_kit::component::Size::XSmall;
-            apply_all_btn.tooltip = Some(t("settings.optiscaler.defaults.shortcut_help"));
-            apply_all_btn.disabled = busy;
-            apply_all_btn.on_click =
-                Some(Box::new(cx.listener(|this, _, w, cx| {
-                    this.apply_shortcut_to_all_games(w, cx)
-                })));
+        let mut optipatcher_link = CapsuleBtn::icon_only(
+            "optiscaler-optipatcher-games",
+            IconName::ExternalLink,
+            t("settings.optiscaler.optipatcher.supported_games"),
+        );
+        optipatcher_link.size = gpui_kit::component::Size::XSmall;
+        optipatcher_link.compact = false;
+        optipatcher_link.on_click = Some(Box::new(|_, _, cx| {
+            cx.open_url(OPTIPATCHER_SUPPORTED_GAMES_URL);
+        }));
 
-            let mut optipatcher_link = CapsuleBtn::icon_only(
-                "optiscaler-optipatcher-games",
-                IconName::ExternalLink,
-                t("settings.optiscaler.optipatcher.supported_games"),
-            );
-            optipatcher_link.size = gpui_kit::component::Size::XSmall;
-            optipatcher_link.compact = false;
-            optipatcher_link.on_click = Some(Box::new(|_, _, cx| {
-                cx.open_url(OPTIPATCHER_SUPPORTED_GAMES_URL);
-            }));
-
-            let mut optipatcher_row = SettingRow::new(
-                optipatcher_label.clone(),
+        let patch = h_flex()
+            .items_center()
+            .gap_2()
+            .child(optipatcher_link)
+            .child(
                 Switch::new("optiscaler-optipatcher")
                     .checked(self.config.enable_optipatcher)
                     .disabled(busy)
-                    .accessibility_label(optipatcher_label)
+                    .accessibility_label(optipatcher_label.clone())
                     .on_change(cx.listener(|this, on: &bool, _, cx| {
                         this.config.enable_optipatcher = *on;
                         this.config_initialized = true;
                         cx.notify();
-                    }))
-                    .into_any_element(),
-            )
-            .tooltip(
-                SharedString::new_static("opti-patcher"),
-                t("settings.optiscaler.optipatcher.help"),
+                    })),
             );
-            optipatcher_row.status = Some(optipatcher_link.into_any_element());
-
-            card = card.rows(vec![
-                opti_row(
-                    t("settings.optiscaler.channel.label"),
-                    "opti-channel",
-                    t("settings.optiscaler.channel.help"),
-                    false,
-                    channel_rail,
-                ),
-                opti_row(
-                    t("settings.optiscaler.gpu_driver.label"),
+        let proxy = capsule_input_shell(cx).w(rems(10.)).child(
+            Select::new(&self.proxy_select)
+                .id("optiscaler-proxy-dll")
+                .appearance(false)
+                .accessibility_label(t("settings.optiscaler.proxy_dll.label"))
+                .disabled(busy)
+                .w_full(),
+        );
+        let shortcut = h_flex()
+            .items_center()
+            .flex_wrap()
+            .gap_2()
+            .child(self.key_capture.clone())
+            .when(can_apply_all, |r| r.child(apply_all_btn));
+        divided_stack(
+            vec![
+                row(
                     "opti-driver",
+                    t("settings.optiscaler.gpu_driver.label"),
+                    None,
                     t("settings.optiscaler.gpu_driver.help"),
-                    false,
                     driver_rail,
+                    cx,
                 ),
-                opti_row(
-                    t("settings.optiscaler.proxy_dll.label"),
+                row(
                     "opti-proxy",
+                    t("settings.optiscaler.proxy_dll.label"),
+                    None,
                     t("settings.optiscaler.proxy_dll.help"),
-                    false,
-                    capsule_input_shell(cx)
-                        .w(rems(13.))
-                        .child(
-                            Select::new(&self.proxy_select)
-                                .id("optiscaler-proxy-dll")
-                                .appearance(false)
-                                .accessibility_label(t("settings.optiscaler.proxy_dll.label"))
-                                .disabled(busy)
-                                .w_full(),
-                        )
-                        .into_any_element(),
+                    proxy.into_any_element(),
+                    cx,
                 ),
-                opti_row(
-                    t("settings.optiscaler.shortcut.label"),
+                row(
+                    "opti-patcher",
+                    optipatcher_label,
+                    None,
+                    t("settings.optiscaler.optipatcher.help"),
+                    patch.into_any_element(),
+                    cx,
+                ),
+                row(
                     "opti-shortcut",
+                    t("settings.optiscaler.shortcut.label"),
+                    None,
                     t("settings.optiscaler.shortcut.help"),
-                    false,
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .when(can_apply_all, |row| row.child(apply_all_btn))
-                        .child(self.key_capture.clone())
-                        .into_any_element(),
+                    shortcut.into_any_element(),
+                    cx,
                 ),
-                optipatcher_row.into_any_element(),
-            ]);
-        }
-
-        card.into_any_element()
+            ],
+            cx,
+        )
     }
 
-    fn render_ready(&self, status: &OptiscalerStatus, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.busy.is_some();
+    fn setup(&self, status: &OptiscalerStatus, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let installed = status.manifest.is_some();
-        let muted_fg = cx.theme().muted_foreground;
+        let busy = self.busy.is_some();
+        let title = if installed {
+            t("settings.optiscaler.card.installed")
+        } else {
+            t("settings.optiscaler.card.target")
+        };
+        let icon = if installed {
+            IconName::Package
+        } else {
+            IconName::FileText
+        };
+        let mut head = header(icon, title, if installed { c.primary } else { c.info }, cx);
+        if !installed {
+            head = head.child(self.folder_button(status, true, cx));
+        }
+        let channels = capsule_choice(
+            [
+                ("optiscaler-channel-stable", OptiscalerChannel::Stable),
+                ("optiscaler-channel-nightly", OptiscalerChannel::Nightly),
+            ]
+            .map(|(id, ch)| {
+                opti_option(
+                    id,
+                    channel_label(ch),
+                    self.config.channel == ch,
+                    cx.listener(move |this, _, w, cx| this.request_channel(ch, w, cx)),
+                )
+            }),
+            busy,
+            cx,
+        );
+        let hint = if self.config.channel == OptiscalerChannel::Nightly {
+            t("settings.optiscaler.guide.nightly")
+        } else {
+            t("settings.optiscaler.guide.stable")
+        };
+        let (exe, path) = target_parts(status, self.chosen_exe.as_deref())
+            .map(|(name, folder, _)| {
+                (
+                    SharedString::from(name),
+                    SharedString::from(shorten_home(&folder)),
+                )
+            })
+            .unwrap_or_else(|| {
+                (
+                    t("settings.optiscaler.tri.auto"),
+                    t("settings.optiscaler.target.auto"),
+                )
+            });
+        let choose = Button::new("optiscaler-choose")
+            .small()
+            .outline()
+            .debug_selector(|| "optiscaler-choose".into())
+            .tooltip(path.clone())
+            .accessibility_label(t("settings.optiscaler.choose_program"))
+            .icon(IconName::FolderOpen)
+            .label(exe)
+            .min_h(rems(2.))
+            .max_w(rems(11.))
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, w, cx| this.choose_program(w, cx)));
+        let picker =
+            h_flex()
+                .flex_wrap()
+                .gap_1()
+                .child(choose)
+                .when(self.chosen_exe.is_some(), |tools| {
+                    tools.child(
+                        Button::new("optiscaler-auto-exe")
+                            .small()
+                            .ghost()
+                            .icon(IconName::RotateCcw)
+                            .tooltip(t("settings.reshade.target_auto"))
+                            .accessibility_label(t("settings.reshade.target_auto"))
+                            .debug_selector(|| "optiscaler-auto-exe".into())
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.chosen_exe = None;
+                                cx.notify();
+                            })),
+                    )
+                });
+        let target = row(
+            "optiscaler-target-folder",
+            t("settings.graphics.executable"),
+            Some(t("settings.optiscaler.guide.exe")),
+            path,
+            picker.into_any_element(),
+            cx,
+        );
+        let channel = row(
+            "opti-channel",
+            t("settings.optiscaler.channel.label"),
+            Some(hint),
+            t("settings.optiscaler.channel.help"),
+            channels,
+            cx,
+        );
+        SectionCard::new()
+            .row(head.into_any_element())
+            .row(target)
+            .row(channel)
+            .into_any_element()
+    }
 
-        let pipeline_block = v_flex()
-            .w_full()
-            .gap_2p5()
-            .when(busy, |d| d.opacity(0.45))
+    fn fold(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        title: SharedString,
+        content: Option<AnyElement>,
+        toggle: fn(&mut Self),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = content.is_some();
+        let c = UiColors::of(cx);
+        let hover = irori_ui::surface::hover_wash(cx);
+        let mut head = header(icon, title, c.muted, cx)
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .cursor_pointer()
+            .keyboard_focusable(cx)
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |p, _, _, cx| {
+                toggle(p);
+                cx.notify();
+            }))
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .px_1()
-                    .child(irori_ui::style::caption(
-                        t("settings.optiscaler.pipeline.heading"),
+                Icon::new(if open {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                })
+                .small()
+                .text_color(c.muted),
+            );
+        if id == "optiscaler-setup-disclosure" {
+            let summary = setup_summary(&self.config, self.global_shortcut.as_deref());
+            head = head.tooltip(move |w, cx| irori_ui::tooltip::plain(summary.clone(), w, cx));
+        }
+        SectionCard::new()
+            .row(head.into_any_element())
+            .opt_row(content)
+            .into_any_element()
+    }
+
+    fn render_ready(
+        &self,
+        status: &OptiscalerStatus,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let installed = status.manifest.is_some();
+        let busy = self.busy.is_some();
+        let width = f32::from(irori_ui::style::visible_size(window).width)
+            / f32::from(window.rem_size()).max(1.);
+        let narrow = (65. ..73.).contains(&width);
+        let stack = || {
+            v_flex()
+                .min_w_0()
+                .w_full()
+                .gap(rems(if narrow { 0.66 } else { 0.9 }))
+        };
+        let editor = stack()
+            .child(self.render_pipeline_lanes(busy, narrow || (!installed && width < 73.), cx))
+            .children(self.render_lane_editor(busy, cx))
+            .into_any_element();
+        let (left, right) = if installed {
+            let integration = self.fold(
+                "optiscaler-setup-disclosure",
+                IconName::Settings2,
+                t("settings.optiscaler.card.shortcut"),
+                self.setup_open.then(|| self.integration(busy, cx)),
+                |p| p.setup_open = !p.setup_open,
+                cx,
+            );
+            let files = self.files_open.then(|| self.files(status, cx));
+            (
+                stack().child(editor),
+                stack()
+                    .child(self.setup(status, cx))
+                    .child(integration)
+                    .child(self.fold(
+                        "optiscaler-files",
+                        IconName::FolderOpen,
+                        t("settings.optiscaler.card.files"),
+                        files,
+                        |p| p.files_open = !p.files_open,
                         cx,
-                    ))
-                    .when(!installed, |row| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .child(t("settings.optiscaler.pipeline.applied_on_install")),
-                        )
-                    }),
+                    )),
             )
-            .child(self.render_pipeline_lanes(busy, cx))
-            .children(self.render_lane_editor(busy, cx));
-
-        v_flex()
+        } else {
+            let muted = UiColors::of(cx).muted;
+            let advanced = SectionCard::new()
+                .row(
+                    header(
+                        IconName::Settings2,
+                        t("settings.optiscaler.card.advanced"),
+                        muted,
+                        cx,
+                    )
+                    .id("optiscaler-setup-disclosure")
+                    .debug_selector(|| "optiscaler-setup-disclosure".to_owned())
+                    .into_any_element(),
+                )
+                .row(self.integration(busy, cx))
+                .into_any_element();
+            let preinstall = SectionCard::new()
+                .row(
+                    header(
+                        IconName::SlidersHorizontal,
+                        t("settings.optiscaler.card.setup_editor"),
+                        muted,
+                        cx,
+                    )
+                    .id("optiscaler-adjust")
+                    .debug_selector(|| "optiscaler-adjust".to_owned())
+                    .into_any_element(),
+                )
+                .row(div().p_3().child(editor).into_any_element())
+                .into_any_element();
+            (
+                stack().child(self.setup(status, cx)).child(advanced),
+                stack().child(preinstall),
+            )
+        };
+        let split = width >= 65.;
+        let grid = h_flex()
             .w_full()
-            .max_w(rems(64.))
-            .gap_4()
+            .items_start()
+            .gap(rems(if narrow { 0.66 } else { 1. }))
+            .when(!split, |r| r.flex_col())
+            .when(busy, |r| r.opacity(0.55))
+            .child(left.when(split, |d| {
+                d.flex_1().flex_grow(if width >= 69. {
+                    1.36
+                } else if narrow {
+                    1.
+                } else {
+                    1.2
+                })
+            }))
+            .child(right.when(split, |d| d.flex_1()));
+        stack()
             .child(self.render_hero_card(status, cx))
-            .child(pipeline_block)
-            .child(
-                div()
-                    .w_full()
-                    .when(busy, |d| d.opacity(0.45))
-                    .child(self.render_setup_disclosure(busy, cx)),
-            )
+            .children(self.warnings(status, cx))
+            .child(grid)
             .into_any_element()
     }
 }
 
 impl Render for OptiscalerPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.applies(cx) {
             return div()
                 .py_3()
@@ -404,7 +568,7 @@ impl Render for OptiscalerPanel {
                     .child(field_row(row, retry.into_any_element(), cx))
                     .into_any_element()
             }
-            Load::Ready(status) => self.render_ready(status, cx),
+            Load::Ready(status) => self.render_ready(status, window, cx),
         };
         v_flex().w_full().pt_2().child(body).into_any_element()
     }

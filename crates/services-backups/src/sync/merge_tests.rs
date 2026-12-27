@@ -791,6 +791,12 @@ fn smart_categories_and_category_looks_travel_and_deletions_arrive() {
         "rules": [{"rule": "hltb", "maxHours": 10}], "leaveOut": []
     }));
     a.data.smart_categories.insert("s-1".into(), short.clone());
+    a.data
+        .smart_categories
+        .get_mut("s-1")
+        .unwrap()
+        .extra
+        .insert("collectionBanner".into(), "file:/local/banner.png".into());
     a.data.categories.insert("RPG".into(), BTreeSet::new());
     a.data.category_looks.insert(
         "RPG".into(),
@@ -813,6 +819,9 @@ fn smart_categories_and_category_looks_travel_and_deletions_arrive() {
         .insert("s-1".into(), renamed.clone());
     b.tick(t(30));
     round(&mut b, &mut a, t(40));
+    renamed
+        .extra
+        .insert("collectionBanner".into(), "file:/local/banner.png".into());
     assert_eq!(a.data.smart_categories["s-1"], renamed);
     a.data.smart_categories.remove("s-1");
     a.data.categories.remove("RPG");
@@ -1143,6 +1152,43 @@ fn play_count_syncs_monotonically_and_with_playtime_only_scope() {
 }
 
 #[test]
+fn removed_store_games_and_their_restore_reach_other_devices() {
+    let mut a = Device::new("a");
+    let mut b = Device::new("b");
+    let removed = irori_services::RemovedGame {
+        title: "Free Weekend".into(),
+        removed_at: rfc(t(-5)),
+    };
+    a.data.removed.insert("steam:10".into(), removed.clone());
+    round(&mut a, &mut b, t(0));
+    assert_eq!(b.data.removed.get("steam:10"), Some(&removed));
+
+    // Restored on the other computer: restored on both.
+    b.data.removed.remove("steam:10");
+    b.tick(t(10));
+    round(&mut b, &mut a, t(20));
+    round(&mut a, &mut b, t(30));
+    assert!(a.data.removed.is_empty());
+    assert!(b.data.removed.is_empty());
+}
+
+#[test]
+fn a_playtime_only_device_neither_sends_nor_takes_removed_games() {
+    let mut a = Device::new("a");
+    let mut deck = Device::new("deck");
+    deck.scope = Scope::PlaytimeOnly;
+    a.data
+        .removed
+        .insert("gog:7".into(), irori_services::RemovedGame::default());
+    deck.data
+        .removed
+        .insert("gog:8".into(), irori_services::RemovedGame::default());
+    round(&mut a, &mut deck, t(0));
+    assert!(!deck.data.removed.contains_key("gog:7"));
+    assert!(!a.data.removed.contains_key("gog:8"));
+}
+
+#[test]
 fn pack_slots_v1_backwards_compatible_and_camel_case_json_keys() {
     // Older v1 snapshot without any `pack_slots` field deserializes cleanly.
     let legacy_v1 = r#"{
@@ -1430,41 +1476,4 @@ fn pack_slots_strictly_exclude_extension_js_bundles_grants_and_secrets() {
     );
     assert!(clean.registers.is_empty());
     assert_eq!(clean.desired, SyncedPackSlots::default());
-}
-
-#[test]
-fn removed_store_games_and_their_restore_reach_other_devices() {
-    let mut a = Device::new("a");
-    let mut b = Device::new("b");
-    let removed = irori_services::RemovedGame {
-        title: "Free Weekend".into(),
-        removed_at: rfc(t(-5)),
-    };
-    a.data.removed.insert("steam:10".into(), removed.clone());
-    round(&mut a, &mut b, t(0));
-    assert_eq!(b.data.removed.get("steam:10"), Some(&removed));
-
-    // Restored on the other computer: restored on both.
-    b.data.removed.remove("steam:10");
-    b.tick(t(10));
-    round(&mut b, &mut a, t(20));
-    round(&mut a, &mut b, t(30));
-    assert!(a.data.removed.is_empty());
-    assert!(b.data.removed.is_empty());
-}
-
-#[test]
-fn a_playtime_only_device_neither_sends_nor_takes_removed_games() {
-    let mut a = Device::new("a");
-    let mut deck = Device::new("deck");
-    deck.scope = Scope::PlaytimeOnly;
-    a.data
-        .removed
-        .insert("gog:7".into(), irori_services::RemovedGame::default());
-    deck.data
-        .removed
-        .insert("gog:8".into(), irori_services::RemovedGame::default());
-    round(&mut a, &mut deck, t(0));
-    assert!(!deck.data.removed.contains_key("gog:7"));
-    assert!(!a.data.removed.contains_key("gog:8"));
 }

@@ -60,11 +60,21 @@ impl Backend {
 
     /// VNDB's novel of `game`, while the setting is on: `Ok(None)` when
     /// it's off or VNDB has no such novel.
-    async fn vndb_novel(&self, game: &GameInfo) -> Result<Option<VndbNovel>> {
+    pub(crate) async fn vndb_novel(&self, game: &GameInfo) -> Result<Option<VndbNovel>> {
         let Some(client) = self.vndb_client() else {
             return Ok(None);
         };
-        vndb::novel_for(&client, &vndb::cache_dir(), &self.vndb_lookup(game)).await
+        let lookup = self.vndb_lookup(game);
+        let novel = vndb::novel_for(&client, &vndb::cache_dir(), &lookup).await?;
+        Ok(novel.filter(|n| {
+            lookup.chosen.is_some()
+                || n.platforms.is_empty()
+                || !game
+                    .system
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("psp"))
+                || n.platforms.iter().any(|p| p == "psp")
+        }))
     }
 
     /// VNDB's novels named like `query` (the art picker, "Change VNDB
@@ -78,7 +88,6 @@ impl Backend {
 
     /// Use VNDB novel `vndb_id` (`v17`) for `id`; `Some("none")` for none,
     /// `None` to find it by title again.
-    #[cfg(test)]
     pub(crate) fn set_vndb_match(&self, id: &GameId, vndb_id: Option<String>) {
         self.settings
             .set_game_value(id, "iroriVndbId", vndb_id.map(serde_json::Value::String));

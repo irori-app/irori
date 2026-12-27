@@ -104,6 +104,21 @@ fn window_status_card(
         .into_any_element()
 }
 
+impl LoginDialog {
+    fn ready_window_status(&self, open: bool, cx: &gpui_kit::App) -> SharedString {
+        if self.submitting {
+            t("manage.login.window.finishing")
+        } else if open && self.approval.is_some() && self.runner == Runner::BattleNet {
+            t("manage.login.battlenet.approving")
+        } else if open {
+            let store = login_name(&self.runner, cx);
+            t_args("manage.login.window.waiting", &[("store", store.as_ref())])
+        } else {
+            t("manage.login.window.closed")
+        }
+    }
+}
+
 impl Render for LoginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
@@ -152,14 +167,7 @@ impl Render for LoginDialog {
                 let hint = (open && !self.submitting)
                     .then(|| self.window_hint())
                     .flatten();
-                let status = if self.submitting {
-                    t("manage.login.window.finishing")
-                } else if open {
-                    let store = login_name(&self.runner, cx);
-                    t_args("manage.login.window.waiting", &[("store", store.as_ref())])
-                } else {
-                    t("manage.login.window.closed")
-                };
+                let status = self.ready_window_status(open, cx);
                 window_status_card(
                     self.runner.clone(),
                     open || self.submitting,

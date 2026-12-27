@@ -1,8 +1,6 @@
-//! Curated 10-foot Appearance sheet over Home: 5 focused controls (`Layout`,
-//! `Colour scheme`, `Accent colour`, `Background`, `Home shelves`) plus `Reset
-//! to defaults` (and `Delete theme` only for genuine external user theme
-//! files). Every setting saves directly to `UiPrefs` without cloning theme
-//! files on disk.
+//! Appearance sheet over Home. Changes to colors, layout, artwork and
+//! navigation options persist as user preferences. External theme files
+//! are only removed through their dedicated delete action.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};

@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fint",
   "bigpicture.editor.accent_hue_slide": "Skjut",
   "bigpicture.editor.accent_visual_desc": "Välj Auto för spelanpassad färg eller en fast nyans.",
+  "bigpicture.editor.animated_art": "Animerade omslag",
+  "bigpicture.editor.animated_art_always": "Alltid",
+  "bigpicture.editor.animated_art_hover": "Hovra eller fokus",
+  "bigpicture.editor.animated_art_off": "Av",
   "bigpicture.editor.backdrop": "Bakgrund",
   "bigpicture.editor.backdrop_blur": "Oskärpa för grafik",
   "bigpicture.editor.backdrop_blur_auto": "Auto",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Stäng av",
   "bigpicture.wifi.turn_on": "Slå på",
   "bigpicture.wifi.unavailable": "Ingen Wi-Fi-adapter",
-  "bigpicture.wifi.unavailable_short": "Ej tillgänglig",
-  "bigpicture.editor.animated_art": "Animerade omslag",
-  "bigpicture.editor.animated_art_off": "Av",
-  "bigpicture.editor.animated_art_hover": "Hovra eller fokus",
-  "bigpicture.editor.animated_art_always": "Alltid"
+  "bigpicture.wifi.unavailable_short": "Ej tillgänglig"
 }

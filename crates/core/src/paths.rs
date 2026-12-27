@@ -134,8 +134,8 @@ impl Paths {
     }
 
     /// A store's credentials, install records and other state.
-    pub fn store_config_dir(&self, runner: &Runner) -> PathBuf {
-        self.config.join("stores").join(runner.id())
+    pub fn store_config_dir(&self, runner: impl std::borrow::Borrow<Runner>) -> PathBuf {
+        self.config.join("stores").join(runner.borrow().id())
     }
 
     /// Cached store API responses.

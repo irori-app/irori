@@ -411,6 +411,7 @@ impl SyncPanel {
 
     pub(super) fn set_mode(&mut self, mode: SyncMode, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_texts(cx);
+        self.devices = None;
         backend(cx).settings.update_app(|s| s.sync.mode = mode);
         if mode == SyncMode::Rclone {
             self.look_for_rclone(cx);
@@ -519,7 +520,7 @@ impl SyncPanel {
 
     /// Sync now; `tell` reports success too, not just failure.
     pub(super) fn sync_now(&mut self, tell: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || !self.can_sync(cx) {
             return;
         }
         self.busy = true;
@@ -620,7 +621,7 @@ impl SyncPanel {
         .detach();
     }
 
-    pub(super) fn bring_back(
+    fn receive_copies(
         &mut self,
         device: SyncDevice,
         kind: CopyKind,

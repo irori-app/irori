@@ -7,7 +7,7 @@ mod bulk_actions;
 mod details;
 mod fomod;
 pub(crate) mod helpers;
-mod installed_collections;
+pub(crate) mod installed_collections;
 mod link;
 mod list;
 mod loot;

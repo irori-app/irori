@@ -111,6 +111,40 @@ fn big_picture_direct_appearance_prefs_round_trip() {
 }
 
 #[test]
+fn hero_banner_logos_and_backdrop_blur_defaults_and_round_trip() {
+    use super::LibraryBackgroundBlur;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
+    assert_eq!(ui.hero_banner_strength, 70);
+    assert!(ui.show_hero_logos);
+
+    let custom = UiPrefs {
+        library_background_blur: LibraryBackgroundBlur::Sharp,
+        hero_banner_strength: 100,
+        show_hero_logos: false,
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(json["libraryBackgroundBlur"], Value::String("sharp".into()));
+    assert_eq!(json["heroBannerStrength"], serde_json::json!(100));
+    assert_eq!(json["showHeroLogos"], Value::Bool(false));
+
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(back.library_background_blur, LibraryBackgroundBlur::Sharp);
+    assert_eq!(back.hero_banner_strength, 100);
+    assert!(!back.show_hero_logos);
+
+    // Forward-compat: unknown blur preset falls back to Standard.
+    let future: UiPrefs =
+        serde_json::from_str(r#"{"libraryBackgroundBlur":"ultra_crisp"}"#).unwrap();
+    assert_eq!(
+        future.library_background_blur,
+        LibraryBackgroundBlur::Standard
+    );
+}
+
+#[test]
 fn effective_store_priority_preserves_extension_runners() {
     let ext_a = crate::Runner::extension("community.alpha").unwrap();
     let ext_b = crate::Runner::extension("community.beta").unwrap();
@@ -247,40 +281,6 @@ fn pack_slots_prefs_camel_case_roundtrip_defaults_and_fallbacks() {
     let mut cleared = app.ui.pack_slots.clone();
     cleared.clear();
     assert!(cleared.is_empty());
-}
-
-#[test]
-fn hero_banner_logos_and_backdrop_blur_defaults_and_round_trip() {
-    use super::LibraryBackgroundBlur;
-
-    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
-    assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
-    assert_eq!(ui.hero_banner_strength, 70);
-    assert!(ui.show_hero_logos);
-
-    let custom = UiPrefs {
-        library_background_blur: LibraryBackgroundBlur::Sharp,
-        hero_banner_strength: 100,
-        show_hero_logos: false,
-        ..UiPrefs::default()
-    };
-    let json = serde_json::to_value(&custom).unwrap();
-    assert_eq!(json["libraryBackgroundBlur"], Value::String("sharp".into()));
-    assert_eq!(json["heroBannerStrength"], serde_json::json!(100));
-    assert_eq!(json["showHeroLogos"], Value::Bool(false));
-
-    let back: UiPrefs = serde_json::from_value(json).unwrap();
-    assert_eq!(back.library_background_blur, LibraryBackgroundBlur::Sharp);
-    assert_eq!(back.hero_banner_strength, 100);
-    assert!(!back.show_hero_logos);
-
-    // Forward-compat: unknown blur preset falls back to Standard.
-    let future: UiPrefs =
-        serde_json::from_str(r#"{"libraryBackgroundBlur":"ultra_crisp"}"#).unwrap();
-    assert_eq!(
-        future.library_background_blur,
-        LibraryBackgroundBlur::Standard
-    );
 }
 
 #[test]

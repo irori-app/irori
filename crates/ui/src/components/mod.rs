@@ -21,7 +21,7 @@ mod system_logo;
 pub use irori_ui_kit::components::{
     action_button, bp_layout_preview, capsule_controls, detail_row_chips, dialog_controls,
     dialog_helpers, ext_slot, form_controls, layout, media_card, modal_shell, pill,
-    popover_controls, restore_list_dialog, section_card, setting_row, status_card,
+    popover_controls, restore_list_dialog, review_text, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -52,8 +52,8 @@ pub use color_wheel::{
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
     art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
-    art_logo_tone, art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width,
-    program_icon_cover, program_icon_img,
+    art_logo_tone, art_missing, cover_art_for, cover_radius, game_banner_card, missing_art_fill,
+    physical_width, program_icon_cover, program_icon_img,
 };
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
@@ -116,3 +116,7 @@ pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
 pub use store_badge::{BadgeMark, BadgeRow, MAX_BADGES, StoreBadge, badge_row};
 pub use store_logo::{StoreLogo, runner_icon};
 pub use system_logo::{SystemLogo, clear_system_logo_cache};
+pub mod context_game;
+
+mod media_task;
+pub use media_task::media_task;

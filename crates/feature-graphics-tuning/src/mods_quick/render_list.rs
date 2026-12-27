@@ -72,7 +72,7 @@ impl ModsQuickPanel {
         let c = UiColors::of(cx);
         let total = view.list.mods.len();
         let enabled_count = view.list.mods.iter().filter(|m| m.enabled).count();
-        let show_filters = total >= 6;
+        let show_filters = total > 0;
         let filtered = self.is_filtered();
         let q = self.query.trim().to_ascii_lowercase();
 
@@ -333,29 +333,7 @@ impl ModsQuickPanel {
                 })
         });
 
-        let files_str = if entry.files == 1 {
-            t("settings.mods_quick.files_one").to_string()
-        } else {
-            t_args(
-                "settings.mods_quick.files_other",
-                &[("count", &entry.files.to_string())],
-            )
-            .to_string()
-        };
-        let mut meta_parts: Vec<String> = Vec::new();
-        if let Some(ver) = entry.version.as_deref().filter(|v| !v.is_empty()) {
-            meta_parts.push(format!("v{ver}"));
-        }
-        meta_parts.push(source_label(&entry.source).to_string());
-        meta_parts.push(files_str);
-        if entry.size > 0 {
-            meta_parts.push(irori_core::util::format_bytes(entry.size));
-        }
-        if let Some(author) = entry.author.as_deref().filter(|a| !a.is_empty()) {
-            meta_parts.push(author.to_string());
-        }
-        let meta_line: SharedString = meta_parts.join(" · ").into();
-
+        let meta_line = mod_meta_line(entry);
         let can_drag = !r.running && !r.filtered && r.total > 1;
         let (id_up, id_down, id_toggle, id_remove) = (
             entry.id.clone(),
@@ -366,6 +344,11 @@ impl ModsQuickPanel {
         let name_remove = entry.name.clone();
         let page_url = entry.source.page_url();
         let src_name = source_label(&entry.source);
+        let config_link = self
+            .config_paths
+            .get(&entry.name)
+            .zip(irori_ui::hooks::mod_hooks(cx).open_configs)
+            .map(|(path, open)| (open, (self.id.clone(), Some(path.clone()))));
         let weak_menu = cx.entity().downgrade();
         let btn_size = if self.embedded {
             Size::Small
@@ -509,6 +492,17 @@ impl ModsQuickPanel {
                                 .dropdown_menu(move |menu, _, _| {
                                     let w_rm = weak_menu.clone();
                                     let (rm_id, rm_name) = (id_remove.clone(), name_remove.clone());
+                                    let menu = if let Some((open, target)) = config_link.clone() {
+                                        menu.item(
+                                            PopupMenuItem::new(t(
+                                                "manage.mod_store.detail.tab.config",
+                                            ))
+                                            .icon(IconName::Settings)
+                                            .on_click(move |_, w, cx| open(target.clone(), w, cx)),
+                                        )
+                                    } else {
+                                        menu
+                                    };
                                     let menu = if let Some(url) = page_url.clone() {
                                         let open_lbl = t_args(
                                             "settings.mods_quick.open_source",
@@ -620,4 +614,29 @@ fn conflict_badge_for(entry: &StoreModEntry, view: &ModsView, cx: &App) -> Optio
             .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .into_any_element(),
     )
+}
+
+fn mod_meta_line(entry: &StoreModEntry) -> SharedString {
+    let files_str = if entry.files == 1 {
+        t("settings.mods_quick.files_one").to_string()
+    } else {
+        t_args(
+            "settings.mods_quick.files_other",
+            &[("count", &entry.files.to_string())],
+        )
+        .to_string()
+    };
+    let mut meta_parts: Vec<String> = Vec::new();
+    if let Some(ver) = entry.version.as_deref().filter(|v| !v.is_empty()) {
+        meta_parts.push(format!("v{ver}"));
+    }
+    meta_parts.push(source_label(&entry.source).to_string());
+    meta_parts.push(files_str);
+    if entry.size > 0 {
+        meta_parts.push(irori_core::util::format_bytes(entry.size));
+    }
+    if let Some(author) = entry.author.as_deref().filter(|a| !a.is_empty()) {
+        meta_parts.push(author.to_string());
+    }
+    meta_parts.join(" · ").into()
 }

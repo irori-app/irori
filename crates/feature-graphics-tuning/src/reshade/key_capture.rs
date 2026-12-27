@@ -146,24 +146,37 @@ impl Render for ReshadeKeyCapture {
             .when(listening, |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .child(h_flex().gap_2().items_center().child(capture_btn).when(
-                can_reset && !listening,
-                |row| {
-                    row.child(
-                        dyn_btn(
-                            format!("{}-reset", self.id),
-                            CapsuleBtnVariant::Ghost,
-                            reset_label,
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(capture_btn)
+                    .when(!listening, |row| {
+                        row.child(
+                            dyn_btn(
+                                format!("{}-reset", self.id),
+                                CapsuleBtnVariant::Ghost,
+                                reset_label,
+                            )
+                            .with_disabled(disabled)
+                            .on_click_fn(cx.listener(
+                                move |this, _, w, cx| {
+                                    if can_reset {
+                                        this.listening = false;
+                                        this.value = this.default_key;
+                                        cx.emit(ReshadeKeyCaptured(None));
+                                        cx.notify();
+                                    }
+                                    crate::graphics_mods::reset_feedback(
+                                        can_reset,
+                                        this.button_label(),
+                                        w,
+                                        cx,
+                                    );
+                                },
+                            )),
                         )
-                        .with_disabled(disabled)
-                        .on_click_fn(cx.listener(|this, _, _, cx| {
-                            this.listening = false;
-                            this.value = this.default_key;
-                            cx.emit(ReshadeKeyCaptured(None));
-                            cx.notify();
-                        })),
-                    )
-                },
-            ))
+                    }),
+            )
     }
 }

@@ -73,6 +73,7 @@ pub struct AccountsView {
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
     online: bool,
+    battlenet_auto_login_authorized: bool,
     syncing_all: bool,
     syncing_steam_playtime: bool,
     disconnecting_all: bool,
@@ -214,6 +215,7 @@ impl AccountsView {
             importing: HashSet::new(),
             hidden_open: false,
             online: true,
+            battlenet_auto_login_authorized: false,
             syncing_all: false,
             syncing_steam_playtime: false,
             disconnecting_all: false,
@@ -391,7 +393,7 @@ impl Render for AccountsView {
             inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
         let c = UiColors::of(cx);
         let group_bg = cx.theme().group_box;
-        let radius = rems(0.9);
+        let radius = rems(widgets::PANEL_RADIUS_REM);
 
         let rail = v_flex()
             .id("stores-source-rail")

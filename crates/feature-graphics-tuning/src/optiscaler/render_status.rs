@@ -1,9 +1,8 @@
-//! Unified Hero Status Card (status + inline install progress + primary actions
-//! + actionable Helper executable target strip) for [`OptiscalerPanel`].
-
-use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
-
+//! Installed status, installation progress and actions for the selected game.
 use super::*;
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use irori_ui::components::status_banner;
 
 fn open_file_btn(id: &'static str, label: SharedString, path: PathBuf) -> AnyElement {
     let mut btn = CapsuleBtn::ghost(id, label);
@@ -21,8 +20,6 @@ impl OptiscalerPanel {
     ) -> AnyElement {
         let busy = self.busy.is_some();
         let installing = self.busy == Some(Busy::Installing);
-        let c = UiColors::of(cx);
-        let installed = status.manifest.is_some();
         let incomplete = status.manifest.as_ref().is_some_and(|m| !m.complete);
 
         let mut card = HeroStatusCard::new(IconName::Sparkles, t("settings.optiscaler.label"));
@@ -57,12 +54,34 @@ impl OptiscalerPanel {
             })));
             card.actions.push(cancel.into_any_element());
         } else if let Some(manifest) = &status.manifest {
-            card.title = t_args(
-                "settings.optiscaler.installed_label",
-                &[("version", &manifest.version)],
-            );
-            card.subtitle =
-                Some(installed_help(status, manifest, self.global_shortcut.as_deref()).into());
+            card.icon = IconName::Layers;
+            let channel = status
+                .installed_config()
+                .map_or(status.channel, |cfg| cfg.channel);
+            card.title = format!(
+                "{} · {}",
+                t("settings.optiscaler.label"),
+                channel_label(channel)
+            )
+            .into();
+            let key = status
+                .installed_config()
+                .and_then(|cfg| cfg.shortcut_key.as_deref())
+                .or(self.global_shortcut.as_deref())
+                .unwrap_or("");
+            let exe = manifest
+                .exe
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            card.subtitle = Some(t_args(
+                "settings.optiscaler.active_summary",
+                &[
+                    ("exe", &exe),
+                    ("dll", &manifest.dll),
+                    ("key", vk_display_name(key).as_ref()),
+                ],
+            ));
             let status_tag = if incomplete {
                 Pill::tonal(t("settings.optiscaler.status.incomplete"), PillTone::Danger)
             } else if manifest.enabled {
@@ -70,75 +89,29 @@ impl OptiscalerPanel {
             } else {
                 Pill::neutral(t("settings.optiscaler.status.disabled"))
             };
-            let runtime_note = installed_runtime_note(manifest, self.id.runner.clone());
-            card.badge = Some(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(status_tag)
-                    .child(Pill::neutral(channel_label(self.config.channel)))
-                    .when_some(runtime_note, |r, note| {
-                        let tip: SharedString = note.into();
-                        r.child(
-                            div()
-                                .id("optiscaler-runtime-note")
-                                .flex_shrink_0()
-                                .text_color(c.muted)
-                                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
-                                .child(Icon::new(IconName::Info).xsmall()),
-                        )
-                    })
-                    .into_any_element(),
-            );
+            card.actions.push(status_tag.into_any_element());
             if !incomplete && let Some(label) = hero_update_label(status) {
                 let mut upd = CapsuleBtn::outline("optiscaler-update", label);
                 upd.disabled = busy;
                 upd.on_click = Some(Box::new(cx.listener(|this, _, w, cx| this.install(w, cx))));
                 card.actions.push(upd.into_any_element());
             }
-            let mut rem = CapsuleBtn::ghost("optiscaler-remove", t("settings.common.remove"));
-            rem.loading = self.busy == Some(Busy::Removing);
-            rem.disabled = busy;
-            rem.on_click = Some(Box::new(
-                cx.listener(|this, _, w, cx| this.confirm_remove(w, cx)),
-            ));
-            card.actions.push(rem.into_any_element());
             if !incomplete {
-                let state_text = if manifest.enabled {
-                    t("settings.common.on")
-                } else {
-                    t("settings.gamescope.off")
-                };
                 let toggle = Switch::new("optiscaler-enabled")
                     .checked(manifest.enabled)
                     .disabled(busy)
                     .accessibility_label(t("settings.optiscaler.enabled"))
-                    .on_change(cx.listener(|this, on: &bool, w, cx| this.set_enabled(*on, w, cx)));
-                card.actions.push(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .pl_2()
-                        .border_l_1()
-                        .border_color(c.hairline)
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(c.muted)
-                                .child(state_text),
-                        )
-                        .child(toggle)
-                        .into_any_element(),
-                );
+                    .on_change(cx.listener(|p, on: &bool, w, cx| p.set_enabled(*on, w, cx)));
+                card.actions.push(toggle.into_any_element());
             }
+            card.actions.push(self.manage(status, manifest, cx));
         } else {
-            card.badge = Some(
-                Pill::neutral(t("settings.optiscaler.status.not_installed")).into_any_element(),
+            card.icon = IconName::Package;
+            card.title = t_args(
+                "settings.optiscaler.install_for",
+                &[("title", &self.title(cx))],
             );
-            card.subtitle = Some(
-                not_installed_help(status, &self.config, self.global_shortcut.as_deref()).into(),
-            );
+            card.subtitle = Some(t("settings.optiscaler.summary"));
             let mut inst =
                 CapsuleBtn::primary("optiscaler-install", t("settings.optiscaler.install"));
             inst.size = gpui_kit::component::Size::Medium;
@@ -150,167 +123,191 @@ impl OptiscalerPanel {
             card.actions.push(inst.into_any_element());
         }
 
-        let target_folder = self.target_dir(status, cx);
-        let open_folder_btn = {
-            let folder = target_folder.clone();
-            let mut btn = CapsuleBtn::icon_only(
-                "optiscaler-open-folder",
-                IconName::FolderOpen,
-                t("settings.optiscaler.open_folder"),
-            );
-            btn.size = gpui_kit::component::Size::XSmall;
-            btn.compact = false;
-            btn.disabled = folder.is_none();
-            btn.on_click = Some(Box::new(move |_, _, cx| {
-                if let Some(dir) = &folder {
-                    cx.open_with_system(dir);
-                }
-            }));
-            btn
-        };
-        let ini_buttons = status
-            .manifest
-            .as_ref()
-            .map(hero_ini_buttons)
-            .unwrap_or_default();
+        card.into_any_element()
+    }
 
-        let parts = target_parts(status, self.chosen_exe.as_deref());
-        let is_helper_warning = !installed && parts.as_ref().is_some_and(|(_, _, helper)| *helper);
-        let target_label = div()
-            .text_xs()
-            .font_medium()
-            .text_color(c.muted)
-            .flex_shrink_0()
-            .child(t("settings.optiscaler.target.short"));
-
-        let target_info: AnyElement = match parts {
-            Some((program, folder, is_helper)) => {
-                let helper_tip = t("settings.optiscaler.target.helper_tip");
-                let short_folder = shorten_home(&folder);
-                let full_folder: SharedString = folder.clone().into();
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .items_center()
-                    .gap_2()
-                    .child(target_label)
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .flex_shrink_0()
-                            .child(program),
+    fn manage(
+        &self,
+        status: &OptiscalerStatus,
+        manifest: &Manifest,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let version = t_args(
+            "settings.optiscaler.installed_label",
+            &[("version", &manifest.version)],
+        );
+        let mut info = vec![
+            version.to_string(),
+            installed_help(status, manifest, self.global_shortcut.as_deref()),
+        ];
+        if let Some(note) = installed_runtime_note(manifest, self.id.runner.clone()) {
+            info.push(note);
+        }
+        let folder = manifest.dir.clone();
+        let panel = cx.entity().downgrade();
+        let busy = self.busy.is_some();
+        let limited_until = status.catalog_limited_until;
+        Button::new("optiscaler-manage")
+            .ghost()
+            .small()
+            .icon(IconName::Ellipsis)
+            .loading(matches!(self.busy, Some(Busy::Removing | Busy::Toggling)))
+            .debug_selector(|| "optiscaler-manage".into())
+            .accessibility_label(t("settings.optiscaler.manage"))
+            .tooltip(SharedString::from(info.join("\n")))
+            .disabled(busy)
+            .dropdown_menu(move |menu, _, _| {
+                let refresh = panel.clone();
+                let remove = panel.clone();
+                let target = folder.clone();
+                menu.label(version.clone())
+                    .item(
+                        PopupMenuItem::new(t("settings.mods_quick.check_updates"))
+                            .icon(IconName::RefreshCw)
+                            .disabled(
+                                busy || limited_until
+                                    .is_some_and(|reset| reset > irori_core::util::unix_now()),
+                            )
+                            .on_click(move |_, w, cx| {
+                                drop(refresh.update(cx, |p, cx| p.refresh(w, cx)));
+                            }),
                     )
-                    .when(is_helper, |row| {
-                        row.child(
-                            div()
-                                .id("optiscaler-helper-exe-badge")
-                                .flex_shrink_0()
-                                .tooltip(move |w, cx| {
-                                    irori_ui::tooltip::plain(helper_tip.clone(), w, cx)
-                                })
-                                .child(
-                                    Pill::tonal(
-                                        t("settings.optiscaler.target.helper_badge"),
-                                        PillTone::Warning,
-                                    )
-                                    .icon(IconName::TriangleAlert),
-                                ),
-                        )
-                    })
-                    .when(!folder.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .id("optiscaler-target-folder")
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(c.muted)
-                                .tooltip(move |w, cx| {
-                                    irori_ui::tooltip::plain(full_folder.clone(), w, cx)
-                                })
-                                .child(short_folder),
-                        )
-                    })
-                    .into_any_element()
-            }
-            None => h_flex()
-                .flex_1()
-                .min_w(rems(12.))
-                .items_center()
-                .gap_2()
-                .child(target_label)
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(c.muted)
-                        .min_w_0()
-                        .truncate()
-                        .child(t("settings.optiscaler.target.auto")),
-                )
-                .into_any_element(),
-        };
+                    .item(
+                        PopupMenuItem::new(t("settings.optiscaler.open_folder"))
+                            .icon(IconName::FolderOpen)
+                            .on_click(move |_, _, cx| cx.open_with_system(&target)),
+                    )
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(t("settings.optiscaler.remove.confirm"))
+                            .icon(IconName::Trash)
+                            .disabled(busy)
+                            .on_click(move |_, w, cx| {
+                                drop(remove.update(cx, |p, cx| p.confirm_remove(w, cx)));
+                            }),
+                    )
+            })
+            .into_any_element()
+    }
 
-        let mut choose_btn = if is_helper_warning {
-            CapsuleBtn::primary("optiscaler-choose", t("settings.optiscaler.choose_program"))
+    pub(super) fn folder_button(
+        &self,
+        status: &OptiscalerStatus,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> CapsuleBtn {
+        let folder = self.target_dir(status, cx);
+        let label = t("settings.optiscaler.open_folder");
+        let mut btn = if compact {
+            CapsuleBtn::icon_only("optiscaler-open-folder", IconName::FolderOpen, label)
         } else {
-            CapsuleBtn::outline("optiscaler-choose", t("settings.optiscaler.choose_program"))
+            CapsuleBtn::ghost("optiscaler-open-folder", label)
         };
-        choose_btn.size = gpui_kit::component::Size::XSmall;
-        choose_btn.disabled = busy;
-        choose_btn.on_click = Some(Box::new(
-            cx.listener(|this, _, w, cx| this.choose_program(w, cx)),
-        ));
+        btn.icon = Some(IconName::FolderOpen);
+        btn.disabled = folder.is_none();
+        btn.on_click = Some(Box::new(move |_, _, cx| {
+            if let Some(folder) = &folder {
+                cx.open_with_system(folder);
+            }
+        }));
+        btn
+    }
 
-        let target_strip = h_flex()
+    pub(super) fn files(&self, status: &OptiscalerStatus, cx: &Context<Self>) -> AnyElement {
+        h_flex()
             .w_full()
             .flex_wrap()
             .items_center()
-            .justify_between()
+            .p_3()
             .gap_2()
-            .px_4()
-            .py_2p5()
-            .bg(if is_helper_warning {
-                c.warning.opacity(0.10)
-            } else {
-                c.secondary.opacity(0.32)
-            })
-            .when(is_helper_warning, |d| {
-                d.border_t_1().border_color(c.warning.opacity(0.40))
-            })
-            .child(target_info)
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1p5()
-                    .child(choose_btn)
-                    .when(!is_helper_warning, |r| r.child(open_folder_btn))
-                    .children(ini_buttons),
-            );
+            .children(
+                status
+                    .manifest
+                    .as_ref()
+                    .map(hero_ini_buttons)
+                    .unwrap_or_default(),
+            )
+            .child(self.folder_button(status, false, cx))
+            .into_any_element()
+    }
 
-        card.footer = Some(
-            v_flex()
-                .w_full()
-                .when(incomplete && !installing, |col| {
-                    col.child(
-                        div()
-                            .w_full()
-                            .px_4()
-                            .py_2()
-                            .bg(c.danger.opacity(0.08))
-                            .text_xs()
-                            .text_color(c.danger_fg)
-                            .child(t("settings.optiscaler.incomplete")),
-                    )
-                })
-                .child(target_strip)
-                .into_any_element(),
-        );
-        card.into_any_element()
+    pub(super) fn warnings(
+        &self,
+        status: &OptiscalerStatus,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut alerts = Vec::new();
+        let busy = self.busy.is_some();
+        let banner = |id: &'static str, msg: SharedString, action: Option<AnyElement>| {
+            status_banner(
+                id.into(),
+                IconName::TriangleAlert,
+                PillTone::Warning,
+                msg,
+                action,
+                cx,
+            )
+        };
+        if let Some(m) = &status.manifest {
+            if !m.complete {
+                let mut remove =
+                    CapsuleBtn::outline("optiscaler-remove", t("settings.common.remove"));
+                remove.disabled = busy;
+                remove.on_click =
+                    Some(Box::new(cx.listener(|p, _, w, cx| p.confirm_remove(w, cx))));
+                alerts.push(banner(
+                    "optiscaler-incomplete",
+                    t("settings.optiscaler.incomplete"),
+                    Some(remove.into_any_element()),
+                ));
+            } else if !m.enabled {
+                let mut enable = CapsuleBtn::outline("optiscaler-enable", t("settings.common.on"));
+                enable.disabled = busy;
+                enable.on_click = Some(Box::new(
+                    cx.listener(|p, _, w, cx| p.set_enabled(true, w, cx)),
+                ));
+                alerts.push(banner(
+                    "optiscaler-disabled",
+                    t("settings.optiscaler.disabled_hint"),
+                    Some(enable.into_any_element()),
+                ));
+            }
+        }
+        if let Some(rate_limit) = irori_ui::manage_common::github_rate_limit_banner_for_reset(
+            "optiscaler-rate-limit",
+            status.catalog_limited_until,
+            None,
+            cx,
+        ) {
+            alerts.push(rate_limit);
+        } else if status.catalog_error.is_some() || status.catalog_limited_until.is_some() {
+            let mut retry =
+                CapsuleBtn::outline("optiscaler-catalog-retry", t("settings.common.try_again"));
+            retry.disabled = busy;
+            retry.on_click = Some(Box::new(cx.listener(|p, _, w, cx| p.refresh(w, cx))));
+            alerts.push(banner(
+                "optiscaler-offline",
+                t("settings.optiscaler.catalog_failed"),
+                Some(retry.into_any_element()),
+            ));
+        }
+        if target_parts(status, self.chosen_exe.as_deref())
+            .is_some_and(|(_, _, is_helper)| is_helper)
+        {
+            let mut choose = CapsuleBtn::outline(
+                "optiscaler-choose-helper",
+                t("settings.optiscaler.choose_program"),
+            );
+            choose.disabled = busy;
+            choose.on_click = Some(Box::new(cx.listener(|p, _, w, cx| p.choose_program(w, cx))));
+            alerts.push(banner(
+                "optiscaler-helper-exe-badge",
+                t("settings.optiscaler.target.helper_tip"),
+                Some(choose.into_any_element()),
+            ));
+        }
+        alerts.extend(self.generation_warnings(cx));
+        alerts
     }
 }
 

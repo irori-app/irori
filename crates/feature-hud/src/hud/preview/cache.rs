@@ -16,14 +16,29 @@ use super::preset_name;
 
 #[derive(Clone)]
 pub(super) struct PreviewCell {
+    pub(super) field: Option<&'static str>,
     pub(super) value: SharedString,
     pub(super) unit: Option<SharedString>,
     pub(super) color: Hsla,
 }
 
 impl PreviewCell {
+    pub(super) fn tagged_id(mut self, key: &'static str) -> Self {
+        self.field = Some(key);
+        self
+    }
+    fn tagged(mut self, p: &MangoHudProfile, key: &'static str) -> Self {
+        self.field = Some(key);
+        if p.palette == irori_core::HudColorPalette::Custom
+            && let Some(hex) = p.value_colors.get(key)
+        {
+            self.color = hex_to_hsla(hex, "FFFFFF", 1.);
+        }
+        self
+    }
     pub(super) fn plain(value: impl Into<SharedString>, color: Hsla) -> Self {
         Self {
+            field: None,
             value: value.into(),
             unit: None,
             color,
@@ -36,6 +51,7 @@ impl PreviewCell {
         color: Hsla,
     ) -> Self {
         Self {
+            field: None,
             value: value.into(),
             unit: Some(unit.into()),
             color,
@@ -44,6 +60,7 @@ impl PreviewCell {
 }
 
 pub(super) struct PreviewGridRow {
+    pub(super) edit: Option<super::EditLabel>,
     pub(super) label: SharedString,
     pub(super) label_color: Hsla,
     pub(super) col2: Option<PreviewCell>,
@@ -51,6 +68,7 @@ pub(super) struct PreviewGridRow {
 }
 
 pub(super) struct PreviewHorizontalSegment {
+    pub(super) edit: Option<super::EditLabel>,
     pub(super) label: SharedString,
     pub(super) label_color: Hsla,
     pub(super) cells: Vec<PreviewCell>,
@@ -61,6 +79,7 @@ pub(super) struct CachedPreview {
     pub(super) text_color: Hsla,
     pub(super) engine_color: Hsla,
     pub(super) frametime_color: Hsla,
+    pub(super) inserts: Inserts,
     pub(super) grid_rows: Vec<PreviewGridRow>,
     pub(super) horizontal_segments: Vec<PreviewHorizontalSegment>,
     pub(super) extras: Vec<PreviewCell>,
@@ -69,10 +88,13 @@ pub(super) struct CachedPreview {
     pub(super) is_empty: bool,
     pub(super) fps_only_value: SharedString,
     pub(super) fps_only_color: Hsla,
+    pub(super) frametime_value_color: Hsla,
     pub(super) frametime_value: SharedString,
     pub(super) show_frametime_graph: bool,
     pub(super) show_histogram: bool,
     pub(super) frametime_minmax: SharedString,
+    pub(super) bar_breaks: Vec<usize>,
+    pub(super) bar_overflow: bool,
     pub(super) horizontal: bool,
     pub(super) position: HudPosition,
     pub(super) round_corners: u8,
@@ -107,15 +129,60 @@ fn hex_to_hsla(hex: &str, fallback: &str, alpha: f32) -> Hsla {
     color
 }
 
+#[derive(Default, Clone, Debug)]
+pub(super) struct Inserts {
+    pub(super) ids: [Vec<u8>; 2],
+    pub(super) graph: [usize; 2],
+    pub(super) extras: [usize; 2],
+}
+#[derive(Default)]
 struct Sections {
+    inserts: Inserts,
     grid: Vec<PreviewGridRow>,
     horiz: Vec<PreviewHorizontalSegment>,
 }
 
 impl Sections {
+    fn merge(mut groups: [Self; 6], p: &MangoHudProfile) -> Self {
+        let mut merged = Self::default();
+        for ix in p.ordered_readings() {
+            if let Some(g) = groups.get_mut(ix as usize) {
+                merged.inserts.ids[0].extend(std::iter::repeat_n(ix, g.grid.len()));
+                merged.inserts.ids[1].extend(std::iter::repeat_n(ix, g.horiz.len()));
+                merged.grid.append(&mut g.grid);
+                merged.horiz.append(&mut g.horiz);
+            }
+            let pos = [merged.grid.len(), merged.horiz.len()];
+            if ix == 2 {
+                merged.inserts.graph = pos;
+            }
+            if ix == 3 {
+                merged.inserts.extras = pos;
+            }
+        }
+        merged
+    }
+    fn push_device(
+        &mut self,
+        label: SharedString,
+        color: Hsla,
+        cells: Vec<PreviewCell>,
+        action: super::EditLabel,
+    ) {
+        let first = self.grid.len();
+        self.push(label, color, cells);
+        if let Some(r) = self.grid.get_mut(first) {
+            r.edit = Some(action);
+        }
+        if let Some(r) = self.horiz.last_mut() {
+            r.edit = Some(action);
+        }
+    }
+
     fn push(&mut self, label: impl Into<SharedString>, label_color: Hsla, cells: Vec<PreviewCell>) {
         let label = label.into();
         self.horiz.push(PreviewHorizontalSegment {
+            edit: None,
             label: label.clone(),
             label_color,
             cells: cells.clone(),
@@ -124,6 +191,7 @@ impl Sections {
         let mut first = true;
         while let Some(c2) = iter.next() {
             self.grid.push(PreviewGridRow {
+                edit: None,
                 label: if first {
                     label.clone()
                 } else {
@@ -139,15 +207,19 @@ impl Sections {
 }
 
 fn opt_cells(
+    p: &MangoHudProfile,
     color: Hsla,
-    entries: &[(bool, &'static str, Option<&'static str>)],
+    entries: &[(&'static str, bool, &'static str, Option<&'static str>)],
 ) -> Vec<PreviewCell> {
     entries
         .iter()
-        .filter(|&&(on, _, _)| on)
-        .map(|&(_, val, unit)| match unit {
-            Some(u) => PreviewCell::with_unit(val, u, color),
-            None => PreviewCell::plain(val, color),
+        .filter(|&&(_, on, _, _)| on)
+        .map(|&(key, _, val, unit)| {
+            (match unit {
+                Some(u) => PreviewCell::with_unit(val, u, color),
+                None => PreviewCell::plain(val, color),
+            })
+            .tagged(p, key)
         })
         .collect()
 }
@@ -162,6 +234,16 @@ fn resolved_label(override_raw: &str, detected_raw: &str, fallback: &'static str
     SharedString::new_static(fallback)
 }
 
+fn hardware_labels(p: &MangoHudProfile, env: &LinuxHudEnv) -> (SharedString, SharedString) {
+    let gpu_label = resolved_label(
+        &p.gpu_label_override,
+        &default_gpu_short_label(&p.gpu_selection, &env.gpus),
+        "GPU",
+    );
+    let cpu_label = resolved_label(&p.cpu_label_override, &env.cpu_label, "CPU");
+
+    (gpu_label, cpu_label)
+}
 fn fps_value_color(sim_fps: u32, profile: &MangoHudProfile, text: Hsla) -> Hsla {
     if !profile.fps_color_change {
         return text;
@@ -203,6 +285,40 @@ fn build_preview_extras(
     .collect()
 }
 
+fn push_vram(s: &mut Sections, p: &MangoHudProfile, text: Hsla, vram: Hsla) {
+    if p.vram {
+        let first = PreviewCell::with_unit("4.9", "GiB", text).tagged(p, "vram");
+        let clk = PreviewCell::with_unit("1324", "MHz", text).tagged(p, "gpu_mem_clock");
+        if p.gpu_mem_clock && !p.gpu_mem_temp {
+            for (lbl, cell) in [("VRAM", first.clone()), ("", clk.clone())] {
+                s.grid.push(PreviewGridRow {
+                    edit: None,
+                    label: SharedString::new_static(lbl),
+                    label_color: vram,
+                    col2: Some(cell),
+                    col3: None,
+                });
+            }
+            s.horiz.push(PreviewHorizontalSegment {
+                edit: None,
+                label: SharedString::new_static("VRAM"),
+                label_color: vram,
+                cells: vec![first, clk],
+            });
+        } else {
+            let cells = opt_cells(
+                p,
+                text,
+                &[
+                    ("vram", true, "4.9", Some("GiB")),
+                    ("gpu_mem_temp", p.gpu_mem_temp, "60°C", None),
+                    ("gpu_mem_clock", p.gpu_mem_clock, "1324", Some("MHz")),
+                ],
+            );
+            s.push("VRAM", vram, cells);
+        }
+    }
+}
 fn push_fps_lows(s: &mut Sections, p: &MangoHudProfile, sim_fps: u32, engine: Hsla, text: Hsla) {
     if !(p.fps_avg || p.fps_1_low || p.fps_0_1_low) {
         return;
@@ -216,6 +332,7 @@ fn push_fps_lows(s: &mut Sections, p: &MangoHudProfile, sim_fps: u32, engine: Hs
         if enabled {
             let val = ((sim_fps as f32) * factor).round().max(1.0) as u32;
             s.grid.push(PreviewGridRow {
+                edit: None,
                 label: SharedString::new_static(tag),
                 label_color: engine,
                 col2: Some(PreviewCell::with_unit(format!("{val}"), "FPS", text)),
@@ -225,6 +342,7 @@ fn push_fps_lows(s: &mut Sections, p: &MangoHudProfile, sim_fps: u32, engine: Hs
         }
     }
     s.horiz.push(PreviewHorizontalSegment {
+        edit: None,
         label: SharedString::new_static(""),
         label_color: engine,
         cells: h_cells,
@@ -258,13 +376,7 @@ pub(super) fn build_cache(
     let frametime_color = solid(&c.frametime_color, &d.frametime_color);
     let battery = solid(&c.battery_color, &d.battery_color);
     let accent = solid(&c.accent_color, &d.accent_color);
-    let gpu_label = resolved_label(
-        &p.gpu_label_override,
-        &default_gpu_short_label(&p.gpu_selection, &env.gpus),
-        "GPU",
-    );
-    let cpu_label = resolved_label(&p.cpu_label_override, &env.cpu_label, "CPU");
-
+    let (gpu_label, cpu_label) = hardware_labels(p, env);
     let sim_fps = p.fps_limit.filter(|&v| v > 0).unwrap_or(120);
     let sim_ms = 1000.0_f32 / (sim_fps as f32);
     let fps_color = fps_value_color(sim_fps, p, text);
@@ -277,77 +389,66 @@ pub(super) fn build_cache(
     )
     .into();
 
-    let mut s = Sections {
-        grid: Vec::new(),
-        horiz: Vec::new(),
-    };
+    let mut groups: [Sections; 6] = std::array::from_fn(|_| Sections::default());
+    let s = &mut groups[0];
 
     if p.effective_gpu_stats() {
         let cells = opt_cells(
+            p,
             text,
             &[
-                (true, "62%", None),
-                (p.gpu_temp, "58°C", None),
-                (p.gpu_junction_temp, "64°C", Some("Jnc")),
-                (p.gpu_mem_temp && !p.vram, "60°C", Some("Mem")),
-                (p.gpu_core_clock, "1886", Some("MHz")),
-                (p.gpu_mem_clock && !p.vram, "1324", Some("MHz")),
-                (p.gpu_power, "89.7", Some("W")),
-                (p.gpu_fan, "1650", Some("RPM")),
+                ("gpu_stats", true, "62%", None),
+                ("gpu_temp", p.gpu_temp, "58°C", None),
+                (
+                    "gpu_junction_temp",
+                    p.gpu_junction_temp,
+                    "64°C",
+                    Some("Jnc"),
+                ),
+                (
+                    "gpu_mem_temp",
+                    p.gpu_mem_temp && !p.vram,
+                    "60°C",
+                    Some("Mem"),
+                ),
+                ("gpu_core_clock", p.gpu_core_clock, "1886", Some("MHz")),
+                (
+                    "gpu_mem_clock",
+                    p.gpu_mem_clock && !p.vram,
+                    "1324",
+                    Some("MHz"),
+                ),
+                ("gpu_power", p.gpu_power, "89.7", Some("W")),
+                ("gpu_fan", p.gpu_fan, "1650", Some("RPM")),
             ],
         );
-        s.push(gpu_label, gpu, cells);
+        s.push_device(gpu_label, gpu, cells, super::EditLabel::Gpu);
     }
 
-    if p.vram {
-        let first = PreviewCell::with_unit("4.9", "GiB", text);
-        let clk = PreviewCell::with_unit("1324", "MHz", text);
-        if p.gpu_mem_clock && !p.gpu_mem_temp {
-            for (lbl, cell) in [("VRAM", first.clone()), ("", clk.clone())] {
-                s.grid.push(PreviewGridRow {
-                    label: SharedString::new_static(lbl),
-                    label_color: vram,
-                    col2: Some(cell),
-                    col3: None,
-                });
-            }
-            s.horiz.push(PreviewHorizontalSegment {
-                label: SharedString::new_static("VRAM"),
-                label_color: vram,
-                cells: vec![first, clk],
-            });
-        } else {
-            let cells = opt_cells(
-                text,
-                &[
-                    (true, "4.9", Some("GiB")),
-                    (p.gpu_mem_temp, "60°C", None),
-                    (p.gpu_mem_clock, "1324", Some("MHz")),
-                ],
-            );
-            s.push("VRAM", vram, cells);
-        }
-    }
-
+    push_vram(&mut groups[4], p, text, vram);
+    let s = &mut groups[1];
     if p.effective_cpu_stats() {
         let cells = opt_cells(
+            p,
             text,
             &[
-                (true, "15%", None),
-                (p.cpu_temp, "57°C", None),
-                (p.cpu_mhz, "5400", Some("MHz")),
-                (p.cpu_power, "83.0", Some("W")),
+                ("cpu_stats", true, "15%", None),
+                ("cpu_temp", p.cpu_temp, "57°C", None),
+                ("cpu_mhz", p.cpu_mhz, "5400", Some("MHz")),
+                ("cpu_power", p.cpu_power, "83.0", Some("W")),
             ],
         );
-        s.push(cpu_label, cpu, cells);
+        s.push_device(cpu_label, cpu, cells, super::EditLabel::Cpu);
         if p.core_load {
             s.grid.push(PreviewGridRow {
+                edit: None,
                 label: SharedString::new_static("CPU0/1"),
                 label_color: cpu,
                 col2: Some(PreviewCell::plain("24%", text)),
                 col3: Some(PreviewCell::plain("18%", text)),
             });
             s.horiz.push(PreviewHorizontalSegment {
+                edit: None,
                 label: SharedString::new_static("CORES"),
                 label_color: cpu,
                 cells: vec![PreviewCell::plain("24% 18%", text)],
@@ -355,21 +456,23 @@ pub(super) fn build_cache(
         }
     }
 
+    let s = &mut groups[5];
     if p.ram {
         s.push(
             "RAM",
             ram,
-            vec![PreviewCell::with_unit("10.5", "GiB", text)],
+            vec![PreviewCell::with_unit("10.5", "GiB", text).tagged(p, "ram")],
         );
     }
 
+    let s = &mut groups[2];
     if p.fps || p.frametime || (!is_rtss && p.present_mode) {
         let mut cells = Vec::new();
         if p.fps {
-            cells.push(PreviewCell::with_unit(fps_num.clone(), "FPS", fps_color));
+            cells.push(PreviewCell::with_unit(fps_num.clone(), "FPS", fps_color).tagged(p, "fps"));
         }
         if p.frametime {
-            cells.push(PreviewCell::with_unit(ms_num.clone(), "ms", text));
+            cells.push(PreviewCell::with_unit(ms_num.clone(), "ms", text).tagged(p, "frametime"));
         }
         if !is_rtss && p.present_mode {
             cells.push(PreviewCell::plain("Mailbox", text));
@@ -387,7 +490,8 @@ pub(super) fn build_cache(
         );
     }
 
-    push_fps_lows(&mut s, p, sim_fps, engine, text);
+    push_fps_lows(s, p, sim_fps, engine, text);
+    let s = Sections::merge(groups, p);
 
     let extras = build_preview_extras(is_rtss, p, text, gpu, battery, accent);
 
@@ -406,6 +510,7 @@ pub(super) fn build_cache(
         text_color: text,
         engine_color: engine,
         frametime_color,
+        inserts: s.inserts,
         grid_rows: s.grid,
         horizontal_segments: s.horiz,
         extras,
@@ -413,11 +518,14 @@ pub(super) fn build_cache(
         minimal_fps_frametime,
         is_empty,
         fps_only_value: fps_num,
-        fps_only_color: fps_color,
+        fps_only_color: PreviewCell::plain("", fps_color).tagged(p, "fps").color,
+        frametime_value_color: PreviewCell::plain("", text).tagged(p, "frametime").color,
         frametime_value: ms_num,
         show_frametime_graph,
         show_histogram: p.histogram,
         frametime_minmax,
+        bar_breaks: Vec::new(),
+        bar_overflow: false,
         horizontal: p.orientation == HudOrientation::Horizontal,
         position: p.position,
         round_corners: p.round_corners,
@@ -427,5 +535,62 @@ pub(super) fn build_cache(
         alpha: p.alpha.clamp(0.1, 1.0),
         no_display: p.no_display,
         metal_alignment: metal.alignment,
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl CachedPreview {
+    pub(super) fn apply_next(
+        &mut self,
+        p: &MangoHudProfile,
+        env: &LinuxHudEnv,
+        theme: &ThemeHudColors,
+    ) {
+        let mut s = Sections::default();
+        let rows = irori_runtime::next_hud::layout(p, env, Some(theme));
+        let bar =
+            irori_runtime::next_hud::bar_plan(p, &rows, irori_runtime::next_hud::display_size().0);
+        self.bar_breaks = bar.block_starts;
+        self.bar_overflow = bar.overflow;
+        for row in rows {
+            let field = row.cells[0].field;
+            let cells = row
+                .cells
+                .into_iter()
+                .map(|v| {
+                    let color = hex_to_hsla(&v.color, "FFFFFF", 1.);
+                    if v.unit.is_empty() {
+                        PreviewCell::plain(v.sample, color)
+                    } else {
+                        PreviewCell::with_unit(v.sample, v.unit, color)
+                    }
+                    .tagged_id(v.field)
+                })
+                .collect();
+            let color = hex_to_hsla(&row.color, "FFFFFF", 1.);
+            match field {
+                "gpu_stats" => s.push_device(row.label.into(), color, cells, super::EditLabel::Gpu),
+                "cpu_stats" => s.push_device(row.label.into(), color, cells, super::EditLabel::Cpu),
+                _ => s.push(row.label, color, cells),
+            }
+            for ids in &mut s.inserts.ids {
+                ids.push(row.id);
+            }
+        }
+        s.inserts.graph = [s.grid.len(), s.horiz.len()];
+        self.inserts = s.inserts;
+        self.grid_rows = s.grid;
+        self.horizontal_segments = s.horiz;
+        self.extras.clear();
+        self.minimal_fps_only = false;
+        self.minimal_fps_frametime = false;
+        self.show_frametime_graph = p.frame_timing;
+        self.show_histogram = false;
+        self.frametime_minmax = "".into();
+        self.is_empty = self.grid_rows.is_empty() && !p.frame_timing;
+        self.position = HudPosition::TopLeft;
+        self.alpha = 1.;
+        self.round_corners = 0;
+        self.bg_color = gpui_kit::hsla(0., 0., 0., if p.background_alpha > 0. { 0.5 } else { 0. });
     }
 }

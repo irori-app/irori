@@ -2,7 +2,9 @@
 //! LaunchBox (ROM and PC/DOS), Steam, LizardByte GameDB, IGDB, Lutris, and
 //! SteamGridDB.
 
+mod supplemental;
 use std::sync::Arc;
+use supplemental::{vn_candidates, wiki_candidates};
 
 use irori_extras::gamedb::GameDbSearchItem;
 use irori_extras::igdb::ImageSize;
@@ -241,6 +243,8 @@ fn short_source_name(source: FetchSource) -> &'static str {
         FetchSource::Igdb => "IGDB",
         FetchSource::Lutris => "Lutris",
         FetchSource::SteamGridDb => "SteamGridDB",
+        FetchSource::Vndb => "VNDB",
+        FetchSource::Wikipedia => "Wikipedia",
     }
 }
 
@@ -269,6 +273,7 @@ pub(crate) fn merge_secondary_bundle(primary: &mut ResolvedBundle, secondary: Re
         .is_none_or(|s| s.trim().is_empty())
     {
         primary.description = secondary.description;
+        primary.wiki_url = secondary.wiki_url;
     }
     if primary.series.is_none() {
         primary.series = secondary.series;
@@ -290,6 +295,9 @@ pub(crate) fn merge_secondary_bundle(primary: &mut ResolvedBundle, secondary: Re
     }
     if primary.launchbox_id.is_none() {
         primary.launchbox_id = secondary.launchbox_id;
+    }
+    if primary.vndb_id.is_none() {
+        primary.vndb_id = secondary.vndb_id;
     }
     if primary.lutris_slug.is_none() {
         primary.lutris_slug = secondary.lutris_slug;
@@ -334,6 +342,21 @@ pub(crate) async fn quick_auto_match(
         .filter(|c| !wanted.is_empty() && irori_services::search::fold(&c.title) == wanted)
         .cloned()
         .collect();
+    if exact_matches
+        .iter()
+        .filter(|c| c.source == FetchSource::Wikipedia)
+        .count()
+        > 1
+    {
+        exact_matches.retain(|c| c.source != FetchSource::Wikipedia);
+    }
+    let vns = exact_matches
+        .iter()
+        .filter(|c| c.source == FetchSource::Vndb)
+        .count();
+    if vns > 1 {
+        exact_matches.retain(|c| c.source != FetchSource::Vndb);
+    }
     let (picked, exact_match, secondary) = if !exact_matches.is_empty() {
         let primary = exact_matches.remove(0);
         let mut seen_sources = vec![primary.source];
@@ -342,15 +365,23 @@ pub(crate) async fn quick_auto_match(
             if !seen_sources.contains(&cand.source) {
                 seen_sources.push(cand.source);
                 extras.push(cand);
-                if extras.len() >= 2 {
+                if b.settings.app().metadata_order.is_empty() && extras.len() >= 2 {
                     break;
                 }
             }
         }
         (primary, true, extras)
     } else {
-        (candidates.first()?.clone(), false, Vec::new())
+        (
+            candidates
+                .iter()
+                .find(|c| c.source != FetchSource::Vndb && c.source != FetchSource::Wikipedia)?
+                .clone(),
+            false,
+            Vec::new(),
+        )
     };
+    let wiki_only = picked.source == FetchSource::Wikipedia;
     let primary_source = short_source_name(picked.source).to_owned();
     let fallback_thumb = picked.thumb_url.clone();
     let mut bundle = Box::pin(resolve_candidate(
@@ -359,6 +390,7 @@ pub(crate) async fn quick_auto_match(
         language.clone(),
         sgdb_key.clone(),
         emulated,
+        false,
     ))
     .await
     .ok()?;
@@ -369,6 +401,7 @@ pub(crate) async fn quick_auto_match(
             language.clone(),
             None,
             emulated,
+            false,
         ))
         .await
         {
@@ -396,7 +429,7 @@ pub(crate) async fn quick_auto_match(
             year,
             thumb_url,
             exact_match,
-            title: (!bundle.title.is_empty()).then_some(bundle.title),
+            title: (!wiki_only && !bundle.title.is_empty()).then_some(bundle.title),
             developer: bundle.developer,
             publisher: bundle.publisher,
             genres: (!bundle.genres.is_empty()).then_some(bundle.genres),
@@ -410,6 +443,8 @@ pub(crate) async fn quick_auto_match(
             gamedb_id: bundle.gamedb_id,
             launchbox_id: bundle.launchbox_id,
             lutris_slug: bundle.lutris_slug,
+            vndb_id: bundle.vndb_id,
+            wiki_url: bundle.wiki_url,
             rom_system: bundle.rom_system,
             art: bundle.art.map(|a| a.map(|x| x.url)),
         },
@@ -632,7 +667,22 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
         )
     };
 
-    let (libretro_res, launchbox_res, steam_res, gamedb_res, igdb_res, lutris_res, sgdb_res) = futures::join!(
+    let prefs = b.settings.app();
+    let vn = vn_candidates(&b, &query, prefs.vndb && want(FetchSource::Vndb));
+    let wiki = wiki_candidates(&b, &query, prefs.wikipedia && want(FetchSource::Wikipedia));
+    let (
+        vn_res,
+        wiki_res,
+        libretro_res,
+        launchbox_res,
+        steam_res,
+        gamedb_res,
+        igdb_res,
+        lutris_res,
+        sgdb_res,
+    ) = futures::join!(
+        vn,
+        wiki,
         libretro_fut,
         launchbox_fut,
         steam_fut,
@@ -666,7 +716,7 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
 
     let mut out = Vec::new();
     let mut first_err = None;
-    for res in ordered {
+    for res in ordered.into_iter().chain([vn_res, wiki_res]) {
         match res {
             Ok(mut items) => out.append(&mut items),
             Err(e) => {
@@ -679,6 +729,17 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
     {
         return Err(e);
     }
+    let folded = irori_services::search::fold(&query);
+    out.sort_by_key(|c| {
+        (
+            irori_services::search::fold(&c.title) != folded,
+            prefs
+                .metadata_order
+                .iter()
+                .position(|k| k == c.source.key())
+                .unwrap_or(usize::MAX),
+        )
+    });
     Ok(out)
 }
 

@@ -97,10 +97,12 @@ where
                 .text_color(cx.theme().muted_foreground),
         )
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Select::new(state).small().appearance(false)),
+            div().flex_1().min_w_0().child(
+                Select::new(state)
+                    .small()
+                    .appearance(false)
+                    .menu_max_h(crate::style::clamped_dropdown_max_h(20.0, window)),
+            ),
         )
         .into_any_element()
 }

@@ -5,6 +5,8 @@
 //!   in-place updates with live detection of preserved BIOS/save/config paths.
 //! - `Local`: register a local binary (reusing [`CustomEngineDialog`]).
 
+#[cfg(test)]
+mod local_tests;
 mod portable;
 
 use std::collections::BTreeSet;
@@ -45,6 +47,7 @@ use super::ui::{
     TitledDialog, channel_label, dialog_scroll_height, open_titled_dialog, scrollable_viewport,
     semantic_pill,
 };
+use super::validation::FieldError;
 use crate::common::{
     PILL, muted_xs, notify_error, notify_success, segmented_pill, segmented_track,
 };
@@ -117,6 +120,7 @@ struct AddSourceDialog {
     portable_program: Entity<InputState>,
     portable_version: Entity<InputState>,
     portable_preserve: Entity<InputState>,
+    portable_error: Option<FieldError>,
     detected_protected: Vec<String>,
     detected_multi: Vec<DetectedPortable>,
     save_emulators_root: bool,
@@ -194,8 +198,14 @@ impl AddSourceDialog {
         let local_form = cx.new(|cx| CustomEngineDialog::new(None, None, window, cx));
 
         let repaint_input = |cx: &mut Context<Self>, input: &Entity<InputState>| {
-            cx.subscribe(input, |_, _, ev, cx| {
+            cx.subscribe(input, |this, source, ev, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    if source == this.portable_program
+                        || source == this.portable_dir
+                        || source == this.portable_preserve
+                    {
+                        this.portable_error = None;
+                    }
                     cx.notify();
                 }
             })
@@ -206,6 +216,7 @@ impl AddSourceDialog {
             repaint_input(cx, &asset_regex),
             repaint_input(cx, &portable_dir),
             repaint_input(cx, &portable_program),
+            repaint_input(cx, &portable_preserve),
             cx.subscribe_in(
                 &portable_engine,
                 window,
@@ -236,6 +247,7 @@ impl AddSourceDialog {
             portable_program,
             portable_version,
             portable_preserve,
+            portable_error: None,
             detected_protected: Vec::new(),
             detected_multi: Vec::new(),
             save_emulators_root: true,
@@ -682,13 +694,29 @@ impl Render for AddSourceDialog {
                 cx.notify();
             }));
 
+        let max_h = dialog_scroll_height(32., 14., window);
         let content: AnyElement = match self.tab {
             SourceTab::Repository => self.render_repo_tab(window, cx),
             SourceTab::Portable => self.render_portable_tab(window, cx),
-            SourceTab::Local => self.local_form.clone().into_any_element(),
+            // The local form scrolls its fields independently of its actions.
+            SourceTab::Local => {
+                return v_flex()
+                    .debug_selector(|| "add-source-dialog-viewport".into())
+                    .w_full()
+                    .h(max_h)
+                    .gap_3p5()
+                    .child(div().flex_shrink_0().child(tabs))
+                    .child(
+                        div()
+                            .debug_selector(|| "add-source-dialog".into())
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.local_form.clone()),
+                    )
+                    .into_any_element();
+            }
         };
 
-        let max_h = dialog_scroll_height(32., 14., window);
         scrollable_viewport(
             "add-source-dialog-viewport",
             max_h,

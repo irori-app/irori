@@ -38,9 +38,10 @@ use irori_ui::theme::UiColors;
 
 pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
 const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
-/// Compact collapsed rail width when left controls occupy the leading edge
-/// (34 px at 16 px root, aligning a single 34 px button with `COLLAPSED_REM`).
-const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
+/// Compact collapsed rail width when left controls occupy the leading edge.
+/// Sized to clear the `2.25 rem` circular `collapsed-brand-toggle` plus its
+/// `2 px` keyboard focus ring inside `.overflow_hidden()` at all desktop sizes.
+const COMPACT_LEFT_RAIL_REM: f32 = 2.5;
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
 pub(crate) const BAR_HEIGHT_REM: f32 = 2.55;
 
@@ -298,6 +299,7 @@ fn brand_rail(
 /// The command-palette trigger pill centred over the content area: left search
 /// icon + short "Search" placeholder, right shortcut badge (`Ctrl K` / `⌘K`).
 fn search_pill(
+    compact: bool,
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -371,7 +373,11 @@ fn search_pill(
                 .items_center()
                 .gap_2()
                 .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
-                .child(div().min_w_0().truncate().child(t("shell.search.short"))),
+                .child(div().min_w_0().truncate().child(t(if compact {
+                    "ui.controller_hint.search"
+                } else {
+                    "shell.search.short"
+                }))),
         )
         .child(
             div()
@@ -393,7 +399,7 @@ fn search_pill(
         .into_any_element()
 }
 
-fn viewer_mode_pill(cx: &App) -> AnyElement {
+fn viewer_mode_pill(compact: bool, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
     let pill_bg = c.primary.opacity(if dark { 0.18 } else { 0.12 });
@@ -404,9 +410,8 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
         .id("viewer-mode-pill")
         .debug_selector(|| "viewer-mode-pill".into())
         .keyboard_focusable(cx)
-        .h(rems(1.95))
-        .px_2p5()
-        .gap_1p5()
+        .when(compact, |el| el.size(rems(1.95)).justify_center())
+        .when(!compact, |el| el.h(rems(1.95)).px_2p5().gap_1p5())
         .items_center()
         .flex_shrink_0()
         .rounded_full()
@@ -428,7 +433,7 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
             irori_ui::models::set_viewer_mode(false, cx);
         })
         .child(Icon::new(IconName::Eye).size(rems(1.0)))
-        .child(t("shell.viewer_mode"))
+        .when(!compact, |el| el.child(t("shell.viewer_mode")))
         .into_any_element()
 }
 
@@ -457,6 +462,7 @@ pub(crate) fn content(
     let viewer_mode = irori_ui::models::viewer_mode(cx);
     let playing = crate::playing::pill(cx);
     let rem_px = f32::from(window.rem_size());
+    let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
     let rail_el = rail.show.then(|| {
         let width = brand_rail_width(rail.collapsed, rail.left_inset_px, rem_px);
         brand_rail(rail.collapsed, width, on_toggle_sidebar, cx)
@@ -525,7 +531,9 @@ pub(crate) fn content(
                         .min_w_0()
                         .items_center()
                         .justify_center()
-                        .when(!onboarding, |d| d.child(search_pill(open_palette, cx))),
+                        .when(!onboarding, |d| {
+                            d.child(search_pill(compact, open_palette, cx))
+                        }),
                 )
                 .child(
                     h_flex()
@@ -539,14 +547,16 @@ pub(crate) fn content(
                         .when(!onboarding, |status| {
                             status
                                 .children(playing)
-                                .when(viewer_mode, |this| this.child(viewer_mode_pill(cx)))
+                                .when(viewer_mode, |this| {
+                                    this.child(viewer_mode_pill(compact, cx))
+                                })
                                 .when(working_offline, |this| {
                                     // The user's choice, so it is a button that undoes it.
                                     this.child(
                                         div()
-                                            .min_w_0()
-                                            .flex_shrink(1.)
-                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            .flex_shrink_0()
+                                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                                window.prevent_default();
                                                 cx.stop_propagation();
                                             })
                                             .child(
@@ -560,7 +570,10 @@ pub(crate) fn content(
                                                         Icon::new(IconName::WifiOff)
                                                             .size(rems(1.0)),
                                                     )
-                                                    .label(t("shell.working_offline"))
+                                                    .accessibility_label(t("shell.working_offline"))
+                                                    .when(!compact, |b| {
+                                                        b.label(t("shell.working_offline"))
+                                                    })
                                                     .tooltip(t("shell.working_offline.tooltip"))
                                                     .on_click(|_, _, cx| {
                                                         cx.stop_propagation();
@@ -575,20 +588,23 @@ pub(crate) fn content(
                                     this.child(
                                         h_flex()
                                             .id("offline")
-                                            .h(rems(1.95))
-                                            .min_w_0()
+                                            .flex_shrink_0()
+                                            .when(compact, |el| {
+                                                el.size(rems(1.95)).justify_center()
+                                            })
+                                            .when(!compact, |el| el.h(rems(1.95)).px_2().gap_1p5())
                                             .items_center()
-                                            .gap_1p5()
-                                            .px_2()
                                             .text_xs()
                                             .text_color(cx.theme().warning)
                                             .child(Icon::new(IconName::WifiOff).size(rems(1.0)))
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .child(t("shell.offline")),
-                                            )
+                                            .when(!compact, |el| {
+                                                el.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .child(t("shell.offline")),
+                                                )
+                                            })
                                             .tooltip(|window, cx| {
                                                 Tooltip::new(t("shell.offline.tooltip"))
                                                     .build(window, cx)
@@ -702,8 +718,11 @@ mod tests {
             px(COMPACT_LEFT_RAIL_REM * rem)
         );
 
-        // GNOME with a single left button (e.g. close on left = 34 px): both
-        // expanded and collapsed rails align directly with the sidebar border.
+        // GNOME with a single left button (e.g. split close:minimize = 34 px):
+        // expanded rail aligns directly with the sidebar border, collapsed rail
+        // never shrinks below `COMPACT_LEFT_RAIL_REM` (keeping the 2.25 rem
+        // toggle + focus ring unclipped at 16-18 px) and aligns with the
+        // collapsed sidebar once the remaining width exceeds the floor (20+ px).
         let gnome_one_left = title_bar_left_inset_px(false, false, false, 1, rem);
         assert_eq!(gnome_one_left, f32::from(TITLE_BAR_HEIGHT));
         assert_eq!(
@@ -711,8 +730,13 @@ mod tests {
             expanded_sidebar
         );
         assert_eq!(
-            f32::from(brand_rail_width(true, gnome_one_left, rem)) + gnome_one_left,
-            collapsed_sidebar
+            brand_rail_width(true, gnome_one_left, rem),
+            px(COMPACT_LEFT_RAIL_REM * rem)
+        );
+        let large_rem = 20.;
+        assert_eq!(
+            f32::from(brand_rail_width(true, gnome_one_left, large_rem)) + gnome_one_left,
+            sidebar::COLLAPSED_REM * large_rem
         );
 
         // Fullscreen adds gpui-kit's `pl_3()` inset only when TitleBar is used,

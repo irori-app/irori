@@ -30,7 +30,7 @@ use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tool
 
 use super::{
     DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
-    open_external_url, open_free_url, product_cover_url, store_short_label,
+    is_deal_owned, open_external_url, open_free_url, product_cover_url, store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
@@ -323,38 +323,79 @@ fn deal_discount_overlay(p: &CatalogProduct, percent: u32, c: &UiColors, cx: &Ap
         .into_any_element()
 }
 
+fn deal_owned_overlay(p: &CatalogProduct, c: &UiColors) -> AnyElement {
+    let owned_tip = t("manage.deals.owned");
+    let owned_sel = format!("deal-owned-{}", p.id);
+    art_overlay_pill(c.success.opacity(0.65), c.success, true)
+        .id(ElementId::Name(owned_sel.clone().into()))
+        .debug_selector(move || owned_sel.clone())
+        .absolute()
+        .bottom_2()
+        .right_2()
+        .p_1()
+        .justify_center()
+        .flex_shrink_0()
+        .tooltip(move |w, cx| wrapped_tooltip(owned_tip.clone(), w, cx))
+        .child(Icon::new(IconName::CircleCheck).xsmall())
+        .into_any_element()
+}
+
 impl DealsSection {
     pub(super) fn render_deal_grid(
         &self,
         p: &CatalogProduct,
         region: &'static DealsRegion,
-        compact_modal: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let percent = discount_percent(p);
+        let is_owned = is_deal_owned(p, &self.owned);
         let selected = self.selected_deal_id.as_deref() == Some(p.id.as_str());
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
-        let wish_source = (self.scope_tab == DealsScopeTab::Wishlist)
-            .then(|| self.wishlist_entry_for(p, eff_steam_id.as_deref(), cx))
-            .flatten()
+        // Leave room for two rows on shorter desktops, even with the hub toolbar.
+        let cover_height = (irori_ui::style::visible_size(window).height / window.rem_size()
+            * 0.16)
+            .clamp(5.5, 10.0);
+        let wish = self.wishlist_entry_for(p, eff_steam_id.as_deref(), cx);
+        let wish_source = wish
+            .as_ref()
+            .filter(|_| self.scope_tab == DealsScopeTab::Wishlist)
             .map(|e| e.source);
-        let extra = self
-            .alt_offers
-            .get(&p.id)
-            .map_or(0, |v| v.len().saturating_sub(1));
+        let wish_entry = super::wishlist_entry_for_product(p, eff_steam_id.as_deref());
+        let wish_btn = crate::common::cap_icon_btn(
+            ElementId::Name(format!("deal-wish-{}", p.id).into()),
+            gpui_kit::component::Size::Small,
+            IconName::Heart,
+            t("manage.deals.wishlist.button"),
+            cx.listener(move |this, _, w, cx| {
+                cx.stop_propagation();
+                this.toggle_wishlist_entry(wish_entry.clone(), w, cx);
+            }),
+        );
+        let wish_btn = irori_ui::components::CapsuleBtn {
+            variant: if wish.is_some() {
+                CapsuleBtnVariant::Primary
+            } else {
+                CapsuleBtnVariant::Outline
+            },
+            compact: true,
+            debug_id: Some(format!("deal-wish-{}", p.id).into()),
+            toggled: Some(wish.is_some()),
+            ..wish_btn
+        };
         let (art_sel, p_click) = (format!("deal-grid-art-{}", p.id), p.clone());
         let has_signals = p.steam_review_pct.is_some() || proton_badge.is_some() || p.is_dlc;
 
         let cover = card_cover_stage(
             product_cover_url(p),
-            9.8,
+            cover_height,
             (IconName::Tag, c.primary, 2.2),
             store_short_label(p.store, p.store_name.as_deref()),
             window,
             cx,
         )
+        .child(div().absolute().bottom_2().right_2().child(wish_btn))
         .when_some(wish_source, |el, src| {
             let lbl = match src {
                 WishlistSource::Steam => "Steam",
@@ -372,8 +413,13 @@ impl DealsSection {
         })
         .when(percent > 0 || p.is_historical_low, |el| {
             el.child(deal_discount_overlay(p, percent, &c, cx))
-        });
+        })
+        .when(is_owned, |el| el.child(deal_owned_overlay(p, &c)));
 
+        let extra = self
+            .alt_offers
+            .get(&p.id)
+            .map_or(0, |v| v.len().saturating_sub(1));
         let note = if extra > 0 {
             Some(t_args(
                 "manage.deals.more_stores",
@@ -411,6 +457,8 @@ impl DealsSection {
             .child(
                 div()
                     .text_xs()
+                    .min_w_0()
+                    .truncate()
                     .font_semibold()
                     .text_color(if selected { c.warning } else { c.muted })
                     .children(note),
@@ -427,7 +475,7 @@ impl DealsSection {
             cx,
         )
         .debug_selector(move || art_sel.clone())
-        .h(rems(17.2))
+        .h(rems(cover_height + 6.3))
         .when(selected, |el| el.border_color(c.warning.opacity(0.75)))
         .hover(move |s| {
             s.border_color(if selected {
@@ -437,7 +485,7 @@ impl DealsSection {
             })
         })
         .on_click(cx.listener(move |this, _, w, cx| {
-            this.select_deal(&p_click, region, compact_modal, w, cx);
+            this.select_deal(&p_click, region, w, cx);
         }))
         .into_any_element()
     }

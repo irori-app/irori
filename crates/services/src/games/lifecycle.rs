@@ -244,13 +244,22 @@ impl Backend {
         Ok(())
     }
 
-    /// Move an installed game to another directory (`new_base/<folder>`).
+    /// Verify and repair installed game files.
     pub async fn repair(&self, id: &GameId) -> Result<()> {
+        self.repair_with_cancel(id, CancellationToken::new()).await
+    }
+
+    pub(crate) async fn repair_with_cancel(
+        &self,
+        id: &GameId,
+        cancel: CancellationToken,
+    ) -> Result<()> {
         self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
         let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);
-        let ctx = self.op_context(id, CancellationToken::new());
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         match store.repair(&id.app_name, ctx).await? {
             Outcome::Done => {
                 self.bus.emit(Event::LibraryChanged(id.runner.clone()));

@@ -461,6 +461,24 @@ impl SettingsService {
             (prev_eff.sandbox, next_eff.sandbox, changed)
         };
         let path = Paths::get().game_settings_file(id);
+        // Legacy group objects express a complete snapshot. Keep an untouched,
+        // per-game recovery copy before the first edit to these groups.
+        let previous = self.overrides(id);
+        if ["gamescope", "iroriReplay"]
+            .iter()
+            .any(|&key| previous.0.contains_key(key) && previous.0.get(key) != o.0.get(key))
+            && path.is_file()
+        {
+            let backup = path.with_extension("json.pre-v32");
+            if !backup.exists()
+                && let Err(e) = std::fs::read(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|bytes| json_store::write_bytes(&backup, &bytes))
+            {
+                tracing::error!("preserving original settings for {id}: {e:#}");
+                return;
+            }
+        }
         let res = if o.0.is_empty() {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -488,5 +506,4 @@ impl SettingsService {
 }
 
 #[cfg(test)]
-#[path = "settings_tests.rs"]
 mod tests;

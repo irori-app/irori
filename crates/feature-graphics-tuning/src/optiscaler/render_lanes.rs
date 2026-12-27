@@ -2,8 +2,9 @@
 //! generation`, `Low latency`), active lane editor shell, and pinned
 //! Apply/Discard save bar for [`OptiscalerPanel`].
 
+use super::controls::header;
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
-use irori_ui::style::{KeyboardFocusable as _, legible};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
 
 use super::*;
@@ -31,7 +32,12 @@ fn status_dot(id: String, color: gpui_kit::Hsla, tip: SharedString) -> AnyElemen
 }
 
 impl OptiscalerPanel {
-    pub(super) fn render_pipeline_lanes(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_pipeline_lanes(
+        &self,
+        busy: bool,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let conflict = self.has_frame_gen_conflict(cx);
 
@@ -109,8 +115,8 @@ impl OptiscalerPanel {
                 id: "optiscaler-lane-upscaling",
                 lane: OptiLane::Upscaling,
                 icon: IconName::Scaling,
-                title: t("settings.optiscaler.card.upscaling"),
-                value: up_value,
+                title: t("settings.optiscaler.card.image"),
+                value: format!("{up_value} · DX12").into(),
                 detail: up_detail,
                 modified: self.lane_modified(OptiLane::Upscaling),
                 conflict_tip: None,
@@ -119,7 +125,7 @@ impl OptiscalerPanel {
             LaneTileSpec {
                 id: "optiscaler-lane-framegen",
                 lane: OptiLane::FrameGen,
-                icon: IconName::FastForward,
+                icon: IconName::Layers,
                 title: t("settings.optiscaler.card.framegen"),
                 value: fg_value,
                 detail: fg_detail,
@@ -130,7 +136,7 @@ impl OptiscalerPanel {
             LaneTileSpec {
                 id: "optiscaler-lane-latency",
                 lane: OptiLane::Latency,
-                icon: IconName::Gauge,
+                icon: IconName::Zap,
                 title: t("settings.optiscaler.card.low_latency"),
                 value: lat_value,
                 detail: lat_detail,
@@ -142,14 +148,23 @@ impl OptiscalerPanel {
 
         h_flex()
             .w_full()
-            .flex_wrap()
-            .gap_3()
+            .when(narrow, |r| r.flex_col())
+            .gap_2()
             .items_stretch()
-            .children(tiles.into_iter().map(|t| self.render_lane_tile(t, cx)))
+            .children(
+                tiles
+                    .into_iter()
+                    .map(|t| self.render_lane_tile(t, narrow, cx)),
+            )
             .into_any_element()
     }
 
-    fn render_lane_tile(&self, tile: LaneTileSpec, cx: &mut Context<Self>) -> AnyElement {
+    fn render_lane_tile(
+        &self,
+        tile: LaneTileSpec,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let LaneTileSpec {
             id,
             lane,
@@ -168,136 +183,75 @@ impl OptiscalerPanel {
             .app
             .ui
             .highlight_changed_settings;
-        let amber_tile = highlight_on && modified;
         let c = UiColors::of(cx);
-        let strong_border = hairline_strong(cx);
         let hover = hover_wash(cx);
-        let icon_fg = if selected {
-            legible(
-                c.primary,
-                &[c.bg, c.secondary],
-                irori_ui::style::ICON_CONTRAST,
-                cx,
-            )
-        } else {
-            c.muted
-        };
-
-        let halo = div()
-            .size(rems(1.75))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .border_1()
-            .when(selected, |d| {
-                d.bg(c.primary.opacity(0.14))
-                    .border_color(c.primary.opacity(0.45))
-            })
-            .when(!selected, |d| {
-                d.bg(c.secondary.opacity(0.7)).border_color(strong_border)
-            })
-            .child(Icon::new(icon).xsmall().text_color(icon_fg));
-
-        v_flex()
+        let border = hairline_strong(cx);
+        let ink = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+        let tip = conflict_tip.unwrap_or_else(|| format!("{title} · {value}\n{detail}").into());
+        h_flex()
             .id(id)
             .debug_selector(move || id.to_string())
-            .flex_1()
-            .min_w(rems(11.5))
-            .min_h(rems(6.25))
-            .p_3p5()
-            .gap_1()
-            .rounded(cx.theme().radius_lg)
+            .when(narrow, |d| d.w_full().items_center().px_3().py_2().gap_2())
+            .when(!narrow, |d| {
+                d.flex_1().w_0().flex_col().items_start().p_3().gap_1()
+            })
+            .min_w_0()
+            .rounded(rems(0.66))
             .border_1()
-            .bg(if amber_tile {
-                c.warning.opacity(0.08)
-            } else if selected {
-                c.primary.opacity(0.08)
+            .bg(if selected {
+                c.primary.opacity(0.09)
             } else {
-                c.secondary.opacity(0.45)
+                c.secondary.opacity(0.46)
             })
-            .border_color(if amber_tile {
-                c.warning.opacity(if selected { 0.65 } else { 0.55 })
-            } else if selected {
-                c.primary.opacity(0.55)
+            .border_color(if selected {
+                c.primary.opacity(0.38)
             } else {
-                c.hairline
+                border
             })
+            .text_color(if selected { ink } else { c.fg })
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .when(!busy, |d| {
                 d.cursor_pointer()
                     .keyboard_focusable(cx)
                     .when(!selected, |d| {
-                        d.hover(move |s| s.bg(hover).border_color(strong_border))
+                        d.hover(move |s| s.bg(hover).border_color(c.primary.opacity(0.4)))
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_lane = (this.active_lane != Some(lane)).then_some(lane);
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_lane(lane, cx)))
             })
             .child(
                 h_flex()
-                    .w_full()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(halo)
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(if selected { c.fg } else { c.muted })
-                                    .child(title),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .gap_1()
-                            .when_some(conflict_tip, |row, tip| {
-                                row.child(
-                                    div()
-                                        .id(ElementId::Name(format!("{id}-conflict").into()))
-                                        .flex_none()
-                                        .flex()
-                                        .items_center()
-                                        .tooltip(move |w, cx| {
-                                            irori_ui::tooltip::plain(tip.clone(), w, cx)
-                                        })
-                                        .child(
-                                            Icon::new(IconName::TriangleAlert)
-                                                .xsmall()
-                                                .text_color(c.warning),
-                                        ),
-                                )
-                            })
-                            .when(modified, |row| {
-                                row.child(status_dot(
-                                    format!("{id}-modified"),
-                                    if highlight_on { c.warning } else { c.primary },
-                                    t("settings.optiscaler.pipeline.changed_tip"),
-                                ))
-                            }),
-                    ),
+                    .gap_1()
+                    .when(!narrow, |r| r.w_full().justify_between())
+                    .child(Icon::new(icon).flex_shrink_0())
+                    .when(modified, |r| {
+                        r.child(status_dot(
+                            format!("{id}-modified"),
+                            if highlight_on { c.warning } else { c.primary },
+                            t("settings.optiscaler.pipeline.changed_tip"),
+                        ))
+                    }),
             )
             .child(
                 div()
-                    .pt_1p5()
-                    .text_lg()
+                    .min_w_0()
+                    .when(narrow, |d| d.flex_1())
+                    .text_size(rems(0.8))
                     .font_semibold()
-                    .truncate()
+                    .child(title),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("{id}-value"))
+                    .min_w_0()
+                    .when(!narrow, |d| d.w_full())
+                    .max_w_full()
+                    .whitespace_normal()
+                    .line_clamp(2)
+                    .text_size(rems(0.7))
+                    .text_color(if selected { ink } else { c.muted })
                     .child(value),
             )
-            .child(div().text_xs().text_color(c.muted).truncate().child(detail))
             .into_any_element()
     }
 
@@ -307,83 +261,45 @@ impl OptiscalerPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let lane = self.active_lane?;
-        let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
-        let c = UiColors::of(cx);
-
-        let (title, stack_tag, body) = match lane {
+        let (title, icon, body) = match lane {
             OptiLane::Upscaling => (
-                t("settings.optiscaler.card.upscaling"),
-                Some(if is_nvidia {
-                    t("settings.optiscaler.gpu_driver.nvidia")
-                } else {
-                    t("settings.optiscaler.gpu_driver.mesa_auto")
-                }),
+                t("settings.optiscaler.card.image"),
+                IconName::Image,
                 self.render_upscaling_editor(busy, cx),
             ),
             OptiLane::FrameGen => (
                 t("settings.optiscaler.card.framegen"),
-                None,
+                IconName::Layers,
                 self.render_framegen_editor(busy, cx),
             ),
             OptiLane::Latency => (
                 t("settings.optiscaler.card.low_latency"),
-                Some(if is_nvidia {
-                    t("settings.optiscaler.ll.native_nvapi")
-                } else {
-                    t("settings.optiscaler.ll.via_fakenvapi")
-                }),
+                IconName::Zap,
                 self.render_latency_editor(busy, cx),
             ),
         };
-
-        let lane_mod = self.lane_modified(lane);
-        let highlight_lane = lane_mod
-            && irori_ui::models(cx)
-                .settings
-                .read(cx)
-                .app
-                .ui
-                .highlight_changed_settings;
-        let reset_btn = lane_mod.then(|| {
-            let mut btn = CapsuleBtn::ghost("optiscaler-lane-reset", t("settings.framegen.reset"));
-            btn.size = gpui_kit::component::Size::XSmall;
-            btn.icon = Some(IconName::RotateCcw);
-            btn.disabled = busy;
-            btn.on_click = Some(Box::new(
-                cx.listener(move |this, _, _, cx| this.reset_lane(lane, cx)),
-            ));
-            btn
-        });
-
+        let mut reset = CapsuleBtn::icon_only(
+            "optiscaler-lane-reset",
+            IconName::RotateCcw,
+            t("settings.framegen.reset"),
+        );
+        reset.disabled = busy;
+        let lane_title = title.clone();
+        reset.on_click = Some(Box::new(cx.listener(move |p, _, w, cx| {
+            let changed = p.lane_modified(lane);
+            if changed {
+                p.reset_lane(lane, cx);
+            }
+            graphics_mods::reset_feedback(changed, lane_title.clone(), w, cx);
+        })));
         Some(
-            group_panel(cx)
-                .overflow_hidden()
-                .when(highlight_lane, |d| d.bg(c.warning.opacity(0.06)))
-                .border_color(if highlight_lane {
-                    c.warning.opacity(0.55)
-                } else {
-                    c.primary.opacity(0.45)
-                })
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .border_b_1()
-                        .border_color(c.hairline)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(div().text_sm().font_semibold().child(title))
-                                .when_some(stack_tag, |row, tag| row.child(Pill::neutral(tag))),
-                        )
-                        .children(reset_btn),
+            SectionCard::new()
+                .row(
+                    header(icon, title, UiColors::of(cx).info, cx)
+                        .child(reset)
+                        .into_any_element(),
                 )
-                .child(body)
+                .row(body)
                 .into_any_element(),
         )
     }
@@ -476,6 +392,7 @@ impl OptiscalerPanel {
                         .child(
                             h_flex()
                                 .items_center()
+                                .flex_wrap()
                                 .gap_2()
                                 .child(discard_btn)
                                 .child(apply_btn),

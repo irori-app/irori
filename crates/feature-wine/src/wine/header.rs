@@ -3,16 +3,16 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use irori_ui::components::{CapsuleTab, CapsuleTabs, PillTone};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
 
-use super::ui::circle_halo;
 use super::{NarrowPane, SPLIT_MIN_WIDTH_REM, WineManagerView, WineTab};
 use crate::common::plain_tooltip;
 
@@ -22,7 +22,7 @@ impl WineManagerView {
             return false;
         }
         let width = self.viewport_dims(window).width;
-        width > px(0.) && (width / window.rem_size()) < SPLIT_MIN_WIDTH_REM
+        !self.split_view || width / window.rem_size() < SPLIT_MIN_WIDTH_REM
     }
 
     fn select_narrow_pane(
@@ -67,6 +67,45 @@ impl WineManagerView {
             return;
         }
         self.select_tab(self.active_tab.stepped(delta), window, cx);
+    }
+
+    pub(super) fn build_actions(&self, window: &Window, cx: &Context<Self>) -> gpui_kit::Div {
+        let width = self.viewport_dims(window).width / window.rem_size();
+        let refreshing = self.refreshing_kind.is_some();
+        let split = self.active_tab == WineTab::Builds
+            && self.selected_source.is_some()
+            && width >= SPLIT_MIN_WIDTH_REM;
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .when(split, |r| {
+                r.child(
+                    Button::new("wine-split")
+                        .debug_selector(|| "wine-split".into())
+                        .outline()
+                        .icon(if self.split_view {
+                            IconName::PanelLeftClose
+                        } else {
+                            IconName::PanelLeftOpen
+                        })
+                        .label(t("manage.wine.split"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.split_view = !this.split_view;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                Button::new("refresh-wine")
+                    .debug_selector(|| "refresh-wine".into())
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .label(t("manage.wine.refresh"))
+                    .loading(refreshing)
+                    .disabled(refreshing)
+                    .on_click(cx.listener(|this, _, w, cx| this.refresh(w, cx))),
+            )
     }
 
     pub(super) fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -171,9 +210,8 @@ impl WineManagerView {
         } else {
             t("manage.wine.title")
         };
-        let refresh_tip = t("manage.wine.refresh");
-        let refreshing = self.refreshing_kind.is_some();
-
+        let top_strip = self.active_tab == WineTab::Builds
+            && (!self.is_narrow_builds(window) || self.narrow_pane == NarrowPane::Installed);
         div()
             .id("wine-header")
             .debug_selector(|| "wine-header".into())
@@ -184,44 +222,17 @@ impl WineManagerView {
             .border_b_1()
             .border_color(c.hairline)
             .child(
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
+                gpui_kit::component::v_flex()
+                    .gap_3()
                     .child(
                         h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2p5()
                             .items_center()
-                            .child(circle_halo(
-                                IconName::Wine,
-                                Some(PillTone::Primary),
-                                rems(1.9),
-                                cx,
-                            ))
-                            .child(div().text_2xl().font_bold().truncate().child(title)),
-                    )
-                    .child(
-                        h_flex()
+                            .justify_between()
                             .gap_2()
-                            .flex_shrink_0()
-                            .items_center()
-                            .child(switcher)
-                            .child(
-                                Button::new("refresh-wine")
-                                    .ghost()
-                                    .rounded_full()
-                                    .icon(IconName::RefreshCw)
-                                    .tooltip(refresh_tip.clone())
-                                    .accessibility_label(refresh_tip)
-                                    .loading(refreshing)
-                                    .disabled(refreshing)
-                                    .on_click(cx.listener(|this, _, w, cx| this.refresh(w, cx))),
-                            ),
-                    ),
+                            .child(div().text_2xl().font_bold().child(title))
+                            .when(!top_strip, |r| r.child(self.build_actions(window, cx))),
+                    )
+                    .child(h_flex().w_full().child(switcher)),
             )
             .into_any_element()
     }

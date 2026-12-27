@@ -391,3 +391,37 @@ fn pinned_presets_dedup_unpin_and_reject_non_presets() {
     assert!(!views.is_preset_pinned(&TabKey::Installed));
     assert_eq!(views.pinned_presets, vec![TabKey::All]);
 }
+
+#[test]
+fn library_look_reads_only_the_active_tab_and_preserves_fallbacks() {
+    let mut model = ViewsModel {
+        views: SavedViews::default(),
+        _save: None,
+    };
+    model
+        .views
+        .update_prefs(&TabKey::All, |p| p.layout = Some(LibraryLayout::Focus));
+    model.views.update_prefs(&TabKey::Installed, |p| {
+        p.cover_shape = Some(CoverShape::Square)
+    });
+    let all = crate::chips::PresetChip::All.filter();
+    let installed = crate::chips::PresetChip::Installed.filter();
+    let custom = ViewFilter {
+        store: StoreFilter::Store(Runner::Gog),
+        ..Default::default()
+    };
+    assert_eq!(model.views.active_tab, None);
+    assert_eq!(
+        model.look_for_filter(&all, &[]).layout,
+        Some(LibraryLayout::Focus)
+    );
+    assert_eq!(model.look_for_filter(&all, &[]).shape, None);
+    model.views.set_active_tab(Some(TabKey::Installed));
+    assert_eq!(model.look_for_filter(&installed, &[]).layout, None);
+    assert_eq!(
+        model.look_for_filter(&installed, &[]).shape,
+        Some(CoverShape::Square)
+    );
+    model.views.set_active_tab(None);
+    assert_eq!(model.look_for_filter(&custom, &[]), Default::default());
+}

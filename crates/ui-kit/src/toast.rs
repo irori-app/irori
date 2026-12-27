@@ -6,16 +6,17 @@
 //! with a circular semantic icon halo, top specular rim, crisp typography, and
 //! capsule action buttons.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Context, ElementId, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, px, rems,
+    App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Window, div, px, rems,
 };
 
 use crate::reduce_transparency;
@@ -69,6 +70,7 @@ pub struct Toast {
     title: Option<SharedString>,
     message: Option<SharedString>,
     autohide: Option<bool>,
+    details: Option<(SharedString, SharedString)>,
     actions: Vec<ActionBuilder>,
     configure: Vec<Box<dyn FnOnce(Notification) -> Notification>>,
 }
@@ -80,6 +82,7 @@ impl Toast {
             title: None,
             message: Some(message.into()),
             autohide: None,
+            details: None,
             actions: Vec::new(),
             configure: Vec::new(),
         }
@@ -165,10 +168,20 @@ impl Toast {
         self
     }
 
+    /// Optional disclosure inside the notification, without closing its actions.
+    pub fn details(mut self, label: SharedString, text: Option<String>) -> Self {
+        self.details = text
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| (label, v.into()));
+        self
+    }
+
     /// Materialize the styled [`Notification`] ready for `window.push_notification`.
-    pub fn build(self, cx: &App) -> Notification {
+    pub fn build(self, _cx: &App) -> Notification {
         let tone = self.tone;
-        let has_action = !self.actions.is_empty();
+        let has_action = !self.actions.is_empty() || self.details.is_some();
+        let expanded = Rc::new(Cell::new(false));
+        let details = self.details;
         let autohide = self.autohide.unwrap_or(!has_action);
         let (heading, body) = match (self.title, self.message) {
             (Some(title), Some(msg)) if !msg.trim().is_empty() => (title, Some(msg)),
@@ -178,41 +191,66 @@ impl Toast {
         };
         let stacked = body.is_some() || has_action;
 
-        let theme = cx.theme();
-        let dark = theme.mode.is_dark();
-        let solid = reduce_transparency(cx);
-        let bg = if solid {
-            theme.popover
-        } else {
-            theme.popover.opacity(if dark { 0.96 } else { 0.98 })
-        };
-        let tone_color = tone.color(cx);
-        let border = tone_color.opacity(tone.border_alpha(dark));
         let action_builders = self.actions;
 
+        // Resolve surface background, border, and text colors lazily inside
+        // `.content(...)` so toasts queued during startup (before Dark theme is
+        // applied) never freeze light-theme popover backgrounds.
         let mut note = Notification::new()
             .autohide(autohide)
             .p_0()
             .gap_0()
             .rounded(rems(0.9))
-            .bg(bg)
-            .border_1()
-            .border_color(border)
+            .bg(gpui_kit::transparent_black())
+            .border_0()
             .content(move |note, window, cx| {
                 let theme = cx.theme();
+                let dark = theme.mode.is_dark();
+                let solid = reduce_transparency(cx);
+                let bg = if solid {
+                    theme.popover
+                } else {
+                    theme.popover.opacity(if dark { 0.96 } else { 0.98 })
+                };
                 let fg = theme.popover_foreground;
                 let muted = theme.muted_foreground;
                 let live_tone = tone.color(cx);
+                let border = live_tone.opacity(tone.border_alpha(dark));
                 let specular = specular_color(cx);
-                let action_btns: Vec<_> = action_builders
+                let mut action_btns: Vec<_> = action_builders
                     .iter()
                     .map(|f| f(note, window, cx).rounded_full())
                     .collect();
 
+                if let Some((label, _)) = &details {
+                    let open = expanded.clone();
+                    action_btns.push(
+                        Button::new("notice-details")
+                            .small()
+                            .ghost()
+                            .rounded_full()
+                            .icon(if open.get() {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .label(label.clone())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                open.set(!open.get());
+                                cx.notify();
+                            })),
+                    );
+                }
                 h_flex()
+                    .debug_selector(|| "toast-surface".into())
                     .relative()
                     .overflow_hidden()
                     .w_full()
+                    .rounded(rems(0.9))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
                     .when(stacked, |row| row.items_start().py_3().px_3p5())
                     .when(!stacked, |row| row.items_center().py_2p5().px_3p5())
                     .gap_2p5()
@@ -225,12 +263,12 @@ impl Toast {
                             .h(px(1.))
                             .bg(specular),
                     )
-                    .child(icon_halo(tone.icon(), live_tone, rems(1.7), cx))
+                    .child(icon_halo(tone.icon(), live_tone, rems(1.95), cx))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
                                     .pr_5()
@@ -249,6 +287,22 @@ impl Toast {
                                         .child(msg),
                                 )
                             })
+                            .when_some(
+                                details.as_ref().filter(|_| expanded.get()),
+                                |col, (_, text)| {
+                                    col.child(
+                                        div()
+                                            .mt_2()
+                                            .p_2()
+                                            .rounded_lg()
+                                            .bg(live_tone.opacity(0.08))
+                                            .text_sm()
+                                            .text_color(fg)
+                                            .whitespace_normal()
+                                            .child(text.clone()),
+                                    )
+                                },
+                            )
                             .when(!action_btns.is_empty(), |col| {
                                 col.child(
                                     h_flex()
@@ -316,5 +370,67 @@ mod tests {
         cx.read(|cx| {
             let _note = toast.build(cx);
         });
+    }
+
+    #[gpui_kit::test]
+    fn toast_built_before_dark_theme_does_not_freeze_light_background(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::component::{Root, Theme, ThemeMode, WindowExt as _};
+        use gpui_kit::{
+            AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds,
+            WindowOptions, div, px, size,
+        };
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        cx.update(gpui_kit::init);
+        cx.update(|cx| Theme::change(ThemeMode::Light, None, cx));
+
+        // Build and push toast while still in Light theme (simulating startup before dark theme applies).
+        let (handle, _) = cx.update(|cx| {
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(960.), px(600.)),
+                    cx,
+                ))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                let body = cx.new(|_| Blank);
+                cx.new(|cx| Root::new(body, w, cx))
+            })
+            .expect("open toast test window")
+        });
+
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            let mut note = Toast::warning("Dev extensions are disabled in safe mode.").build(cx);
+            let outer_bg = gpui_kit::Styled::style(&mut note).background.clone();
+            assert_eq!(
+                outer_bg,
+                Some(gpui_kit::Fill::Color(gpui_kit::transparent_black().into())),
+                "outer Notification style must not eagerly freeze light-theme popover background"
+            );
+            w.push_notification(note, cx);
+            Theme::change(ThemeMode::Dark, Some(w), cx);
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("toast-surface").is_some(),
+            "lazy-themed toast surface should render after switching to Dark theme"
+        );
     }
 }

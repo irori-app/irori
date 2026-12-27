@@ -3,11 +3,8 @@
 //! `Hidden` row, and global popover `Reset` footer.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -20,7 +17,7 @@ use irori_ui::theme::UiColors;
 use super::FilterModel;
 use super::widgets::{active_accent, filter_chip_with_leading};
 use crate::filter::{Grouping, HiddenMode, InstallFilter, ViewFilter};
-use crate::view::look::{Segment, UnderlineTab, segmented_bar, underline_tab};
+use crate::view::look::{Segment, segmented_bar};
 
 /// Active tab inside the Filters & Sort popover.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -30,8 +27,7 @@ pub(super) enum FiltersTab {
     Organize,
 }
 
-/// Editorial underlined tab strip (`Filters` | `Sort & Group`) matching the
-/// View popover's tab language.
+/// Keep the filter count and grouping indicator visible on both tabs.
 pub(super) fn render_tabs(
     active: FiltersTab,
     active_filters: usize,
@@ -58,12 +54,8 @@ pub(super) fn render_tabs(
         ),
     ];
 
-    h_flex()
-        .w_full()
-        .gap_1()
-        .border_b_1()
-        .border_color(c.hairline)
-        .children(tabs.into_iter().map(|(tab, id, icon, label)| {
+    segmented_bar(
+        tabs.into_iter().map(|(tab, id, icon, label)| {
             let on_select = on_select.clone();
             let mono = mono.clone();
             let trailing = if tab == FiltersTab::Filters && active_filters > 0 {
@@ -93,20 +85,12 @@ pub(super) fn render_tabs(
             } else {
                 None
             };
-            underline_tab(
-                UnderlineTab {
-                    id,
-                    icon,
-                    icon_color: None,
-                    label,
-                    selected: active == tab,
-                    trailing,
-                },
-                move |cx| on_select(tab, cx),
-                cx,
-            )
-        }))
-        .into_any_element()
+            Segment::new(id, label, active == tab, move |cx| on_select(tab, cx))
+                .with_plain_icon(Some(icon))
+                .with_trailing(trailing)
+        }),
+        cx,
+    )
 }
 
 /// Top block: equal-thirds `Install state` rail (`All` · `Installed` · `Not
@@ -365,6 +349,7 @@ pub(super) fn render_footer(
     };
 
     let model = model.clone();
+    let summary = status_text.clone();
     h_flex()
         .items_center()
         .justify_between()
@@ -379,30 +364,31 @@ pub(super) fn render_footer(
                 .truncate()
                 .text_xs()
                 .text_color(muted)
+                .id("filter-summary")
+                .tooltip(move |w, cx| Tooltip::new(summary.clone()).build(w, cx))
                 .child(status_text),
         )
-        .child(
-            Button::new("filter-reset")
-                .debug_selector(|| "filter-reset".into())
-                .small()
-                .outline()
-                .rounded_full()
-                .icon(IconName::RotateCcw)
-                .label(t("library.filters.reset_short"))
-                .tooltip(t("library.filters.reset_all"))
-                .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    model.update(cx, |m, cx| {
-                        m.update(
-                            |f| {
-                                f.reset_filters();
-                                f.reset_organize();
-                            },
-                            cx,
-                        );
-                    });
-                    on_reset(cx);
-                }),
-        )
+        .child(irori_ui::components::CapsuleBtn {
+            debug_id: Some("filter-reset".into()),
+            icon: Some(IconName::RotateCcw),
+            tooltip: Some(t("library.filters.reset_all")),
+            disabled,
+            on_click: Some(Box::new(move |_, _, cx| {
+                model.update(cx, |m, cx| {
+                    m.update(
+                        |f| {
+                            f.reset_filters();
+                            f.reset_organize();
+                        },
+                        cx,
+                    );
+                });
+                on_reset(cx);
+            })),
+            ..irori_ui::components::CapsuleBtn::outline(
+                "filter-reset",
+                t("library.filters.reset_short"),
+            )
+        })
         .into_any_element()
 }

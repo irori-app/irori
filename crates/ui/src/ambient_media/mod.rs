@@ -456,16 +456,11 @@ impl AmbientMediaController {
             let resolve = run_infallible(cx, async move {
                 let probe = b.probe_local_media(path.clone()).await;
                 let track = if probe.is_dir {
-                    let files = b.list_audio_folder(path).await;
-                    main_track
-                        .as_deref()
-                        .and_then(|want| {
-                            files
-                                .iter()
-                                .find(|p| p.file_name().and_then(|n| n.to_str()) == Some(want))
-                                .cloned()
-                        })
-                        .or_else(|| files.into_iter().next())
+                    let mut queue = FolderQueue::new(b.list_audio_folder(path).await);
+                    match main_track {
+                        Some(name) => queue.start_with_main_track(&name),
+                        None => queue.next_track(),
+                    }
                 } else if probe.exists {
                     Some(path)
                 } else {
@@ -672,7 +667,7 @@ impl AmbientMediaController {
                     can_skip: self
                         .folder_queues
                         .get(&path)
-                        .is_some_and(|q| q.tracks.len() >= 2),
+                        .is_some_and(|q| q.tracks().len() >= 2),
                     kind: src.kind(),
                 });
             } else {
@@ -693,7 +688,6 @@ impl AmbientMediaController {
         };
         let key = source.key();
         let kind = source.kind();
-        let is_theme = matches!(kind, MusicSourceKind::Theme(_));
         if let Some(bgm) = &self.bgm
             && bgm.source_key == key
             && bgm.source_path == path
@@ -705,43 +699,7 @@ impl AmbientMediaController {
         if self.bgm_pending_key.as_deref() == Some(key.as_str()) {
             return;
         }
-        let fresh_arrival = self.last_active_source_key.as_deref() != Some(key.as_str());
-        self.last_active_source_key = Some(key.clone());
-        let main_track = match &kind {
-            MusicSourceKind::Theme(id) if fresh_arrival => models(cx)
-                .library
-                .read(cx)
-                .preview_audio_main_track(id)
-                .map(str::to_owned),
-            _ => None,
-        };
-        let allow_resume = main_track.is_none();
-        if !allow_resume {
-            self.saved_positions.remove(&key);
-        }
-        self.bgm_failures = 0;
-        self.stop_bgm(true);
-        self.bgm_pending_key = Some(key.clone());
-        let settle = Duration::from_millis(if is_theme { 120 } else { BGM_SETTLE_MS });
-        self.bgm_settle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(settle).await;
-            this.update(cx, |this, cx| {
-                this.bgm_pending_key = None;
-                this.spawn_bgm(
-                    bgm::BgmSpawn {
-                        source_key: key,
-                        source_path: path,
-                        label,
-                        kind,
-                        allow_resume,
-                        main_track,
-                    },
-                    cx,
-                );
-            })
-            .ok();
-        }));
-        cx.notify();
+        self.schedule_bgm(key, path, label, kind, cx);
     }
 }
 

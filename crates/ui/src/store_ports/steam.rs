@@ -14,33 +14,24 @@ use irori_core::{
 };
 use irori_runtime::aurelia::LocatedAurelia;
 
-/// Official Steam store web sign-in page.
 pub const STEAM_LOGIN_URL: &str = "https://store.steampowered.com/login/";
-
-/// Official page where users register or view their personal Steam Web API key.
 pub const STEAM_API_KEY_URL: &str = "https://steamcommunity.com/dev/apikey";
-
-/// Official Steam privacy settings page (Game Details must be Public for API keys).
 pub const STEAM_PRIVACY_URL: &str = "https://steamcommunity.com/my/edit/settings";
-
 const MIN_STEAMID64: u64 = 76_561_197_960_265_728;
 const FRIENDS_MAX_AGE: Duration = Duration::from_secs(60);
 
-/// Parse a user-entered `SteamID64` or Steam numeric profile URL.
 pub fn parse_steamid_input(raw: &str) -> Result<u64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         bail!("Enter your 17-digit SteamID64.");
     }
-    let candidate = if let Some(rest) = trimmed
+    let candidate = trimmed
         .strip_prefix("https://steamcommunity.com/profiles/")
         .or_else(|| trimmed.strip_prefix("http://steamcommunity.com/profiles/"))
         .or_else(|| trimmed.strip_prefix("steamcommunity.com/profiles/"))
-    {
-        rest.split(['/', '?', '#']).next().unwrap_or("")
-    } else {
-        trimmed
-    };
+        .map_or(trimmed, |rest| {
+            rest.split(['/', '?', '#']).next().unwrap_or("")
+        });
     let Ok(id) = candidate.parse::<u64>() else {
         bail!("Enter a 17-digit SteamID64 (or a steamcommunity.com/profiles/... link).");
     };
@@ -50,7 +41,6 @@ pub fn parse_steamid_input(raw: &str) -> Result<u64> {
     Ok(id)
 }
 
-/// Trim and validate a 32-character hexadecimal Steam Web API key.
 pub fn validate_api_key(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.len() != 32 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -61,33 +51,40 @@ pub fn validate_api_key(raw: &str) -> Result<String> {
 
 /// Infer a human-readable Wine build name from a macOS `bin/wine` path.
 pub fn runtime_display_name(bin: &Path) -> Option<String> {
+    const SKIP: &[&str] = &[
+        "bin",
+        "wine",
+        "resources",
+        "contents",
+        "sharedsupport",
+        "crossover",
+        "wswine.bundle",
+        "usr",
+        "local",
+        "opt",
+        "homebrew",
+        "applications",
+        "tools",
+    ];
     for ancestor in bin.parent()?.ancestors().take(6) {
         let name = ancestor.file_name()?.to_string_lossy();
         let trimmed = name.strip_suffix(".app").unwrap_or(&name);
-        if trimmed.is_empty() {
-            continue;
+        if !trimmed.is_empty() && !SKIP.contains(&trimmed.to_ascii_lowercase().as_str()) {
+            return Some(trimmed.to_string());
         }
-        if matches!(
-            trimmed.to_ascii_lowercase().as_str(),
-            "bin"
-                | "wine"
-                | "resources"
-                | "contents"
-                | "sharedsupport"
-                | "crossover"
-                | "wswine.bundle"
-                | "usr"
-                | "local"
-                | "opt"
-                | "homebrew"
-                | "applications"
-                | "tools"
-        ) {
-            continue;
-        }
-        return Some(trimmed.to_string());
     }
     None
+}
+
+/// Steam Guide/Home button focus and global in-game overlay state across all
+/// local Steam accounts (`userdata/*/config/localconfig.vdf`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamGuideOverlayState {
+    pub available: bool,
+    pub accounts: usize,
+    pub disabled: bool,
+    pub steam_running: bool,
+    pub can_close_steam: bool,
 }
 
 /// Launch options snapshot read from Steam's `localconfig.vdf`.
@@ -330,10 +327,30 @@ impl DetectedBottle {
 
 /// Capability trait exposing Steam operations to feature UI crates without
 /// depending on `irori-steam`.
+#[derive(Debug, Clone, Default)]
+pub struct CompatTools {
+    pub installed: Vec<(String, String)>,
+    pub current: Option<String>,
+    pub running: bool,
+    pub can_close: bool,
+}
+
 #[irori_core::async_trait]
 pub trait SteamPort: Send + Sync {
+    async fn compat_tools(&self, _app: &str) -> Result<CompatTools> {
+        bail!("Steam compatibility tools unavailable")
+    }
+    async fn set_compat_tool(&self, _app: &str, _tool: Option<&str>) -> Result<()> {
+        bail!("Steam compatibility tools unavailable")
+    }
     async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState>;
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()>;
+    async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
+        Ok(SteamGuideOverlayState::default())
+    }
+    async fn set_guide_overlay_disabled(&self, _disabled: bool) -> Result<usize> {
+        bail!("Steam Guide and overlay settings unavailable")
+    }
     async fn close_steam(&self) -> Result<()>;
 
     fn has_account(&self) -> bool;

@@ -4,13 +4,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_core::{GameId, Runner};
 use irori_ui::art::art_store;
@@ -26,11 +25,12 @@ use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate, web_url};
 
 use crate::common::{
-    cap_btn, cap_btn_xs, heading_xs, info_tip, muted_sm, muted_xs, segmented_pill, segmented_track,
+    cap_btn, cap_btn_xs, heading_xs, info_tip, muted_sm, muted_xs, scrim_overlay,
+    tonal_pill_surface,
 };
 
 use super::actions::{badge_pill, inline_fav_button, is_recomp_favorite, neutral_pill};
-use super::cards::cover_box;
+use super::cards::render_art_or_monogram;
 use super::folders::open_recomp_folders_dialog;
 use super::query::{
     build_facts_line, clean_why, collect_feature_chips, entry_rating, format_downloads,
@@ -77,7 +77,7 @@ pub(crate) fn open_detail_dialog(
     let (view_body, view_footer) = (view.clone(), view);
     let spec = ModalShellSpec {
         scroll: Some(("recomp-detail-scroll".into(), 42.0)),
-        ..ModalShellSpec::new(title, 46.0)
+        ..ModalShellSpec::new(title, 52.0)
     };
     open_modal_shell(
         spec,
@@ -138,7 +138,7 @@ impl RecompDetailDialog {
         let (desc, desc_truncated) = match raw_desc {
             Some(text) if self.expanded_desc => (Some(SharedString::from(text.to_owned())), true),
             Some(text) => {
-                let (short, cut) = truncate_ellipsis(text, 240);
+                let (short, cut) = truncate_ellipsis(text, 175);
                 (Some(SharedString::from(short)), cut)
             }
             None => (None, false),
@@ -151,7 +151,7 @@ impl RecompDetailDialog {
                     .and_then(|a| a.summary.as_deref())
                     .map(str::trim)
                     .filter(|s| !s.is_empty() && raw_desc != Some(*s))
-                    .map(|s| SharedString::from(truncate_ellipsis(s, 210).0))
+                    .map(|s| SharedString::from(truncate_ellipsis(s, 135).0))
             })
             .flatten();
 
@@ -214,23 +214,70 @@ impl RecompDetailDialog {
             .filter(|s| !s.is_empty() && raw_desc != Some(*s))
             .map(|adds| t_args("manage.recomps.detail.highlights", &[("adds", adds)]));
 
-        h_flex()
-            .gap_4()
-            .items_start()
-            .child(cover_box(
-                entry,
-                rems(8.),
-                rems(10.5),
-                true,
-                cx.theme().radius_lg,
-                window,
-                cx,
-            ))
+        let art = entry
+            .hero
+            .as_deref()
+            .or(entry.cover.as_deref())
+            .or(entry.icon.as_deref());
+        let banner = div()
+            .relative()
+            .w_full()
+            .rounded(rems(0.85))
+            .overflow_hidden()
+            .bg(c.secondary)
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui_kit::relative(0.6))
+                    .child(render_art_or_monogram(
+                        art,
+                        &entry.name,
+                        rems(30.),
+                        720,
+                        true,
+                        window,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui_kit::relative(0.60))
+                    .bg(c.secondary.opacity(0.94)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui_kit::relative(0.40))
+                    .child(scrim_overlay(
+                        90.,
+                        c.secondary.opacity(0.94),
+                        c.secondary.opacity(0.05),
+                        1.,
+                    )),
+            )
             .child(
                 v_flex()
-                    .flex_1()
-                    .min_w_0()
+                    .relative()
+                    .w(gpui_kit::relative(0.60))
+                    .p_3()
                     .gap_2()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_semibold()
+                            .text_color(c.fg)
+                            .child(entry.name.clone()),
+                    )
                     .child(
                         h_flex()
                             .flex_wrap()
@@ -238,36 +285,39 @@ impl RecompDetailDialog {
                             .gap_1p5()
                             .children(meta_pills),
                     )
-                    .when_some(facts_line, |col, facts| col.child(muted_xs(facts, cx)))
-                    .when_some(adds_line, |col, adds| {
-                        col.child(div().text_xs().font_medium().text_color(c.fg).child(adds))
-                    })
-                    .when_some(desc, |col, text| {
-                        col.child(v_flex().gap_1().child(muted_sm(text, cx)).when(
-                            desc_truncated,
-                            |inner| {
-                                let label = if self.expanded_desc {
-                                    t("manage.recomps.detail.show_less")
-                                } else {
-                                    t("manage.recomps.detail.show_more")
-                                };
-                                inner.child(h_flex().child(cap_btn_xs(
-                                    "recomp-detail-toggle-desc",
-                                    CapsuleBtnVariant::Ghost,
-                                    None,
-                                    label,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.expanded_desc = !this.expanded_desc;
-                                        cx.notify();
-                                    }),
-                                )))
-                            },
-                        ))
-                    })
-                    .when_some(game_summary, |col, summary| {
-                        col.child(muted_xs(summary, cx))
-                    }),
-            )
+                    .when_some(facts_line, |col, facts| col.child(muted_xs(facts, cx))),
+            );
+        v_flex()
+            .gap_2()
+            .child(banner)
+            .when_some(adds_line, |col, adds| {
+                col.child(div().text_xs().font_medium().text_color(c.fg).child(adds))
+            })
+            .when_some(desc, |col, text| {
+                col.child(v_flex().gap_1().child(muted_sm(text, cx)).when(
+                    desc_truncated,
+                    |inner| {
+                        let label = if self.expanded_desc {
+                            t("manage.recomps.detail.show_less")
+                        } else {
+                            t("manage.recomps.detail.show_more")
+                        };
+                        inner.child(h_flex().child(cap_btn_xs(
+                            "recomp-detail-toggle-desc",
+                            CapsuleBtnVariant::Ghost,
+                            None,
+                            label,
+                            cx.listener(|this, _, _, cx| {
+                                this.expanded_desc = !this.expanded_desc;
+                                cx.notify();
+                            }),
+                        )))
+                    },
+                ))
+            })
+            .when_some(game_summary, |col, summary| {
+                col.child(muted_xs(summary, cx))
+            })
             .into_any_element()
     }
 
@@ -308,36 +358,77 @@ impl RecompDetailDialog {
                             row.child(info_tip("recomp-detail-variant-note", note, cx))
                         }),
                 )
-                .child(segmented_track(cx).flex_wrap().children(
+                .child(h_flex().w_full().gap_2().flex_wrap().children(
                     self.all_variants().into_iter().enumerate().map(|(ix, v)| {
                         let var_installed = is_recomp_installed(&v.id, cx);
-                        let label = match (ix == 0, v.stars.filter(|&s| s > 0)) {
-                            (true, Some(s)) => t_args(
-                                "manage.recomps.detail.variant_rec_stars",
-                                &[("name", &v.name), ("stars", &format_stars(s))],
-                            ),
-                            (true, None) => {
-                                t_args("manage.recomps.detail.variant_rec", &[("name", &v.name)])
-                            }
-                            (false, Some(s)) => {
-                                SharedString::from(format!("{} ({})", v.name, format_stars(s)))
-                            }
-                            (false, None) => SharedString::from(v.name.clone()),
-                        };
-                        segmented_pill(
+                        let stats = v
+                            .version
+                            .as_deref()
+                            .or(v.tag.as_deref())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_owned)
+                            .into_iter()
+                            .chain(v.stars.filter(|&s| s > 0).map(format_stars))
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        tonal_pill_surface(
                             ElementId::Name(format!("recomp-var-{ix}").into()),
                             ix == self.selected_ix,
                             c.primary,
                             cx,
                         )
+                        .debug_selector(move || format!("recomp-var-{ix}"))
+                        .flex_1()
+                        .min_w(rems(19.))
+                        .rounded(rems(0.75))
+                        .py_3()
+                        .px_3()
+                        .justify_start()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .size(rems(0.85))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if ix == self.selected_ix {
+                                    c.primary
+                                } else {
+                                    c.muted
+                                })
+                                .when(ix == self.selected_ix, |d| d.bg(c.primary)),
+                        )
                         .when(var_installed, |pill| {
                             pill.child(Icon::new(IconName::Check).xsmall().text_color(c.success))
                         })
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .font_semibold()
+                                        .text_color(c.fg)
+                                        .truncate()
+                                        .child(v.name.clone()),
+                                )
+                                .when(!stats.is_empty(), |col| {
+                                    col.child(muted_xs(stats, cx).truncate())
+                                }),
+                        )
+                        .when(ix == 0, |row| {
+                            row.child(badge_pill(
+                                c.primary,
+                                None,
+                                t("manage.recomps.detail.recommended"),
+                                cx,
+                            ))
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| {
                             this.selected_ix = ix;
                             this.expanded_desc = false;
                             this.expanded_features = false;
+                            w.refresh();
                             cx.notify();
                         }))
                     }),
@@ -468,6 +559,7 @@ impl RecompDetailDialog {
         let req_title_fg = legible(req_tone, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
         surface_inset(cx)
+            .rounded(rems(0.8))
             .px_3()
             .py_2p5()
             .child(
@@ -543,6 +635,15 @@ impl RecompDetailDialog {
                 )
                 .into_any_element(),
             );
+        }
+        if entry.soon && !installed {
+            actions.push(badge_pill(
+                UiColors::of(cx).warning,
+                Some(IconName::Clock),
+                t("manage.recomps.badge.coming_soon"),
+                cx,
+            ));
+            return modal_footer(None, actions, cx);
         }
         if let Some(dir) = install_dir {
             actions.push(
@@ -629,12 +730,14 @@ impl Render for RecompDetailDialog {
         v_flex()
             .image_cache(self.images.clone())
             .w_full()
-            .gap_4()
+            .gap_3()
             .pb_1()
             .pr_2()
             .child(self.render_hero_header(&entry, window, cx))
             .children(self.render_variants_section(&entry, cx))
             .children(self.render_features_section(&entry, cx))
-            .child(self.render_requirement_strip(&entry, installed, cx))
+            .when(!entry.soon || installed, |col| {
+                col.child(self.render_requirement_strip(&entry, installed, cx))
+            })
     }
 }

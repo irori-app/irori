@@ -57,7 +57,18 @@ pub(super) fn hltb_phase(h: &HowLongToBeat, played_hours: f32) -> Option<HltbPha
 /// Short mono progress readout for the HLTB card header pill (e.g. `"1.5 h / 5 h · 30%"`).
 pub(super) fn hltb_status_text(h: &HowLongToBeat, played_hours: f32) -> Option<SharedString> {
     let phase = hltb_phase(h, played_hours)?;
+    if h.completionist.is_none() && matches!(phase, HltbPhase::Exceeded { .. })
+        || (h.main.is_none() || h.main_extra.is_none())
+            && matches!(phase, HltbPhase::InProgress { milestone: 1.., .. })
+    {
+        return Some(crate::i18n::format_playtime(
+            (played_hours * 60.).round() as u64
+        ));
+    }
     let fmt_h = |hrs: f32| -> String {
+        if hrs < 1. {
+            return crate::i18n::format_playtime((hrs * 60.).round() as u64).to_string();
+        }
         if hrs >= 10.0 || (hrs - hrs.round()).abs() < 0.05 {
             format!("{} h", hrs.round() as u32)
         } else {
@@ -187,6 +198,7 @@ pub(super) fn hltb_kpi_body(
     let active_bg = theme.list_active;
     let active_border = theme.primary.opacity(0.55);
 
+    let compact_pair = values.iter().filter(|v| **v > 0.).count() < 3;
     let milestones: Vec<AnyElement> = labels
         .iter()
         .enumerate()
@@ -230,7 +242,7 @@ pub(super) fn hltb_kpi_body(
                         .font_bold()
                         .font_family(mono.clone()),
                 );
-            if wide {
+            if wide || compact_pair {
                 pill = pill.child(trunc_xs(t(key), muted).text_size(rems(0.66)));
             }
             pill.into_any_element()
@@ -260,6 +272,15 @@ pub(super) fn hltb_kpi_body(
 mod tests {
     use super::*;
 
+    #[test]
+    fn partial_estimate_is_not_completion() {
+        crate::i18n::register();
+        let mut h = sample_hltb();
+        h.main = Some(15.);
+        h.main_extra = Some(25.);
+        h.completionist = None;
+        assert_eq!(hltb_status_text(&h, 26.).unwrap().as_ref(), "26 h");
+    }
     fn sample_hltb() -> HowLongToBeat {
         HowLongToBeat {
             main: Some(5.0),

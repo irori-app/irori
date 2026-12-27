@@ -36,19 +36,15 @@ pub(super) fn pipeline_items(
     settings: &VkBasaltSettings,
     available_fx: &[String],
 ) -> Vec<PipelineItem> {
-    let mut chain: Vec<PipelineItem> = [
-        ("smaa", settings.smaa),
-        ("fxaa", settings.fxaa),
-        ("cas", settings.cas),
-        ("dls", settings.dls),
-    ]
-    .into_iter()
-    .filter(|&(_, v)| v > 0)
-    .map(|(name, _)| PipelineItem {
-        name: name.into(),
-        builtin: true,
-    })
-    .collect();
+    let mut chain: Vec<PipelineItem> = settings
+        .ordered_builtins()
+        .into_iter()
+        .filter(|&(_, v)| v > 0)
+        .map(|(name, _)| PipelineItem {
+            name: name.into(),
+            builtin: true,
+        })
+        .collect();
     for name in &settings.effects {
         let trimmed = name.trim();
         if available_fx.iter().any(|fx| fx == trimmed)
@@ -66,7 +62,6 @@ pub(super) fn pipeline_items(
 impl VkBasaltPanel {
     fn render_pipeline_strip(
         &self,
-        settings: &VkBasaltSettings,
         pipeline: &[PipelineItem],
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -75,7 +70,6 @@ impl VkBasaltPanel {
         }
         let c = UiColors::of(cx);
         let mono = cx.theme().mono_font_family.clone();
-        let fx_len = settings.effects.len();
 
         let mut row = tonal_strip(cx)
             .justify_start()
@@ -110,28 +104,33 @@ impl VkBasaltPanel {
                 row = row.child(Pill::neutral(item.name.clone().into()).mono());
                 continue;
             }
-            let pos = settings.effects.iter().position(|e| e == &item.name);
-            let mv = |id: String, label: &'static str, delta: isize, cx: &mut Context<Self>| {
+            let mv = |id: String,
+                      label: &'static str,
+                      peer: &PipelineItem,
+                      cx: &mut Context<Self>| {
                 let name = item.name.clone();
+                let other = peer.name.clone();
                 dyn_btn(id, CapsuleBtnVariant::Ghost, label)
                     .xs()
-                    .on_click_fn(
-                        cx.listener(move |this, _, _, cx| this.move_effect(&name, delta, cx)),
-                    )
+                    .on_click_fn(cx.listener(move |this, _, _, cx| {
+                        this.update_settings(cx, |s| swap_effects(&mut s.effects, &name, &other));
+                    }))
             };
-            let up = pos
-                .is_some_and(|p| p > 0)
-                .then(|| mv(format!("vkb-fx-up-{ix}"), "←", -1, cx));
-            let down = pos
-                .is_some_and(|p| p + 1 < fx_len)
-                .then(|| mv(format!("vkb-fx-down-{ix}"), "→", 1, cx));
+            let up = ix
+                .checked_sub(1)
+                .and_then(|i| pipeline.get(i))
+                .filter(|p| !p.builtin)
+                .map(|peer| mv(format!("vkb-fx-up-{ix}"), "←", peer, cx));
+            let down = pipeline
+                .get(ix + 1)
+                .map(|peer| mv(format!("vkb-fx-down-{ix}"), "→", peer, cx));
             let rm_name = item.name.clone();
             let rm = CapsuleBtn::new(dyn_id(format!("vkb-fx-rm-{ix}")), CapsuleBtnVariant::Ghost)
                 .xs()
                 .with_icon(IconName::Close)
                 .on_click_fn(cx.listener(move |this, _, _, cx| {
                     let n = rm_name.clone();
-                    this.update_settings(cx, |s| s.effects.retain(|e| e != &n));
+                    this.update_settings(cx, |s| s.effects.retain(|e| e.trim() != n));
                 }));
             row = row.child(
                 h_flex()
@@ -147,6 +146,8 @@ impl VkBasaltPanel {
                         div()
                             .text_xs()
                             .font_family(mono.clone())
+                            .min_w_0()
+                            .truncate()
                             .child(item.name.clone()),
                     )
                     .children(up)
@@ -192,7 +193,7 @@ impl VkBasaltPanel {
                 range
                     .filter_map(|ix| {
                         let name = filtered_fx.get(ix)?.clone();
-                        let on = active_effects.iter().any(|e| e == &name);
+                        let on = active_effects.iter().any(|e| e.trim() == name);
                         let effect_name = name.clone();
                         Some(
                             h_flex()
@@ -221,7 +222,7 @@ impl VkBasaltPanel {
                                             move |this, checked: &bool, _, cx| {
                                                 let (n, on) = (effect_name.clone(), *checked);
                                                 this.update_settings(cx, |s| {
-                                                    s.effects.retain(|e| e != &n);
+                                                    s.effects.retain(|e| e.trim() != n);
                                                     if on {
                                                         s.effects.push(n);
                                                     }
@@ -268,17 +269,13 @@ impl VkBasaltPanel {
             .map(|s| s.fx_effects.clone())
             .unwrap_or_default();
         let total_fx = available_fx.len();
-        let active_fx_count = settings
-            .effects
-            .iter()
-            .filter(|e| available_fx.iter().any(|fx| fx == *e))
-            .count();
+        let active_fx_count = pipeline.iter().filter(|item| !item.builtin).count();
         let effective_active_only = self.active_only && active_fx_count > 0;
         let query = self.query.trim().to_ascii_lowercase();
         let filtered_fx: Vec<String> = available_fx
             .iter()
             .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
-            .filter(|n| !effective_active_only || settings.effects.iter().any(|e| e == *n))
+            .filter(|n| !effective_active_only || settings.effects.iter().any(|e| e.trim() == *n))
             .cloned()
             .collect();
 
@@ -344,6 +341,7 @@ impl VkBasaltPanel {
             h_flex()
                 .w_full()
                 .items_center()
+                .flex_wrap()
                 .gap_2()
                 .px_4()
                 .pb_2p5()
@@ -387,9 +385,30 @@ impl VkBasaltPanel {
             .w_full()
             .child(header)
             .children(toolbar)
-            .children(self.render_pipeline_strip(settings, pipeline, cx))
+            .children(self.render_pipeline_strip(pipeline, cx))
             .child(self.render_fx_list(total_fx, filtered_fx, settings.effects.clone(), cx))
             .child(packs)
             .into_any_element()
+    }
+}
+
+// Swap adjacent visible effects, skipping unavailable packs without
+// deleting their saved positions.
+fn swap_effects(effects: &mut [String], first: &str, second: &str) {
+    let index = |name: &str| effects.iter().position(|e| e.trim() == name);
+    if let (Some(a), Some(b)) = (index(first), index(second)) {
+        effects.swap(a, b);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordering_an_effect_skips_unavailable_packs() {
+        let mut effects = vec!["A".into(), "missing".into(), "B".into()];
+        swap_effects(&mut effects, "B", "A");
+        assert_eq!(effects, ["B", "missing", "A"]);
     }
 }

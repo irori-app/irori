@@ -75,6 +75,9 @@ pub fn parse_repo_url(raw: &str) -> Result<ParsedForgeRepo> {
     if !trimmed.contains("://") && !trimmed.contains('.') {
         let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
         if parts.len() == 2 {
+            if trimmed.contains(['@', ':']) {
+                bail!("Repository URL cannot contain credentials");
+            }
             let slug = format!("{}/{}", parts[0], parts[1].trim_end_matches(".git"));
             return Ok(build_parsed(ForgeKind::Github, "github.com", &slug));
         }

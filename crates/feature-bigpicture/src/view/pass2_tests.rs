@@ -2441,7 +2441,7 @@ fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_vi
         assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Soft);
     });
 
-    // 2. BackdropOpacity visual drawer: preset chip preview -> Down into slider -> -5% and -1% -> Confirm.
+    // 2. BackdropOpacity visual drawer: preview 50%, then adjust by +5 and +1 points before confirming.
     view.update(cx, |v, cx| {
         if let Some(ed) = v.look.editor.as_mut() {
             ed.ix = opacity_ix;
@@ -2481,11 +2481,9 @@ fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_vi
     draw_window(cx, handle); // Home
     view.update(cx, |v, cx| v.set_tab(Tab::Library, cx));
     draw_window(cx, handle); // Library
-    let game_id = cx.read(|cx| view.read(cx).focused_game().map(|g| g.id()));
-    if let Some(id) = game_id {
-        view.update(cx, |v, cx| v.open_page(id, cx));
-        draw_window(cx, handle); // Game Details
-    }
+    view.update(cx, |v, cx| v.open_page(GameId::new(Runner::Gog, "a"), cx));
+    draw_window(cx, handle);
+    cx.read(|cx| assert!(view.read(cx).page.is_some(), "Game Details must render"));
 }
 
 #[gpui_kit::test]

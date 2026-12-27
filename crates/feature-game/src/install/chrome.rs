@@ -368,7 +368,10 @@ impl Render for InstallHeader {
                     .line_clamp(2)
                     .child(game.title.clone()),
             )
-            .child(Self::render_store_pill(game.runner(), cx))
+            .child(
+                super::source::selector(&self.sheet, cx)
+                    .unwrap_or_else(|| Self::render_store_pill(game.runner(), cx)),
+            )
             .when(modify, |row| {
                 row.child(Pill::tonal(
                     t("game.install.modify_badge"),

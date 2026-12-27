@@ -289,10 +289,14 @@ impl View {
             .into_iter()
             .filter_map(|(id, c)| {
                 let mut c = c?;
-                if let Some(prev) = local_smart.remove(&id)
-                    && c.look.music.is_none()
-                {
-                    c.look.music = prev.look.music;
+                c.extra.remove("collectionBanner");
+                if let Some(mut prev) = local_smart.remove(&id) {
+                    if c.look.music.is_none() {
+                        c.look.music = prev.look.music;
+                    }
+                    if let Some(banner) = prev.extra.remove("collectionBanner") {
+                        c.extra.insert("collectionBanner".into(), banner);
+                    }
                 }
                 Some((id, c))
             })
@@ -419,6 +423,7 @@ fn shared_category_look(look: &CategoryLook) -> Option<CategoryLook> {
 fn shared_smart_category(cat: &SmartCategory) -> SmartCategory {
     let mut shared = cat.clone();
     shared.look.music = None;
+    shared.extra.remove("collectionBanner");
     shared
 }
 

@@ -2,14 +2,14 @@
 //! collections dialog.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, ObjectFit, ParentElement as _,
     Stateful, Styled as _, StyledImage as _, div, rems,
 };
 use irori_services_mods::CollectionSummary;
-use irori_ui::components::{Pill, PillTone, art_img};
+use irori_ui::components::{ArtImage, Pill, PillTone, art_image};
 use irori_ui::i18n::t_args;
 use irori_ui::theme::UiColors;
 
@@ -35,14 +35,19 @@ pub(crate) fn collection_tile(
     let art = item
         .image
         .as_deref()
-        .and_then(|url| art_img(url, 320, false, cx));
+        .map_or(ArtImage::Missing, |url| art_image(url, 320, false, cx));
+    let compact = matches!(art, ArtImage::Missing);
     let picture = match art {
-        Some(img) => picture.child(img.size_full().object_fit(ObjectFit::Cover)),
-        None => picture
+        ArtImage::Ready(img) => {
+            picture.child(img.size_full().rounded(radius).object_fit(ObjectFit::Cover))
+        }
+        ArtImage::Loading => picture,
+        ArtImage::Missing => div()
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .child(Icon::new(IconName::Package).text_color(c.muted)),
+            .child(mods_emblem(IconName::Package, cx)),
     };
     let stats = t_args(
         "manage.mod_store.collections.card_stats",
@@ -59,19 +64,30 @@ pub(crate) fn collection_tile(
         .flex_shrink_0()
         .gap_2()
         .cursor_pointer()
-        .child(picture)
         .child(
-            v_flex()
-                .flex_shrink_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .truncate()
-                        .child(item.name.clone()),
-                )
-                .child(muted_xs(item.author.clone(), cx).truncate()),
+            if compact {
+                h_flex().items_center().gap_3()
+            } else {
+                v_flex().gap_2()
+            }
+            .w_full()
+            .child(picture)
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .flex_1()
+                    .when(!compact, |d| d.flex_none().w_full())
+                    .flex_shrink_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .truncate()
+                            .child(item.name.clone()),
+                    )
+                    .child(muted_xs(item.author.clone(), cx).truncate()),
+            ),
         )
         .child(
             h_flex()
@@ -85,4 +101,17 @@ pub(crate) fn collection_tile(
                 }),
         )
         .children(footer)
+}
+
+pub(crate) fn mods_emblem(icon: IconName, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    div()
+        .size(rems(3.5))
+        .rounded_full()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(c.primary.opacity(0.1))
+        .child(Icon::new(icon).large().text_color(c.primary))
 }

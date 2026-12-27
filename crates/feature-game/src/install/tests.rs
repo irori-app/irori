@@ -77,6 +77,44 @@ fn native_linux_is_the_default_platform() {
 }
 
 #[test]
+fn battlenet_platform_picker_offers_mac_and_windows_on_macos() {
+    use irori_core::HostPlatform;
+
+    let cross_platform = GameInfo {
+        runner: Some(Runner::BattleNet),
+        is_mac_native: true,
+        platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
+        ..Default::default()
+    };
+    assert_eq!(
+        installable_platforms_for(&cross_platform, HostPlatform::Mac),
+        vec![InstallPlatform::Mac, InstallPlatform::Windows]
+    );
+    assert_eq!(
+        installable_platforms_for(&cross_platform, HostPlatform::Windows),
+        vec![InstallPlatform::Windows]
+    );
+    assert_eq!(
+        installable_platforms_for(&cross_platform, HostPlatform::Linux),
+        vec![InstallPlatform::Windows]
+    );
+
+    let win_only = GameInfo {
+        runner: Some(Runner::BattleNet),
+        platforms: vec![InstallPlatform::Windows],
+        ..Default::default()
+    };
+    assert_eq!(
+        installable_platforms_for(&win_only, HostPlatform::Mac),
+        vec![InstallPlatform::Windows]
+    );
+    assert!(!offline_detect::can_run_offline_installer_for(
+        Runner::BattleNet,
+        InstallPlatform::Windows
+    ));
+}
+
+#[test]
 fn more_options_auto_expands_for_modify_or_missing_wine() {
     assert!(should_auto_expand_options(
         InstallMode::Modify,

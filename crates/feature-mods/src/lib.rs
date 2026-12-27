@@ -34,7 +34,11 @@ pub fn init(_cx: &mut App) {
 }
 
 /// Populate `feature-mods` fields in the global UI [`Hooks`].
-pub fn with_hooks(mut hooks: Hooks, open_collection: ModColFn) -> Hooks {
+pub fn with_hooks(
+    mut hooks: Hooks,
+    open_collection: ModColFn,
+    open_configs: irori_ui::hooks::manage::ModConfigFn,
+) -> Hooks {
     hooks.mod_store_tab = Some(Arc::new(mod_store_tab_handle));
     hooks.open_nexus_window = Some(Arc::new(open_nexus_companion));
     hooks.open_fomod_dialog = Some(Arc::new(open_fomod_dialog_any));
@@ -42,6 +46,8 @@ pub fn with_hooks(mut hooks: Hooks, open_collection: ModColFn) -> Hooks {
         panel: Some(Arc::new(|game, w, cx| {
             cx.new(|cx| ModsPanel::new(game, w, cx)).into()
         })),
+        collections: Some(Rc::new(game_mods::installed_collections::summary)),
+        open_configs: Some(open_configs),
         sheet: Some(Arc::new(open_mods_sheet)),
         open_collection: Some(open_collection),
         open_tools: Some(Arc::new(open_mod_tools_modal)),
@@ -61,9 +67,13 @@ pub fn mod_store_tab_handle(
     let e_col = entity.clone();
     let e_clear = entity.clone();
     let e_obs = entity.clone();
+    let e_configs = entity.clone();
     let e_actions = entity;
     ModStoreTabHandle {
         view,
+        open_configs: Rc::new(move |target, w, cx| {
+            e_configs.update(cx, |m, cx| m.open_settings_config(target, w, cx));
+        }),
         select_game: Rc::new(move |gid, window, cx| {
             e_select.update(cx, |m, cx| m.select_game(gid, window, cx));
         }),

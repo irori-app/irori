@@ -30,14 +30,14 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
-    Window, div, rems,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::settings::{AppSettings, UiPrefs};
 use irori_core::{Paths, json_store};
 use irori_ui::components::{Pill, divided_stack};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, legible, visible_size};
+use irori_ui::style::visible_size;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
@@ -207,6 +207,7 @@ pub(crate) fn reset_hub_state_for_tests(cx: &mut App) {
 pub(crate) struct GettingStarted {
     hub: Entity<HubModel>,
     launchers: Imports,
+    expanded: std::collections::HashSet<&'static str>,
     ludusavi_installed: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -246,6 +247,7 @@ impl GettingStarted {
             ],
             hub,
             launchers: Imports::default(),
+            expanded: Default::default(),
             ludusavi_installed: false,
         }
     }
@@ -255,6 +257,7 @@ impl GettingStarted {
     }
 
     fn run_import(&mut self, launcher: Launcher, window: &mut Window, cx: &mut Context<Self>) {
+        self.expanded.insert("hub-games");
         launchers::spawn_import(|v| &mut v.launchers, launcher, self, window, cx);
     }
 
@@ -302,59 +305,90 @@ impl GettingStarted {
         title: SharedString,
         header_action: Option<AnyElement>,
         body: AnyElement,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let success_fg = legible(c.success, &[cx.theme().popover], ICON_CONTRAST, cx);
+        let open = !done || self.expanded.contains(id);
+        let (icon, toggle) = match id {
+            "hub-games" => (IconName::Gamepad2, "hub-games-toggle"),
+            "hub-look" => (IconName::Palette, "hub-look-toggle"),
+            _ => (IconName::Compass, "hub-play-toggle"),
+        };
+        let badge = icon_badge(
+            Icon::new(if done { IconName::Check } else { icon }).small(),
+            rems(1.8),
+            Some(if done { c.success } else { c.primary }),
+            cx.theme().popover,
+            cx,
+        );
+        let heading = h_flex()
+            .min_w_0()
+            .flex_1()
+            .items_center()
+            .gap_2()
+            .child(badge)
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .font_semibold()
+                    .child(title.clone()),
+            );
         v_flex()
             .id(id)
             .debug_selector(move || id.into())
             .flex_shrink_0()
             .w_full()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(if done {
+                c.hairline
+            } else {
+                c.primary.opacity(0.28)
+            })
+            .bg(if done {
+                inset_bg(cx)
+            } else {
+                c.primary.opacity(0.035)
+            })
+            .px_3()
             .py_2p5()
             .gap_2()
             .child(
                 row_between()
                     .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .size(rems(1.2))
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .border_1()
-                                    .when(done, |d| {
-                                        d.bg(c.success.opacity(0.16))
-                                            .border_color(c.success.opacity(0.42))
-                                            .child(
-                                                Icon::new(IconName::Check)
-                                                    .xsmall()
-                                                    .text_color(success_fg),
-                                            )
-                                    })
-                                    .when(!done, |d| d.border_color(c.hairline)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .when(done, |d| d.text_color(c.muted))
-                                    .child(title),
-                            ),
-                    )
-                    .children(header_action),
+                    .child(heading.id(format!("{id}-heading")).when(done, |row| {
+                        row.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_step(id, cx)))
+                    }))
+                    .children(header_action)
+                    .when(done, |row| {
+                        row.child(
+                            Button::new(toggle)
+                                .debug_selector(move || toggle.into())
+                                .ghost()
+                                .small()
+                                .icon(if open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .tooltip(title)
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.toggle_step(id, cx)),
+                                ),
+                        )
+                    }),
             )
-            .child(div().pl(rems(1.7)).child(body))
+            .when(open, |card| card.child(body))
             .into_any_element()
+    }
+
+    fn toggle_step(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if !self.expanded.remove(id) {
+            self.expanded.insert(id);
+        }
+        cx.notify();
     }
 
     fn render_games(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -569,12 +603,16 @@ impl GettingStarted {
                             )
                             .child(info_tip(id, tip, cx)),
                     )
-                    .child(Switch::new(id).small().checked(checked).on_change(
-                        move |on: &bool, _, cx| {
-                            let on = *on;
-                            backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
-                        },
-                    ))
+                    .child(
+                        Switch::new(id)
+                            .small()
+                            .checked(checked)
+                            .on_change(cx.listener(move |this, on: &bool, _, cx| {
+                                this.expanded.insert("hub-play");
+                                let on = *on;
+                                backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
+                            })),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -683,7 +721,8 @@ impl Render for GettingStarted {
                                     .debug_selector(|| "hub-steps".into())
                                     .size_full()
                                     .overflow_y_scrollbar()
-                                    .child(divided_stack(steps, cx)),
+                                    .gap_2()
+                                    .children(steps),
                             ),
                         ),
                     ),
@@ -706,9 +745,19 @@ impl Render for GettingStarted {
                     .child(
                         Button::new("hub-close")
                             .debug_selector(|| "hub-close".into())
-                            .primary()
+                            .map(|b| {
+                                if done == total {
+                                    b.primary()
+                                } else {
+                                    b.outline()
+                                }
+                            })
                             .rounded(PILL)
-                            .label(t("manage.hub.close"))
+                            .label(if done == total {
+                                t("manage.hub.close")
+                            } else {
+                                t("manage.hub.later")
+                            })
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )

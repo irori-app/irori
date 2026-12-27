@@ -1,6 +1,7 @@
 //! Group and list layout rendering for [`SettingsForm`].
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,14 +13,13 @@ use irori_ui::theme::UiColors;
 
 use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind, PanelLayoutMode};
 use crate::widgets::{
-    PairedRow, RowState, SegmentedOption, capsule_choice_gated, disclosure_row, field_row,
-    group_header, group_panel, paired_field_row, section_heading,
+    PairedRow, RowState, SegmentedOption, capsule_choice_gated, field_row, group_header,
+    group_panel, paired_field_row, section_heading,
 };
 
 use super::SettingsForm;
 pub(super) use super::control_helpers::{
-    ChipSpec, capsule_btn, divided_card, reset_icon_btn, selectable_chip, titled_section,
-    viewport_rem,
+    ChipSpec, capsule_btn, divided_card, reset_icon_btn, selectable_chip, viewport_rem,
 };
 
 #[derive(Clone, Copy)]
@@ -39,14 +39,6 @@ fn is_inline_panel(kind: FieldKind) -> bool {
 }
 
 impl SettingsForm {
-    pub(super) fn reset_path_btn(&self, path: &'static str, cx: &Context<Self>) -> AnyElement {
-        reset_icon_btn(
-            ElementId::Name(format!("reset-{path}").into()),
-            Some(format!("reset-{path}").into()),
-            Box::new(cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx))),
-        )
-    }
-
     pub(super) fn write_str_rail(
         &self,
         id_prefix: &'static str,
@@ -88,7 +80,9 @@ impl SettingsForm {
 
     /// A field's help, followed by what the displays say about it.
     pub(super) fn field_help(&self, spec: &FieldSpec) -> SharedString {
-        let help = spec.help_text();
+        let help = self
+            .wine_field_help(spec)
+            .unwrap_or_else(|| spec.help_text());
         let Some(hint) = self
             .displays
             .as_deref()
@@ -123,6 +117,59 @@ impl SettingsForm {
 
     // ---- rendering ----
 
+    fn can_pin(&self, spec: &FieldSpec) -> bool {
+        use crate::registry::FieldSection::{Gpu, Launch, Wine};
+        matches!(self.target, super::FormTarget::Game(_))
+            && (matches!(spec.section, Launch | Wine | Gpu) || spec.path == "useGameMode")
+            && !spec.path.contains('.')
+            && !self.is_overridden(spec)
+            && self.disabled_reason(spec).is_none()
+            && self
+                .value(spec.path)
+                .is_some_and(|v| !v.is_array() && !v.is_null())
+    }
+
+    pub(super) fn pin_menu(
+        &self,
+        spec: &'static FieldSpec,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        use gpui_kit::component::{
+            Sizable as _,
+            button::{Button, ButtonVariants as _},
+            menu::DropdownMenu as _,
+        };
+        let path = spec.path;
+        if !self.can_pin(spec) {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        Some(
+            Button::new(ElementId::Name(format!("pin-{path}").into()))
+                .debug_selector(move || format!("pin-{path}"))
+                .ghost()
+                .small()
+                .icon(IconName::Ellipsis)
+                .accessibility_label(t("settings.game.pin"))
+                .tooltip(t("settings.game.pin"))
+                .dropdown_menu(move |menu, _, _| {
+                    let view = view.clone();
+                    menu.item(PopupMenuItem::new(t("settings.game.pin")).on_click(
+                        move |_, w, cx| {
+                            view.update(cx, |this, cx| {
+                                if !this.is_overridden(spec)
+                                    && let Some(value) = this.value(path).cloned()
+                                {
+                                    this.write(path, value, w, cx);
+                                }
+                            })
+                            .ok();
+                        },
+                    ))
+                })
+                .into_any_element(),
+        )
+    }
     pub(super) fn render_field(
         &self,
         spec: &'static FieldSpec,
@@ -140,58 +187,89 @@ impl SettingsForm {
         );
         let path = spec.path;
         let reset = (overridden || (changed_from_default && !has_inline_default))
-            .then(|| self.reset_path_btn(path, cx));
-        let (label, tooltip) =
-            if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
-                (
-                    t("settings.game_defaults.wine.shared_prefix"),
-                    t("settings.game_defaults.wine.shared_prefix_tip"),
-                )
-            } else {
-                (spec.label_text(), spec.tooltip_text())
-            };
+            .then(|| {
+                if !disabled
+                    && (matches!(spec.kind, FieldKind::Toggle)
+                        || matches!(
+                            path,
+                            "iroriNetworkMode" | "iroriSunshine.address" | "discordClientId"
+                        ))
+                {
+                    self.focused_reset_btn(path, window, cx)
+                } else {
+                    self.reset_path_btn(path, cx)
+                }
+            })
+            .or_else(|| self.pin_menu(spec, cx));
+        let (label, tooltip) = if path == "enableFSR" && self.subtab == Some("upscalers") {
+            (t("settings.graphics.wine_fsr"), spec.tooltip_text())
+        } else if path == "iroriAutoFillArtwork" {
+            (t("settings.media.fill"), t("settings.media.fill_hint"))
+        } else if path == "iroriUi.accentColor" {
+            (t("settings.pref.customize"), spec.tooltip_text())
+        } else if path == "iroriUi.wallpaperColors" {
+            (t("settings.pref.load_palette"), spec.tooltip_text())
+        } else if path == "winePrefix" && matches!(self.target, super::FormTarget::Defaults) {
+            (
+                t("settings.game_defaults.wine.shared_prefix"),
+                t("settings.game_defaults.wine.shared_prefix_tip"),
+            )
+        } else {
+            (spec.label_text(), spec.tooltip_text())
+        };
+        let inline_help = crate::layout::has_inline_help(self.subtab, path)
+            || super::media::PROVIDERS.contains(&path);
         let prefix_badge = (!overridden)
             .then(|| {
-                self.prefix_provenance
+                match self
+                    .prefix_provenance
                     .as_ref()?
                     .sources
-                    .get(spec.override_key())
-                    .and_then(|src| match src {
-                        irori_services_prefixes::SettingSource::Prefix { prefix_name, .. } => Some(
-                            crate::widgets::semantic_pill_tag(
-                                irori_ui::i18n::t_args(
-                                    "settings.field.from_prefix",
-                                    &[("name", prefix_name)],
-                                ),
-                                cx.theme().primary,
-                                cx,
-                            )
-                            .into_any_element(),
-                        ),
-                        _ => None,
-                    })
+                    .get(spec.override_key())?
+                {
+                    irori_services_prefixes::SettingSource::Prefix { prefix_name, .. } => {
+                        Some(irori_prefix_ui::prefix_provenance_badge(prefix_name, cx))
+                    }
+                    _ => None,
+                }
             })
             .flatten();
         let mut row = RowState {
             label,
-            help: self.field_help(spec),
-            tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
-            tag: spec.tag.map(|tag| tag.text()),
+            help: if inline_help {
+                tooltip.clone()
+            } else {
+                self.field_help(spec)
+            },
+            tooltip: (!inline_help && !tooltip.is_empty())
+                .then(|| (SharedString::new_static(path), tooltip)),
+            tag: spec
+                .tag
+                .map(|tag| tag.text())
+                .or_else(|| overridden.then(|| t("settings.game.changed.custom_panel"))),
             status: prefix_badge,
+            hide_overridden_pill: !overridden || spec.tag.is_none(),
             reset,
             changed_from_default,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
             stacked: matches!(
                 path,
-                "winePrefix" | "beforeLaunchScriptPath" | "afterLaunchScriptPath"
-            ) || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
+                "iroriUmuId" | "iroriDxvkVersion" | "iroriVkd3dVersion" | "iroriDxmtVersion"
+            ) || super::render_controls::full_width_text(path)
+                || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
             ..RowState::default()
         };
-        let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
+        let control = if path == "iroriShaderCacheSize" {
+            self.shader_cache_control(spec, disabled, &mut row, window, cx)
+        } else {
+            self.render_control(spec, disabled, false, Some(&mut row), window, cx)
+        };
         let highlighted = self.highlighted_field == Some(path);
         let theme = cx.theme();
-        field_row(row, control, cx)
+        let pin = self.can_pin(spec);
+        let view = cx.entity().downgrade();
+        let row = field_row(row, control, cx)
             .id(ElementId::Name(format!("row-{path}").into()))
             .debug_selector(move || format!("row-{path}"))
             .when(highlighted, |d| {
@@ -199,8 +277,26 @@ impl SettingsForm {
                     .bg(theme.primary.opacity(0.14))
                     .border_1()
                     .border_color(theme.primary.opacity(0.45))
-            })
-            .into_any_element()
+            });
+        if !pin {
+            return row.into_any_element();
+        }
+        row.context_menu(move |menu, _, _| {
+            let view = view.clone();
+            menu.item(
+                PopupMenuItem::new(t("settings.game.pin")).on_click(move |_, w, cx| {
+                    view.update(cx, |this, cx| {
+                        if !this.is_overridden(spec)
+                            && let Some(value) = this.value(path).cloned()
+                        {
+                            this.write(path, value, w, cx);
+                        }
+                    })
+                    .ok();
+                }),
+            )
+        })
+        .into_any_element()
     }
 
     fn render_paired_fields(
@@ -334,88 +430,7 @@ impl SettingsForm {
         Some(v_flex().w_full().min_w_0().child(header).child(card))
     }
 
-    pub(super) fn scripts_has_content(&self, fields: &[&'static FieldSpec]) -> bool {
-        fields.iter().any(|spec| {
-            let has_value = match spec.path {
-                "iroriBeforeLaunchScriptAlongside" => self.bool_value(spec.path),
-                _ => self
-                    .value(spec.path)
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|s| !s.trim().is_empty()),
-            };
-            has_value
-                || self.highlighted_field == Some(spec.path)
-                || self.errors.contains_key(spec.path)
-                || self.is_overridden(spec)
-                || self.is_changed_from_default(spec)
-        })
-    }
-
-    fn render_disclosure_group_card(
-        &self,
-        group: &'static str,
-        fields: &[&'static FieldSpec],
-        layout: GroupLayout,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let is_scripts = group == "settings.group.scripts";
-        let (id, icon, title, badge, expanded) = if is_scripts {
-            (
-                "scripts-group-disclosure",
-                IconName::Terminal,
-                t("settings.group.scripts"),
-                None,
-                self.scripts_expanded || self.scripts_has_content(fields),
-            )
-        } else {
-            let attention = fields
-                .iter()
-                .filter(|s| {
-                    self.is_overridden(s)
-                        || self.errors.contains_key(s.path)
-                        || self.highlighted_field == Some(s.path)
-                })
-                .count();
-            let force_open = self.bool_value("iroriNoWine")
-                || fields.iter().any(|s| {
-                    self.highlighted_field == Some(s.path) || self.errors.contains_key(s.path)
-                });
-            (
-                "wine-advanced-disclosure",
-                IconName::SlidersHorizontal,
-                t("settings.page.advanced"),
-                (attention > 0).then(|| SharedString::from(attention.to_string())),
-                self.wine_advanced_expanded || force_open,
-            )
-        };
-        let mut rows = vec![disclosure_row(
-            id,
-            Some(icon),
-            title,
-            badge,
-            expanded,
-            cx,
-            cx.listener(move |this, _, _, cx| {
-                if is_scripts {
-                    this.scripts_expanded = !expanded;
-                } else {
-                    this.wine_advanced_expanded = !expanded;
-                }
-                cx.notify();
-            }),
-        )];
-        if expanded {
-            rows.extend(
-                fields
-                    .iter()
-                    .map(|spec| self.render_field(spec, layout.narrow_rail, window, cx)),
-            );
-        }
-        divided_card(rows, cx)
-    }
-
-    fn render_next_row(
+    pub(super) fn render_next_row(
         &self,
         fields: &[&'static FieldSpec],
         i: &mut usize,
@@ -425,17 +440,8 @@ impl SettingsForm {
     ) -> AnyElement {
         let spec = fields[*i];
         if is_inline_panel(spec.kind) {
-            let path = spec.path;
             *i += 1;
-            return div()
-                .id(ElementId::Name(format!("row-{path}").into()))
-                .debug_selector(move || format!("row-{path}"))
-                .w_full()
-                .px_4()
-                .when(attached_inset, |d| d.pb_3())
-                .when(!attached_inset, |d| d.py_3())
-                .children(self.panels.get(path).cloned())
-                .into_any_element();
+            return self.inline_panel_row(spec, attached_inset, window, cx);
         }
         if compact_rows
             && *i + 1 < fields.len()
@@ -464,7 +470,7 @@ impl SettingsForm {
         {
             match first.group {
                 "settings.group.frame_rate" => {
-                    return Some(self.render_frame_rate_card(window, cx));
+                    return Some(self.frame_rate_entry(window, cx));
                 }
                 "settings.group.gamescope" => {
                     return Some(self.render_gamescope_studio(window, cx));
@@ -525,6 +531,55 @@ impl SettingsForm {
         Some(card)
     }
 
+    fn specialized_page(
+        &self,
+        fields: &[&'static FieldSpec],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if matches!(self.filter, super::FormFilter::Changed) {
+            return Some(self.render_changed_overview(fields, window, cx));
+        }
+        if matches!(self.filter, super::FormFilter::Query(_)) {
+            return Some(match self.target {
+                super::FormTarget::Game(_) => self.render_game_search_results(fields, window, cx),
+                super::FormTarget::App | super::FormTarget::Defaults => {
+                    self.render_global_search_results(fields, window, cx)
+                }
+            });
+        }
+        if !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| crate::layout::subtab_of(f) == Some("artwork"))
+        {
+            return Some(self.media_page(fields, window, cx));
+        }
+        if !fields.is_empty()
+            && matches!(
+                self.subtab,
+                Some("performance" | "display-perf" | "gamescope" | "upscalers")
+            )
+            && matches!(
+                self.target,
+                super::FormTarget::Game(_) | super::FormTarget::Defaults
+            )
+        {
+            return Some(self.performance_page(fields, window, cx));
+        }
+        if matches!(self.target, super::FormTarget::App)
+            && !fields.is_empty()
+            && (fields[0].section == crate::registry::FieldSection::Appearance
+                || matches!(
+                    self.subtab,
+                    Some("app" | "library" | "big-picture" | "downloads" | "integrations")
+                ))
+        {
+            return Some(self.preferences(fields, window, cx));
+        }
+        None
+    }
+
     pub(super) fn render_field_list(
         &self,
         fields: &[&'static FieldSpec],
@@ -534,16 +589,8 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if matches!(self.filter, super::FormFilter::Changed) {
-            return self.render_changed_overview(fields, window, cx);
-        }
-        if matches!(self.filter, super::FormFilter::Query(_)) {
-            return match self.target {
-                super::FormTarget::Game(_) => self.render_game_search_results(fields, window, cx),
-                super::FormTarget::App | super::FormTarget::Defaults => {
-                    self.render_global_search_results(fields, window, cx)
-                }
-            };
+        if let Some(page) = self.specialized_page(fields, window, cx) {
+            return page;
         }
         if !multi_section {
             if fields.iter().any(|f| f.path == "panel.controller-test")
@@ -660,7 +707,7 @@ impl SettingsForm {
                 body = match g {
                     "settings.group.frame_rate" => body
                         .child(group_header(spec.group_text(), None, tight, cx))
-                        .child(self.render_frame_rate_card(window, cx)),
+                        .child(self.frame_rate_entry(window, cx)),
                     "settings.group.gamescope" => body.child(
                         div()
                             .when(!tight, |d| d.pt_4())

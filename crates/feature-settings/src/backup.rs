@@ -6,6 +6,9 @@ mod io;
 mod library_list;
 mod library_tab;
 mod overlays;
+mod review;
+#[cfg(test)]
+mod review_tests;
 mod saves_tab;
 mod tab_cards;
 
@@ -15,7 +18,6 @@ pub(super) use io::file_name;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -29,6 +31,13 @@ use irori_services_backups::backup::LibraryPrefixesEstimate;
 use irori_services_backups::{
     Backup, BackupEntry, BackupParts, BackupsServiceExt as _, ExportFormat,
 };
+const NO_PARTS: BackupParts = BackupParts {
+    settings: false,
+    game_settings: false,
+    library: false,
+    playtime: false,
+    installs: false,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::{LudusaviPanelHandle, ludusavi_panel};
 use irori_ui::{backend, models};
@@ -39,7 +48,6 @@ use crate::form::ChoiceItem;
 use crate::i18n::LanguageStamp;
 use crate::restore_paths::RestorePaths;
 use crate::sync::{SyncPanel, SyncPanelEvent};
-use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 /// Tabs of Settings → Saves & backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +82,10 @@ pub struct BackupPanel {
     pub(super) parts: BackupParts,
     /// Opt-in: bundle Wine/Proton prefixes into a `.tar.zst` library backup.
     pub(super) include_wine_prefixes: bool,
+    include_art: bool,
+    has_art: bool,
+    restore_art: bool,
+    path_check: Option<Task<()>>,
     /// Estimated Wine prefix count and size loaded when opening Save Copy.
     pub(super) prefixes_estimate: Option<LibraryPrefixesEstimate>,
     /// Whether the "Save copy to file" modal dialog is open.
@@ -132,6 +144,7 @@ impl BackupPanel {
         let ludusavi_sub = ludusavi.notify_on_change(cx);
         let settings = models(cx).settings.clone();
         let mut subscriptions = vec![
+            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
             cx.observe_in(&settings, window, |this, _, window, cx| {
                 this.sync_saves_controls(window, cx);
                 this.list(cx);
@@ -186,18 +199,22 @@ impl BackupPanel {
             ludusavi_backup_path,
             ludusavi_full_limit,
             ludusavi_diff_limit,
-            ludusavi_path_expanded: false,
+            ludusavi_path_expanded: !app.ludusavi_path.trim().is_empty(),
             highlighted_field: None,
             highlight_timer: None,
             parts: BackupParts::ALL,
             include_wine_prefixes: false,
+            include_art: false,
+            has_art: false,
+            restore_art: false,
+            path_check: None,
             prefixes_estimate: None,
             manual_save_dialog_open: false,
             restore_dialog_open: false,
             included_open: false,
             show_all_backups: false,
             chosen: None,
-            restore_parts: BackupParts::ALL,
+            restore_parts: NO_PARTS,
             restore_wine_prefixes: false,
             paths: RestorePaths::default(),
             restoring: false,
@@ -455,7 +472,13 @@ impl BackupPanel {
             return;
         }
         let parts = self.parts;
-        let include_prefixes = !cfg!(windows) && self.include_wine_prefixes;
+        let include_art = self.include_art;
+        let include_prefixes = !cfg!(windows)
+            && self.include_wine_prefixes
+            && self.prefixes_estimate.is_some_and(|est| est.count > 0);
+        if !parts.any() && !include_art && !include_prefixes {
+            return;
+        }
         let ext = if include_prefixes { "tar.zst" } else { "json" };
         let name = format!("irori-backup-{}.{ext}", today());
         let rx = cx.prompt_for_new_path(&start_dir(), Some(&name));
@@ -467,23 +490,20 @@ impl BackupPanel {
                     this.saving = true;
                     cx.notify();
                 });
-                let result = if include_prefixes {
-                    let task = cx.update(|_, cx| {
-                        let b = backend(cx);
-                        irori_ui::run(cx, async move {
-                            b.start_write_backup_bundle(path, parts).await.map(|_| ())
-                        })
-                    });
-                    match task {
-                        Ok(task) => task.await,
-                        Err(e) => Err(e),
-                    }
-                } else {
-                    run_backend(cx, move |b| b.write_backup(&path, parts)).await
+                let task = cx.update(|_, cx| {
+                    let b = backend(cx);
+                    irori_ui::run(cx, async move {
+                        b.save_backup_copy(path, parts, include_art, include_prefixes)
+                            .await
+                    })
+                });
+                let result = match task {
+                    Ok(task) => task.await,
+                    Err(e) => Err(e),
                 };
                 let _ = view.update(cx, |this, cx| {
                     this.saving = false;
-                    cx.notify();
+                    this.list(cx);
                 });
                 if result.is_ok() {
                     let should_close = view
@@ -556,64 +576,16 @@ impl BackupPanel {
         let task = irori_ui::state::run_infallible(cx, async move {
             b.plan_restore(&backup, parts, &remaps).await
         });
-        cx.spawn(async move |this, cx| {
+        // Do not let an older remap or selection finish after a newer one.
+        self.path_check = Some(cx.spawn(async move |this, cx| {
             let Some(checks) = task.await else { return };
-            let _ = this.update(cx, |this, cx| {
+            if let Err(error) = this.update(cx, |this, cx| {
                 this.paths.checks = Some(checks);
                 cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Confirm before overwriting Settings, Per-game settings, or Wine prefixes, then restore.
-    pub(super) fn request_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wants_prefixes = !cfg!(windows)
-            && self.restore_wine_prefixes
-            && self
-                .chosen
-                .as_ref()
-                .is_some_and(|(_, b)| b.has_wine_prefixes());
-        if self.restoring || (!self.restore_parts.any() && !wants_prefixes) || self.chosen.is_none()
-        {
-            return;
-        }
-        let wants_settings = self.restore_parts.settings || self.restore_parts.game_settings;
-        if wants_settings || wants_prefixes {
-            let (title, description) = match (wants_settings, wants_prefixes) {
-                (true, true) => (
-                    t("settings.backup.restore_confirm_all_title"),
-                    t("settings.backup.restore_confirm_all_description"),
-                ),
-                (false, true) => (
-                    t("settings.backup.restore_confirm_prefixes_title"),
-                    t("settings.backup.restore_confirm_prefixes_description"),
-                ),
-                (true, false) => (
-                    t("settings.backup.restore_confirm_title"),
-                    t("settings.backup.restore_confirm_description"),
-                ),
-                (false, false) => unreachable!(),
-            };
-            let weak = cx.entity().downgrade();
-            open_confirm_dialog(
-                ConfirmDialogSpec {
-                    id_prefix: "backup-restore-overwrite",
-                    icon: IconName::TriangleAlert,
-                    title,
-                    description,
-                    confirm_label: t("settings.backup.restore_confirm_action"),
-                    danger: true,
-                },
-                move |window, cx| {
-                    let _ = weak.update(cx, |this, cx| this.restore(window, cx));
-                },
-                window,
-                cx,
-            );
-        } else {
-            self.restore(window, cx);
-        }
+            }) {
+                tracing::debug!(%error, "backup review closed");
+            }
+        }));
     }
 
     /// Restore the chosen parts of the chosen backup. Bundled Wine prefixes
@@ -630,6 +602,7 @@ impl BackupPanel {
         window.refresh();
         cx.notify();
         let parts = self.restore_parts;
+        let restore_art = self.restore_art && self.has_art;
         let restore_prefixes =
             !cfg!(windows) && self.restore_wine_prefixes && backup.has_wine_prefixes();
         let remaps = self.paths.remaps.clone();
@@ -647,15 +620,11 @@ impl BackupPanel {
             } else {
                 false
             };
-            // Art saved beside an automatic backup comes back too.
-            let art = b.clone();
-            let _ = b
-                .spawn_blocking(move || {
-                    if let Err(e) = art.restore_backup_art(&path) {
-                        tracing::warn!("restoring backed-up art: {e:#}");
-                    }
-                })
-                .await;
+            if restore_art {
+                let art = b.clone();
+                b.spawn_blocking(move || art.restore_backup_art(&path))
+                    .await??;
+            }
             Ok((summary, prefixes_started))
         });
         let view = cx.entity().downgrade();
@@ -675,7 +644,7 @@ impl BackupPanel {
                             if should_close {
                                 window.close_dialog(cx);
                             }
-                            if parts.any() {
+                            if parts.any() || restore_art {
                                 let note = match details {
                                     Some(details) => Notification::success(details)
                                         .title(t("settings.backup.restored")),
@@ -728,6 +697,21 @@ impl BackupPanel {
     }
 }
 
+fn columns(wide: bool, left: impl IntoElement, right: impl IntoElement) -> gpui_kit::Div {
+    use gpui_kit::component::h_flex;
+    let column = |el| gpui_kit::div().flex_1().min_w_0().child(el);
+    if wide {
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_4()
+            .child(column(left.into_any_element()))
+            .child(column(right.into_any_element()))
+    } else {
+        v_flex().w_full().gap_4().child(left).child(right)
+    }
+}
+
 impl Render for BackupPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.language.changed() {
@@ -735,15 +719,18 @@ impl Render for BackupPanel {
                 this.retranslate_saves_controls(window, cx);
             });
         }
+        let wide = f32::from(irori_ui::style::visible_size(window).width)
+            >= 75. * f32::from(window.rem_size());
         let body = match self.tab {
-            BackupTab::Saves => self.render_saves_tab(cx).into_any_element(),
-            BackupTab::Library => self.render_library_tab(cx).into_any_element(),
+            BackupTab::Saves => self.render_saves_tab(wide, cx).into_any_element(),
+            BackupTab::Library => self.render_library_tab(wide, cx).into_any_element(),
             BackupTab::Sync => self.sync.clone().into_any_element(),
         };
 
         v_flex()
             .w_full()
             .gap_3()
+            .max_w(gpui_kit::rems(86.))
             .child(self.render_tab_cards(cx))
             .child(body)
     }

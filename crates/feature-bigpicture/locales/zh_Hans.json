@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "微调",
   "bigpicture.editor.accent_hue_slide": "滑动",
   "bigpicture.editor.accent_visual_desc": "选择自动以跟随当前游戏配色，或挑选固定强调色。",
+  "bigpicture.editor.animated_art": "动态封面与横幅",
+  "bigpicture.editor.animated_art_always": "始终",
+  "bigpicture.editor.animated_art_hover": "悬停或选中时",
+  "bigpicture.editor.animated_art_off": "关闭",
   "bigpicture.editor.backdrop": "背景",
   "bigpicture.editor.backdrop_blur": "背景插画模糊",
   "bigpicture.editor.backdrop_blur_auto": "自动",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "关闭",
   "bigpicture.wifi.turn_on": "开启",
   "bigpicture.wifi.unavailable": "无 Wi-Fi 适配器",
-  "bigpicture.wifi.unavailable_short": "不可用",
-  "bigpicture.editor.animated_art": "动态封面与横幅",
-  "bigpicture.editor.animated_art_off": "关闭",
-  "bigpicture.editor.animated_art_hover": "悬停或选中时",
-  "bigpicture.editor.animated_art_always": "始终"
+  "bigpicture.wifi.unavailable_short": "不可用"
 }

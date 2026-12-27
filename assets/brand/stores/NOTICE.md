@@ -1,6 +1,6 @@
 # Store and launcher marks
 
-The SVG files in this folder are copied unchanged from
+The SVG files in the first table are copied unchanged from
 [Simple Icons](https://simpleicons.org) 16.38.1, the npm package `simple-icons`
 (`https://registry.npmjs.org/simple-icons/-/simple-icons-16.38.1.tgz`, checked against
 the registry's sha512 integrity), file `icons/<slug>.svg`.
@@ -43,6 +43,7 @@ The following marks come directly from their open-source launcher repositories a
 | `romm.svg` | RomM | https://github.com/rommapp/romm/blob/c952d561c0f165ceb324646661db69f74f603d3b/frontend/assets/isotipo.svg (AGPL-3.0; the four colour fills merged into one silhouette: the controller and its buttons inside a ring) |
 | `nexusmods.svg` | Nexus Mods | https://github.com/Nexus-Mods/NexusMods.App/blob/main/src/NexusMods.App.UI/Assets/nexus-logo.svg (normalized monochrome four-arrow mark scaled to `viewBox="0 0 24 24"`) |
 | `scummvm.svg` | ScummVM | https://github.com/scummvm/scummvm/blob/master/icons/scummvm.svg (GPL-3.0-or-later; foreground "S" glyph normalized to a single-colour `viewBox="0 0 24 24"` silhouette) |
+| `taptap.svg` | TapTap | https://www.taptap.io/about-us/brand-resources (monochrome geometric "Tap" wordmark fitted to `viewBox="0 0 24 24"`) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
 brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple
@@ -53,3 +54,14 @@ To update: download the `simple-icons` package from npm or the official
 `simple-icons/simple-icons` repository only, check that each slug is still in its
 `simple-icons.json`, copy the file unchanged and update the version above. Remove a mark
 the package no longer contains.
+
+## Deals store marks
+
+The following marks identify the respective stores. Standalone symbols use the original path geometry fitted to the 24-unit monochrome icon grid. Nuuvem and Fanatical use the symbol from their wordmarks. Humble Bundle is from Simple Icons 16.38.1.
+
+- [Nuuvem](https://assets.nuuvem.com/assets/fe/nuuvem-logo-white-FpGoeFVy.svg)
+- [GamersGate](https://www.gamersgate.com/favicon/safari-pinned-tab.svg)
+- [GreenManGaming](https://commons.wikimedia.org/wiki/File:Green_Man_Gaming_Icon.svg)
+- [Fanatical](https://logo-index.com/wp-content/uploads/2026/05/fanatical.svg)
+- [HumbleBundle](https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/humblebundle.svg)
+- [IndieGala](https://www.indiegala.com/favicon.ico) uses a monochrome SVG rendition of the IG glyph from its favicon, without the red disc.

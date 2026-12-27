@@ -396,6 +396,9 @@ pub struct Release {
     pub version: String,
     /// The release's page.
     pub url: String,
+    /// Plain-text excerpt of this version's published notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// Where installing an update by Irori itself stands.
@@ -425,6 +428,8 @@ pub enum SelfInstall {
 /// What the UI shows about Irori's own updates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppUpdateStatus {
+    /// Only populated when the cached release matches the running build.
+    pub current_summary: Option<String>,
     /// The running version.
     pub current: String,
     pub kind: InstallKind,
@@ -651,6 +656,11 @@ impl AppUpdater {
             .is_some_and(|r| saved.dismissed.as_deref() == Some(r.version.as_str()));
         let terminal_available = self.terminal_available.load(Ordering::Relaxed);
         AppUpdateStatus {
+            current_summary: saved
+                .latest
+                .as_ref()
+                .filter(|r| r.version == self.current)
+                .and_then(|r| r.summary.clone()),
             current: self.current.clone(),
             self_update_channel: self
                 .layout
@@ -713,6 +723,7 @@ impl AppUpdater {
 
 #[derive(Deserialize)]
 struct GhRelease {
+    body: Option<String>,
     tag_name: String,
     #[serde(default)]
     html_url: Option<String>,
@@ -849,6 +860,31 @@ async fn fetch(
     Ok(Some(parse(release)))
 }
 
+fn notes_excerpt(body: &str) -> Option<String> {
+    let excerpt = body
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with(['#', '<', '!'])
+                && !l.contains("://")
+                && !l.starts_with("```")
+        })
+        .map(|l| l.trim_start_matches(['-', '*', ' ']).replace("**", ""))
+        .filter(|l| !l.is_empty())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" • ");
+    if excerpt.is_empty() {
+        return None;
+    }
+    let mut text: String = excerpt.chars().take(240).collect();
+    if text.len() < excerpt.len() {
+        text.push('…');
+    }
+    Some(text)
+}
+
 fn parse(release: GhRelease) -> Option<Release> {
     if release.draft || release.prerelease {
         return None;
@@ -856,6 +892,7 @@ fn parse(release: GhRelease) -> Option<Release> {
     let version = release.tag_name.strip_prefix('v')?;
     parse_version(version)?;
     Some(Release {
+        summary: release.body.as_deref().and_then(notes_excerpt),
         version: version.to_string(),
         url: release
             .html_url

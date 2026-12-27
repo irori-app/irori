@@ -27,6 +27,28 @@ use crate::ops;
 
 const ADDONS_MAX_WIDTH_REM: f32 = 64.0;
 
+struct AddonsRefreshSignal(gpui_kit::Entity<u64>);
+impl gpui_kit::Global for AddonsRefreshSignal {}
+
+fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
+    if let Some(sig) = cx.try_global::<AddonsRefreshSignal>() {
+        return sig.0.clone();
+    }
+    let ent = gpui_kit::AppContext::new(cx, |_| 0u64);
+    cx.set_global(AddonsRefreshSignal(ent.clone()));
+    ent
+}
+
+/// Notify any mounted [`AddonsView`] to reload (e.g. after approving an
+/// ephemeral `--ext-dev` session extension that does not touch `settings.json`).
+pub(crate) fn notify_addons_changed(cx: &mut gpui_kit::App) {
+    let ent = refresh_signal(cx);
+    ent.update(cx, |n, cx| {
+        *n = n.wrapping_add(1);
+        cx.notify();
+    });
+}
+
 /// Unified Addons screen hosted inside `SettingsView` (`SettingsSection::Addons`).
 pub struct AddonsView {
     pub(super) tab: AddonsTab,
@@ -42,12 +64,16 @@ impl AddonsView {
         let sub = cx.observe_in(&settings_model, window, |this, _, window, cx| {
             this.reload(window, cx);
         });
+        let signal = refresh_signal(cx);
+        let dev_sub = cx.observe_in(&signal, window, |this, _, window, cx| {
+            this.reload(window, cx);
+        });
         let mut this = Self {
             tab: AddonsTab::All,
             snapshot: AddonsSnapshot::default(),
             loading: true,
             busy_id: None,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, dev_sub],
         };
         this.reload(window, cx);
         this

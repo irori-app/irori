@@ -62,13 +62,39 @@ pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
         .map(str::to_string);
     let suppressed = backend.boot_guard.is_suppressed() || backend.ext_host.is_suppressed();
     let auto_disabled_ids = backend.ext_host.auto_disabled_extensions();
+    let dev_extensions = backend.ext_host.dev_session_extensions();
     let consent = consent_store(&backend);
     let auto_for_scan = auto_disabled_ids.clone();
 
     backend
         .spawn_blocking(move || {
-            let extensions =
+            let mut extensions =
                 list_installed_extensions(&consent, &enabled, &auto_for_scan, suppressed);
+            for (manifest, grant) in dev_extensions {
+                if extensions.iter().any(|e| e.manifest.id == manifest.id) {
+                    continue;
+                }
+                let auto_disabled = auto_for_scan.iter().any(|id| id == &manifest.id);
+                let status = if suppressed {
+                    irori_extensions::ExtensionStatus::Suppressed
+                } else if auto_disabled {
+                    irori_extensions::ExtensionStatus::AutoDisabled
+                } else {
+                    irori_extensions::ExtensionStatus::Active
+                };
+                extensions.push(irori_extensions::InstalledExtensionInfo {
+                    bundle_sha256: grant.bundle_sha256.clone(),
+                    manifest,
+                    bundle_dir: PathBuf::new(),
+                    grant: Some(grant),
+                    pending_upgrade: None,
+                    enabled: true,
+                    auto_disabled,
+                    suppressed,
+                    status,
+                });
+            }
+            extensions.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
             let packs = packs_service().list_installed();
             AddonsSnapshot {
                 extensions,
@@ -246,6 +272,7 @@ pub async fn toggle_extension(
             return Ok(ToggleOutcome::DeferredRunningGames(names));
         }
         enable_in_settings(&backend, &ext_id, false);
+        backend.ext_host.clear_dev_session_grant(&ext_id);
         backend.ext_host.unload_extension(&ext_id).await?;
         Ok(ToggleOutcome::Disabled)
     }
@@ -262,18 +289,30 @@ pub async fn set_host_revoked(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionGrant> {
-    let consent = consent_store(&backend);
-    let id = ext_id.clone();
-    let grant = backend
-        .spawn_blocking(move || {
-            if revoke {
-                consent.revoke_host(&id, &host)
-            } else {
-                consent.restore_host(&id, &host)
+    let grant = if let Some(mut dev_grant) = backend.ext_host.dev_session_grant(&ext_id) {
+        if revoke {
+            if !dev_grant.revoked_hosts.contains(&host) {
+                dev_grant.revoked_hosts.push(host);
             }
-        })
-        .await
-        .context("update host grant task failed")??;
+        } else {
+            dev_grant.revoked_hosts.retain(|h| h != &host);
+        }
+        backend.ext_host.set_dev_session_grant(dev_grant.clone());
+        dev_grant
+    } else {
+        let consent = consent_store(&backend);
+        let id = ext_id.clone();
+        backend
+            .spawn_blocking(move || {
+                if revoke {
+                    consent.revoke_host(&id, &host)
+                } else {
+                    consent.restore_host(&id, &host)
+                }
+            })
+            .await
+            .context("update host grant task failed")??
+    };
 
     backend.ext_host.unload_extension(&ext_id).await?;
     if is_store_adapter && is_enabled && !backend.ext_host.is_suppressed() {
@@ -370,15 +409,19 @@ pub async fn uninstall_extension(
             .collect();
         return Ok(ToggleOutcome::DeferredRunningGames(names));
     }
+    let was_dev_session = backend.ext_host.dev_session_grant(&ext_id).is_some();
     enable_in_settings(&backend, &ext_id, false);
+    backend.ext_host.clear_dev_session_grant(&ext_id);
     backend.ext_host.reset_kill_switch(&ext_id);
     backend.ext_host.unload_extension(&ext_id).await?;
-    let caps = host_capabilities(&backend);
-    let id = ext_id.clone();
-    backend
-        .spawn_blocking(move || caps.uninstall_extension(&id))
-        .await
-        .context("uninstall extension task failed")??;
+    if !was_dev_session {
+        let caps = host_capabilities(&backend);
+        let id = ext_id.clone();
+        backend
+            .spawn_blocking(move || caps.uninstall_extension(&id))
+            .await
+            .context("uninstall extension task failed")??;
+    }
     backend
         .stores_registry()
         .set_pending_consent(&ext_id, false);

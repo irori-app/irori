@@ -349,13 +349,13 @@ impl GogStore {
                 json_store::read_or_default(&paths.pending_file());
             let user: Option<UserData> = json_store::read(&paths.user_file()).ok().flatten();
             let catalogue: Vec<GameInfo> = json_store::read_or_default(&paths.library_cache());
-            let logged_in = paths.auth_file().is_file();
-            (installed, pending, user, catalogue, logged_in)
+            (installed, pending, user, catalogue)
         })
         .await;
-        let Ok((installed, pending, user, catalogue, logged_in)) = loaded else {
+        let Ok((installed, pending, user, catalogue)) = loaded else {
             return;
         };
+        let logged_in = check_stored_auth(&self.auth).await;
         let mut st = self.state.write();
         st.installed = installed
             .into_records()
@@ -391,6 +391,18 @@ impl GogStore {
         self.flush_playtime().await;
         self.presence_tick().await;
         presence::spawn_heartbeat(Arc::downgrade(&self));
+    }
+}
+
+/// Verify that `auth.json` exists and can be decrypted with valid GOG tokens.
+async fn check_stored_auth(auth: &Auth) -> bool {
+    match auth.stored().await {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
+        Err(e) => {
+            tracing::warn!("reading GOG credentials during init: {e:#}");
+            false
+        }
     }
 }
 

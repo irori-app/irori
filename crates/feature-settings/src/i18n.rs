@@ -3,12 +3,11 @@
 
 use std::sync::Once;
 
+pub(crate) use irori_settings_registry::english;
 pub(crate) use irori_ui::i18n::LanguageStamp;
-use irori_ui::i18n::{Catalogs, CompactCatalog};
-use once_cell::sync::Lazy;
 
 /// Key-split catalogs of every language Irori ships.
-pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings.");
+pub use irori_settings_registry::CATALOGS;
 
 /// Hand the catalogs to `irori_ui::i18n` (once per process).
 pub(crate) fn register() {
@@ -16,14 +15,5 @@ pub(crate) fn register() {
     REGISTER.call_once(|| irori_ui::i18n::register(CATALOGS));
 }
 
-static ENGLISH: Lazy<CompactCatalog> = Lazy::new(|| CATALOGS.decode_compact("en"));
-
-/// English text of `key` whatever the interface language (the settings
-/// search also matches it); empty for an unknown key.
-pub(crate) fn english(key: &str) -> &'static str {
-    ENGLISH.get(key).unwrap_or("")
-}
-
 #[cfg(test)]
-#[path = "i18n_tests.rs"]
 mod tests;

@@ -658,10 +658,12 @@ pub struct UserInfo {
 }
 
 mod overrides;
+mod theme_queue;
 pub use overrides::{
     ArtSlotKind, GameLink, GameOverrides, MetadataEdit, sanitize_track_filename,
     valid_track_filename,
 };
+pub use theme_queue::FolderQueue;
 
 /// Playtime record of one game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

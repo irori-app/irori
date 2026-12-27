@@ -109,7 +109,6 @@ impl PrefixDetailView {
         let dll_mode_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("manage.wine.prefixes.detail.dll_mode_placeholder"))
-                .default_value("n,b")
         });
         let link_rel_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -264,9 +263,18 @@ impl PrefixDetailView {
     fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(detail) = &self.detail {
             let name = detail.name.clone();
-            self.rename_input
-                .update(cx, |s, cx| s.set_value(name, window, cx));
+            self.rename_input.update(cx, |s, cx| {
+                s.set_value(name, window, cx);
+                s.focus(window, cx);
+            });
             self.renaming = true;
+            cx.notify();
+        }
+    }
+
+    fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        if self.renaming {
+            self.renaming = false;
             cx.notify();
         }
     }
@@ -425,6 +433,7 @@ impl PrefixDetailView {
                             .gap_1()
                             .child(if self.renaming {
                                 h_flex()
+                                    .debug_selector(|| "prefix-rename-inline".into())
                                     .gap_2()
                                     .items_center()
                                     .child(
@@ -455,8 +464,7 @@ impl PrefixDetailView {
                                         pill_btn("prefix-rename-cancel", t("manage.wine.cancel"))
                                             .ghost()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.renaming = false;
-                                                cx.notify();
+                                                this.cancel_rename(cx);
                                             })),
                                     )
                                     .into_any_element()
@@ -652,8 +660,102 @@ impl Render for PrefixDetailView {
         v_flex()
             .id("prefix-detail-view")
             .track_focus(&self.focus)
+            .when(self.renaming, |el| {
+                el.capture_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+                    if ev.keystroke.key == "escape" {
+                        this.cancel_rename(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
             .size_full()
             .min_h_0()
             .child(content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    fn test_backend() -> irori_services::Backend {
+        static ROOT: OnceLock<PathBuf> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let root = tempfile::tempdir().expect("temp dir").keep();
+            irori_core::Paths::init(irori_core::Paths::under(&root));
+            root
+        });
+        irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend")
+    }
+
+    #[gpui_kit::test]
+    fn dll_mode_starts_empty_and_escape_cancels_inline_rename(cx: &mut gpui_kit::TestAppContext) {
+        cx.executor().allow_parking();
+        let backend = test_backend();
+        let dir = tempfile::tempdir().expect("prefix dir");
+        let prefix_path = dir.path().join("blood-west");
+        std::fs::create_dir_all(prefix_path.join("drive_c")).expect("drive_c");
+        std::fs::write(
+            prefix_path.join("system.reg"),
+            "WINE REGISTRY Version 2\n#arch=win64\n",
+        )
+        .expect("system.reg");
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            irori_ui::init(backend, cx);
+            crate::i18n::register();
+        });
+        let (handle, view) = cx.update(|cx| {
+            let opts = gpui_kit::WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(
+                    gpui_kit::Bounds::centered(
+                        None,
+                        gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(600.)),
+                        cx,
+                    ),
+                )),
+                ..Default::default()
+            };
+            gpui_kit::open_window(opts, cx, move |w, cx| {
+                cx.new(|cx| PrefixDetailView::new(prefix_path, w, cx))
+            })
+            .expect("open prefix detail window")
+        });
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        for _ in 0..200 {
+            vcx.run_until_parked();
+            vcx.update(|w, cx| {
+                w.activate_window();
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            if vcx.read(|cx| view.read(cx).detail.is_some()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(vcx.read(|cx| view.read(cx).detail.is_some()));
+
+        vcx.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                assert_eq!(
+                    v.dll_mode_input.read(cx).value().as_str(),
+                    "",
+                    "DLL mode input must use placeholder instead of prefilled literal n,b"
+                );
+                v.start_rename(w, cx);
+            });
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        assert!(vcx.read(|cx| view.read(cx).renaming));
+
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(
+            !vcx.read(|cx| view.read(cx).renaming),
+            "Escape must cancel inline prefix rename"
+        );
     }
 }

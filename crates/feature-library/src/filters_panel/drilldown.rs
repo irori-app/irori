@@ -199,11 +199,15 @@ fn store_rows(
     irori_core::util::sort_by(&mut runners, |a, b| {
         let ca = counts.get(a).copied().unwrap_or(0);
         let cb = counts.get(b).copied().unwrap_or(0);
-        cb.cmp(&ca).then_with(|| a.store_name().cmp(b.store_name()))
+        cb.cmp(&ca)
+            .then_with(|| irori_ui::i18n::runner_name(a).cmp(&irori_ui::i18n::runner_name(b)))
     });
     runners
         .into_iter()
-        .filter(|r| matches_query(r.store_name(), query_lower))
+        .filter(|r| {
+            matches_query(&irori_ui::i18n::runner_name(r), query_lower)
+                || matches_query(r.store_name(), query_lower)
+        })
         .map(|runner| {
             let m = model.clone();
             let count = counts.get(&runner).copied().unwrap_or(0);
@@ -215,7 +219,7 @@ fn store_rows(
             );
             DrillRow {
                 id: SharedString::from(format!("drill-store-{}", runner.id())),
-                label: runner.store_name().into(),
+                label: irori_ui::i18n::runner_name(&runner),
                 count,
                 selected: picked.contains(&runner),
                 leading,
