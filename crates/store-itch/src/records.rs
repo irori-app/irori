@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use irori_core::store_helpers;
 use irori_core::util::format_bytes;
-use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo};
+use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, json_store};
 use irori_itch_api::{OwnedKey, User};
 use serde::{Deserialize, Serialize};
 
@@ -157,7 +157,8 @@ pub fn load_library(layout: &Layout) -> LibraryCache {
 }
 
 pub fn save_library(layout: &Layout, library: &LibraryCache) -> Result<()> {
-    store_helpers::save_json(&layout.library_file(), library, "itch.io library cache")
+    json_store::write_compact(&layout.library_file(), library)
+        .context("Could not save itch.io library cache")
 }
 
 #[cfg(test)]

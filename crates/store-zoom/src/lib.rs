@@ -481,7 +481,7 @@ impl Store for ZoomStore {
             games,
         };
         let path = self.layout().library_cache();
-        if let Err(e) = irori_core::json_store::write(&path, &cache) {
+        if let Err(e) = irori_core::json_store::write_compact(&path, &cache) {
             tracing::warn!("caching ZOOM library: {e:#}");
         }
         {

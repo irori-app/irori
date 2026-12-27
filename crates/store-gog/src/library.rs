@@ -428,8 +428,10 @@ async fn lookup_release(
                 if let Some(mut c) = cached {
                     c.fetched_at = now;
                     let mapped = c.data.as_ref().and_then(gamesdb_to_game_info);
-                    let _ = irori_core::task::spawn_blocking(move || json_store::write(&file, &c))
-                        .await;
+                    let _ = irori_core::task::spawn_blocking(move || {
+                        json_store::write_compact(&file, &c)
+                    })
+                    .await;
                     return mapped;
                 }
                 break;
@@ -443,7 +445,8 @@ async fn lookup_release(
                     data: Some(*release),
                 };
                 let _ =
-                    irori_core::task::spawn_blocking(move || json_store::write(&file, &c)).await;
+                    irori_core::task::spawn_blocking(move || json_store::write_compact(&file, &c))
+                        .await;
                 if mapped.is_some() {
                     return mapped;
                 }
@@ -701,7 +704,7 @@ impl GogStore {
         let mut list: Vec<Arc<GameInfo>> = catalogue.values().cloned().collect();
         irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         let path = self.paths.library_cache();
-        irori_core::task::spawn_blocking(move || json_store::write(&path, &list))
+        irori_core::task::spawn_blocking(move || json_store::write_compact(&path, &list))
             .await
             .context("saving the GOG library")??;
         Ok(())

@@ -242,7 +242,7 @@ pub fn save_files_cache(layout: &Layout, app_name: &str, files: &FilesResponse) 
         fetched_at: util::unix_now(),
         files: files.clone(),
     };
-    if let Err(e) = json_store::write(&layout.files_cache(app_name), &cache) {
+    if let Err(e) = json_store::write_compact(&layout.files_cache(app_name), &cache) {
         tracing::warn!("caching ZOOM file list: {e:#}");
     }
 }
