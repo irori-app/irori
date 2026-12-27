@@ -580,3 +580,33 @@ fn mixed_case_parent_created_in_registration_gap() {
     session.confirm(&[pending]);
     assert!(session.found().unlocks["WIN"].earned);
 }
+
+#[test]
+fn incremental_session_budget_preserves_the_previous_valid_file() {
+    use std::fmt::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.windows = true;
+    g.chosen_app_id = Some(480);
+    let host = HostDirs {
+        appdata: Some(tmp.path().join("save")),
+        ..Default::default()
+    };
+    let path = tmp.path().join("save/.1911/480/achievement");
+    let mut first = String::new();
+    let mut second = String::new();
+    for i in 0..17_000 {
+        writeln!(first, "R{i} 1 0").unwrap();
+        writeln!(second, "P{i}={{unlocked=true}}").unwrap();
+    }
+    write(&path, &first);
+    let other = g.install_dir.join("user_stats.ini");
+    write(&other, "[Achievements]\nKNOWN={unlocked=true}");
+    let mut session = Session::open(&g, &host, "english").unwrap();
+    assert_eq!(session.found().unlocks.len(), 17_001);
+    write(&other, &format!("[Achievements]\n{second}"));
+    session.refresh(std::slice::from_ref(&other));
+    assert!(session.found().truncated);
+    assert!(session.found().unlocks["KNOWN"].earned);
+    assert_eq!(session.found().unlocks.len(), 17_001);
+}

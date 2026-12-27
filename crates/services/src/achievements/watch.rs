@@ -65,7 +65,7 @@ enum Announce {
     /// To the UI, which shows them over the running game.
     OverGame,
     /// As a notice (after the session) plus a UI refresh event.
-    Notice,
+    Notice { compare: bool },
 }
 
 impl Backend {
@@ -124,8 +124,22 @@ impl Backend {
                         .games
                         .get(&id.key())
                         .is_none_or(|game| game.identity.is_none() && answer.identity.is_some());
-                self.publish_unlocks(id, title, &language, &answer, Announce::Notice, empty)
-                    .await;
+                // An identity change during save sync establishes a baseline,
+                // even if a different session had previously used that profile.
+                let compare = empty
+                    || previous
+                        .games
+                        .get(&id.key())
+                        .is_some_and(|game| game.identity == answer.identity);
+                self.publish_unlocks(
+                    id,
+                    title,
+                    &language,
+                    &answer,
+                    Announce::Notice { compare },
+                    empty,
+                )
+                .await;
             }
             Err(e) => tracing::debug!("final achievements of {id}: {e:#}"),
         }
@@ -228,14 +242,21 @@ impl Backend {
         } else {
             self.achievement_store.record_answer(id.key(), answer).await
         };
-        let changed = if announce == Announce::Notice {
+        let changed = if matches!(announce, Announce::Notice { .. }) {
             self.achievement_store.publish_final(id, language, answer)
         } else {
             self.achievement_store.publish_session(id, language, answer)
         };
         let before = before.or_else(|| assume_empty.then(GameAchievements::default));
         let fresh = match before {
-            Some(previous) if announce != Announce::Quietly => new_unlocks(&previous, list),
+            Some(previous)
+                if matches!(
+                    announce,
+                    Announce::OverGame | Announce::Notice { compare: true }
+                ) =>
+            {
+                new_unlocks(&previous, list)
+            }
             _ => Vec::new(),
         };
         if fresh.is_empty() {

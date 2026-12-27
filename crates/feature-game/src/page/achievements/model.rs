@@ -377,11 +377,7 @@ impl Summary {
         }
     }
 
-    pub fn percent(&self) -> f32 {
-        if self.total == 0 {
-            0.0
-        } else {
-            self.unlocked as f32 / self.total as f32 * 100.0
-        }
+    pub fn percent(&self) -> Option<f32> {
+        (!self.partial && self.total > 0).then(|| self.unlocked as f32 / self.total as f32 * 100.0)
     }
 }

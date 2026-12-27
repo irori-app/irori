@@ -127,8 +127,12 @@ impl Backend {
             return Ok(active.list);
         }
         let answer = fetched?;
+        let key = id.key();
+        if store.tracks_local(&key, answer.identity.is_some()) {
+            return Ok(answer.list);
+        }
         let mut index = store.current().await;
-        AchievementIndex::update(&mut index, id.key(), answer.entry());
+        AchievementIndex::update(&mut index, key, answer.entry());
         store.persist(index).await;
         Ok(answer.list)
     }

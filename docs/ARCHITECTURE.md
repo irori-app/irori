@@ -43,7 +43,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/media-hls` | `irori-media-hls` | `#![forbid(unsafe_code)]` low-latency HLS playlist resolver/slicer, session-authenticated `127.0.0.1` loopback proxy with 48 MB RAM LRU cache, and 64 MB disk lead cache |
 | `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host discovery, TOFU-pinned TLS client, cover formatter, and `irori-id` app sync planner |
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP/HTTPS range prober, `.torrent`/magnet metadata parser, and loopback `aria2c` WebSocket JSON-RPC controller |
-| `crates/file-achievements` | `irori-file-achievements` | Local Steam-emulator achievement file discovery, watcher, and public Steam schema merger |
+| `crates/file-achievements` | `irori-file-achievements` | Local achievement discovery, typed save watches, Steam catalogue merging and per-profile history. Services own session scheduling, publication and index persistence. |
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |

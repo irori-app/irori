@@ -294,6 +294,7 @@ pub(super) fn candidates(
     let suffix = format!("{app}/achievements.json");
     let mut goldberg = false;
     for &dir in &dirs {
+        crate::config::player(lookup, dir, app_id);
         let settings = lookup.resolve(dir, "steam_settings");
         goldberg |= settings.is_dir();
         let config = lookup.resolve(dir, "steam_settings/configs.user.ini");

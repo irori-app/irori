@@ -89,7 +89,8 @@ impl Backend {
         }
         let viewers = self.achievement_store.sessions.viewers.counts.lock();
         let (lang, answer) = viewers.get(&id.key())?.final_answer.as_ref()?;
-        (lang == language).then(|| answer.list.clone())
+        (lang == language && (answer.identity.is_none() || self.settings.app().file_achievements))
+            .then(|| answer.list.clone())
     }
 
     pub(super) fn session_answer(&self, id: &GameId, language: &str) -> Option<Answer> {
@@ -109,12 +110,14 @@ impl Backend {
 }
 
 impl AchievementStore {
-    pub(super) fn has_active_answer(&self, key: &str) -> bool {
+    /// An explicit page load can see the first file during the debounce window.
+    /// Let the watcher own the comparison, even before it publishes a snapshot.
+    pub(super) fn tracks_local(&self, key: &str, local: bool) -> bool {
         self.sessions
             .active
             .lock()
             .get(key)
-            .is_some_and(|active| active.answer.is_some())
+            .is_some_and(|active| local || active.answer.is_some())
     }
 
     pub(super) fn has_interest(&self, id: &GameId) -> bool {

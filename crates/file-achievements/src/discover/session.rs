@@ -24,6 +24,27 @@ pub struct Target {
     pub kind: TargetKind,
 }
 
+/// The per-operation read ceiling alone cannot limit the resulting set:
+/// each refresh may introduce another large save without touching the rest.
+#[derive(Default, Debug)]
+struct Retained {
+    records: usize,
+    id_bytes: usize,
+}
+
+impl Retained {
+    fn replace(&mut self, old: Option<&Unlocks>, new: &Unlocks) -> bool {
+        let bytes = |records: &Unlocks| records.keys().map(String::capacity).sum::<usize>();
+        let records = self.records - old.map_or(0, Unlocks::len) + new.len();
+        let id_bytes = self.id_bytes - old.map_or(0, bytes) + bytes(new);
+        if records > 32_768 || id_bytes > 4 * 1024 * 1024 {
+            return false;
+        }
+        *self = Self { records, id_bytes };
+        true
+    }
+}
+
 #[derive(Debug)]
 struct Save {
     file: SaveFile,
@@ -38,6 +59,7 @@ struct Save {
 pub struct Session {
     found: Found,
     saves: Vec<Save>,
+    retained: Retained,
     profiles: Vec<Profiles>,
     profile_stamps: Vec<Option<std::time::SystemTime>>,
     targets: Vec<Target>,
@@ -67,14 +89,18 @@ fn resolve_again(lookup: &mut DirLookup, path: &Path) -> PathBuf {
 }
 
 impl Save {
-    fn update(&mut self, lookup: &mut DirLookup) {
+    fn update(&mut self, lookup: &mut DirLookup, retained: &mut Retained) {
         self.retry = false;
         self.pending = None;
         match lookup.text(&self.file.path) {
             Ok(text) => {
                 lookup.io.parses += 1;
                 if let Some(found) = parse(&text, self.file.format) {
-                    self.valid = Some(found);
+                    if retained.replace(self.valid.as_ref(), &found) {
+                        self.valid = Some(found);
+                    } else {
+                        lookup.truncated = true;
+                    }
                 } else {
                     // A write may have truncated a previously valid save.
                     self.retry = self.valid.is_some() || text.trim().is_empty();
@@ -128,6 +154,7 @@ impl Session {
             users,
             preferred_user,
             saves: Vec::new(),
+            retained: Retained::default(),
             profile_stamps: paths
                 .profiles
                 .iter()
@@ -200,7 +227,7 @@ impl Session {
             retry: false,
             pending: None,
         };
-        save.update(lookup);
+        save.update(lookup, &mut self.retained);
         self.saves.push(save);
     }
 
@@ -333,26 +360,26 @@ impl Session {
         let dirty: HashSet<_> = paths.iter().collect();
         // A missed event or uncovered target can report an unchanged
         // configuration. Only a changed file justifies re-discovery.
-        if resolve {
-            for (path, fingerprint) in &self.config {
-                if !dirty.contains(path) {
+        for (path, fingerprint) in &self.config {
+            if !dirty.contains(path) {
+                continue;
+            }
+            if let Ok(text) = lookup.text(path) {
+                if DirLookup::fingerprint(&text) == *fingerprint {
                     continue;
                 }
-                if let Ok(text) = lookup.text(path) {
-                    if DirLookup::fingerprint(&text) == *fingerprint {
-                        continue;
-                    }
-                    if let Some(next) = Self::open(&self.game, &self.host, &self.language)
-                        && !next.found.truncated
-                        && !next.found.transient_error
-                    {
-                        *self = next;
-                        return self.retry_paths();
-                    }
+                if let Some(next) = Self::open(&self.game, &self.host, &self.language)
+                    && !next.found.truncated
+                    && !next.found.transient_error
+                {
+                    *self = next;
+                    return self.retry_paths();
                 }
-                self.found.transient_error = true;
-                return vec![path.clone()];
             }
+            self.found.transient_error = true;
+            // Reconcile the rest of this batch together after recovering
+            // the identity; otherwise a simultaneous save could be lost.
+            return paths.to_vec();
         }
         for save in &mut self.saves {
             if dirty.contains(&save.file.path) {
@@ -370,7 +397,7 @@ impl Session {
                 {
                     continue;
                 }
-                save.update(&mut lookup);
+                save.update(&mut lookup, &mut self.retained);
             }
         }
         let mut additional = Candidates::default();

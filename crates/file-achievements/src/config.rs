@@ -69,31 +69,49 @@ pub(crate) fn in_dir(lookup: &mut DirLookup, dir: &Path) -> Hint {
         };
         lookup.track(&path, &text);
         lookup.io.parses += 1;
-        hint = hint.merge(parse(&text, section, key));
+        let file_hint = parse(&text, section, key);
+        hint = hint.merge(file_hint);
         if file == "steam_api.ini"
-            && let Hint::Known(app) = hint
+            && let Hint::Known(app) = file_hint
         {
-            for (name, pairs) in formats::ini(&text) {
-                if !name.eq_ignore_ascii_case("Settings") {
-                    continue;
-                }
-                for (key, value) in pairs {
-                    if key.eq_ignore_ascii_case("UserName")
-                        && !value.is_empty()
-                        && value.len() <= 255
-                    {
-                        lookup
-                            .players
-                            .entry(app)
-                            .or_default()
-                            .insert(value.to_ascii_lowercase());
-                    }
-                }
-            }
+            record_player(lookup, &text, app);
         }
     }
     lookup.configs.insert(dir.to_owned(), hint);
     hint
+}
+
+fn record_player(lookup: &mut DirLookup, text: &str, app: u32) {
+    for (name, pairs) in formats::ini(text) {
+        if !name.eq_ignore_ascii_case("Settings") {
+            continue;
+        }
+        for (key, value) in pairs {
+            if key.eq_ignore_ascii_case("UserName") && !value.is_empty() && value.len() <= 255 {
+                lookup
+                    .players
+                    .entry(app)
+                    .or_default()
+                    .insert(value.to_ascii_lowercase());
+            }
+        }
+    }
+}
+
+/// Resolving the AppID from a higher priority file skips the fallback
+/// rules, but the local emulator can still identify the active player.
+pub(crate) fn player(lookup: &mut DirLookup, dir: &Path, app: u32) {
+    if lookup.configs.contains_key(dir) {
+        return;
+    }
+    let path = lookup.resolve(dir, "steam_api.ini");
+    if let Ok(text) = lookup.text(&path)
+        && parse(&text, "Steam", "AppId") == Hint::Known(app)
+    {
+        lookup.io.parses += 1;
+        lookup.track(&path, &text);
+        record_player(lookup, &text, app);
+    }
 }
 
 pub(crate) fn app_id(lookup: &mut DirLookup, dirs: &[PathBuf]) -> Option<u32> {
@@ -232,7 +250,6 @@ mod tests {
 
 #[cfg(test)]
 mod isolation {
-
     use crate::discover::{GameFiles, HostDirs, Session};
     use std::fs;
 
@@ -277,5 +294,99 @@ mod isolation {
         session.refresh(&[config]);
         assert_eq!(session.io_counts().listings, 0);
         assert_eq!(session.io_counts().files, 1);
+    }
+
+    #[test]
+    fn explicit_id_preserves_a_matching_player_hint() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = GameFiles {
+            install_dir: temp.path().to_owned(),
+            windows: true,
+            ..Default::default()
+        };
+        let host = HostDirs {
+            program_data: Some(temp.path().join("data")),
+            ..Default::default()
+        };
+        fs::write(temp.path().join("steam_appid.txt"), "480").unwrap();
+        let config = temp.path().join("steam_api.ini");
+        fs::write(&config, "[Steam]\nAppId=480\n[Settings]\nUserName=Alice").unwrap();
+        for name in ["Alice", "Bob"] {
+            let root = temp.path().join(format!("data/Steam/{name}/480/stats"));
+            fs::create_dir_all(&root).unwrap();
+            fs::write(
+                root.join("achievements.ini"),
+                format!("[{name}]\nState=01000000"),
+            )
+            .unwrap();
+        }
+        let mut session = Session::open(&game, &host, "english").unwrap();
+        assert_eq!(
+            session.found().source,
+            Some(crate::discover::AppIdSource::File)
+        );
+        assert_eq!(
+            session.found().unlocks.keys().collect::<Vec<_>>(),
+            ["Alice"]
+        );
+        fs::write(&config, "[Steam]\nAppId=480\n[Settings]\nUserName=Bob").unwrap();
+        session.refresh(&[config]);
+        assert_eq!(session.found().unlocks.keys().collect::<Vec<_>>(), ["Bob"]);
+    }
+
+    #[test]
+    fn confirmation_observes_an_id_change_and_replaces_the_previous_save() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = GameFiles {
+            install_dir: temp.path().to_owned(),
+            windows: true,
+            ..Default::default()
+        };
+        let host = HostDirs {
+            appdata: Some(temp.path().join("Roaming")),
+            ..Default::default()
+        };
+        let config = temp.path().join("steam_emu.ini");
+        fs::write(&config, "[Settings]\nAppId=480").unwrap();
+        for id in [480, 481] {
+            let folder = temp.path().join(format!("Roaming/.1911/{id}"));
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("achievement"), format!("ACH_{id} 1 0")).unwrap();
+        }
+        let mut session = Session::open(&game, &host, "english").unwrap();
+        assert_eq!(
+            session.found().unlocks.keys().collect::<Vec<_>>(),
+            ["ACH_480"]
+        );
+        fs::write(&config, "[Settings]\nAppId=481").unwrap();
+        session.confirm(&[config]);
+        assert_eq!(session.found().app_id, 481);
+        assert_eq!(
+            session.found().unlocks.keys().collect::<Vec<_>>(),
+            ["ACH_481"]
+        );
+    }
+
+    #[test]
+    fn retry_preserves_all_affected_paths_when_configuration_is_incomplete() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = GameFiles {
+            install_dir: temp.path().to_owned(),
+            ..Default::default()
+        };
+        let config = temp.path().join("steam_emu.ini");
+        let save = temp.path().join("user_stats.ini");
+        let original = "[Settings]\nAppId=480";
+        fs::write(&config, original).unwrap();
+        let mut session = Session::open(&game, &HostDirs::default(), "english").unwrap();
+        fs::write(&config, "[Settings]\nAppId=").unwrap();
+        fs::write(&save, "[Achievements]\nWIN={unlocked=true}").unwrap();
+        let changed = [config.clone(), save];
+        let retry = session.refresh(&changed);
+        assert_eq!(retry, changed);
+        assert!(session.found().transient_error);
+        fs::write(config, original).unwrap();
+        session.refresh(&retry);
+        assert!(session.found().unlocks["WIN"].earned);
     }
 }

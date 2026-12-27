@@ -315,7 +315,15 @@ async fn profile_and_app_id_changes_archive_history_and_seed_a_quiet_baseline() 
         ("480:alice", "D"),
     ] {
         let answer = local(identity, id, true);
-        assert!(store.record_answer("game".into(), &answer).await.is_none());
+        let before = store.record_answer("game".into(), &answer).await;
+        if id == "D" {
+            // An inactive profile coming back must not replay its earlier history.
+            let previous = before.unwrap();
+            assert!(new_unlocks(&previous, &local(identity, "A", true).list).is_empty());
+            assert_eq!(new_unlocks(&previous, &answer.list).len(), 1);
+        } else {
+            assert!(before.is_none());
+        }
     }
     let loaded = AchievementStore::at(store.path.clone()).current().await;
     assert_eq!(

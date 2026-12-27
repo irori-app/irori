@@ -27,7 +27,8 @@ impl AchievementStore {
         }
     }
 
-    /// Only the active identity can supply a baseline for live notifications.
+    /// Restore the matching profile when a game temporarily used its store.
+    /// The watcher decides whether an identity transition is silent.
     pub(crate) async fn record_answer(
         &self,
         key: String,
@@ -35,11 +36,7 @@ impl AchievementStore {
     ) -> Option<GameAchievements> {
         let _one = self.write.lock().await;
         let mut index = self.current().await;
-        let before = index
-            .games
-            .get(&key)
-            .filter(|g| g.identity == answer.identity)
-            .cloned();
+        let before = index.previous(&key, answer.identity.as_deref()).cloned();
         AchievementIndex::update(&mut index, key, answer.entry());
         self.persist(index).await;
         before
@@ -56,7 +53,7 @@ impl AchievementStore {
         let _one = self.write.lock().await;
         let mut index = self.current().await;
         for (key, s) in summaries {
-            if self.has_active_answer(&key) {
+            if self.tracks_local(&key, false) {
                 continue;
             }
             let now = GameAchievements {
@@ -70,7 +67,7 @@ impl AchievementStore {
             AchievementIndex::update(&mut index, key, now);
         }
         for (key, answer) in batch {
-            if self.has_active_answer(&key) {
+            if self.tracks_local(&key, answer.identity.is_some()) {
                 continue;
             }
             AchievementIndex::update(&mut index, key, answer.entry());

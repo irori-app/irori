@@ -146,6 +146,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_application_id_invalidates_the_cached_schema_even_in_the_same_language() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("steam_emu.ini");
+        let save = root.path().join("user_stats.ini");
+        std::fs::write(&config, "[Settings]\nAppId=480").unwrap();
+        std::fs::write(&save, "[Achievements]\nWIN={unlocked=true}").unwrap();
+        let game = discover::GameFiles {
+            install_dir: root.path().to_owned(),
+            windows: true,
+            ..Default::default()
+        };
+        let files =
+            discover::Session::open(&game, &discover::HostDirs::default(), "english").unwrap();
+        let mut local = FileSession::new(files);
+        local.set_schema(
+            "english",
+            Some(vec![Achievement {
+                id: "OLD".into(),
+                ..Default::default()
+            }]),
+        );
+        assert!(!local.needs_schema("english"));
+        assert!(local.answer().unwrap().list.iter().any(|a| a.id == "OLD"));
+        std::fs::write(&config, "[Settings]\nAppId=481").unwrap();
+        local.refresh(&[config]);
+        assert_eq!(local.app_id(), 481);
+        assert!(local.needs_schema("english"));
+        assert!(local.answer().unwrap().list.iter().all(|a| a.id != "OLD"));
+    }
+
+    #[test]
     fn automatic_candidates_defer_to_the_store_until_a_save_is_recognized() {
         let mut found = discover::Found {
             app_id: 480,
