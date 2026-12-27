@@ -21,7 +21,7 @@ def _write(path: Path, content: str) -> None:
 
 class CheckVendoredAndAdvisoriesTests(unittest.TestCase):
     def test_live_repository_passes_without_errors(self) -> None:
-        errors, warnings = check_repo(REPO_ROOT, today=datetime.date(2026, 12, 23))
+        errors, warnings = check_repo(REPO_ROOT, today=datetime.date(2026, 12, 27))
         self.assertEqual(errors, [], "\n".join(errors))
         self.assertEqual(warnings, [], "\n".join(warnings))
 
