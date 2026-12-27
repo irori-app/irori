@@ -9,10 +9,7 @@ use irori_extensions::{
 };
 use irori_services::Backend;
 
-use crate::model::{
-    AddonsSnapshot, AddonsTab, LocalAddonKind, capability_items, classify_local_addon_path,
-    is_safe_addon_id, short_sha256,
-};
+use crate::model::{AddonsSnapshot, AddonsTab, capability_items, is_safe_addon_id, short_sha256};
 use crate::ops::{self, ToggleOutcome};
 
 fn ensure_test_paths() -> &'static Path {
@@ -52,24 +49,7 @@ fn write_ext_dir(
 }
 
 #[test]
-fn headless_helpers_classify_paths_ids_capabilities_and_digests() {
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/midnight.irori-pack.zip")),
-        LocalAddonKind::PackArchive
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/legacy.irori-theme.json")),
-        LocalAddonKind::ExtensionSource
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/custom-store.irori-ext.zip")),
-        LocalAddonKind::ExtensionSource
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/my-ext-folder")),
-        LocalAddonKind::ExtensionSource
-    );
-
+fn headless_helpers_classify_ids_capabilities_and_digests() {
     assert!(is_safe_addon_id("community.midnight-shelf"));
     assert!(is_safe_addon_id("store_v1.alpha"));
     assert!(!is_safe_addon_id(""));
@@ -468,4 +448,19 @@ fn hooks_populates_all_addon_surfaces() {
     assert!(bundle.sidebar_pages.is_some());
     assert!(bundle.bp_extension_shelves.is_some());
     assert!(bundle.bp_packs_panel.is_some());
+}
+
+#[test]
+fn a_renamed_extension_must_not_be_routed_as_a_theme() {
+    use std::io::Write as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let misleading = tmp.path().join("badge.irori-pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&misleading).unwrap());
+    zip.start_file("extension.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"{}").unwrap();
+    zip.finish().unwrap();
+    assert!(
+        matches!(irori_packs::local::review_local_source(&misleading).unwrap(), irori_packs::local::LocalReview::Extension(p) if p == misleading)
+    );
 }

@@ -12,7 +12,7 @@ use irori_extensions::{
     UpgradeOutcome, inspect_local_extension, list_installed_extensions, load_extension_dir,
     sha256_hex,
 };
-use irori_packs::{InstalledPack, PacksService};
+use irori_packs::PacksService;
 use irori_services::{Backend, UnregisterStoreResult};
 use irori_ui::store_ports::{ExtStoreSource, ExtensionStoreBuilder};
 
@@ -119,14 +119,6 @@ pub async fn inspect_extension_source(
         .spawn_blocking(move || inspect_local_extension(&path, &consent))
         .await
         .context("inspect extension task failed")?
-}
-
-/// Install a local `.irori-pack.zip` archive off the UI thread.
-pub async fn install_pack_archive(path: PathBuf, backend: Backend) -> Result<InstalledPack> {
-    backend
-        .spawn_blocking(move || packs_service().install_zip(&path))
-        .await
-        .context("install pack task failed")?
 }
 
 /// Uninstall an installed declarative pack and scrub orphaned `pack_slots`.

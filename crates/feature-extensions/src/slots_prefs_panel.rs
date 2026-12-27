@@ -22,8 +22,8 @@ use irori_ui::style::reduce_motion;
 use irori_ui::toast::{notify_error, notify_info, notify_success, notify_warning};
 
 use crate::diagnostics::{
-    LocalPackImportOutcome, apply_pack_fixes, import_local_pack_folder, import_local_pack_zip,
-    render_diagnostics_panel, render_pack_import_buttons, validate_installed_pack,
+    LocalPackImportOutcome, apply_pack_fixes, render_diagnostics_panel, render_pack_import_buttons,
+    validate_installed_pack,
 };
 use crate::state::manager_state::{ManagerState, PackSlotKind, parse_pack_dev_flag_from_args};
 
@@ -178,19 +178,23 @@ impl PackSlotsPanel {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let Ok(task) = this.update(cx, |_, cx| {
-                if directories {
-                    import_local_pack_folder(path, cx)
-                } else {
-                    import_local_pack_zip(path, cx)
-                }
-            }) else {
-                return;
-            };
-            let res = task.await;
-            if let Err(err) = this.update_in(cx, |this, w, cx| this.handle_pack_import(res, w, cx))
-            {
-                log_dropped("import_pack", err);
+            if let Err(err) = this.update_in(cx, |_, w, cx| {
+                let weak = cx.entity().downgrade();
+                crate::local_import::start(
+                    path,
+                    None,
+                    Rc::new(move |res, w, cx| {
+                        if let Err(err) =
+                            weak.update(cx, |this, cx| this.handle_pack_import(res, w, cx))
+                        {
+                            log_dropped("import_pack", err);
+                        }
+                    }),
+                    w,
+                    cx,
+                );
+            }) {
+                log_dropped("inspect_pack", err);
             }
         })
         .detach();

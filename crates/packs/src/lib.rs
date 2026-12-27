@@ -26,6 +26,7 @@ pub mod derive;
 pub mod discovery;
 pub mod font_guard;
 pub mod l10n;
+pub mod local;
 pub mod manifest;
 pub mod svg_guard;
 pub mod trial;

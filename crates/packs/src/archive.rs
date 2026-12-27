@@ -73,6 +73,15 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
         .metadata()
         .with_context(|| format!("stat pack archive {}", archive_path.display()))?
         .len();
+    install_reader(file, archive_bytes, packs_root, true)
+}
+
+pub(crate) fn install_reader(
+    file: impl std::io::Read + std::io::Seek,
+    archive_bytes: u64,
+    packs_root: &Path,
+    replace: bool,
+) -> Result<InstalledPack> {
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         bail!(
@@ -89,6 +98,10 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
 
     std::fs::create_dir_all(packs_root)
         .with_context(|| format!("create packs root {}", packs_root.display()))?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(packs_root)?.is_dir(),
+        "invalid pack root"
+    );
     let staging = packs_root.join(staging_dir_name(&manifest.id));
     std::fs::create_dir(&staging)
         .with_context(|| format!("create staging dir {}", staging.display()))?;
@@ -105,7 +118,12 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
     }
 
     let final_dir = packs_root.join(&manifest.id);
-    if std::fs::symlink_metadata(&final_dir).is_ok()
+    if !replace {
+        if let Err(err) = crate::local::check_available(&final_dir) {
+            cleanup_staging(packs_root, &staging);
+            return Err(err);
+        }
+    } else if std::fs::symlink_metadata(&final_dir).is_ok()
         && let Err(err) = remove_confined(packs_root, &final_dir)
     {
         cleanup_staging(packs_root, &staging);
@@ -136,6 +154,14 @@ pub fn validate_pack_zip(
         .metadata()
         .with_context(|| format!("stat pack archive {}", archive_path.display()))?
         .len();
+    validate_reader(file, archive_bytes, profile)
+}
+
+pub(crate) fn validate_reader(
+    file: impl std::io::Read + std::io::Seek,
+    archive_bytes: u64,
+    profile: ValidationProfile,
+) -> Result<ValidationReport> {
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         bail!(
@@ -147,7 +173,7 @@ pub fn validate_pack_zip(
 
     let staging_root =
         std::env::temp_dir().join(format!("irori-pack-check-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&staging_root)
+    std::fs::create_dir(&staging_root)
         .with_context(|| format!("create check staging {}", staging_root.display()))?;
     let extract_res = extract_entries(&mut zip, &staging_root, archive_bytes);
     let report = match extract_res {

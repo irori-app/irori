@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod consent_modal;
 pub mod diagnostics;
 pub mod ext_collections;
+mod local_import;
 pub mod model;
 pub mod ops;
 pub mod slot_host;

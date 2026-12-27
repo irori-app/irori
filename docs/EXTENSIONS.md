@@ -67,7 +67,9 @@ Validation rules enforced before installation or activation:
 
 ### 2.2 Pack Slots, Quick Peek, `TrialBar`, and Diagnostics
 
-Packs install from a local `.irori-pack.zip` archive, unpacked folder (`--pack-dev <dir>`), signed Community Catalog (`Stores > Addons`), or `irori://addon/<id>` deep link routed through `crates/irori/src/cli.rs`:
+To import a local theme, choose **Import file** or **Import folder** in Settings > Appearance. Stores > Addons accepts both themes and extensions. Select the folder containing the root manifest, the manifest itself, or the archive. A visual pack uses `manifest.json`. An extension uses `extension.json` and always goes through the separate permissions review. If both files are present, split the projects. If neither is found, check that you selected the project root and that the ZIP contains no extra enclosing folder.
+
+Review the name, ID and version, then choose **Add to Irori**. A local import cannot replace an existing ID. Use a distinct ID for a fork. For an old Big Screen `.irori-theme.json` file, check the proposed v2 copy, its palette and the layout when present. Cancel to discard the copy. The original file stays unchanged either way. For temporary authoring sessions use `--pack-dev <dir>`.
 
 1. `Settings > Appearance` embeds the 6-slot `PackSlotsPrefs` visual picker (`primary_pack`, `desktop_pack`, `bigpicture_pack`, `icon_pack`, `glyph_pack`, `sound_pack`) with 4-color `ThemeSeed` swatches, reset-to-default, safe uninstall confirmation (preserving games, `UserData`, and `GameSettings`), and `ValidationReport` diagnostics with 1-click WCAG contrast `--fix` (`crates/feature-extensions/src/{slots_prefs.rs,diagnostics.rs}`).
 2. Big Picture hosts a 10-foot `Packs` editor pane (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/editor/mod.rs`) supporting slot switching, backdrop blur and opacity precedence, glyph/sound pack updates, and live preview.
