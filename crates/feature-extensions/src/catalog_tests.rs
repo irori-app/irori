@@ -477,12 +477,21 @@ fn catalog_virtual_grid_memoizes_renders_without_clipping_and_scrolls_arrows(
                 rendered < 24,
                 "virtualized catalog at {w}x{h} should mount only visible rows, got {rendered}/24"
             );
-            // Arrow-key navigation downward must scroll an off-screen card into view.
+            // Arrow-key navigation downward must scroll an off-screen card into view,
+            // and the attached vertical scrollbar must report scrollable overflow.
+            let view = view_slot.lock().unwrap().clone().expect("catalog view");
+            vcx.update(|_, cx| {
+                use gpui_kit::component::scroll::ScrollbarHandle as _;
+                let scroll = &view.read(cx).scroll;
+                assert!(
+                    scroll.content_size().height > scroll.viewport_bounds().size.height,
+                    "virtualized catalog at {w}x{h} must expose scrollable height for vertical_scrollbar"
+                );
+            });
             assert!(
                 vcx.debug_bounds("catalog-card-community.pack-23").is_none(),
                 "last card should start off-screen at {w}x{h}"
             );
-            let view = view_slot.lock().unwrap().clone().expect("catalog view");
             vcx.update(|w, cx| {
                 let first_handle = view.read(cx).card_focus_handles[0].clone();
                 first_handle.focus(w, cx);

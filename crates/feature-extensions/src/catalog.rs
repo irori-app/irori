@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
 };
@@ -726,6 +727,7 @@ impl Render for CatalogBrowserView {
                 .on_key_down(cx.listener(Self::handle_virtual_grid_key))
                 .child(measure)
                 .child(list)
+                .vertical_scrollbar(&self.scroll)
                 .into_any_element()
         };
         v_flex()
