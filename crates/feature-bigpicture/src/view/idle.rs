@@ -164,6 +164,7 @@ impl BigPictureView {
     pub(super) fn note_input(&mut self, cx: &mut Context<Self>) -> bool {
         self.idle.last_input = Instant::now();
         irori_ui::ambient_media::note_activity(cx);
+        crate::nav_sound::warm(cx);
         let woke = std::mem::take(&mut self.idle.showing);
         if woke {
             cx.notify();

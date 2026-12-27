@@ -135,6 +135,12 @@ impl BigPictureView {
         if !should_play_startup_intro(prefs.startup_intro, running) {
             return;
         }
+        if matches!(
+            prefs.startup_intro,
+            StartupIntroMode::VoiceAndChime | StartupIntroMode::ChimeOnly
+        ) {
+            irori_ui::audio::warm_cues();
+        }
         self.begin_intro(
             prefs.startup_intro,
             prefs.sound_volume,

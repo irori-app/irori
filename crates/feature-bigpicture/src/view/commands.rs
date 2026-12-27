@@ -48,6 +48,7 @@ impl BigPictureView {
         if let Some(intro) = self.intro.take() {
             intro.cleanup(cx);
         }
+        irori_ui::audio::release_cues();
         self.packs.bp_packs_panel = None;
         self.packs.bp_trial_bar = None;
         let report = self.packs.pack_ambient.stop_immediate();

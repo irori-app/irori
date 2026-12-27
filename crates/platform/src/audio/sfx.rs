@@ -4,7 +4,8 @@
 //! Short 16-bit 44.1 kHz mono PCM WAVs are generated once and cached under
 //! `<cache>/shuffle-sfx/` — zero external audio dependencies are linked.
 //! Playback uses the OS native path:
-//! - Windows: `PlaySoundW` (`SND_FILENAME | SND_ASYNC | SND_NODEFAULT`).
+//! - Windows: the shared cue output (`windows/cue_output.rs`), which mixes
+//!   overlapping cues.
 //! - macOS: `/usr/bin/afplay`.
 //! - Linux: `pw-play`, else `paplay`, else `aplay` on `PATH`.
 
@@ -233,36 +234,32 @@ async fn play_file(path: &Path) {
 
 #[cfg(windows)]
 async fn play_file(path: &Path) {
-    use std::os::windows::ffi::OsStrExt as _;
-    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
-    use windows::core::PCWSTR;
+    use super::{CueGroup, play_cue_file};
+    let path = path.to_path_buf();
+    if let Err(e) =
+        irori_core::task::spawn_blocking(move || play_cue_file(&path, CueGroup::Shuffle)).await
+    {
+        tracing::debug!("shuffle sfx: {e}");
+    }
+}
 
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: `wide` is NUL-terminated and outlives the `PlaySoundW` call;
-    // `SND_ASYNC` copies the path before returning.
-    #[expect(unsafe_code, reason = "OS audio playback FFI")]
-    unsafe {
-        let _ = PlaySoundW(
-            PCWSTR::from_raw(wide.as_ptr()),
-            None,
-            SND_FILENAME | SND_ASYNC | SND_NODEFAULT,
-        );
+/// Wake the sound output before the reel spins, so its first ticks are heard.
+/// Does nothing when the reel is muted.
+#[cfg_attr(
+    not(windows),
+    expect(unused_variables, reason = "the system player opens the output itself")
+)]
+pub fn warm_shuffle_sfx(muted: bool) {
+    #[cfg(windows)]
+    if !muted {
+        super::warm_cues();
     }
 }
 
 /// Immediately stop any currently playing asynchronous shuffle sound effect.
 pub fn stop_shuffle_sfx() {
     #[cfg(windows)]
-    {
-        use windows::Win32::Media::Audio::{PlaySoundW, SND_FLAGS};
-        use windows::core::PCWSTR;
-        // SAFETY: Passing NULL stops any asynchronous waveform sound started
-        // by this process.
-        #[expect(unsafe_code, reason = "OS audio playback FFI")]
-        unsafe {
-            let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
-        }
-    }
+    super::stop_cues(super::CueGroup::Shuffle);
 }
 
 /// Try to reserve a playback slot for `cue` on CLI-throttled platforms.
@@ -285,7 +282,7 @@ pub fn begin_playback_slot(cue: ShuffleSfx) -> bool {
 }
 
 /// Try to reserve a playback slot for `cue` on CLI-throttled platforms.
-/// Windows uses non-blocking `PlaySoundW`, so playback always proceeds.
+/// Windows mixes cues without blocking, so playback always proceeds.
 #[cfg(windows)]
 pub fn begin_playback_slot(_cue: ShuffleSfx) -> bool {
     true
