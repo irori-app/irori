@@ -278,6 +278,16 @@ pub fn sort_key(title: &str) -> String {
         .iter()
         .find_map(|article| lower.strip_prefix(article))
         .unwrap_or(&lower);
+    let needs_natural = bare
+        .bytes()
+        .any(|b| b.is_ascii_digit() || matches!(b, b'i' | b'v' | b'x'));
+    if !needs_natural {
+        return if bare.len() == lower.len() {
+            lower
+        } else {
+            bare.to_owned()
+        };
+    }
     natural(bare)
 }
 
@@ -287,7 +297,7 @@ const NUMBER_WIDTH: usize = 10;
 /// `text` with each run of digits, and each Roman numeral word, written as
 /// a number zero-padded to [`NUMBER_WIDTH`].
 fn natural(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
+    let mut out = String::with_capacity(text.len());
     let mut word_index = 0;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

@@ -395,3 +395,27 @@ fn steam_folded_title_matches_agrees_with_fold_words() {
     assert!(!steam_folded_title_matches("A", " a"));
     assert!(!steam_folded_title_matches("A", "a "));
 }
+
+#[test]
+fn compact_search_index_sizes_and_sequel_codes() {
+    assert_eq!(std::mem::size_of::<WordSpan>(), 8);
+    assert!(std::mem::size_of::<FoldedField>() <= 80);
+    assert!(std::mem::size_of::<Entry>() <= 112);
+
+    let g = Arc::new(
+        GameInfo {
+            app_name: "ff7".into(),
+            title: "Final Fantasy VII".into(),
+            developer: Some("Square Enix".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let idx = SearchIndex::build(std::slice::from_ref(&g));
+    assert!(
+        idx.score(0, &Query::new("final fantasy 7").unwrap(), &g)
+            .is_some()
+    );
+    assert!(idx.score(0, &Query::new("ff7").unwrap(), &g).is_some());
+    assert!(idx.score(0, &Query::new("square").unwrap(), &g).is_some());
+}

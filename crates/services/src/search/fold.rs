@@ -281,27 +281,57 @@ pub(crate) fn steam_folded_title_matches(raw: &str, expected: &str) -> bool {
     exp.as_mut().and_then(Iterator::next).is_none()
 }
 
-/// The other spelling of a sequel number: digits for a Roman numeral and
-/// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
-/// first word, are words rather than numbers.
-pub(super) fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
+const DIGITS_CODE_OFFSET: u8 = 21;
+
+/// Compact code for [`other_spelling`]: `0` = none, `2..=20` = `ROMAN[code]`,
+/// `23..=41` = `DIGITS[code - DIGITS_CODE_OFFSET]`.
+pub(super) fn other_spelling_code(word: &str, position: usize) -> u8 {
     let bytes = word.as_bytes();
-    let &first = bytes.first()?;
+    let Some(&first) = bytes.first() else {
+        return 0;
+    };
     if first.is_ascii_digit() {
         let n = match bytes {
             [d] => usize::from(d - b'0'),
             [d1, d2] if d2.is_ascii_digit() => usize::from(d1 - b'0') * 10 + usize::from(d2 - b'0'),
-            _ => return None,
+            _ => return 0,
         };
-        return ROMAN.get(n).copied().filter(|_| n >= 2);
+        return if (2..ROMAN.len()).contains(&n) {
+            n as u8
+        } else {
+            0
+        };
     }
     if !matches!(first, b'i' | b'v' | b'x') || bytes.len() > 5 {
-        return None;
+        return 0;
     }
-    let n = ROMAN.iter().position(|r| *r == word)?;
-    (n >= 2 && (word.len() > 1 || position > 0))
-        .then(|| DIGITS.get(n).copied())
-        .flatten()
+    match ROMAN.iter().position(|r| *r == word) {
+        Some(n) if n >= 2 && (word.len() > 1 || position > 0) => DIGITS_CODE_OFFSET + n as u8,
+        _ => 0,
+    }
+}
+
+/// Decode a compact code produced by [`other_spelling_code`].
+pub(super) fn spelling_from_code(code: u8) -> Option<&'static str> {
+    if code == 0 {
+        None
+    } else if code < DIGITS_CODE_OFFSET {
+        ROMAN.get(usize::from(code)).copied()
+    } else {
+        DIGITS.get(usize::from(code - DIGITS_CODE_OFFSET)).copied()
+    }
+}
+
+/// Whether `code` encodes a digit spelling (for a Roman numeral source word).
+pub(super) fn is_digit_code(code: u8) -> bool {
+    code > DIGITS_CODE_OFFSET
+}
+
+/// The other spelling of a sequel number: digits for a Roman numeral and
+/// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
+/// first word, are words rather than numbers.
+pub(super) fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
+    spelling_from_code(other_spelling_code(word, position))
 }
 
 fn is_camel_break(p: char, c: char) -> bool {

@@ -24,8 +24,9 @@ pub(crate) use fold::steam_folded_title_matches;
 use std::sync::Arc;
 
 use fold::{
-    allowed_typos, ascii_alnum_mask, is_ascii_subseq_ci, other_spelling, split_camel,
-    tag_key_starts_with, word_distance_with_mask,
+    allowed_typos, ascii_alnum_mask, is_ascii_subseq_ci, is_digit_code, other_spelling,
+    other_spelling_code, spelling_from_code, split_camel, tag_key_starts_with,
+    word_distance_with_mask,
 };
 use fuzzy_matcher::FuzzyMatcher as _;
 use fuzzy_matcher::skim::SkimMatcherV2;
@@ -46,21 +47,41 @@ pub enum MatchTier {
     Exact,
 }
 
+/// Compact word byte range in [`FoldedField::text`] plus encoded sequel alternate spelling.
+#[derive(Debug, Clone, Copy)]
+struct WordSpan {
+    start: u32,
+    len: u16,
+    alt: u8,
+}
+
+impl WordSpan {
+    fn slice(self, text: &str) -> &str {
+        let start = self.start as usize;
+        let end = start.saturating_add(usize::from(self.len));
+        text.get(start..end).unwrap_or("")
+    }
+
+    fn alt(self) -> Option<&'static str> {
+        spelling_from_code(self.alt)
+    }
+}
+
 /// One searchable text, folded (lower case, accents dropped, Roman numerals
 /// also read as digits, and title initials computed).
 #[derive(Debug, Clone, Default)]
 pub struct FoldedField {
     /// Folded text, words separated by one space.
     text: String,
-    /// Byte offset into `text` past a leading English article, or 0.
-    bare_offset: usize,
     /// The text with Roman numerals read as digits, when different from `text`.
-    digits: Option<String>,
-    /// Each word's `(start, end)` byte range in `text`, with its other spelling
+    digits: Option<Box<str>>,
+    /// Each word's byte range in `text`, with its encoded alternate spelling
     /// (Roman numeral ↔ digits).
-    words: Vec<(u32, u32, Option<&'static str>)>,
+    words: Box<[WordSpan]>,
     /// First letter of each word, numbers kept whole ("rdr2").
-    initials: String,
+    initials: Box<str>,
+    /// Byte offset into `text` past a leading English article, or 0.
+    bare_offset: u8,
 }
 
 impl FoldedField {
@@ -72,12 +93,12 @@ impl FoldedField {
         }
         let bare_offset = ["the ", "a ", "an "]
             .iter()
-            .find_map(|a| text.starts_with(a).then_some(a.len()))
+            .find_map(|a| text.starts_with(a).then_some(a.len() as u8))
             .unwrap_or(0);
         let word_count = text.bytes().filter(|&b| b == b' ').count() + 1;
         let mut words = Vec::with_capacity(word_count);
         let mut initials = if word_count > 1 {
-            String::with_capacity(word_count + 4)
+            String::with_capacity(word_count)
         } else {
             String::new()
         };
@@ -85,8 +106,9 @@ impl FoldedField {
         let mut offset = 0usize;
         for (ix, w) in text.split(' ').enumerate() {
             let end = offset + w.len();
-            let alt = other_spelling(w, ix);
-            let roman_digit = alt.filter(|a| a.bytes().all(|b| b.is_ascii_digit()));
+            let alt_code = other_spelling_code(w, ix);
+            let alt = spelling_from_code(alt_code);
+            let roman_digit = is_digit_code(alt_code).then_some(alt).flatten();
             if let Some(out) = digits.as_mut() {
                 out.push(' ');
                 out.push_str(roman_digit.unwrap_or(w));
@@ -105,17 +127,21 @@ impl FoldedField {
                     initials.push(c);
                 }
             }
-            if let (Ok(s), Ok(e)) = (u32::try_from(offset), u32::try_from(end)) {
-                words.push((s, e, alt));
+            if let (Ok(start), Ok(len)) = (u32::try_from(offset), u16::try_from(w.len())) {
+                words.push(WordSpan {
+                    start,
+                    len,
+                    alt: alt_code,
+                });
             }
             offset = end + 1;
         }
         Some(Self {
             text,
+            digits: digits.map(String::into_boxed_str),
+            words: words.into_boxed_slice(),
+            initials: initials.into_boxed_str(),
             bare_offset,
-            digits,
-            words,
-            initials,
         })
     }
 
@@ -124,17 +150,16 @@ impl FoldedField {
         &self.text
     }
 
-    fn word_str(&self, start: u32, end: u32) -> &str {
-        self.text.get(start as usize..end as usize).unwrap_or("")
-    }
-
     /// The best tier `query` reaches here, with the typos it took.
     pub fn matches(&self, query: &Query) -> Option<(MatchTier, u32)> {
         self.matches_with(query, true)
     }
 
     fn matches_with(&self, query: &Query, allow_fuzzy: bool) -> Option<(MatchTier, u32)> {
-        let bare = self.text.get(self.bare_offset..).unwrap_or(&self.text);
+        let bare = self
+            .text
+            .get(usize::from(self.bare_offset)..)
+            .unwrap_or(&self.text);
         let digits = self.digits.as_deref().unwrap_or(&self.text);
         let check_digits = self.digits.is_some() || query.has_digits;
         if self.text == query.text
@@ -152,7 +177,7 @@ impl FoldedField {
         let word_start = |q: &str| {
             self.words
                 .iter()
-                .any(|&(s, e, alt)| self.word_str(s, e).starts_with(q) || alt == Some(q))
+                .any(|&w| w.slice(&self.text).starts_with(q) || w.alt() == Some(q))
         };
         if query.words.iter().all(|q| word_start(q))
             || (query.words.len() == 1
@@ -174,9 +199,7 @@ impl FoldedField {
             typos += self
                 .words
                 .iter()
-                .filter_map(|&(s, e, _)| {
-                    word_distance_with_mask(q, q_mask, self.word_str(s, e), allowed)
-                })
+                .filter_map(|&w| word_distance_with_mask(q, q_mask, w.slice(&self.text), allowed))
                 .min()?;
         }
         Some((MatchTier::Fuzzy, typos))
@@ -201,9 +224,9 @@ impl FoldedField {
 struct Entry {
     title: Option<FoldedField>,
     /// The original title, alternative titles and folder name.
-    alt: Vec<FoldedField>,
+    alt: Box<[FoldedField]>,
     /// Developer and publisher.
-    people: Vec<FoldedField>,
+    people: Box<[FoldedField]>,
 }
 
 /// A folded query, ready to score many games.
@@ -599,27 +622,39 @@ impl SearchIndex {
         let entries = games
             .iter()
             .map(|g| {
-                let mut alt: Vec<FoldedField> = g
-                    .alt_titles
-                    .iter()
-                    .filter_map(|t| FoldedField::new(t))
-                    .collect();
-                if let Some(folder) = &g.folder_name {
-                    alt.extend(FoldedField::new(&split_camel(folder)));
+                let alt_cap = g.alt_titles.len() + usize::from(g.folder_name.is_some());
+                let mut alt = Vec::with_capacity(alt_cap);
+                for t in &g.alt_titles {
+                    if let Some(f) = FoldedField::new(t) {
+                        alt.push(f);
+                    }
                 }
-                let mut people = Vec::new();
-                if let Some(dev) = &g.developer {
-                    people.extend(FoldedField::new(dev));
-                }
-                if let Some(pub_name) = &g.publisher
-                    && g.developer.as_deref() != Some(pub_name.as_str())
+                if let Some(folder) = &g.folder_name
+                    && let Some(f) = FoldedField::new(&split_camel(folder))
                 {
-                    people.extend(FoldedField::new(pub_name));
+                    alt.push(f);
+                }
+                let has_distinct_pub = g
+                    .publisher
+                    .as_deref()
+                    .is_some_and(|p| g.developer.as_deref() != Some(p));
+                let people_cap = usize::from(g.developer.is_some()) + usize::from(has_distinct_pub);
+                let mut people = Vec::with_capacity(people_cap);
+                if let Some(dev) = &g.developer
+                    && let Some(f) = FoldedField::new(dev)
+                {
+                    people.push(f);
+                }
+                if has_distinct_pub
+                    && let Some(pub_name) = &g.publisher
+                    && let Some(f) = FoldedField::new(pub_name)
+                {
+                    people.push(f);
                 }
                 Entry {
                     title: FoldedField::new(&g.title),
-                    alt,
-                    people,
+                    alt: alt.into_boxed_slice(),
+                    people: people.into_boxed_slice(),
                 }
             })
             .collect();
@@ -646,8 +681,8 @@ impl SearchIndex {
             take(&mut best, tier_score(tier, typos, false));
         }
         for (fields, ceiling, fuzzy_cap, person, penalty) in [
-            (&entry.alt, 5800, 1800, false, 200),
-            (&entry.people, 3000, 1000, true, 0),
+            (&*entry.alt, 5800, 1800, false, 200),
+            (&*entry.people, 3000, 1000, true, 0),
         ] {
             if best.is_some_and(|b| b >= ceiling) {
                 continue;

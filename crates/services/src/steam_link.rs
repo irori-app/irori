@@ -657,10 +657,7 @@ impl Backend {
         let ids: Vec<GameId> = games.iter().map(|g| g.id()).collect();
         let b = self.clone();
         self.spawn_blocking(move || {
-            let choices = ids
-                .iter()
-                .map(|id| (id.key(), b.settings.game(id).steam_app_id))
-                .collect();
+            let choices = b.settings.steam_link_choices(&ids);
             if b.steam_links.seed(choices) {
                 b.rebuild_library();
             }

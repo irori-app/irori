@@ -254,18 +254,67 @@ pub(crate) fn game_id(key: &str) -> Option<GameId> {
     Some(GameId::new(Runner::from_id(runner)?, app))
 }
 
+/// Scan `<config>/games/<runner>/<stem>.json` once so backup creation skips
+/// probing nonexistent per-game settings files across large libraries.
+fn existing_game_settings_files()
+-> std::collections::HashMap<String, std::collections::HashSet<String>> {
+    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    let root = irori_core::Paths::get().config.join("games");
+    let Ok(runners) = std::fs::read_dir(&root) else {
+        return out;
+    };
+    for runner_entry in runners.flatten() {
+        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+            continue;
+        };
+        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+        let mut stems = std::collections::HashSet::new();
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                stems.insert(stem.to_owned());
+            }
+        }
+        if !stems.is_empty() {
+            out.insert(runner_name, stems);
+        }
+    }
+    out
+}
+
 impl Svc {
     /// Setting overrides of every game in the library, or ever seen in it
     /// (the library is still empty while Irori starts).
     fn all_game_overrides(&self) -> Vec<(GameId, GameSettingsOverrides)> {
-        let mut ids: BTreeSet<GameId> = self.library().all_games().map(|g| g.id()).collect();
-        ids.extend(
-            self.userdata
-                .snapshot()
-                .first_seen
-                .keys()
-                .filter_map(|k| game_id(k)),
-        );
+        let cached: std::collections::HashSet<GameId> =
+            self.settings.cached_game_ids().into_iter().collect();
+        let disk_files = existing_game_settings_files();
+        if cached.is_empty() && disk_files.is_empty() {
+            return Vec::new();
+        }
+        let mut ids: BTreeSet<GameId> = cached.iter().cloned().collect();
+        let has_override = |id: &GameId| {
+            cached.contains(id)
+                || disk_files.get(id.runner.id()).is_some_and(|stems| {
+                    stems.contains(irori_core::paths::sanitize(&id.app_name).as_str())
+                })
+        };
+        for g in self.library().all_games() {
+            let id = g.id();
+            if has_override(&id) {
+                ids.insert(id);
+            }
+        }
+        for k in self.userdata.snapshot().first_seen.keys() {
+            if let Some(id) = game_id(k)
+                && has_override(&id)
+            {
+                ids.insert(id);
+            }
+        }
         ids.into_iter()
             .map(|id| {
                 let o = self.settings.overrides(&id);
@@ -350,11 +399,17 @@ impl Svc {
         Ok(settings)
     }
 
-    /// Write a backup of the chosen parts to `path`.
+    /// Write a pretty-printed backup of the chosen parts to `path`.
     pub fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()> {
         let backup = self.create_backup(parts)?;
-        let text = serde_json::to_string_pretty(&backup)?;
-        json_store::write_bytes(path, text.as_bytes())
+        json_store::write(path, &backup).with_context(|| format!("Cannot write {}", path.display()))
+    }
+
+    /// Write a compact-JSON backup (used for automatic scheduled backups) while
+    /// preserving full schema and restore compatibility with [`Self::read_backup`].
+    pub(crate) fn write_backup_compact(&self, path: &Path, parts: BackupParts) -> Result<()> {
+        let backup = self.create_backup(parts)?;
+        json_store::write_compact(path, &backup)
             .with_context(|| format!("Cannot write {}", path.display()))
     }
 

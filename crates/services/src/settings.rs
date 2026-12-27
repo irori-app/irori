@@ -63,6 +63,35 @@ pub struct SettingsService {
     bus: EventBus,
 }
 
+/// Scan `<config>/games/<runner>/<stem>.json` once so batch callers avoid
+/// probing nonexistent per-game override files one by one.
+fn existing_game_settings_files() -> HashMap<String, std::collections::HashSet<String>> {
+    let mut out: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    let root = Paths::get().config.join("games");
+    let Ok(runners) = std::fs::read_dir(&root) else {
+        return out;
+    };
+    for runner_entry in runners.flatten() {
+        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+            continue;
+        };
+        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+        let mut stems = std::collections::HashSet::new();
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                stems.insert(stem.to_owned());
+            }
+        }
+        if !stems.is_empty() {
+            out.insert(runner_name, stems);
+        }
+    }
+    out
+}
+
 /// Cap on cached negative override lookups so memory stays bounded.
 const MAX_MISSING_OVERRIDES: usize = 8_192;
 
@@ -348,6 +377,41 @@ impl SettingsService {
     pub fn game_settings_revision(&self) -> u64 {
         self.game_settings_rev
             .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Collect `(game_key, steam_app_id)` for `ids` without probing missing
+    /// per-game override files or cloning full `GameSettings` structs.
+    pub(crate) fn steam_link_choices(&self, ids: &[GameId]) -> Vec<(String, String)> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let default_choice = self.app().game.steam_app_id.clone();
+        let has_default = !default_choice.trim().is_empty();
+        let cached_ids: std::collections::HashSet<GameId> =
+            self.overrides.read().keys().cloned().collect();
+        let disk_files = existing_game_settings_files();
+        if !has_default && cached_ids.is_empty() && disk_files.is_empty() {
+            return Vec::new();
+        }
+        let mut choices = Vec::new();
+        for id in ids {
+            let has_override = cached_ids.contains(id)
+                || disk_files.get(id.runner.id()).is_some_and(|stems| {
+                    stems.contains(irori_core::paths::sanitize(&id.app_name).as_str())
+                });
+            let choice = if has_override {
+                self.game_string_override(id, crate::steam_link::LINK_KEY)
+                    .unwrap_or_else(|| default_choice.clone())
+            } else if has_default {
+                default_choice.clone()
+            } else {
+                continue;
+            };
+            if !choice.trim().is_empty() {
+                choices.push((id.key(), choice));
+            }
+        }
+        choices
     }
 
     /// Game IDs whose overrides are currently cached in memory.
